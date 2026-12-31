@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import torch
 
 from tensor_engine import core
+from tensor_engine.defn.diff import adjoint, tangent
 from tensor_engine.defn.run import interpret
 from tensor_engine.defn.term import B, Const, Defn, Input, co
 from tests.lean_runner import TOL
@@ -53,11 +54,138 @@ def test_chart_no_core(monkeypatch):
     assert core.chart(co("mul", X, X), 1) is None
 
 
+def test_extrema_pullback_matches_torch_at_crossings_and_ties():
+    x = torch.tensor([-2., -1., 0., 1., 2.], dtype=torch.float64, requires_grad=True)
+    ctx = SimpleNamespace(dtype=x.dtype)
+    # Both comparisons tie at zero, with different slopes. Check the composed selection too.
+    upper = co("max", X, co("sq", X))
+    lower = co("min", upper, co("mul", q(2), X))
+    for expr in (upper, lower):
+        _, slope, _ = core.chart_profile(expr, False, False)
+        actual = interpret(Defn(slope), None, [x], None, ctx)
+        expected, = torch.autograd.grad(interpret(Defn(expr), None, [x], None, ctx).sum(), x)
+        torch.testing.assert_close(actual, expected)
+
+
+def test_extrema_do_not_silently_drop_unordered_cotangents():
+    x = torch.tensor([256.], dtype=torch.float16, requires_grad=True)
+    ctx = SimpleNamespace(dtype=x.dtype)
+    u = co("sq", X)
+    arg = co("add", X, co("sub", u, u))  # finite input, inf - inf in the intermediate
+    for fn in ("max", "min"):
+        expr = co(fn, arg, q(0))
+        _, slope, _ = core.chart_profile(expr, False, False)
+        value = interpret(Defn(expr), None, [x], None, ctx)
+        assert torch.isnan(value).all()
+        expected, = torch.autograd.grad(value.sum(), x)
+        torch.testing.assert_close(interpret(Defn(slope), None, [x], None, ctx), expected)
+
+
+def _check_pullbacks(expr, x):
+    ctx = SimpleNamespace(dtype=x.dtype)
+    defn = Defn(expr)
+    value = interpret(defn, None, [x], None, ctx)
+    expected, = torch.autograd.grad(value.sum(), x)
+    _, slope, _ = core.chart_profile(expr, False, False)
+    torch.testing.assert_close(interpret(Defn(slope), None, [x], None, ctx), expected, equal_nan=True)
+    actual = interpret(Defn(adjoint(defn)[0]), None, [x], None, ctx, seed=torch.ones_like(value))
+    torch.testing.assert_close(actual, expected, equal_nan=True)
+    return expected
+
+
+def test_losing_extremum_masks_overflow_in_the_incoming_cotangent():
+    x = torch.tensor([8.], dtype=torch.float16, requires_grad=True)
+    for fn, a in (("min", X), ("max", co("neg", X))):
+        y = co(fn, a, q(0))
+        expr = co("mul", q(16), co("mul", co("pow", X, q(4)), y))
+        assert _check_pullbacks(expr, x).item() == 0
+
+
+def test_zero_power_masks_an_overflowing_extremum_cotangent():
+    x = torch.tensor([64., 0., -1.], dtype=torch.float16, requires_grad=True)
+    y = co("min", co("sub", co("pow", X, q(0)), q(1)), X)
+    expr = co("mul", q(16), co("mul", co("sq", X), y))
+    torch.testing.assert_close(_check_pullbacks(expr, x), x.new_tensor([0., 0., 48.]))
+
+
+def test_power_at_zero_distinguishes_reverse_and_reverse_over_reverse():
+    x = torch.tensor([0.], dtype=torch.float64, requires_grad=True)
+    seed = torch.ones_like(x)
+    ctx = SimpleNamespace(dtype=x.dtype)
+    for exponent in (q(0), co("sub", q(1), q(1))):
+        arg = co("pow", X, exponent)
+        d = Defn(co("min", co("sub", arg, q(1)), X))
+
+        def run(z):
+            return interpret(d, None, [z], None, ctx)
+
+        actual = interpret(Defn(adjoint(d)[0]), None, [x], None, ctx, seed=seed)
+        expected, = torch.autograd.grad(run(x).sum(), x)
+        torch.testing.assert_close(actual, expected)
+        forward = interpret(Defn(tangent(d, 0)), None, [x], None, ctx, seed=seed)
+        _, reference = torch.autograd.functional.jvp(run, x, seed)
+        assert torch.isnan(reference).all()
+        torch.testing.assert_close(forward, reference, equal_nan=True)
+
+
+def test_extremum_pullback_divides_before_cancellation():
+    x = torch.tensor([11.], dtype=torch.float16, requires_grad=True)
+    quotient = co("div", co("max", X, q(0)), q(11))
+    expr = co("mul", q(256), co("sub", co("mul", q(11), quotient), X))
+    assert _check_pullbacks(expr, x).item() == 0
+
+
+def test_extremum_masks_a_losing_infinite_tangent():
+    """Forward action of the reverse partials (autograd.functional, not native forward AD)."""
+    x = torch.tensor([-1., 1.], dtype=torch.float16)
+    seed = torch.full_like(x, 40000.)
+    ctx = SimpleNamespace(dtype=x.dtype)
+    for fn, action in (("max", torch.maximum), ("min", torch.minimum)):
+        expr = co(fn, co("mul", q(2), X), q(0))
+        _, expected = torch.autograd.functional.jvp(lambda z: action(2*z, z.new_zeros(())), x, seed)
+        actual = interpret(Defn(tangent(Defn(expr), 0)), None, [x], None, ctx, seed=seed)
+        torch.testing.assert_close(actual, expected)
+
+
+def test_extrema_keep_product_and_square_pullback_order():
+    # Torch accumulates two zero products for x*x, but forms 2*x first for square.
+    x = torch.tensor([40000.], dtype=torch.float16, requires_grad=True)
+    assert _check_pullbacks(co("min", co("mul", X, X), X), x).item() == 1
+    assert torch.isnan(_check_pullbacks(co("min", co("sq", X), X), x)).all()
+
+
+def test_max_with_zero_splits_the_tie_unlike_relu():
+    x = torch.tensor([0.], dtype=torch.float64, requires_grad=True)
+    assert _check_pullbacks(co("max", X, q(0)), x).item() == .5
+    assert torch.autograd.grad(x.relu().sum(), x)[0].item() == 0
+
+
+def test_quadrature_selects_the_correct_envelope_at_an_atom():
+    from tensor_engine.defn import regions
+    for fn, moments in (("max", (4, 4)), ("min", (1, 0))):
+        expr = co(fn, q(1), co("mul", q(2), X))
+        _, slope, _ = core.chart_profile(expr, False, False)
+        for (lo, hi), moment in zip(regions._moments((expr, slope), 1, False), moments, strict=True):
+            assert lo <= moment <= hi and hi - lo < 1e-3
+
+
 def test_profile_requires_a_derivative_at_every_real_input():
     # A branch selected at a kink is not a derivative. The value-only chart remains meaningful.
-    for out in (co("relu", X), co("abs", X), co("sqrt0", co("sq", X)), co("softplus", X)):
+    for out in (co("relu", X), co("abs", X), co("sqrt0", co("sq", X)), co("softplus", X),
+                co("div", co("add", X, q(1)), co("add", q(1), co("abs", X)))):
         assert core.chart(out, 1) is not None
         assert core.chart_profile(out, False, False) is None
+
+
+def test_factored_slope_matches_autograd_including_the_removable_kink():
+    arg = co("mul", q(2), X)
+    gate = co("reciprocal", co("add", q(1), co("abs", arg)))
+    _, slope, reverse = core.chart_profile(co("mul", gate, X), False, False)
+    x = torch.tensor([-1., 0., 2.], dtype=torch.float64, requires_grad=True)
+    expected, = torch.autograd.grad((x / (1 + (2*x).abs())).sum(), x)
+    for tape in (slope, reverse):
+        actual = interpret(Defn(tape), None, [x], None, SimpleNamespace(dtype=x.dtype))
+        torch.testing.assert_close(actual, expected)
 
 
 def test_quadrature_and_decoder_share_the_scalar_vocabulary():

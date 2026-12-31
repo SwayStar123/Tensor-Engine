@@ -168,7 +168,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
   | residual {op : OpInfo} {ctx : Ctx} {q1 q2 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ} {k d : Exp}
       {ods : Fin 4 → List Exp} {kk : ℝ → ℝ} {D : Fin 4 → ℝ → ℝ} (hk : op.kind = "residual")
       (hn : op.normalized = false) (hf : ctx.factor = some k) (hd : op.depth = some d)
-      (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
+      (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) = pure (ods c))
       (hkk : Upper A r kk k) (hD : ∀ c, UpperSum A r (D c) (ods c))
       (h0 : Nonneg kk ∧ ∀ c, Nonneg (D c) ∧ Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)
       (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (chq q1 c N + kk N * D c N * chq q2 c N)) :
@@ -176,7 +176,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
   | residualNormalized {op : OpInfo} {σs : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 q2 : ChangeQ} {qz : ChangeQ}
       {k d : Exp} {ods : Fin 4 → List Exp} {kk qa qmu : ℝ → ℝ} {D : Fin 4 → ℝ → ℝ} (hk : op.kind = "residual")
       (hn : op.normalized = true) (hf : ctx.factor = some k) (hd : op.depth = some d)
-      (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
+      (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) = pure (ods c))
       (hmu : OptScale A r qmu mu) (hkk : Upper A r kk k) (hqa : Upper A r qa σs) (hD : ∀ c, UpperSum A r (D c) (ods c))
       (h0 : Nonneg kk ∧ Nonneg qa ∧ Nonneg qmu ∧ Nonneg q1.1 ∧ Nonneg q2.1 ∧
         ∀ c, Nonneg (D c) ∧ Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)

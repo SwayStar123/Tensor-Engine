@@ -190,6 +190,47 @@ def test_groups_reading_different_descriptors_key_an_assignment_by_engine_name()
         assert descriptor.transform_for(param, geometry[name]) == Identity(form=form), name
 
 
+@pytest.mark.parametrize("schedule", [
+    lambda o: torch.optim.lr_scheduler.LinearLR(o, start_factor=0.1, total_iters=100),
+    lambda o: torch.optim.lr_scheduler.OneCycleLR(o, max_lr=3e-4, total_steps=100),
+])
+def test_a_schedulers_step_value_is_not_read_as_the_base_lr(schedule):
+    """A warm-up scheduler overwrites lr at construction: the tuned value is initial_lr, OneCycleLR's its peak max_lr."""
+    model = MLP(4)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
+    schedule(optimizer)
+    assert read_optimizer(optimizer, TRACED(), model).bases["base_lr"] == 3e-4
+
+
+@pytest.mark.parametrize("wrap", [torch.compile, nn.DataParallel])
+def test_a_wrapped_model_matching_no_traced_name_is_refused(wrap):
+    model = MLP(4)
+    optimizer = torch.optim.AdamW([model.fc2.weight], lr=1e-3)
+    with pytest.raises(ValueError, match="is trained by this optimizer but not in the trace"):
+        read_optimizer(optimizer, TRACED(), wrap(model))
+
+
+def test_a_model_lacking_a_traced_parameter_is_refused():
+    model = nn.Module()
+    model.fc1 = nn.Linear(8, 4)
+    with pytest.raises(ValueError, match="the trace trains fc2"):
+        read_optimizer(torch.optim.AdamW(model.parameters()), TRACED(), model)
+
+
+def test_a_parameter_the_trace_froze_but_the_optimizer_trains_is_refused():
+    x = torch.randn(16, 8)
+
+    def build(width):
+        model = MLP(width)
+        model.fc1.weight.requires_grad_(False)
+        return model
+
+    traced = trace(build, lambda m: (x,), widths=(4, 8), layouts={"x": "BF"}, objective=MSE)
+    model = MLP(4)
+    with pytest.raises(ValueError, match="fc1.weight is trained by this optimizer but not in the trace"):
+        read_optimizer(torch.optim.AdamW(model.parameters()), traced, model)
+
+
 @pytest.mark.parametrize("model_of, match", [
     (lambda model: [model.fc1.weight], "is trained in the trace but not by this optimizer"),
     (lambda model: [*model.parameters(), nn.Parameter(torch.zeros(1))], "not one of model's"),

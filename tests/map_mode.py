@@ -16,9 +16,13 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
   rebound since, e.g. a lazy ``global``, and the members of its top-level dicts, lists, sets and weak dictionaries,
   e.g. a memo); `tests.derive_cache` is off. `functools` caches are kept (they intern: code compares their results by
   identity), so a unit or fixture that hit a cache also records what every unit or fixture filling it on that worker
-  executed (a cache filled at import: its lines are import lines). Not reset (assumed not to carry results between
-  units): state nested inside those containers or held in attributes of other objects (a class attribute, an
-  instance)."""
+  executed (a cache filled at import: its lines are import lines). The caches: `tests.cached`'s (`tests.disk_cache`'s
+  in-process entries among them) and every repository one on the heap at a unit's or fixture's end, frozen objects
+  included (`conftest.module_boundary` freezes survivors). Their counts are taken around `cached.clear` too; a count
+  that fell since (a test's ``cache_clear``) makes the unit both a hitter and a filler. Not reset (assumed not to carry
+  results between units): state nested inside those containers or held in attributes of other objects (a class
+  attribute, an instance). Assumed: a unit that hits a cache and then clears it does not end with the cache's hit count
+  where it found it (its misses not fallen): that hides the hit."""
 import ast
 import functools
 import gc
@@ -35,7 +39,7 @@ from pathlib import Path
 import coverage
 import pytest
 
-from tests import derive_cache, disk_cache, read_stamp, schedule
+from tests import cached, derive_cache, disk_cache, read_stamp, schedule
 
 DIR = Path(os.environ["TE_COVERAGE_MAP"]) if "TE_COVERAGE_MAP" in os.environ else None
 OWN = ("tensor_engine", "tests", "tools", "experiments")
@@ -47,7 +51,8 @@ _files: dict[str, set[str]] = {}        # "unit:<unit>" / "fixture:<id>": execut
 _users: dict[str, set[str]] = {}        # fixture id: the units using it
 _import_lines: dict[str, set[int]] = {}
 _import_reads: dict[str, set[str]] = {}     # reader module: what it read outside any unit
-_counts: list[dict[int, tuple[int, int]]] = []    # per open bucket: the caches' counts when it opened
+_counts: list[dict[int, tuple[int, int]]] = []    # per open bucket: the caches' counts when it opened (or last checked)
+_caches: dict[int, weakref.ref] = {}    # the repository `functools` caches found on the heap (`_discover`)
 _fillers: dict[int, set[str]] = {}      # a cache: the buckets that added an entry
 _hitters: dict[str, set[int]] = {}      # a bucket: the caches it hit
 _namespaces: dict[str, tuple[dict, dict]] = {}  # engine module: (its namespace, copies of its containers) after import
@@ -137,14 +142,9 @@ def _push(bucket: str) -> None:
 def _pop() -> None:
     bucket, session = _stack.pop()
     session.stop()
-    before = _counts.pop()
     if bucket != "import":
-        for cache, (hits, misses) in _tally().items():
-            old_hits, old_misses = before.get(cache, (0, 0))
-            if misses > old_misses:
-                _fillers.setdefault(cache, set()).add(bucket)
-            if hits > old_hits:
-                _hitters.setdefault(bucket, set()).add(cache)
+        _discover()
+    _record(bucket, _counts.pop(), _tally())
     data = session.get_data()
     for path in data.measured_files():
         if (name := _relative(path)) is None:
@@ -160,13 +160,52 @@ def _pop() -> None:
         _stack[-1][1].start()
 
 
+def _record(bucket: str, before: dict[int, tuple[int, int]], now: dict[int, tuple[int, int]]) -> None:
+    """The caches a bucket filled and hit between two tallies; a count that fell (a clear) counts as both."""
+    if bucket == "import":
+        return
+    for cache, (hits, misses) in now.items():
+        old_hits, old_misses = before.get(cache, (0, 0))
+        reset = hits < old_hits or misses < old_misses
+        if reset or misses > old_misses:
+            _fillers.setdefault(cache, set()).add(bucket)
+        if reset or hits > old_hits:
+            _hitters.setdefault(bucket, set()).add(cache)
+
+
+def _discover() -> None:
+    """Add each repository `functools` cache on the heap to `_caches` (`tests.cached`'s are read from its list; the
+    machinery's own are not the units'). Matched by exact type, never `isinstance`: that looks up ``__class__`` on
+    every heap object (a dead `weakref.proxy` raises)."""
+    frozen = gc.get_freeze_count()
+    gc.unfreeze()       # `gc.get_objects` skips frozen objects
+    try:
+        objects = gc.get_objects()
+    finally:
+        if frozen:
+            gc.freeze()
+    for item in objects:
+        if (type(item) is functools._lru_cache_wrapper
+                and (getattr(item, "__module__", None) or "").split(".", 1)[0] in OWN
+                and item.__module__ not in MACHINERY and ((ref := _caches.get(id(item))) is None or ref() is not item)):
+            _caches[id(item)] = weakref.ref(item)
+
+
 def _tally() -> dict[int, tuple[int, int]]:
-    """Each repository `functools` cache (`tests.cached` too, the machinery's aside): its hits and misses. Matched by
-    exact type, never `isinstance`: that looks up ``__class__`` on every heap object (a dead `weakref.proxy` raises)."""
-    return {id(item): (info.hits, info.misses) for item in gc.get_objects()
-            if type(item) is functools._lru_cache_wrapper
-            and (getattr(item, "__module__", None) or "").split(".", 1)[0] in OWN
-            and item.__module__ not in MACHINERY for info in [item.cache_info()]}
+    """Each known cache's hits and misses."""
+    found = [cache for ref in _caches.values() if (cache := ref()) is not None] + cached._caches
+    return {id(cache): (info.hits, info.misses) for cache in found for info in [cache.cache_info()]}
+
+
+def _clearing(clear):
+    """`cached.clear` with the open buckets' counts recorded before it and restarted after (its reset is no hit)."""
+    def counted():
+        now = _tally()
+        for (bucket, _), before in zip(_stack, _counts):
+            _record(bucket, before, now)
+        clear()
+        _counts[:] = [_tally()] * len(_counts)
+    return counted
 
 
 def _shared() -> None:
@@ -228,6 +267,7 @@ def pytest_configure(config):
     read_stamp.install()        # (the suite's conftest installs it first; a run without it records reads from here)
     read_stamp._files = _Tee(read_stamp._files)
     derive_cache.disable()
+    cached.clear = _clearing(cached.clear)
     site = Path(tempfile.mkdtemp())     # Python children journal their reads (`disk_cache.SITECUSTOMIZE`)
     (site / "sitecustomize.py").write_text(disk_cache.SITECUSTOMIZE)
     os.environ["PYTHONPATH"] = os.pathsep.join([str(site), str(read_stamp.REPO),
@@ -254,6 +294,7 @@ def pytest_runtest_protocol(item, nextitem):
     unit = schedule.unit_of(item.nodeid)
     if not _namespaces:
         _snapshot()     # after collection: what the test modules set up at import is kept
+        _discover()     # (the caches imports made: their counts so far are no unit's)
     if _stack[-1][0] != f"unit:{unit}":
         _push(f"unit:{unit}")
     journal = Path(tempfile.mkstemp(suffix=".reads")[1])

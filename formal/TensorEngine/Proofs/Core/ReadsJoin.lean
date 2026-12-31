@@ -946,7 +946,7 @@ private theorem summarize_pairs {α : Type} {dims : List String} {n : Nat} {v : 
     (p q : BlockPair α) (ps : List (BlockPair α)) (hs : ∀ x ∈ p :: q :: ps, SoundBlock v x) :
     (if (p :: q :: ps).length > maxBlocks
       then Reads.ofFlat (((q :: ps).map Prod.fst).foldl common p.1)
-      else { ((q :: ps).map Prod.fst).foldl product p.1 with blocks := (p :: q :: ps).map Prod.fst }
+      else { ((q :: ps).map Prod.fst).foldl product p.1 with blocks := (p :: q :: ps).map Prod.fst, every := false }
     ).Holds v (gather (p :: q :: ps)) := by
   split
   · have step (a b : Flat) (Ea Eb : Set α)

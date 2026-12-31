@@ -31,7 +31,7 @@ have landed on master; their brief says so.
   - only the axioms propext, Classical.choice and Quot.sound are allowed, with no `sorry` and no `native_decide`;
   - the `/d/Lean/...` paths and the lake lock in CLAUDE.md are for the local Windows machine, not for you.
 - **Claims are single-source.** Each claim lives in `tensor_engine/claims/<area>.py`. Regenerate with
-  `python -m tensor_engine.claims --write [--area X]` and `python -m tests.gen_rulecheck_claims`.
+  `python -m tensor_engine.claims --write [--area X]` and `python -m tensor_engine.rulelang --write`.
   - Size convention: never state exact laws `(n N : ℝ) = c·N^v` on growing rays. Use `Rules.SizeTheta` bounds,
     and give every headline theorem a non-vacuity witness on a growing ray.
   - Say exactly what a theorem bounds: the executed values or the engine's decomposition, with probability one or
