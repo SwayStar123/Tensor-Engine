@@ -35,6 +35,7 @@ from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS
 from tests.plants import certificate as plants
+from tests.tp_primitive_cases import pairwise_scores
 from tools.derivation_certificate import ZOO, checked
 
 CREDIT = ("credit propagation_split", True)
@@ -3503,22 +3504,15 @@ def test_a_term_its_witness_does_not_bind_is_unbound_with_its_reason(plant):
 
 
 def _program(op):
-    """``op``'s scalar program as `prog` sends it: its nodes and its wire before the key visibility."""
+    """``op``'s scalar program as `prog` sends it: its nodes and its wire before the labelling."""
     defn = term_for(primitives.of(op), op)
     nodes, wire, _ = scalar._guarded(op, defn, "exact")
     return nodes, wire
 
 
-def _asserting_nothing(op, prog: str) -> str:
-    """The program's key visibility at (1, 1), which asserts nothing."""
-    _, wire = _program(op)
-    assert prog.startswith(wire + " 0 0 ")
-    return wire + " 1 1 " + prog[len(wire) + 5:]
-
-
 def _relation_as_leaf(op, prog: str) -> str:
-    """Its mask's relation sent as a data-free leaf, at (1, 1)."""
-    return re.sub(r"rel <= (\d+) (\d+) 0 0", "leaf 0 0 0 0 1", _asserting_nothing(op, prog), count=1)
+    """Its mask's relation sent as a data-free leaf."""
+    return re.sub(r"rel <= (\d+) (\d+) 0 0", "leaf 0 0 0 0 1", prog, count=1)
 
 
 def _pm_at(op, pm: str, n: int, value: str) -> str:
@@ -3541,15 +3535,13 @@ def _both(*edits):
     return edit
 
 
-VISIBLE = _line_edit("softmax", "op", _field("prog", _asserting_nothing))
 AS_LEAF = _line_edit("softmax", "op", _field("prog", _relation_as_leaf))
 PROGRAM_CLEAN = {   # name -> (edit, the kind of the op), each binding its program on attention_block
     "a reshape's regrouping read off its vt node": (None, "reshape"),
-    "a softmax asserting nothing of its keys": (VISIBLE, "softmax"),
+    "a causal softmax as sent": (None, "softmax"),
     "its mask's relation as a leaf read off its vt predicate": (AS_LEAF, "softmax"),
 }
 PROGRAM_PLANTS = {  # name -> (edit, the kind of the op, the program's reason) on attention_block
-    "a key visibility claimed": (None, "softmax", "its key visibility is a claim the witness does not bind"),
     "a regrouping read as a copy": (_line_edit("reshape", "op", _field("prog", lambda op, p: p.replace(" radix ",
                                                                                                      " copy "))),
                                     "reshape", "not evaluable: a move outside its instruction's class"),
@@ -3564,9 +3556,9 @@ PROGRAM_PLANTS = {  # name -> (edit, the kind of the op, the program's reason) o
 
 @needs_core
 @pytest.mark.parametrize("name", PROGRAM_CLEAN)
-def test_a_program_whose_moves_leaves_and_visibility_its_term_and_witness_fix_binds(name):
-    """A data-free move or leaf binds as the `vt` node it shares (`pm`), a mask at −∞, a key visibility asserting no
-    more than (1, 1) (the clean cases of `PROGRAM_PLANTS`)."""
+def test_a_program_whose_moves_and_leaves_its_term_and_witness_fix_binds(name):
+    """A data-free move or leaf binds as the `vt` node it shares (`pm`), a mask at −∞ (the clean cases of
+    `PROGRAM_PLANTS`)."""
     edit, kind = PROGRAM_CLEAN[name]
     i = _first(_zoo_emitted("attention_block")[0].graph, kind)
     assert _bound_terms(edit, "attention_block")["prog"][i] == "ok"
@@ -3574,10 +3566,9 @@ def test_a_program_whose_moves_leaves_and_visibility_its_term_and_witness_fix_bi
 
 @needs_core
 @pytest.mark.parametrize("name", PROGRAM_PLANTS)
-def test_a_program_move_leaf_or_visibility_nothing_binds_is_unbound_with_its_reason(name):
-    """A key visibility claiming a row safe (a structural claim no witness binds), a move outside its instruction's
-    class or on an operand it does not share, labels not one to one with its term's, a leaf no shared `vt` node
-    computes or supplies: each leaves the program unbound with its reason."""
+def test_a_program_move_or_leaf_nothing_binds_is_unbound_with_its_reason(name):
+    """A move outside its instruction's class or on an operand it does not share, labels not one to one with its
+    term's, a leaf no shared `vt` node computes or supplies: each leaves the program unbound with its reason."""
     edit, kind, reason = PROGRAM_PLANTS[name]
     i = _first(_zoo_emitted("attention_block")[0].graph, kind)
     assert _bound_terms(edit, "attention_block")["prog"][i] == reason
@@ -3586,19 +3577,18 @@ def test_a_program_move_leaf_or_visibility_nothing_binds_is_unbound_with_its_rea
 NO_DATA = "not evaluable: an instruction with no value data"
 UNTIED = "a factor leaf the certificate does not bind"
 ZOO_UNBOUND = {     # model -> projection -> {(kind, the core's reason): ops}
-    "lookup_mlp": {"vt": {}, "prog": {}},
+    "lookup_mlp": {"vt": {}, "prog": {}, "row": {}},
     "prenorm_mlp_stack": {"vt": {("stream", "not evaluable: fold"): 1, ("residual", UNTIED): 1},
-                          "prog": {("stream", NO_DATA): 1, ("residual", NO_DATA): 1}},
-    "attention_block": {"vt": {("contract", UNTIED): 1},
-                        "prog": {("contract", UNTIED): 1,
-                                 ("softmax", "its key visibility is a claim the witness does not bind"): 1}},
+                          "prog": {("stream", NO_DATA): 1, ("residual", NO_DATA): 1}, "row": {}},
+    "attention_block": {"vt": {("contract", UNTIED): 1}, "prog": {("contract", UNTIED): 1}, "row": {}},
 }
 
 
 @needs_core
 @pytest.mark.parametrize("model", ZOO_UNBOUND)
 def test_the_zoo_binds_every_term_but_the_pinned_ones(model):
-    """Each op of a zoo model binds but those pinned with their reason (`ZOO_UNBOUND`): none drops out unnoticed."""
+    """Each op of a zoo model binds, and each normalised row reads its keys visible, but those pinned with their reason
+    (`ZOO_UNBOUND`): none drops out unnoticed."""
     graph = _zoo_emitted(model)[0].graph
     found = {key: dict(Counter((graph.ops[i].kind, v) for i, v in verdicts.items() if v != "ok"))
              for key, verdicts in _bound_terms(model=model).items()}
@@ -3634,6 +3624,52 @@ def test_a_route_reads_no_ranking_tensor_the_core_does_not_derive():
     verdicts = [v for r in reports for v in r.verdicts.values()]
     assert verdicts and all(v.startswith("uncertified") for v in verdicts)
     assert any("no recipe forward call for routed's regime reads" in v for v in verdicts), verdicts[:3]
+
+
+def _attention_lines(masked: bool):
+    """A softmax over pairwise scores (causal, or behind a window keymask) as bound lines, its index, and its scores'."""
+    graph = Graph()
+    scores = pairwise_scores(graph, graph.dim("feature"))
+    if masked:
+        scores = graph.keymask(scores, "masked", "window", count=2)
+    probs = graph.softmax(scores, "p", mask="none" if masked else "causal")
+    index = {op.output: i for i, op in enumerate(graph.ops)}
+    return certificate.overlap_lines(graph, frozenset()), index[probs], index[scores]
+
+
+def _at(i: int, change):
+    return lambda lines, i_=i: [change(l) if l.startswith(f"op {i_} ") else l for l in lines]
+
+
+def _read_back(line: str) -> str:
+    """The softmax reading its own output (a tensor made after its reader)."""
+    return re.sub(r" in=\S+", " in=p", line)
+
+
+ROWS = {    # case -> (masked scores, edit of (lines, softmax, scores), the row's verdict)
+    "causal over plain scores": (False, None, "ok"),
+    "a window keymask upstream": (True, None, "its input masked may hold a hidden key (masked's program may leave an "
+                                              "entry non-finite)"),
+    "a truncated enc": (True, lambda lines, i, j: _at(i, lambda l: l.replace(" enc=_", " enc=-"))(lines),
+                        "its input masked may hold a hidden key (masked's program may leave an entry non-finite)"),
+    "made after its reader": (False, lambda lines, i, j: _at(i, _read_back)(lines),
+                              "its input p may hold a hidden key (p is made after its reader)"),
+    "a producer with no program": (False, lambda lines, i, j: _at(j, lambda l: re.sub(r" prog=\S+", " zero=0", l))(
+        lines), "its input scores may hold a hidden key (scores has no program)"),
+}
+
+
+@needs_core
+@pytest.mark.parametrize("case", ROWS)
+def test_a_softmax_row_reads_its_keys_visible_only_over_finite_inputs(case):
+    """`Cert.decideVisibles` (`decideVisibles_closure`): a causal softmax over scores no mask touches reads its keys
+    visible; scores a window keymask hides (−∞ entries: no upstream
+    mask's rows are decided nonempty), an `enc` field cut short, an input made after its reader or by an op without a
+    program assert nothing of its rows, naming the cause."""
+    masked, edit, verdict = ROWS[case]
+    lines, i, j = _attention_lines(masked)
+    lines = lines if edit is None else edit(lines, i, j)
+    assert term_witness.bindings("\n".join(lines))["row"] == {i: verdict}
 
 
 def _fixed_head(extent: int):

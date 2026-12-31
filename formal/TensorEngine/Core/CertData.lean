@@ -63,8 +63,10 @@ structure GOp where
   mapped : Bool                           -- its parameter is read through a value-changing map (`Graph.fixed_inits`)
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
   zero : Bool                             -- its output is exactly zero at init: `GOp.decideZero` (set by `parse`)
-  prog : Option String                    -- its term's scalar program and key visibility (`ScalarApi.guarded`;
-                                          -- bound by a term witness: its encoding, input floors and key visibility)
+  prog : Option String                    -- its term's scalar program and labelling (`ScalarApi.guarded`;
+                                          -- bound by a term witness: its encoding and input floors)
+  arity : Nat := 0                        -- its inputs (`in`), the ones its program reads
+  hidden : Option String := some "undecided"  -- why its row may hide every key: `decideVisibles` (set by `parse`)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`store`: normal)
   unknown : Bool                          -- its parameter's value is unknown at init (`store`: neither zero nor const)
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
@@ -315,11 +317,57 @@ def GOp.depthEntry (g : GOp) : DepthRead.Entry := ⟨g.out, g.stream, Protocol.s
 def GOp.paramZero (g : GOp) : Bool := g.param.isSome && !g.mapped && Protocol.str g.fields "law" "-" == "zero"
 
 /-- Its term's program and labelling (`prog`), decoded. -/
-def GOp.term (g : GOp) : Option ((Scalar.Program × Bool × Bool) × Scalar.Labelling) :=
+def GOp.term (g : GOp) : Option (Scalar.Program × Scalar.Labelling) :=
   g.prog.bind fun t => (ScalarApi.opProgram t).toOption
 
-/-- Its term's program. -/
-def GOp.program (g : GOp) : Option (Scalar.Program × Bool × Bool) := g.term.map (·.1)
+/-- Its term's program and the key visibility `analyze` reads (`masked`, `empty`): the core's (`decideVisibles`);
+    a hidden row gives (1, 1), which asserts nothing of it (`Scalar.rowSafe`). -/
+def GOp.program (g : GOp) : Option (Scalar.Program × Bool × Bool) :=
+  g.term.map fun (p, _) => (p, g.hidden.isSome, g.hidden.isSome)
+
+/-- The premise a row read visible rests on, echoed per such row (`Cert.visibleRows`): the base of `FiniteBefore`. -/
+def finiteInputs : String := "graph inputs, parameters, tables and buffers are finite reals"
+
+/-- Whether program `p` keeps finite inputs finite: its exact analysis (no input known zero, no key hidden) is safe with
+    a finite range. -/
+def finiteOut (p : Scalar.Program) : Bool :=
+  let v := (Scalar.analyze p { precision := .exact, zeros := [] } false false).value
+  v.safe && v.range.finite
+
+/-- Why tensor `x` may hold a non-finite entry, none where it is finite, by `fin` (the tensors earlier ops made, the
+    latest first) and `made` (whether any op makes it). -/
+def unfinite (made : String → Bool) (fin : List (String × Option String)) (x : String) : Option String :=
+  match fin.lookup x with
+  | some why => why
+  | none => if made x then some s!"{x} is made after its reader" else none
+
+/-- Why its program's normalised row may lose every key to its own mask, none where it has no row or its row is the
+    root's over a direct input or one masked by `k ≤ j` on its key axis `k` (`Scalar.plainLogits`: key 0 stays). -/
+def GOp.maskFault (g : GOp) : Option String := do
+  let (p, _) ← g.term
+  let ns := p.nodes.toArray
+  guard (Scalar.normalized ns p.labels).isSome
+  if (Scalar.normalizedRow ns p.labels (ns.size - 1)).any fun r => Scalar.plainLogits ns r.1 r.2.1 then none
+  else some "its row's own mask is not shown to keep a key"
+
+/-- The ops' `hidden` in order, from the earlier ops' table `fin` (`unfinite`). -/
+def visibleSweep (made : String → Bool) : List (String × Option String) → List GOp → List GOp
+  | _, [] => []
+  | fin, g :: gs =>
+    let root := (g.ins.take g.arity).findSome? fun x => (unfinite made fin x).map (x, ·)
+    let own := match g.term with
+      | some (p, _) => if finiteOut p then none else some s!"{g.out}'s program may leave an entry non-finite"
+      | none => some s!"{g.out} has no program"
+    let shown := root.map fun (x, why) => s!"its input {x} may hold a hidden key ({why})"
+    let why := (root.map (·.2)).orElse fun _ => g.maskFault
+    { g with hidden := shown.orElse fun _ => g.maskFault } ::
+      visibleSweep made ((g.out, why.orElse fun _ => own) :: fin) gs
+
+/-- Every op's `hidden`: none where each input its program reads is finite and its row's own mask keeps a key, else
+    why not (naming the first cause). A tensor is finite where no op makes it (a graph input, `finiteInputs`) or the
+    last earlier op making it reads finite inputs, keeps its row's keys and its program keeps them finite
+    (`finiteOut`); one only a later op makes is not (`decideVisibles_closure`). -/
+def decideVisibles (ops : List GOp) : List GOp := visibleSweep (fun x => ops.any (·.out == x)) [] ops
 
 /-- The input the exponential row of program `p` reads its scores from, itself or masked (`Scalar.directInput`). -/
 def rowInput (p : Scalar.Program) : Option Nat := do Scalar.directInput p (← Scalar.rowSite p)
@@ -439,7 +487,7 @@ def GOp.decideOdd (g : GOp) : GOp :=
 def GOp.decideSums (g : GOp) (produced : String → Bool) : GOp :=
   { g with sums := match g.term with
     | none => [[]]
-    | some ((p, _), lab) => Scalar.summedSlots p lab (g.lookup produced) }
+    | some (p, lab) => Scalar.summedSlots p lab (g.lookup produced) }
 
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
@@ -1227,13 +1275,13 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
     | "-" => pure Option.none
     | t => do
       let text ← Protocol.pctDecode t
-      let ((p, _), _) ← ScalarApi.opProgram text
+      let (p, _) ← ScalarApi.opProgram text
       if p.arity != arity || (!param && p.nodes.any fun n => match n.op with | .param .. => true | _ => false) then
         throw "a program not over the op's inputs and parameter"
       pure (some (text, p))
   let g : GOp :=
     { ins := ← names (Protocol.str f "in" "-"),
-      encs := ← names (Protocol.str f "enc" "-"),
+      encs := ← names (Protocol.str f "enc" "-"), arity,
       out,
       stream := ← match Protocol.str f "stream" "-" with
         | "-" => pure none
@@ -1385,7 +1433,7 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := #[], whys := [], assume := [], stated := [], decided := [], decidedOps := [] }
   let c ← (text.splitOn "\n").foldlM (line r) empty
-  let c := { c with ops := decideLives (decideZeros (withReads (withSizes c.dims c.ops))) }
+  let c := { c with ops := decideLives (decideZeros (decideVisibles (withReads (withSizes c.dims c.ops)))) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   if let some why := c.varFault then throw why

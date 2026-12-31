@@ -13,6 +13,7 @@ import TensorEngine.Proofs.Core.ScalarSums
 import TensorEngine.Proofs.Core.SliceParity
 import TensorEngine.Proofs.Core.StepClear
 import TensorEngine.Proofs.Core.TokenLimit
+import TensorEngine.Proofs.Core.Visible
 import TensorEngine.Proofs.TrainedSupport.Example
 import TensorEngine.Proofs.TrainedSupport.Rule
 
@@ -89,6 +90,8 @@ namespace TensorEngine.Core.Cert
 #print axioms Scalar.summedSlots_spec
 #print axioms Scalar.mem_slotsOf
 #print axioms decideOdd_spec
+#print axioms decideVisibles_closure
+#print axioms rel_keeps_key_zero
 #print axioms Scalar.mem_oddSlots_some
 #print axioms Scalar.mem_oddSlots_none
 #print axioms Term.Valued.sliceParity_sound

@@ -1003,7 +1003,7 @@ theorem decideLives_spec (ops : List GOp) (j : Nat) :
 theorem decideSums_spec (g : GOp) (produced : String → Bool) :
     (g.term = none ∧ g.decideSums produced = { g with sums := [[]] }) ∨
       ∃ p lab, g.term = some (p, lab) ∧
-        g.decideSums produced = { g with sums := Scalar.summedSlots p.1 lab (g.lookup produced) } := by
+        g.decideSums produced = { g with sums := Scalar.summedSlots p lab (g.lookup produced) } := by
   unfold GOp.decideSums
   cases e : g.term with
   | none => exact .inl ⟨rfl, rfl⟩
