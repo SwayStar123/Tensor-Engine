@@ -220,7 +220,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `python -m tensor_engine.claims --write`
   - `python -m tensor_engine.claims.tp4_fixture --write`
   - `python -m tensor_engine.claims.coefficient_certificates --write`
-  - `python -m tests.gen_rulecheck_claims`
+  - `python -m tensor_engine.rulelang --write`
   - `python tools/behaviour_dump.py derivation --update [--only SHARD ...]`, only when every diff line is explained.
 
   `python tools/regen.py` runs all of them in dependency order (`GENERATORS` there). Each currency check but a frozen

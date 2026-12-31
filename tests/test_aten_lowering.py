@@ -535,3 +535,56 @@ def test_step_kernels_stay_in_the_cores_ranges():
             assert at_nan == 0
         residual = y - float(slope) * real
         assert bool(((residual >= float(low)) & (residual <= float(high))).all()), fn
+
+
+def test_a_sum_of_bools_saturates_as_torchs_does():
+    """bool + bool is logical or (True + True is True), not 2: in a lowered call and in the frontend's sum arm."""
+    x = torch.randn(2, 3, 6, dtype=torch.float64)
+    body = lambda a: a * ((a > 0) + (a < 1))
+    torch.testing.assert_close(_evaluate(body, x), body(x))
+    assert _rules(body) == _rules(lambda a: a * ((a > 0) | (a < 1)))
+    with pytest.raises(FrontendError, match="no scalar law"):       # alpha=False drops the other operand
+        _rules(lambda a: a * torch.add(a > 0, a < 1, alpha=False))
+
+
+@pytest.mark.parametrize("cast, plain", [
+    (lambda a: a.double().half().bfloat16().float().tanh(), lambda a: a.tanh()),
+    (lambda a: a * (a > 0).long() * (a > 0).int(), lambda a: a * torch.relu(a) / 1),
+])
+def test_a_floating_cast_and_a_cast_of_an_indicator_are_identities(cast, plain):
+    assert _rules(cast) == _rules(plain)
+
+
+@pytest.mark.parametrize("body", [
+    lambda a: a * a.to(torch.int32),
+    lambda a: a * (torch.neg((a > 8).to(torch.uint8)) + 0.5),      # uint8's -1 is 255
+])
+def test_a_cast_that_truncates_or_wraps_is_refused(body):
+    with pytest.raises(FrontendError, match="casts a float tensor|no scalar law"):
+        _rules(body)
+
+
+def test_an_in_place_scalar_bound_clamp_states_the_tie_premise():
+    """As out of place (`test_a_clamp_tie_splits_the_gradient_as_its_premise_states`). A derivation refuses the law's
+    `abs` at a registry boundary, so the premise is read off the lowering."""
+    for body in (lambda v: v.clamp_(-1, 0.5), lambda v: F.hardtanh(v, -1, 0.5, inplace=True)):
+        gm = aten_lowering.lower(body, [torch.randn(2, 3, 6)])
+        read = [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS))]
+        assert aten_lowering.to_term([gm], read).stated == {aten_lowering.TIES}
+
+
+def test_a_width_sized_expand_in_a_lowered_call_names_its_missing_law():
+    """A size list equal to its call's own output shape is no difference between builds."""
+    with pytest.raises(FrontendError, match=r"expand\.default.* no scalar law"):
+        _rules(lambda a: a * F.cosine_similarity(a, torch.ones(1, 1, 1), -1).unsqueeze(-1))
+
+
+def test_a_sum_of_a_fixed_table_read_as_one_literal_is_refused():
+    """The literal stands for every entry, so it has no count to sum over."""
+    x, table = torch.randn(2, 3, 6), torch.ones(6)
+    read = [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS)),
+            aten_lowering.Lowered(aten_lowering.literal(1.0), [])]
+    for body in (lambda x, c: x * (c * c).sum(), lambda x, c: x * c.sum(0),
+                 lambda x, c: (x.mean(-1, keepdim=True) * c).sum(-1, keepdim=True)):      # the table's axis
+        with pytest.raises(FrontendError, match="reduction over an axis read as one entry"):
+            aten_lowering.to_term([aten_lowering.lower(body, [x, table])], read)

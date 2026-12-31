@@ -727,8 +727,19 @@ class Transform:
     def entry(self, g: Mono, fi: Mono, fo: Mono) -> Mono:
         raise NotImplementedError
 
+    def concentration(self, g: Mono, read: Mono, fi: Mono, fo: Mono) -> Mono:
+        """How far its executed entries on the ``read`` columns a step's gradient lives on (of ``fi`` stored:
+        `ParamGeometry.read_fan_in`) exceed `entry` at ``read``: ONE for a step sized on that support; a size set over
+        every stored entry (a mean over them, a dense reference) concentrates it (`stored_entry`)."""
+        return ONE
+
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
+
+    def stored_eps(self, g: Mono, read: Mono, fi: Mono, fo: Mono) -> Mono | None:
+        """`eps` on the ``read`` of ``fi`` stored columns a step moves: a damped mean over every stored entry is diluted
+        by the unread ones (`concentration`'s counterpart)."""
+        return self.eps(g, read, fo)
 
     def beta_domain(self) -> dict[str, tuple[BetaHypothesis, ...]]:
         """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
@@ -1020,7 +1031,9 @@ class Wrapper(Transform):
         return super().uncorrected_damped_moment or self.inner.uncorrected_damped_moment
 
     entry = _inner_hook("entry")
+    concentration = _inner_hook("concentration")
     eps = _inner_hook("eps")
+    stored_eps = _inner_hook("stored_eps")
     eps_crossovers = _inner_hook("eps_crossovers")
     below_damping_degree = _inner_hook("below_damping_degree")
     stored_rows = _inner_hook("stored_rows")
@@ -1647,12 +1660,19 @@ class Elementwise(Transform):
         (out,) = (ADAM_STEP_BOUND if self.damped else SIGN_STEP).exponent(grad=g)
         return out
 
+    def concentration(self, g, read, fi, fo):
+        # a row's mean square runs over every stored column, and a lookup's unread ones hold none
+        return spread(read, fi) if self.moment is SecondMoment.ROWS else ONE
+
     def eps(self, g, fi, fo):
+        return self.stored_eps(g, fi, fi, fo)
+
+    def stored_eps(self, g, read, fi, fo):
         if not self.damped:
             return None
         # the exponent of sqrt(V) (for a block: of the root mean square over it, a degree-1 sequence); eps1 tracks g^2
         (root,) = ADAM_DAMPING.exponent(grad=g)
-        return root * self.power
+        return (root - self.concentration(g, read, fi, fo)) * self.power
 
     @property
     def also_reads(self):
@@ -2610,6 +2630,17 @@ class Orthogonal(Transform):
         return math.sqrt(per_rank / width)  # boundary: float — executed step's RMS
 
 
+def spread(read: Mono, fi: Mono) -> Mono:
+    """sqrt(fi / read): how far a size set over ``fi`` stored columns concentrates a step on the ``read`` it moves."""
+    return (fi - read) * Fraction(1, 2)
+
+
+def stored_entry(transform: Transform, g: Mono, read: Mono, fi: Mono, fo: Mono) -> Mono:
+    """``transform``'s executed entry on the ``read`` of ``fi`` stored columns a step moves: its `Transform.entry` on
+    that operator, concentrated by its size over the stored matrix (`Transform.concentration`)."""
+    return transform.entry(g, read, fo) + transform.concentration(g, read, fi, fo)
+
+
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:
     """Exponent of ||G||_F for a block with entries of scale ``entry`` (claims.ENTRY_FROBENIUS)."""
     (out,) = ENTRY_FROBENIUS.exponent(entry=entry, fan_in=fi, fan_out=fo)
@@ -3318,6 +3349,9 @@ class Grafted(Transform):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
         return out
 
+    def concentration(self, g, read, fi, fo):
+        return self.norm.concentration(g, read, fi, fo)     # ||Q1||_F sizes it; Q2 / ||Q2||_F reads its own support
+
     def full_rank(self):
         return Grafted(self.norm.full_rank(), self.direction.full_rank())
 
@@ -3325,8 +3359,12 @@ class Grafted(Transform):
         return self.norm.full_rank_rms(rows, cols)      # its Frobenius norm is the norm part's
 
     def eps(self, g, fi, fo):
+        return self.stored_eps(g, fi, fi, fo)
+
+    def stored_eps(self, g, read, fi, fo):
         """Its parts' one eps: the smaller damped quantity's on every ray (`SHARED_DAMPING`)."""
-        return mono_min(eps for part in (self.norm, self.direction) if (eps := part.eps(g, fi, fo)) is not None)
+        return mono_min(eps for part in (self.norm, self.direction)
+                        if (eps := part.stored_eps(g, read, fi, fo)) is not None)
 
     def below_damping_degree(self):
         if self.norm.below_damping_degree() is None and self.direction.below_damping_degree() is None:
@@ -3634,7 +3672,8 @@ class Chain(Optimizer):
             if (one := step_one_rank(r.geometry)) is None:
                 return Undetermined("its first step's rank is not read: the graph does not declare its counts")
             transform = with_settings(transform, moving=True, rank=one.rank)
-        step = transform.entry(*self._stored(r, alpha, gradient))
+        g, read, fo = self._stored(r, alpha, gradient)
+        step = stored_entry(transform, g, read, r.geometry.fan_in, fo)
         if (binds := clip_binds(transform, step)) is not None:
             raise DerivationError(f"{r.param.name}: {binds}")
         if not transform.weight_relative:
@@ -3643,7 +3682,8 @@ class Chain(Optimizer):
         return scale if isinstance(scale, Undetermined) else step + scale
 
     def eps(self, r, alpha):
-        return self._for(r.param, r.geometry).eps(*self._stored(r, alpha, r.eps_gradient))
+        g, read, fo = self._stored(r, alpha, r.eps_gradient)
+        return self._for(r.param, r.geometry).stored_eps(g, read, r.geometry.fan_in, fo)
 
     def has_eps(self, param, geometry):
         return self._for(param, geometry).eps(ONE, param.fan_in, param.fan_out) is not None
@@ -3793,11 +3833,16 @@ class Manifold(Constraint):
         return self.step != ManifoldStep.TANGENT or transform.rules_read_lmo
 
     def step_entry(self, r, alpha, inner):
-        """A normalised step's is the stored radius (lr = mu - sigma, a relative step); raw and tangent steps keep the
-        transform's (``inner``)."""
+        """A normalised step's is the stored radius (lr = mu - sigma, a relative step), spread over the read entries of
+        its normalised block (a whole matrix, or rows of fan-in vectors: `ParamGeometry.stream_side`); raw and tangent
+        steps keep the transform's (``inner``)."""
         if r.sigma is None:
             raise DerivationError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
-        return r.sigma - alpha if self.step == "normalized" else inner()
+        if self.step != "normalized":
+            return inner()
+        g = r.geometry
+        spans_fan_in = self.per is ManifoldPer.MATRIX or g.stream_side in (None, "in")
+        return r.sigma - alpha + (spread(g.read_fan_in, g.fan_in) if spans_fan_in else ONE)
 
     def stated_for(self, structure, cap):
         """A normalised step's lr is its update's entry scale, so a flat update's operator carries its actual rank:
@@ -3892,6 +3937,9 @@ class Assignment(Optimizer):
         for applies, optimizer, manifold in self.rules:
             if applies(param, geometry):
                 manifold = manifold if manifold is not None and manifold.holds(param) else None
+                if manifold is not None and manifold.fixed_radius and optimizer.gradient_coupled_l2_for(param, geometry):
+                    raise DerivationError(f"{param.name}: gradient-coupled L2 on a {manifold.description}, whose "
+                                          "fixed radius replaces decay: no rule is derived for it")
                 stated = self._manifold_stated(param, geometry, optimizer, manifold)
                 if declared_rank(stated, geometry, optimizer.transform_for(param, geometry)):
                     optimizer = optimizer.with_settings(rank="auto")
@@ -4036,13 +4084,11 @@ class Assignment(Optimizer):
         return clocks
 
     def gradient_coupled_l2_for(self, param, geometry):
-        optimizer, manifold = self._update(param, geometry)
-        # a manifold has no L2 (the radius replaces decay), and `parameterize` then runs no plain step
-        return manifold is None and optimizer.gradient_coupled_l2_for(param, geometry)
+        # the optimizer's: `_update` refuses it under a fixed radius, which replaces decay
+        return self._update(param, geometry)[0].gradient_coupled_l2_for(param, geometry)
 
     def coupled_l2_decay(self, param, geometry):
-        optimizer, manifold = self._update(param, geometry)
-        return optimizer.coupled_l2_decay(param, geometry) if manifold is None else None
+        return self._update(param, geometry)[0].coupled_l2_decay(param, geometry)
 
     def rule_data_for(self, param, geometry):
         data = super().rule_data_for(param, geometry)

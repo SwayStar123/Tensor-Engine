@@ -292,7 +292,9 @@ def _events(out):
             sizes = [a.extent for a in t.over]
             yield f"max 1 {math.prod(sizes)}" if all(isinstance(n, int) for n in sizes) else "max 0"
         if isinstance(t, term.Co):
-            if t.fn == "clamp":
+            if t.fn in ("max", "min"):
+                yield f"max 1 {len(t.args)}"
+            elif t.fn == "clamp":
                 yield "clamp"
             elif t.fn in STEPS or t.fn.partition("@")[0] in ACTIVATIONS:    # a scalar leaf: its flats and kinks
                 flats, breaks = (STEPS.get(t.fn) or ACTIVATIONS[t.fn]).image

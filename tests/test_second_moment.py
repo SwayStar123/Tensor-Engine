@@ -248,7 +248,7 @@ def test_adam_mini_blocks_follow_the_parameter_structure():
             assert ADAM_MINI.transform_for(graph.params[name], geometry[name]).moment is moment, (kind, name)
     graph = deep_transformer(modern=True)
     embed = graph.params["embed"]
-    stored = _stored_update_config(ADAM_MINI, embed, param_geometry(graph)["embed"], "in", True)
+    stored = _stored_update_config(ADAM_MINI, embed, param_geometry(graph)["embed"], True)
     assert stored["transform"].moment is rows and stored["out_ndim"] == len(embed.in_dims)
     table = torch.randn(5, 3, dtype=torch.double)          # (d_model, vocab) gradient; its transpose as stored
     torch.testing.assert_close(stored["transform"].execute(table.T, {}, 1, BETAS, 0.0),
