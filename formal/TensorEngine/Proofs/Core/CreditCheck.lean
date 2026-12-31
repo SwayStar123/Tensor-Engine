@@ -55,17 +55,32 @@ partial def conjuncts (t : Expr) : List Expr :=
   let t := t.consumeMData
   if t.isAppOfArity ``And 2 then conjuncts t.appFn!.appArg! ++ conjuncts t.appArg! else [t]
 
+/-- Where `scan` is: the binders and assumptions it entered (`ctx`, which two bounds must share to pair), the variables
+    of the `∃`s among them (`witnesses`), and the proved conjuncts it assumed (`proved`). -/
+structure Scope where
+  ctx : Array Expr := #[]
+  witnesses : Array Expr := #[]
+  proved : Array Expr := #[]
+
+/-- Whether `e` mentions one of `xs`. -/
+def mentions (xs : Array Expr) (e : Expr) : MetaM Bool := do
+  let e ← instantiateMVars (← zetaReduce e)
+  return xs.any fun x => e.containsFVar x.fvarId!
+
 /-- Whether some order among the hypotheses in scope (and their conjuncts; one quantified over values only is
-    instantiated) satisfies `k lo hi strict`. -/
-def someOrder (k : Expr → Expr → Bool → MetaM Bool) : MetaM Bool := do
+    instantiated) satisfies `k lo hi strict`; an order on a term of an `∃` variable only from a proved conjunct (a
+    premise on a witness holds vacuously when the witness is chosen to falsify it). -/
+def someOrder (s : Scope) (k : Expr → Expr → Bool → MetaM Bool) : MetaM Bool := do
   for d in ← getLCtx do
     if d.isImplementationDetail || !(← isProp d.type) then continue
+    let premise := !s.proved.contains d.toExpr
     for t in conjuncts (← instantiateMVars d.type) do
       let found ← withNewMCtxDepth do
         let (xs, _, body) ← forallMetaTelescopeReducing t
         if ← xs.anyM fun x => do isProp (← inferType x) then return false     -- a premise restricts the order
         (conjuncts body).anyM fun c => do
           let some (lo, hi, strict) := order? c | return false
+          if premise && (← mentions s.witnesses hi) then return false
           k lo hi strict
       if found then return true
   return false
@@ -108,11 +123,11 @@ def chainDepth : Nat := 3
 /-- An input: a variable or an applied variable. -/
 def isInput (e : Expr) : Bool := e.getAppFn.consumeMData.isFVar
 
-/-- A monomial of inputs of any sign: inputs, numerals, and negations, inverses, casts, cardinalities, products,
+/-- A monomial of inputs of any sign: inputs, positive numerals, and negations, inverses, casts, cardinalities, products,
     quotients and numeral powers of those (no sum: a sum of signed terms can cancel). -/
 partial def isInputMonomial (e : Expr) : MetaM Bool := do
   let e := e.consumeMData.headBeta
-  if isInput e || (numeral? e).isSome then return true
+  if isInput e || (numeral? e).any (· > 0) then return true
   let some head := e.getAppFn.constName? | return false
   let args := e.getAppArgs
   match head, args.size with
@@ -133,28 +148,28 @@ def isStructural (a : Expr) : MetaM Bool := do
 mutual
 /-- Whether a hypothesis in scope makes `e` nonnegative: `a ≤ e` or `a < e` for a magnitude `a` (`0` included, up to
     `depth` links), or `b ≤ a` or `b < a` for `e = a - b`. -/
-partial def nonnegative (depth : Nat) (e : Expr) : MetaM Bool := do
-  someOrder fun lo hi _ => do
+partial def nonnegative (s : Scope) (depth : Nat) (e : Expr) : MetaM Bool := do
+  someOrder s fun lo hi _ => do
     if e.isAppOfArity ``HSub.hSub 6 then
       if (← sameTerm hi (e.getArg! 4)) && (← sameTerm lo (e.getArg! 5)) then return true
     unless ← sameTerm hi e do return false
     let lo ← instantiateMVars lo
-    return numeral? lo == some 0 || (depth > 0 && (← formAt .magnitude (depth - 1) lo))
+    return numeral? lo == some 0 || (depth > 0 && (← formAt s .magnitude (depth - 1) lo))
 
 /-- Whether `e` is a form of kind `form` (`Form`), sign chains of at most `depth` links. -/
-partial def formAt (form : Form) (depth : Nat) (e : Expr) : MetaM Bool := do
+partial def formAt (s : Scope) (form : Form) (depth : Nat) (e : Expr) : MetaM Bool := do
   let e := e.consumeMData.headBeta
   if let some n := numeral? e then return n > 0 || form == .magnitude
   if let .fvar x := e then
-    if let some v ← x.getValue? then return ← formAt form depth v
+    if let some v ← x.getValue? then return ← formAt s form depth v
   let atom := form == .magnitude || (← isInputMonomial e)
-  if atom && (← nonnegative depth e) then return true
+  if atom && (← nonnegative s depth e) then return true
   if let some ty ← typeHead e then
     if atom && nonnegativeTypes.contains ty then return true
   let some head := e.getAppFn.constName? | return false
   let args := e.getAppArgs
   let inner := if form == .magnitude then Form.magnitude else .monomial     -- a denominator's or a real power's
-  let recur (f : Form) (x : Expr) := formAt f depth x
+  let recur (f : Form) (x : Expr) := formAt s f depth x
   if atomHeads.contains head then
     return form == .magnitude || (← args.allM fun a => do
       return (← isStructural a) || (← isInputMonomial a) || (← recur .posynomial a))
@@ -179,35 +194,36 @@ partial def formAt (form : Form) (depth : Nat) (e : Expr) : MetaM Bool := do
 end
 
 /-- Whether `e` is a form of kind `form` (`Form`). -/
-def isForm (form : Form) (e : Expr) : MetaM Bool := formAt form chainDepth e
+def isForm (s : Scope) (form : Form) (e : Expr) : MetaM Bool := formAt s form chainDepth e
 
 /-- Whether `e` is strictly positive: a positive numeral, an atom positive by a hypothesis (`0 < a`, or `b ≤ a` for a
     positive `b`, up to `depth` links), a positive head, or products, sums (one positive, the rest nonnegative),
     maxima, quotients and powers of those (a quotient, inverse or real power only in ℝ or ℝ≥0, where they keep a
     positive value positive); another definition is unfolded. -/
-partial def positive (depth : Nat) (e : Expr) : MetaM Bool := do
+partial def positive (s : Scope) (depth : Nat) (e : Expr) : MetaM Bool := do
   let e := e.consumeMData.headBeta
   if let some n := numeral? e then return n > 0
   if let .fvar x := e then
-    if let some v ← x.getValue? then return ← positive depth v
-  if ← someOrder fun lo hi strict => do
+    if let some v ← x.getValue? then return ← positive s depth v
+  if ← someOrder s fun lo hi strict => do
       unless ← sameTerm hi e do return false
       let lo ← instantiateMVars lo
-      if strict && (numeral? lo == some 0 || (depth > 0 && (← formAt .magnitude (depth - 1) lo))) then return true
-      return depth > 0 && (← positive (depth - 1) lo) then
+      if strict && (numeral? lo == some 0 || (depth > 0 && (← formAt s .magnitude (depth - 1) lo))) then return true
+      return depth > 0 && (← positive s (depth - 1) lo) then
     return true
   let some head := e.getAppFn.constName? | return false
   let args := e.getAppArgs
   let field := fieldTypes.contains ((← typeHead e).getD .anonymous)
   if positiveHeads.contains head then return true
-  if positiveAtHeads.contains head && args.size > 0 then return ← positive depth args.back!
+  if positiveAtHeads.contains head && args.size > 0 then return ← positive s depth args.back!
   if head == `Real.log && args.size == 1 && args[0]!.isAppOfArity ``HAdd.hAdd 6 && numeral? (args[0]!.getArg! 4) == some 1 then
-    return ← positive depth (args[0]!.getArg! 5)      -- the log of one plus a positive
-  let recur := positive depth
+    return ← positive s depth (args[0]!.getArg! 5)      -- the log of one plus a positive
+  let recur := positive s depth
   match head, args.size with
   | ``HMul.hMul, 6 => return (← recur args[4]!) && (← recur args[5]!)
   | ``HAdd.hAdd, 6 =>
-    return ((← recur args[4]!) && (← isForm .magnitude args[5]!)) || ((← recur args[5]!) && (← isForm .magnitude args[4]!))
+    return ((← recur args[4]!) && (← isForm s .magnitude args[5]!)) ||
+      ((← recur args[5]!) && (← isForm s .magnitude args[4]!))
   | ``Max.max, 4 => return (← recur args[2]!) || (← recur args[3]!)
   | ``HDiv.hDiv, 6 => return field && (← recur args[4]!) && (← recur args[5]!)
   | ``Inv.inv, 3 => return field && (← recur args[2]!)
@@ -216,19 +232,15 @@ partial def positive (depth : Nat) (e : Expr) : MetaM Bool := do
     | some e => recur e
     | none => return false
 
-/-- Where `scan` is: the binders, assumptions and lets it entered (`ctx`, which two bounds must share to pair), and the
-    variables of the `∃`s among them (`witnesses`). -/
-structure Scope where
-  ctx : Array Expr := #[]
-  witnesses : Array Expr := #[]
-
 /-- A bound on a marked quantity, closed over its scope's `ctx`: the quantity and the bound's factors bar positive
-    constants (numerators, denominators); a lower one counts alone only when strictly `positive`. -/
+    constants (numerators, denominators); a lower one counts alone only when strictly `positive`, and one pairs only
+    when its factors mention no `∃` variable (`free`: a witness may track the quantity). -/
 structure Bound where
   q : Expr
   num : Array Expr
   den : Array Expr
   positive : Bool := true
+  free : Bool
 
 /-- What a marked statement concludes about its marked quantities. -/
 structure Found where
@@ -248,14 +260,10 @@ partial def factors (e : Expr) : Array Expr × Array Expr :=
     (a.1 ++ b.2, a.2 ++ b.1)
   else (#[e], #[])
 
-/-- Whether `e` mentions one of `xs`. -/
-def mentions (xs : Array Expr) (e : Expr) : MetaM Bool := do
-  let e ← instantiateMVars (← zetaReduce e)
-  return xs.any fun x => e.containsFVar x.fvarId!
-
 /-- The factors of `b` that are not positive constants (numerators, denominators), for a bound on `q`: a constant is
     positive and mentions only `∃` variables and variables bound before every variable of `q` and of their types (the
-    parameters the bound's constants may depend on). -/
+    parameters the bound's constants may depend on), and none of its `∃` variables is bound after a variable of `q`
+    that another factor mentions (such a witness may depend on that factor's scale). -/
 def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr) := do
   let mut vars := #[]
   let mut todo := #[← instantiateMVars (← zetaReduce q)]
@@ -269,15 +277,21 @@ def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr) := 
   let first := (vars.filterMap s.ctx.idxOf?).foldl min s.ctx.size
   let parameters := s.witnesses ++ s.ctx.extract 0 first
   let constant (x : Expr) : MetaM Bool := do
-    return !(← instantiateMVars x).hasAnyFVar (fun v => !parameters.contains (.fvar v)) && (← positive chainDepth x)
+    return !(← instantiateMVars x).hasAnyFVar (fun v => !parameters.contains (.fvar v)) && (← positive s chainDepth x)
   let (num, den) := factors b
-  return (← num.filterM (not <$> constant ·), ← den.filterM (not <$> constant ·))
+  let loose := (← num.filterM (not <$> constant ·)) ++ (← den.filterM (not <$> constant ·))
+  let index (x : Expr) := (s.ctx.idxOf? x).getD s.ctx.size
+  let scales ← vars.filterM fun v => loose.anyM (mentions #[v])
+  let tied (x : Expr) : MetaM Bool := s.witnesses.anyM fun w => do
+    return scales.any (index · < index w) && (← mentions #[w] x)
+  let keep (x : Expr) : MetaM Bool := return !(← constant x) || (← tied x)
+  return (← num.filterM keep, ← den.filterM keep)
 
 /-- `b` as a `Bound` on `q` (`orderFactors`). -/
 def bound (s : Scope) (q b : Expr) (positive := true) : MetaM Bound := do
   let (num, den) ← orderFactors s q b
   return { q := ← mkLambdaFVars s.ctx q, num := ← num.mapM (mkLambdaFVars s.ctx),
-           den := ← den.mapM (mkLambdaFVars s.ctx), positive }
+           den := ← den.mapM (mkLambdaFVars s.ctx), positive, free := !(← (num ++ den).anyM (mentions s.witnesses)) }
 
 /-- `acc` with the conclusion that the marked `q` is at most `other` (`upper`), at least it, or equal to it (`equal`:
     exact when the factors of `other` bar positive constants are free of `∃` variables and each a posynomial or a
@@ -293,33 +307,33 @@ def read (s : Scope) (acc : Found) (q other : Expr) (upper equal : Bool) : MetaM
     if !equal then return acc
     let (num, den) ← orderFactors s q other
     if ← (num ++ den).allM fun x => do
-        return !(← mentions s.witnesses x) && ((← isInputMonomial x) || (← isForm .posynomial x)) then
+        return !(← mentions s.witnesses x) && ((← isInputMonomial x) || (← isForm s .posynomial x)) then
       return { acc with exact := true }
     return { acc with ignored := acc.ignored.push s!"equal to {← ppExpr other}, no posynomial of inputs" }
-  let strict ← positive chainDepth other
+  let strict ← positive s chainDepth other
   let acc := { acc with lower := acc.lower.push (← bound s q other strict) }
   if strict then return acc
   return { acc with ignored := acc.ignored.push s!"bounded below by {← ppExpr other}, not strictly positive: it pairs only" }
 
 /-- `s` with `x` entered (`witness`: an `∃` variable). -/
 def Scope.enter (s : Scope) (x : Expr) (witness := false) : Scope :=
-  { ctx := s.ctx.push x, witnesses := if witness then s.witnesses.push x else s.witnesses }
+  { s with ctx := s.ctx.push x, witnesses := if witness then s.witnesses.push x else s.witnesses }
 
 /-- `k` on the variable and body of a predicate (eta-expanded). -/
 def binder (p : Expr) (k : Expr → Expr → MetaM α) : MetaM α := do
   lambdaBoundedTelescope (← etaExpand p) 1 fun xs body => k xs[0]! body
 
-/-- The marked conclusions of `e`, past its binders, hypotheses, `∃`s and `∀ᶠ _ in atTop`, and through `∧` (whose
-    left conjunct is a hypothesis for the right one: both are proved) and side markers (`Serves`). -/
+/-- The marked conclusions of `e`, past its binders, hypotheses, `∃`s, lets (substituted) and `∀ᶠ _ in atTop`, and
+    through `∧` (whose left conjunct is a hypothesis for the right one: both are proved) and side markers (`Serves`). -/
 partial def scan (e : Expr) (acc : Found) (s : Scope := {}) : MetaM Found := do
   match e.consumeMData.headBeta with
   | .forallE n t b bi => withLocalDecl n bi t fun x => scan (b.instantiate1 x) acc (s.enter x)
-  | .letE n t v b _ => withLetDecl n t v fun x => scan (b.instantiate1 x) acc (s.enter x)
+  | .letE _ _ v b _ => do scan (← Core.betaReduce (b.instantiate1 v)) acc s
   | e =>
     if e.isAppOfArity ``And 2 then
       let left := e.appFn!.appArg!
       let acc ← scan left acc s
-      return ← withLocalDeclD `proved left fun _ => scan e.appArg! acc s
+      return ← withLocalDeclD `proved left fun h => scan e.appArg! acc { s with proved := s.proved.push h }
     if e.isAppOfArity ``TensorEngine.Serves.upper 1 || e.isAppOfArity ``TensorEngine.Serves.lower 1 then
       return ← scan e.appArg! acc s
     if e.isAppOfArity ``Exists 2 then
@@ -346,7 +360,8 @@ def sameOrder (hi lo : Expr) : MetaM Bool := do
       return (← isDefEq (lo.getArg! 2) (hi.getArg! 4)) && (← isDefEq (lo.getArg! 3) (hi.getArg! 5))
     return false
 
-/-- Whether bounds `u` (above) and `l` (below) are on the same quantity, in the same context, of the same order. -/
+/-- Whether bounds `u` (above) and `l` (below) are `free`, on the same quantity, in the same context, of the same
+    order. -/
 def pairs (u l : Bound) : MetaM Bool := do
   let same (xs ys : Array Expr) : MetaM Bool := do
     if xs.size != ys.size then return false
@@ -355,7 +370,7 @@ def pairs (u l : Bound) : MetaM Bool := do
       let some i ← rest.findIdxM? (sameOrder x) | return false
       rest := rest.eraseIdx! i
     return true
-  return (← isDefEq u.q l.q) && (← same u.num l.num) && (← same u.den l.den)
+  return u.free && l.free && (← isDefEq u.q l.q) && (← same u.num l.num) && (← same u.den l.den)
 
 /-- The side a marked statement concludes (`none`: it pins none). -/
 def sideOfFound (f : Found) : MetaM (Option Side) := do

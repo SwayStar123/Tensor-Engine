@@ -154,8 +154,9 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
     "x ^ 2 + y ^ 2 = Pinned.read ((x + y) ^ 2 - 2 * x * y)": "exact",        # equal to a posynomial
     "∀ (h : 0 < x ^ 2 + y ^ 2), x ^ 2 + y ^ 2 ≤ Pinned.read (3 * x ^ 2 + y ^ 2) ∧ "
     "Pinned.read (3 * x ^ 2 + y ^ 2) ≤ 3 * (x ^ 2 + y ^ 2)": "exact",        # both sides, one order, one context
-    "∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ (h : 0 < x ^ 2), "
-    "l * x ^ 2 ≤ Pinned.read (2 * x ^ 2) ∧ Pinned.read (2 * x ^ 2) ≤ u * x ^ 2": "exact",  # witness constants
+    "∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ z : ℝ, ∀ (h : 0 < z ^ 2), "
+    "l * z ^ 2 ≤ Pinned.read (2 * z ^ 2) ∧ Pinned.read (2 * z ^ 2) ≤ u * z ^ 2": "exact",  # witness constants
+    "∃ T : ℝ, 0 < T ∧ ∀ t : ℝ, T ≤ t → t ≤ Pinned.read (t + x ^ 2)": "lower",  # a threshold on a positive witness
     "∀ (f : ℕ → ℝ) (h : ∀ k, 0 < f k), f 1 ≤ Pinned.read (f 1 + x ^ 2)": "lower",   # a quantified hypothesis
     "∀ (M : ℝ) (h : 0 < M) (z : ℝ), M * z ^ 2 ≤ Pinned.read (2 * z ^ 2) ∧ "
     "Pinned.read (2 * z ^ 2) ≤ (M + 1) * z ^ 2": "exact",    # a positive parameter bound before the quantity
@@ -181,6 +182,14 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
     "∃ n : ℕ, 1 ≤ Pinned.read ((n : ℝ) + x ^ 2)": "none",    # planted: nor below
     "∃ l : ℝ, 0 ≤ l ∧ ∀ (h : 0 < x ^ 2), l * x ^ 2 ≤ Pinned.read (2 * x ^ 2)": "none",  # planted: a witness may be zero
     "∀ (f : ℕ → ℝ) (h : ∀ k, k ≠ 1 → 0 < f k), f 1 ≤ Pinned.read (f 1 + x ^ 2)": "none",  # planted: a premise
+    "let f := fun a b : ℝ => a - b; Pinned.read (x - y) = f x y": "none",  # planted: a let is substituted
+    "∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ (h : 0 < x ^ 2), "
+    "l * x ^ 2 ≤ Pinned.read (2 * x ^ 2) ∧ Pinned.read (2 * x ^ 2) ≤ u * x ^ 2": "upper",  # planted: witnesses after x
+    "∀ n : ℝ, 0 < n → ∃ C c : ℝ, 0 < C ∧ 0 < c ∧ ∀ z : ℝ, Pinned.read (n ^ 2 * z ^ 2) ≤ C * (n * z ^ 2) ∧ "
+    "c * (n * z ^ 2) ≤ Pinned.read (n ^ 2 * z ^ 2)": "upper",    # planted: C = c = n absorbs the scale of n
+    "∃ c : ℝ, ∀ z : ℝ, 0 < c → c ≤ Pinned.read (z ^ 2)": "none",  # planted: a premise on a witness (c = -1)
+    "∃ f : ℝ → ℝ, ∀ z : ℝ, f z ≤ Pinned.read (z ^ 2) ∧ Pinned.read (z ^ 2) ≤ f z": "upper",  # planted: a witness factor
+    "Pinned.read (x * 0) = 0 * y": "upper",                  # planted: zero is no input monomial
 }
 
 
@@ -190,16 +199,15 @@ def test_the_side_check_reads_marked_shapes(tmp_path):
     and refuses a marked form that does not unfold to its statement."""
     defs = "".join(f"def shape{i}_identity : Prop := ∀ x y : ℝ, {text.replace('Pinned.read ', '')}\n"
                    f"def shape{i}_identity_sides : Prop := ∀ x y : ℝ, {text}\n" for i, text in enumerate(_SHAPES))
-    header = "import Mathlib.Data.Real.Basic\nimport TensorEngine.Proofs.Core.CreditCheck\nnamespace TensorEngine\n"
-    (tmp_path / "shapes.lean").write_text(header + defs + "#print_sides\nend TensorEngine\n", encoding="utf-8")
+    mismatch = ("def bad_identity : Prop := ∀ x : ℝ, x ^ 2 ≤ 1\n"      # the second `#print_sides` fails on it first
+                "def bad_identity_sides : Prop := ∀ x : ℝ, Pinned.read (x ^ 2) ≤ 2\n#print_sides\n")
+    (tmp_path / "shapes.lean").write_text(
+        "import Mathlib.Data.Real.Basic\nimport TensorEngine.Proofs.Core.CreditCheck\nnamespace TensorEngine\n"
+        + defs + "#print_sides\n" + mismatch + "end TensorEngine\n", encoding="utf-8")
     run = lean_file(tmp_path / "shapes.lean")
     found = dict(line.split(" ")[1:3] for line in run.stdout.splitlines() if line.startswith("side "))
     assert found == {f"TensorEngine.shape{i}_identity": side for i, side in enumerate(_SHAPES.values())}, failure(run)
-    (tmp_path / "mismatch.lean").write_text(
-        header + "def bad_identity : Prop := ∀ x : ℝ, x ^ 2 ≤ 1\n"
-        "def bad_identity_sides : Prop := ∀ x : ℝ, Pinned.read (x ^ 2) ≤ 2\n#print_sides\nend TensorEngine\n",
-        encoding="utf-8")
-    assert "does not unfold to" in (run := lean_file(tmp_path / "mismatch.lean")).stdout + run.stderr, failure(run)
+    assert "bad_identity_sides does not unfold to" in run.stdout + run.stderr, failure(run)
 
 
 _ASSUMED = re.compile(r"is an assumption|an assumption, not|assumed,? not (?:derived|proved|bounded)|\bnot derived\b"
