@@ -3569,3 +3569,46 @@ def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
     named = _term_named(emitted)[1:]
     assert all(not ops & bound for ops in named), named
     assert any(ops & bound for ops in _term_named(emitted[1:])), _term_named(emitted[1:])
+
+
+def _lives(lines: list[str], strict: bool = False) -> dict[str, tuple]:
+    """The core's gradient flow on ``lines`` (`Cert.livesAnswer`): per op output, its sends, live, attainment's sends
+    and attainment's live."""
+    reply = core.ask(("lives-strict" if strict else "lives") + "\n" + "\n".join(lines))
+    return {out: rest for out, *rest in (row.split(" ") for row in reply.split("\n") if row)}
+
+
+def _planted(lines: list[str], out: str, old: str, new: str) -> list[str]:
+    edited = [line.replace(old, new) if line.startswith("op ") and f" out={out} " in line else line for line in lines]
+    assert edited != lines
+    return edited
+
+
+@needs_core
+def test_the_bounds_read_no_python_zero_and_attainment_reads_each():
+    """`GOp.decideLive`: Python's `ign` and `cut` move no bound (`sends`, `live` as without them) and zero attainment's
+    (`attSends`, `attLive`); the module's own detach (a graph attribute) zeroes the parameter's `live` for both."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)
+    lines = e.text.split("\n")
+    clean = _lives(lines)
+    sends, live, att_sends, att_live = clean["b_h1"]
+    assert live == att_live == "1" and "1" in att_sends.split(";")
+    ignored = _lives(_planted(lines, "b_h1", " ign=0 ", " ign=1 "))
+    assert ignored["b_h1"][:2] == clean["b_h1"][:2] and ignored["b_h1"][3] == "0"
+    assert set(ignored["b_h1"][2].split(";")) == {"0"}
+    cut = _lives(_planted(lines, "b_h1", " cut=- ", " cut=p "))
+    assert cut["b_h1"][:3] == clean["b_h1"][:3] and cut["b_h1"][3] == "0"
+    detached = _lives(_planted(lines, "b_h1", " detached=0 ", " detached=1 "))
+    assert detached["b_h1"][1] == detached["b_h1"][3] == "0" and detached["b_h1"][0] == sends
+
+
+@needs_core
+def test_the_strict_reading_attains_nothing_through_pythons_zeros():
+    """`Trust`: the strict check reads `ign=1`, `cut=*` (no gradient attained through the op) where no what-if takes
+    them, and the bounds' liveness as without them."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)
+    lines = e.text.split("\n")
+    wire, strict = _lives(lines), _lives(lines, strict=True)
+    termed = [line.split(" out=")[1].split(" ")[0] for line in lines if line.startswith("op ") and " prog=-" not in line]
+    assert termed and all(strict[t][3] == "0" and set(strict[t][2].split(";")) <= {"0", "-"} for t in termed)
+    assert any(wire[t][3] == "1" for t in termed)
