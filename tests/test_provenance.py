@@ -2394,3 +2394,55 @@ def test_a_sum_its_graph_makes_identically_zero_refutes_noncancellation(factor, 
     stated = {op for s in d.stated if s.name == name for op in s.at}
     assert (bool(failed), refused, stated) == ((True, {"W", "head", "wte"}, set()) if cancels else
                                                (False, set(), {"diff"}))
+
+
+@pytest.mark.parametrize("case", ["recurrence", "filling gather", "family member", "reread draw", "viewed weight",
+                                  "uncontracted input side", "reread product", "filled draw", "stopped weight"])
+def test_a_term_no_parity_rule_covers_is_never_read_odd_or_even(case, monkeypatch):
+    """`defn.parity` on terms where a default would claim a parity the value need not have: an unbounded node or weight
+    product raises; a filled gather, an activation member that is not odd and x b + b^2 read mixed."""
+    from types import SimpleNamespace
+    from tensor_engine.activations import ACTIVATIONS, Parameter
+    from tensor_engine.defn import parity, term
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    weight = case in ("viewed weight", "uncontracted input side", "stopped weight")
+    op = (g.linear(x, d, "W") if weight else g.gain(x, "b", x.dims)).producer
+    a = term.Input((term.B, term.P, *term.features(x.dims)), 0)
+    b = term.Param(a.labels[2:], (None,))
+    drawn = case in ("reread draw", "reread product", "filled draw")
+    monkeypatch.setattr(parity, "sign_symmetric_draw", lambda _: drawn)
+    if case == "recurrence":
+        out = term.Rec(a.labels, (a,))
+    elif case == "filling gather":
+        tap = term.Label("tap", term.FEATURE, extent=3)
+        out = term.move((*a.labels, tap), term.Aff(term.P, term.P, tap, 0, 0, kernel=3, fill=1.), a)
+    elif case == "family member":
+        member = Parameter("slope", 0.0, 0.0, 1.0, "s", (), lambda _: ACTIVATIONS["relu"])
+        monkeypatch.setitem(ACTIVATIONS, "family", replace(ACTIVATIONS["tanh"], parameter=member))
+        out = term.co("family@0.5", a)
+    elif case == "reread draw":
+        out = term.co("mul", term.co("add", a, b), b)
+    elif case == "reread product":
+        out = term.co("add", term.co("mul", a, b), term.co("mul", b, b))
+    elif case == "filled draw":
+        tap = term.Label("tap", term.FEATURE, extent=3)
+        out = term.move((*b.labels, tap), term.Aff(term.P, term.P, tap, 0, 0, kernel=3, fill=1.), b)
+    elif case == "stopped weight":
+        out = term.ein(a.labels, term.Stop(b), a)
+    else:
+        out = term.ein(a.labels, term.move(b.labels, term.Drop(term.P), b), a)
+        if case == "uncontracted input side":
+            use = SimpleNamespace(matrix=False, weight=SimpleNamespace(slots=(("in_dims", 0),)))
+            monkeypatch.setattr(parity.structure, "use", lambda _: use)
+            out = term.ein(a.labels, b, a)
+    monkeypatch.setattr(parity, "term_for", lambda *_: term.Defn(out))
+    sweep = SimpleNamespace(out=SimpleNamespace(zero=frozenset(), reread=frozenset()), data=False)
+    read = lambda: parity.init_parity(of(op), op, [Parity.of({"s": -1})], sweep)
+    if case == "recurrence" or weight:
+        with pytest.raises(TypeError, match="no parity rule"):
+            read()
+    else:
+        assert read()["b" if drawn else "s"] == 0
