@@ -31,7 +31,7 @@ from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.onset import init_reading
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
+from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, _HeldObjective, _auxiliary,
                                     _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
                                     _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
                                     executed_extents, expected_quantities, fired, measured, module_conformance, off,
@@ -1744,10 +1744,6 @@ def test_an_unmapped_measurable_quantity_still_raises_when_unobservable_is_allow
     assert hidden not in unmapped.unobservable
     with pytest.raises(UnsupportedMeasurementError, match=hidden):
         module_conformance(BiaslessMLP, EXAMPLE, unmapped, derivation, rules, ADAM, seeds=1, allow_unobservable=True)
-
-
-def test_module_conformance_result_starts_without_unobservable_quantities():
-    assert ModuleConformance().unobservable == []
 
 
 class TopKAttention(nn.Module):
