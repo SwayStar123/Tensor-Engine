@@ -26,10 +26,10 @@ class Zero(NamedTuple):
 
 
 class Drawn(NamedTuple):
-    """A sign-symmetric draw of ``op``'s parameter: a source in a product odd in it; in a sum a source only where
-    another read sees its entries (`InitProvenance.reread`), else mean zero over it (one broadcast along an output
-    axis adds one entry at several coordinates: `own_mixed`); under the data's flips alone one value every position
-    shares."""
+    """A sign-symmetric draw of ``op``'s parameter: a source in a product contracting over its slots (`contracted`),
+    a fixed factor in any other (its flip not followed: conservative); in a sum a source only where another read sees
+    its entries (`InitProvenance.reread`), else mean zero over it (one broadcast along an output axis adds one entry at
+    several coordinates: `own_mixed`); under the data's flips alone one value every position shares."""
     op: object
     reread: bool
     data: bool
@@ -37,6 +37,10 @@ class Drawn(NamedTuple):
     @property
     def name(self) -> str:
         return self.op.param.name
+
+    @property
+    def contracted(self) -> bool:
+        return "in" in structure.use(self.op).roles
 
     @property
     def broadcast(self) -> bool:
@@ -109,7 +113,7 @@ def _node(r, x, args):
             if (use := _matrix_use(r.op, x)) is not None:
                 w = next(i for i, a in enumerate(x.args) if isinstance(a, term.Param))
                 return _matrix(r.op, use, _parity(args[1 - w]), r.sweep)
-            return _product(args)
+            return _product(args, _gathers(x))
         case term.Co():
             return _co(x, args)
         case term.Red() | term.Rec():
@@ -128,13 +132,13 @@ def _co(x, args):
     if fn in ("add", "sub"):
         return _sum(args)
     if fn in ("mul", "div"):
-        return _product(args)
+        return _product(args, _gathers(x))
     if fn == "where" and _parity(args[0]) == Parity():
         return _sum(args[1:])
     if len(args) == 1 and (fn in ODD or fn in ACTIVATIONS and ACTIVATIONS[fn].odd):
         return args[0]
     if fn == "sq":
-        return _product([args[0], args[0]])
+        return _product([args[0], args[0]], False)
     return par_generic(*(_merged(a) for a in args))
 
 
@@ -164,13 +168,18 @@ def _sum(args):
     return out
 
 
-def _product(args):
+def _gathers(x) -> bool:
+    """Whether product ``x`` has one varying operand, the rest fixed (`Pred`, `Const`, `Fac`, `Buf`)."""
+    return sum(not isinstance(a, (term.Pred, term.Const, term.Fac, term.Buf)) for a in x.args) == 1
+
+
+def _product(args, gathers):
     if any(isinstance(a, Zero) for a in args):
         return Zero(reduce(par_mul, map(_parity, args), Parity()))
-    draws = [a for a in args if isinstance(a, Drawn)]
-    if len(draws) == 1 and all(a == Parity() for a in args if not isinstance(a, Drawn)):
-        return draws[0]                     # a draw gathered by fixed values
-    return reduce(par_mul, map(_parity, args), Parity())
+    if gathers and any(isinstance(a, Drawn) for a in args):
+        return next(a for a in args if isinstance(a, Drawn))
+    return reduce(par_mul, (Parity() if isinstance(a, Drawn) and not a.contracted else _parity(a) for a in args),
+                  Parity())
 
 
 def _param(op, sweep):

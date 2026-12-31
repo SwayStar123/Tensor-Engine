@@ -1869,7 +1869,7 @@ def test_score_bias_table_repeats_only_when_heads_share_a_column(per_head):
 def test_a_mix_of_score_biases_sharing_one_table_entry_across_heads_is_coherent():
     """s = sum_h (A_h + T_r)(B_h + U_r) over growing heads, T and U score-bias tables read alike by every head (no
     stored axis on heads): n T_r U_r makes E[s^2] = n^2 + 3 n at unit draws, read coherent (the tables' broadcast mixes
-    the projections' own-values keys, `Bias.init_parity`). Executed (shipped ops at unit draws, pairwise scores have no
+    the projections' own-values keys, `defn.parity.Drawn`). Executed (shipped ops at unit draws, pairwise scores have no
     `GraphModel` layout): the RMS slope, net of the draws' derived scales, is at the derived exponent, not the CLT
     one's."""
     from types import SimpleNamespace
@@ -2164,7 +2164,7 @@ def _sums_of_one_product():
 def test_a_sum_read_clt_keeps_its_terms_parity(name, sources):
     """A source's sign flip maps each sum to plus or minus itself exactly, at any size: a sum over a growing dim, CLT
     or coherent, is odd where its terms are (the CLT limit is a Gaussian fluctuation of that parity, not a constant);
-    no one coordinate's own values flip it (mixed); a readout's own weight is read mixed (`Linear.init_parity`)."""
+    no one coordinate's own values flip it (mixed); a readout's own weight is read mixed (`defn.parity._matrix`)."""
     g = _sums_of_one_product()
     out = init_provenance(g)
     producer = g.tensors[name].producer
