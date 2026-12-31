@@ -301,7 +301,8 @@ def sharing (c : Cert) (first : Option Cert) : Cert :=
 def answer (text : String) : Except String String := do
   let blocks := text.splitOn "\nsolve\n"
   let c ← Cert.parse (blocks.getLastD "")
-  let c := if blocks.length > 1 then sharing c (some (← Cert.parse (blocks.headD ""))) else c
+  let first ← if blocks.length > 1 then some <$> Cert.parse (blocks.headD "") else pure none
+  let c := sharing c first
   let line := fun (key : String) ((i, r) : Nat × Option String) => s!"{key} {i} {r.getD "ok"}"
   pure ("\n".intercalate ((vtBinding c).map (line "vt") ++ (progBinding c).map (line "prog")))
 
