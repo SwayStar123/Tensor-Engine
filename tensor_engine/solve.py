@@ -7825,8 +7825,10 @@ class _EvalContext(_Channels):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
             if logged:
-                # Discharge at this read, before the row and the whole sweep collect its premises.
-                if moments := {r.name for _, r in logged if r.name in premises_table.MOMENTS}:
+                # Discharge a forward read, before the row and the whole sweep collect its premises: `Cert.moment`
+                # checks the init forward operands, not a change's.
+                if quantity == "forward" and (moments := {r.name for _, r in logged
+                                                           if r.name in premises_table.MOMENTS}):
                     fact = measurable.analyse(self.graph).moments.get(op.output.name)
                     if fact in moments:
                         self.moment_decisions.add((fact, op.output.name))
