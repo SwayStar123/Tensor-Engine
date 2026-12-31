@@ -1417,13 +1417,13 @@ class Primitive:
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
-        those constants reject. Its term's: the input pairs meeting in one entry, a sum where every meeting adds them
-        (`defn.operands.meetings`); a kind whose rules read more declares it, as does a kind without a term."""
+        those constants reject. Its term's: the input pairs meeting in one entry, a sum where the verified core
+        certifies it (`defn.scalar.additive`); a kind whose rules read more declares it, as does one without a term."""
         from ..defn.operands import meetings
         defn = term_for(self, op)
         if defn is None:
             raise NotImplementedError(f"{self.kind}: dependence")
-        pairs, added = meetings(defn)
+        pairs, added = meetings(op, defn)
         return Dependence(pairs, sum=added)
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:

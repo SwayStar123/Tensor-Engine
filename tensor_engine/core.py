@@ -39,8 +39,9 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
                      "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
-                     "update rank, so a flat or sign-like update's coefficients can differ from the core's, and "
-                     "a normalising term outside `norm` as having no floor")
+                     "update rank, so a flat or sign-like update's coefficients can differ from the core's, "
+                     "a normalising term outside `norm` as having no floor, and no meeting of operands as a sum "
+                     "(`defn.scalar.additive`)")
 REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 

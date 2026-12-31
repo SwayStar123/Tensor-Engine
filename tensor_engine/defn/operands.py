@@ -20,92 +20,40 @@ def _read(t) -> tuple:
     return (*t.operands, *((t.first,) if isinstance(t, Red) and t.first is not None else ()))
 
 
-def _statistic(t, memo) -> bool:
-    """Every input ``t`` reads is read through a sum or mean (a normaliser's statistic)."""
-    if id(t) not in memo:
-        memo[id(t)] = (not isinstance(t, Input) and (isinstance(t, Red) and t.how in ("sum", "mean")
-                                                     or all(_statistic(x, memo) for x in _read(t))))
-    return memo[id(t)]
-
-
-def _linear(t, inputs, stats) -> bool:
-    """``t`` is linear in its one input-reached operand, entry by entry: a move, or a scaling by an input-free factor or
-    by a normaliser's statistic."""
+def _linear(t, inputs) -> bool:
+    """``t`` keeps entries a move placed side by side apart: a move, stop, fold, neg or identity, or a node with one
+    input-reached operand that a contraction, product or quotient (its numerator) scales."""
     if isinstance(t, (Move, Stop, Fold)) or isinstance(t, Co) and t.fn in ("neg", "identity"):
         return True
     reached = [k for k, x in enumerate(t.operands) if _inputs(x, inputs)]
-    scaled = [k for k in reached if not _statistic(t.operands[k], stats)]
-    return len(scaled) == 1 and (isinstance(t, Ein) and len(reached) == 1 or isinstance(t, Co) and (
-        t.fn == "mul" or t.fn == "div" and scaled == [0]))
+    return len(reached) == 1 and (isinstance(t, Ein) or isinstance(t, Co) and (
+        t.fn == "mul" or t.fn == "div" and reached == [0]))
 
 
-def _additive(t) -> bool:
-    return isinstance(t, Co) and t.fn in ("add", "sub") or isinstance(t, Red) and t.how in ("sum", "mean") and (
-        t.first is None)
-
-
-def _same_sum(statistic, other, inputs, stats, placed) -> bool:
-    """``statistic`` reads its inputs only through ``other``, or through what ``other`` is a one-operand linear map
-    of, its entries summed there (none only ``placed`` side by side)."""
-    def over(t, node, memo) -> bool:
-        if id(t) not in memo:
-            memo[id(t)] = t is node or not _inputs(t, inputs) or not isinstance(t, Input) and all(
-                over(x, node, memo) for x in _read(t))
-        return memo[id(t)]
-
-    while not over(statistic, other, {}):
-        if not _linear(other, inputs, stats):
-            return False
-        reads = [x for x in _read(other) if _inputs(x, inputs)     # a joined block is kept, a scaling factor not
-                 and not (isinstance(other, (Co, Ein)) and _statistic(x, stats))]
-        if len(reads) != 1:      # several operands joined: none of them is the whole of ``other``
-            return False
-        other = reads[0]
-    return not placed.get(id(other))
-
-
-def meetings(defn) -> tuple[tuple[tuple[int, int], ...], bool]:
-    """The input pairs meeting in one entry, and whether every one of them is only added: met at an addition or a sum
-    and kept a sum by every node above (an addition, a linear node, or a scaling by a normaliser's statistic of the
-    same sum; a scaling by any other statistic is a product). Entries a move places side by side meet at the first node
-    above that is not linear or that sums a label."""
-    inputs, stats = {}, {}
-    added, mixed, placed = {}, {}, {}
+def _pairs(defn) -> tuple[tuple[int, int], ...]:
+    """The input pairs meeting in one entry; entries a move places side by side meet at the first node above that is
+    not linear or that sums a label."""
+    inputs, met, placed = {}, {}, {}
     for t in walk(defn.out, bodies=False, auxiliary=True):
         kids = _read(t)
         reached = [_inputs(x, inputs) for x in kids]
-        a = [set(added.get(id(x), ())) for x in kids]
-        m = set().union(*(mixed.get(id(x), ()) for x in kids))
-        side = set().union(*(placed.get(id(x), ()) for x in kids))
         new = {(min(i, j), max(i, j)) for r, q in combinations(reached, 2) for i in r for j in q if i != j}
-        linear = _linear(t, inputs, stats)
-        contracts = linear and isinstance(t, Ein) and any(lab not in t.labels for x in kids for lab in x.labels)
-        additive = _additive(t) or contracts
+        side = set().union(*(placed.get(id(x), ()) for x in kids))
+        linear = _linear(t, inputs)
         if isinstance(t, Move):
-            side |= new - set().union(*a) - m
-            new = set()
-        elif contracts or not linear:
-            new |= side
-            side = set()
-        if isinstance(t, Co) and t.fn in ("mul", "div") and len(kids) == 2:
-            for k, x in enumerate(kids):     # a normaliser's statistic of a sum the other operand carries
-                if _statistic(x, stats) and not _statistic(kids[1 - k], stats):
-                    if _same_sum(x, kids[1 - k], inputs, stats, placed):
-                        m -= mixed.get(id(x), set()) & a[1 - k]
-                    else:
-                        m |= new
-                    m |= a[k] - a[1 - k]
-                    a[k] = set()
-        keep = additive or linear
-        sums = set().union(*a)
-        if not keep:
-            m |= sums
-            sums = set()
-        m |= new - sums if not additive else set()
-        sums |= new - m if additive else set()
-        added[id(t)], mixed[id(t)], placed[id(t)] = sums - m, m, side
-    a, m = added[id(defn.out)], mixed[id(defn.out)]
-    return tuple(sorted(a | m)), bool(a) and not m
+            side, new = side | new, set()
+        elif not linear or isinstance(t, Ein) and any(lab not in t.labels for x in kids for lab in x.labels):
+            side, new = set(), new | side
+        met[id(t)] = new.union(*(met.get(id(x), ()) for x in kids))
+        placed[id(t)] = side
+    return tuple(sorted(met[id(defn.out)]))
+
+
+def meetings(op, defn) -> tuple[tuple[tuple[int, int], ...], bool]:
+    """The input pairs meeting in one entry, and whether every one of them is only added (`scalar.additive`)."""
+    from .scalar import additive
+    pairs = _pairs(defn)
+    return pairs, bool(pairs) and additive(op, defn)
 
 
 def _counts(t) -> dict:
