@@ -119,11 +119,19 @@ theorem kr_actOn (channel : String) (init grown : List Nat) (d : Bool) (cs : Lis
   obtain ⟨a, b⟩ := rt
   exact kr_foldlM _ (fun _ x => kr_bind (kr_route _ _) fun _ => kr_pure _) _ _
 
+theorem kr_refuseNegated (c : Claim) : ∀ args : List (String × List Exp), KR (refuseNegated c args)
+  | [] => kr_pure _
+  | (_, []) :: rest | (_, [_]) :: rest => by simpa [refuseNegated] using kr_refuseNegated c rest
+  | (_, _ :: _ :: _) :: rest => by
+    have := kr_refuseNegated c rest
+    simp only [refuseNegated]
+    exact kr_ite _ (kr_throw _) this
+
 /-- Discharge a `KR` goal by structure. -/
 macro "kr_tac" : tactic => `(tactic| repeat' (first
   | exact kr_pure _ | exact kr_throw _ | exact kr_need _ _ | exact kr_requireLe _ _ | exact kr_present _ _
   | exact kr_exponent _ _ | exact kr_lift _ | exact kr_emit _ _ | exact kr_requireAll _ _ | exact kr_emitAll _ _
-  | exact kr_oneTerm _
+  | exact kr_oneTerm _ | exact kr_refuseNegated _ _
   | refine kr_bind ?_ (fun _ => ?_) | refine kr_ite _ ?_ ?_ | refine kr_map _ ?_ | refine kr_mapM _ (fun _ => ?_) _
   | refine kr_forIn _ _ _ (fun _ _ => ?_) | refine kr_foldlM _ (fun _ _ => ?_) _ _ | split
   | assumption | dsimp only))
@@ -131,12 +139,12 @@ macro "kr_tac" : tactic => `(tactic| repeat' (first
 theorem kr_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KR (nth xs i w) := kr_need _ _
 theorem kr_maxOf (ts : List Exp) : KR (maxOf ts) := kr_need _ _
 
-theorem kr_effectiveCount (size : Exp) (how : String) (d : Exp) : KR (effectiveCount size how d) := by
+theorem kr_effectiveCount (size : Exp) (how : String) : KR (effectiveCount size how) := by
   unfold effectiveCount; kr_tac
 
-theorem kr_sumGains (size : Exp) (how : String) (d : Exp) : KR (sumGains size how d) := by
+theorem kr_sumGains (size : Exp) (how : String) : KR (sumGains size how) := by
   unfold sumGains
-  have := kr_effectiveCount size how d
+  have := kr_effectiveCount size how
   kr_tac
 
 theorem kr_l2Shift (op : OpInfo) : KR (l2Shift op) := by unfold l2Shift; kr_tac
@@ -222,7 +230,7 @@ theorem kr_fixedSums (env : Env) (input : Nat) (axis : String) : KR (env.fixedSu
 theorem kr_claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
     KR (claimTerms c args present) := by
   unfold claimTerms
-  refine kr_foldlM _ (fun b a => ?_) _ _
+  refine kr_bind (kr_refuseNegated _ _) fun _ => kr_foldlM _ (fun b a => ?_) _ _
   have := kr_exponent c
   have := kr_present c
   kr_tac
@@ -234,7 +242,8 @@ theorem kr_presentEach (c : Claim) (inputs : List (String × Option Exp)) :
 
 theorem kr_claimComponents (c : Claim) (args : List (String × List Exp)) : KR (claimComponents c args) := by
   unfold claimComponents
-  exact kr_foldlM _ (fun _ _ => kr_bind (kr_presentEach _ _ _ _) fun _ => kr_pure _) _ _
+  exact kr_bind (kr_refuseNegated _ _) fun _ =>
+    kr_foldlM _ (fun _ _ => kr_bind (kr_presentEach _ _ _ _) fun _ => kr_pure _) _ _
 
 set_option maxHeartbeats 1000000 in
 mutual
@@ -318,6 +327,7 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .need e what => by
     have := kr_eval env e
     simp only [eval]; kr_tac
+  | .under _ _ _ e | .testedUse _ _ _ _ e => by simp only [eval]; exact kr_eval env e
   | .letE name value body => by
     have := kr_eval env value
     have := kr_eval { env with bound := (name, []) :: env.bound } body

@@ -33,7 +33,7 @@ from tensor_engine.sde import Exposure, TrainingScale, Undetermined, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
-from tests.lean_runner import FORMAL, lake, requires_lean
+from tests.lean_runner import FORMAL, lean_file, requires_lean
 
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
@@ -43,7 +43,7 @@ def test_soundness_rests_on_the_standard_axioms_only():
     printed = {}
     for name in ("Axioms", "CertAxioms"):
         module = FORMAL / "TensorEngine" / "Proofs" / "Core" / f"{name}.lean"
-        done = lake("env", "lean", str(module.relative_to(FORMAL)))
+        done = lean_file(module)
         assert done.returncode == 0, done.stdout + done.stderr
         own = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
         own |= dict.fromkeys(re.findall(r"'([^']+)' does not depend on any axioms", done.stdout), "")
@@ -105,6 +105,10 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
+    # a max / min extent is refused (`atLeastAt_sound`, `maskLag_sound`, `pullAt_holds` read `Span.Plain`)
+    for request in ("reads.atleast 1 M 2 c 3 c 4 2", "reads.mask E m 2 c 3 c 4 c 4 c 4 c 1 _ 1 1",
+                    "reads.mask E c 4 c 4 m 2 c 3 c 4 c 1 _ 1 1"):
+        assert core.request(request) == "error an extent is no max or min", request
     for request in ("moment add var", "moment pow relu", "moment relu relu", "moment frob", "moment leaky 1 0"):
         assert core.request(request).startswith("error "), request
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
@@ -205,6 +209,8 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     power = co("pow", Input((), 0), Const((), 2 ** 24))
     chart = core.chart(co("mul", Const((), 2 ** 15000), power), 1)
     assert chart.tail[1].terms == ((2 ** 24, 2 ** 15000, 0),)
+    assert core.ask("chart.carrier 1 s 1 d 1 0 0 0 0 1 1 0") == "1"
+    assert core.ask("chart.joins 2 1 0 0 2 0 0") == "0"
     # Compare (a^3 + k)^(2/3) with a^2, including a hex operand past the decimal digit limit.
     a = (1 << 5633) + 1
     for k in (0, -1):

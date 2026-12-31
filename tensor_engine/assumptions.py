@@ -717,6 +717,14 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   "(`Traced.check_forward`); not one in a branch taken only for other input shapes.")
 
 
+def traced_extent_guards(guards: tuple[str, ...]) -> Stated:
+    """The conditions on input extents Dynamo's export traced the forward's Python branches under
+    (`frontend._extent_guards`)."""
+    return Stated("traced extent guards",
+                  f"The forward's Python control flow on input extents was traced where {'; '.join(guards)} (Dynamo's "
+                  "guards on the exported builds): a branch taken outside them is not seen by the derivation.")
+
+
 def structural_depth(axis: str, witness: float | None = None) -> Stated:
     """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``); ``witness``: the deeper
     build the graph's repeated block was executed against (None: none, a declared stack or an unchecked trace)."""
@@ -2651,10 +2659,10 @@ GAUSSIAN_ACT_INPUT = Stated(
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
     "A LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation (sum_{i != j} "
-    "E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or correlations, "
-    "including those created by an earlier LayerNorm, violate this. The first-step rule plugs this expected mean "
-    "square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed width), as does "
-    "its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`).")
+    "E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; correlations, including those created "
+    "by an earlier LayerNorm, violate this, as does a common mean unless derived (its fluctuations are then read). The "
+    "first-step rule plugs this expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration "
+    "step, O(1/sqrt n) at fixed width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`).")
 
 # Stated by every non-centred norm (`primitives.norm.Norm`), read by its backward rule.
 BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(

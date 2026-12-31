@@ -562,7 +562,7 @@ FRONTEND = {
         CAUSAL_ATTENTION)]),
     "multihead_attention": (_mha(), [
         _mha(lambda m, x: m.mha(x, key=x, value=x, need_weights=False)[0]),
-        _mha(lambda m, x: m.mha(x, x, x)[0]),
+        _mha(lambda m, x: (out := m.mha(x, x, x))[0] + out[1].mean()),     # the averaged weights read
         _mha(lambda m, x: m.mha(x, x, x, key_padding_mask=m.pad, need_weights=False)[0]),
         _mha(lambda m, x: m.mha(x, x, x, attn_mask=m.mask, need_weights=False)[0], add_bias_kv=True),
         _mha(layout="TBF"),

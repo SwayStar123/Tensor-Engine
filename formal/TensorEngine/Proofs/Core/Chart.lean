@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Core.ChartDiff
+import TensorEngine.Proofs.Core.ChartJet
 
 /-! P494 §6.1, deterministic part only. Consumer: for normalized inputs with uniformly
 bounded moments of order max(2, 2 growth) and fixed mass away from zero on the
@@ -240,8 +240,7 @@ lemma profile_valid (v d : List Code) (sign : Option Bool) :
       exact degrees_sound h₁
 
 theorem profile_sound {v d sign r} (h : checkedProfile v sign = some (r,d)) :
-    (∃ x y, eval reals v = some x ∧ eval reals d = some y ∧ ∀ z, HasDerivAt x (y z) z) ∧
-    Profile.Valid v d sign r := by
+    Selected v d ∧ Profile.Valid v d sign r := by
   simp only [checkedProfile, bind, pure, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
   obtain ⟨_,h₁,_,he,_,h₂,rfl,rfl⟩ := h
   unfold guard at h₁ h₂
@@ -371,7 +370,7 @@ private lemma lines_sound : Representation lines Line.Means := by
     intro z
     simp [Line.neg, hx z, add_comm]
   · intro op x f y g w h hx hy he hh
-    cases op <;> simp only [lines, realBinary] at he hh
+    cases op <;> simp only [lines, realBinary, reduceCtorEq] at he hh <;> try contradiction
     case div =>
       obtain ⟨u,hu,rfl⟩ := Option.map_eq_some_iff.mp hh
       obtain ⟨l,hl,e⟩ := Option.bind_eq_some_iff.mp he
@@ -414,6 +413,11 @@ private lemma weights_sound : Representation weights Dilation := by
       cases he
       cases hg
       simp [hd c hc x]
+    case selfMul =>
+      cases he
+      cases hg
+      simp only [hd c hc x, Rat.cast_add, Real.rpow_add hc]
+      ring
     case rect b =>
       cases he
       cases hg
@@ -449,6 +453,17 @@ private lemma weights_sound : Representation weights Dilation := by
       rw [inv_eq hu]
       simp only [hd c hc x, he c hc x, Rat.cast_sub, Real.rpow_sub hc, mul_inv_rev, div_eq_mul_inv]
       ring
+    case share => contradiction
+    case maskMul => contradiction
+    case extreme b =>
+      split at hk
+      next h =>
+        subst e
+        cases hk
+        cases hh
+        have hp := (Real.rpow_pos_of_pos hc (d:ℝ)).le
+        cases b <;> simp [extreme, hd c hc x, he c hc x, mul_max_of_nonneg _ _ hp, mul_min_of_nonneg _ _ hp]
+      contradiction
     case mul =>
       cases hk
       cases hh
@@ -491,6 +506,148 @@ theorem action_sound {p : List Code} {m : Option Line} {d : Option Rat} (h : act
       ring
     exact represents weights_sound hv hk hn
   contradiction
+
+/-- A structural chain starts with a live data premise. A conditional Gaussian
+    certificate additionally requires an eligible draw on that chain. -/
+inductive Carried (cs : List Carrier) : Nat → Bool → Prop
+  | source {i} (h : cs[i]? = some .source) : Carried cs i false
+  | draw {i j g} (h : cs[i]? = some (.draw true false false false false true [j])) (earlier : j < i)
+      (row : Carried cs j g) : Carried cs i true
+  | linear {i j g} (h : cs[i]? = some (.transport true [(j, true)])) (earlier : j < i)
+      (row : Carried cs j g) : Carried cs i g
+
+lemma Carried.append {cs : List Carrier} {i : Nat} {g : Bool} (h : Carried cs i g) (c : Carrier) :
+    Carried (cs ++ [c]) i g := by
+  induction h with
+  | source h =>
+    exact .source (by rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1])
+  | draw h before _ ih =>
+    exact .draw (by rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1]) before ih
+  | linear h before _ ih =>
+    exact .linear (by rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1]) before ih
+
+lemma Carried.lt {cs : List Carrier} {i : Nat} {g : Bool} (h : Carried cs i g) : i < cs.length := by
+  cases h with
+  | source h | draw h | linear h => exact (List.getElem?_eq_some_iff.mp h).1
+
+def Carrier.rename (ρ : Nat → Nat) : Carrier → Carrier
+  | .source => .source
+  | .draw r z m t b l is => .draw r z m t b l (is.map ρ)
+  | .transport nz inputs => .transport nz (inputs.map fun (j, b) => (ρ j, b))
+
+lemma Carrier.step {cs : List Carrier} {st : Array (Option Bool)} {ρ : Nat → Nat}
+    (ih : ∀ i g, st[i]?.join = some g → Carried cs (ρ i) g)
+    {c : Carrier} {g : Bool} (ok : c.check st = some g) : Carried (cs ++ [c.rename ρ]) cs.length g := by
+  cases c with
+  | source =>
+    cases ok
+    exact .source (by simp [rename])
+  | draw r z m t b l inputs =>
+    rcases inputs with _|⟨j,_|⟨_,_⟩⟩ <;> simp only [Carrier.check, reduceCtorEq] at ok
+    split at ok
+    next valid =>
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at valid
+      obtain ⟨⟨⟨⟨⟨rfl,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩ := valid
+      obtain ⟨q,hq,rfl⟩ := Option.map_eq_some_iff.mp ok
+      have prev := ih j q hq
+      exact .draw (j := ρ j) (by simp [rename]) prev.lt (prev.append _)
+    contradiction
+  | transport nz inputs =>
+    cases nz
+    · simp [Carrier.check] at ok
+    rcases inputs with _|⟨⟨j,b⟩,rest⟩
+    · simp [Carrier.check] at ok
+    cases rest <;> cases b <;> simp [Carrier.check] at ok
+    have prev := ih j g ok
+    exact .linear (j := ρ j) (by simp [rename]) prev.lt (prev.append _)
+
+/-- Every returned level has a chain in the combined graph. The compact
+    frontier may refer to any previously proved sites, even the same one twice. -/
+theorem carrier_sound (past : List Carrier) (prior : Array (Option Bool)) (ρ : Nat → Nat)
+    (cert : ∀ i g, prior[i]?.join = some g → Carried past (ρ i) g) (cs : List Carrier) :
+    let index := fun i => if i < prior.size then ρ i else past.length + (i - prior.size)
+    (carriers prior cs).size = prior.size + cs.length ∧
+    ∀ i g, (carriers prior cs)[i]?.join = some g →
+      Carried (past ++ cs.map (Carrier.rename index)) (index i) g := by
+  intro index
+  induction cs using List.reverseRecOn with
+  | nil =>
+    simp only [carriers, List.foldl_nil, List.length_nil, Nat.add_zero, List.map_nil,
+      List.append_nil, true_and]
+    intro i g hi
+    have he : i < prior.size := by
+      by_contra! h
+      rw [Array.getElem?_eq_none h] at hi
+      contradiction
+    simpa [index, he] using cert i g hi
+  | append_singleton cs c ih =>
+    have step : carriers prior (cs ++ [c]) =
+        (carriers prior cs).push (c.check (carriers prior cs)) := by
+      simp [carriers, List.foldl_append]
+    rw [step, List.map_append, ← List.append_assoc]
+    refine ⟨by simp [ih.1, Nat.add_assoc], fun i g hi => ?_⟩
+    rw [Array.getElem?_push, ih.1] at hi
+    split at hi
+    next he =>
+      subst i
+      have idx : index (prior.size + cs.length) = (past ++ cs.map (Carrier.rename index)).length := by
+        simp [index]
+      rw [idx]
+      exact Carrier.step ih.2 hi
+    exact (ih.2 i g hi).append _
+
+/-- A marking closed under every graph edge, not just each distinct predecessor.
+    Every consumer of a marked value has exactly one input port. -/
+def Fenced (sites : List Site) (st : Array Bool) :=
+  st.size = sites.length ∧ ∀ (i : Nat) (s : Site), sites[i]? = some s →
+    (s.flat → st[i]? = some true) ∧
+    ∀ j ∈ s.parents, j < i ∧ (st[j]? = some true → s.parents.length = 1 ∧ st[i]? = some true)
+
+lemma fence_fold {sites : List Site} {st : Array Bool}
+    (h : sites.foldlM extendSites #[] = some st) : Fenced sites st := by
+  induction sites using List.reverseRecOn generalizing st with
+  | nil =>
+    simp at h
+    subst st
+    simp [Fenced]
+  | append_singleton sites s ih =>
+    rw [List.foldlM_append] at h
+    obtain ⟨v,hv,he⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨size,prev⟩ := ih hv
+    have hs : extendSites v s = some st := by simpa using he
+    simp only [extendSites, bind, Option.bind_eq_some_iff, Option.guard_eq_some', pure,
+      Option.some.injEq, List.all_eq_true, decide_eq_true_eq] at hs
+    obtain ⟨_,before,_,ok,rfl⟩ := hs
+    refine ⟨by simp [size], ?_⟩
+    intro i d hi
+    have keep (j : Nat) (hj : j < v.size) (b : Bool) : (v.push b)[j]? = v[j]? := by
+      simp [Array.getElem?_push, hj.ne]
+    by_cases hlt : i < sites.length
+    · rw [List.getElem?_append_left hlt] at hi
+      obtain ⟨root,step⟩ := prev i d hi
+      rw [keep i (by omega)]
+      refine ⟨root, fun j hj => ?_⟩
+      have hji := step j hj
+      rw [keep j (by omega)]
+      exact hji
+    have hlen := (List.getElem?_eq_some_iff.mp hi).1
+    simp only [List.length_append, List.length_singleton] at hlen
+    have eq : i = sites.length := by omega
+    subst i
+    simp at hi
+    subst d
+    rw [← size, Array.getElem?_push_size]
+    refine ⟨fun hflat => by simp [hflat], fun j hj => ?_⟩
+    rw [keep j (before j hj)]
+    refine ⟨before j hj, fun hj' => ?_⟩
+    have inherited : s.parents.any (fun i => v[i]?.getD false) :=
+      List.any_eq_true.mpr ⟨j,hj,by simp [hj']⟩
+    simp [inherited] at ok ⊢
+    exact ok
+
+theorem joins_sound {sites : List Site} (h : joins sites) : ∃ st, Fenced sites st := by
+  obtain ⟨st,hs⟩ := Option.isSome_iff_exists.mp h
+  exact ⟨st, fence_fold hs⟩
 
 end
 end TensorEngine.Core.Chart
