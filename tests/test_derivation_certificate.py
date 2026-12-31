@@ -1091,6 +1091,25 @@ def test_an_op_line_cannot_send_lookup_input():
         certificate.check([certificate.rebound(e, lines)], certificate.DECIDED | certificate.TRUSTED)
 
 
+@needs_core
+@pytest.mark.parametrize("old,new,refusal", [
+    (" vmap=0 ", " vmap=0 mapped=0 ", "a sent mapped field"),
+    (" vmap=0 ", " vmap=0 weightRead=0 ", "a sent weightRead field"),
+    (" vmap=0 ", " vmap=0 familyAxes=width ", "a sent familyAxes field"),
+    (" vmap=0 ", " vmap=1 ", "a value map on a use without a parameter view"),
+    (" vmap=0 ", " ", "a parameter use without its vmap and pview")])
+def test_the_core_derives_maps_weight_reads_and_token_families(old, new, refusal):
+    """`Core/Trust.lean`'s derived `mapped` (its uses' `vmap`), `weightRead` (`Optim.readsWeight`) and `familyAxes`
+    (`Spectral.familyAxes`): a parameter use sending one is refused, as is a value map on a use with no parameter view
+    and a parameter use not saying whether it is mapped (absent, it would read as unmapped)."""
+    e = plants._emitted()
+    lines = [line.replace(old, new) if line.startswith("op ") and " out=W_in " in line else line
+             for line in e.text.split("\n")]
+    assert lines != e.text.split("\n")
+    with pytest.raises(core.CoreError, match=refusal):
+        certificate.check([certificate.rebound(e, lines)], certificate.DECIDED | certificate.TRUSTED)
+
+
 _NONCANCELLING = "change terms not anticorrelated"
 _UNREAD = r"call \d+: \S+'s reading is not shown attained"
 
@@ -1611,7 +1630,7 @@ def test_product_law_after_a_shared_use_cannot_be_substituted_by_a_statement():
     lines = e.text.splitlines()
     i = next(i for i, line in enumerate(lines) if " out=left " in line)
     slot = e.variables.index(Var("sigma", "W_k"))
-    lines[i] = lines[i].replace("pname=_", "pname=W_k").replace("store=-", "store=normal").replace(
+    lines[i] = lines[i].replace("pname=_", "pname=W_k vmap=0 pview=0").replace("store=-", "store=normal").replace(
         "law=-", "law=gaussian")
     lines = [line.replace(" p=0 ", f" p=1 sigma=${slot}:1 mu=_ grown=_ ") if line.startswith(f"call {i} forward ")
              else line for line in lines]
@@ -1634,14 +1653,14 @@ def test_missing_post_transform_moments():
     ("replicate", "%20p%20", "%20k%20"),
     ("unflatten", "%20p%20", "%20k%20"),
     ("W_v", " ov=M:0:_ ", " ov=M:0:0 "),
-    ("embed", " mapped=0 ", " mapped=1 "),
-    ("embed", " mapped=0 ", " "),
+    ("embed", " vmap=0 ", " vmap=1 "),
     ("embed", " ball=0 ", " ball=1 "),
     ("embed", " pview=0 ", " pview=1 "),
 ])
 def test_unwitnessed_average(out, old, new):
     e = _heads_split_emitted(False)
-    lines = [line.replace(old, new, 1) if f" out={out} " in line else line for line in e.text.splitlines()]
+    viewed = (lambda line: line.replace(" pview=0 ", " pview=1 ", 1)) if old == " vmap=0 " else (lambda line: line)
+    lines = [viewed(line.replace(old, new, 1)) if f" out={out} " in line else line for line in e.text.splitlines()]
     assert lines != e.text.splitlines()
     assert "divisor rests on attained divisors at avg," in _head_gradient(certificate.rebound(e, lines))
 
@@ -2105,14 +2124,16 @@ def _zero_bias_emitted() -> certificate.Emitted:
 
 def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificate.Emitted:
     """The zero-bias residual's certificate without lines starting with ``drop``; ``fault`` plants a field of the bias op
-    (`law=gaussian`: drawn, not zero; `mapped=1`: read through a value map; `kind=linear`: no `add_forward` rule), after which the bias is no x + 0."""
+    (`law=gaussian`: drawn, not zero; `vmap=1`: read through a value map, on a viewed use; `kind=linear`: no
+    `add_forward` rule), after which the bias is no x + 0."""
     e = _zero_bias_emitted()
     lines = [line for line in e.text.split("\n") if not line.startswith(drop)]
     assert any(" law=zero " in line for line in lines if line.startswith("op ") and " kind=bias " in line)
     if fault is not None:
         key, value = fault.split("=")
-        def planted(line: str) -> str:     # a drawn law's stored law is a draw
+        def planted(line: str) -> str:     # a drawn law's stored law is a draw; a value map's use a view
             line = re.sub(rf" {key}=\S+", f" {fault}", line, count=1)
+            line = re.sub(r" pview=\S+", " pview=1", line, count=1) if key == "vmap" else line
             return re.sub(r" store=\S+", " store=normal", line, count=1) if key == "law" else line
         lines = [planted(line) if line.startswith("op ") and " kind=bias " in line else line for line in lines]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
@@ -2141,7 +2162,7 @@ def test_an_engine_zero_law_is_read_at_the_stored_law():
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "vmap=1", "kind=linear"])
 def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact
     inputs; with the bias declared drawn or value-mapped the core decides no pass and the sum has no exact scale. The
@@ -2159,7 +2180,7 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "vmap=1", "kind=linear"])
 def test_a_divisor_is_read_attained_where_the_core_decides_its_scale(fault):
     """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
     (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading the sum as a divisor needs no stated
@@ -3320,7 +3341,18 @@ def test_refused_bank_cannot_supply_an_unbound_training_power():
             report, = certificate.check([item], certificate.TRUSTED)
             assert "weight_decay_equilibrium rests on decay equilibrium" in report.steps[key]
             for kind in ("grad", "eps"):
-                assert report.step_blockers[kind, "u.weight"] == ("credit mul_backward", True)
+                if item is e:
+                    assert report.step_blockers[kind, "u.weight"] == ("credit mul_backward", True)
+                else:   # r's forged decay unbinds its descriptor: no band at r's backward row (`Optim.readsWeight`)
+                    assert report.step_blockers[kind, "u.weight"] == ("decided premise", True)
+                    assert "backward row of r.weight" in report.steps[kind, "u.weight"]
+        # u's own decay forged keeps r's witness bound: u's steps still reach the step row's credit gate
+        u_forged = replace(e, text=e.text.replace("coef wd u.weight 1", "coef wd u.weight 2"))
+        assert u_forged.text != e.text
+        report, = certificate.check([u_forged], certificate.TRUSTED)
+        assert "decay equilibrium" in report.steps["wd", "u.weight"]
+        for kind in ("grad", "eps"):
+            assert report.step_blockers[kind, "u.weight"] == ("credit mul_backward", True)
         # Changing the renderer record as well must invalidate the original digest.
         edited = forged.text.replace(" adPowers=-1:0:2 ", " adPowers=-1:0:1 ")
         assert edited != forged.text

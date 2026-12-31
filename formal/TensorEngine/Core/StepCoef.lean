@@ -23,7 +23,6 @@
 import TensorEngine.Core.AdamCredit
 import TensorEngine.Core.Cert
 import TensorEngine.Core.MaxPlus
-import TensorEngine.Core.OptimBind
 import TensorEngine.Core.Pins
 
 namespace TensorEngine.Core.Cert

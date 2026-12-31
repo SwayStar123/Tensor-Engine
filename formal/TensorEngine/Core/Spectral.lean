@@ -1,6 +1,6 @@
 /- A backward product has CLT scale for arbitrary signals if its Gaussian
    transpose stays tall. Read the entire family, not just this solve's ray. -/
-import TensorEngine.Core.CertData
+import TensorEngine.Core.OptimBind
 
 namespace TensorEngine.Core.Cert.Spectral
 
@@ -122,9 +122,15 @@ def tokenReply (rows cols count seq : String) (axes : List String) : Bool :=
   | some a, some b, some t => t.accept ⟨a,b⟩
   | _, _, _ => false
 
-def tokens (g : GOp) : Option Tokens :=
-  tokenFamily (Protocol.str g.fields "tokenCount") (Protocol.str g.fields "tokenPowers")
-    ((Protocol.str g.fields "familyAxes").splitOn ",")
+/-- The family a use's token band covers: the solve's ray. The band is substituted per solve (`tokenReading`) and its
+    bounds hold on every ray of the family (`Tokens.Valid.ray`, `Tokens.Valid.finite`, evaluated over `t.axes`), so
+    this ray is the scope the solve's coefficient needs; an axis off it scales nothing they read on it, and an axis
+    growing only the token count is refused by `slopes`, which reads every axis. Python's one premise for all solves
+    (`backward_scale.budgets`) covers the graph's and the solve's axes instead. -/
+def familyAxes (c : Cert) : List String := (c.weights.filter (·.2 != 0)).map (·.1)
+
+def tokens (c : Cert) (g : GOp) : Option Tokens :=
+  tokenFamily (Protocol.str g.fields "tokenCount") (Protocol.str g.fields "tokenPowers") (familyAxes c)
 
 /-- Only the random matrix term of a backward edge. No patch scatter,
     grouped reduction, value map or in-place renormalisation. -/
@@ -132,7 +138,7 @@ def eligible (c : Cert) (g : GOp) (pass : Pass) : Bool :=
   pass == .backward && !c.premised g.out bwdPremise && g.param.isSome && g.draw && !g.mapped &&
     Protocol.str g.fields "law" == "gaussian" && Protocol.str g.fields "kernel" == "_" &&
     Protocol.str g.fields "groups" == "0" && Protocol.str g.fields "ball" == "0" &&
-    Protocol.str g.fields "pview" == "0" && Protocol.str g.fields "weightRead" == "0" &&
+    Protocol.str g.fields "pview" == "0" && !Optim.readsWeight c g &&
     (family g).any fun d => d.tall && d.fans.grows c.weights && d.fans.matchesRay c g
 
 def bandClaim : String := "tall_backward_scale"
@@ -144,14 +150,14 @@ def randomProduct (cl : String) : Bool := Generated.rests.contains (cl, bwdPremi
 def tokenEligible (c : Cert) (g : GOp) (pass : Pass) : Bool :=
   pass == .backward && c.streams.isEmpty && g.ins.length == 1 &&
     g.param.isSome && g.draw && !g.mapped && Protocol.str g.fields "law" == "gaussian" &&
-    Protocol.str g.fields "kernel" == "_" &&
-    (["groups", "ball", "pview", "weightRead", "detached", "depthTied", "transpose"].all fun s =>
+    Protocol.str g.fields "kernel" == "_" && !Optim.readsWeight c g &&
+    (["groups", "ball", "pview", "detached", "depthTied", "transpose"].all fun s =>
       g.fields.lookup s == some "0") &&
     (match g.overlap.roles with
      | [some (.map axes kept)] => !axes.isEmpty && !kept.isEmpty && kept.all Option.isNone
      | _ => false) &&
     (family g).any fun d => d.fans.grows c.weights && d.fans.matchesRay c g &&
-      (tokens g).any fun t => t.accept d && c.weights.axes.all t.axes.contains
+      (tokens c g).any fun t => t.accept d && c.weights.axes.all t.axes.contains
 
 def tokenClaim : String := "per_token_step0_backward"
 

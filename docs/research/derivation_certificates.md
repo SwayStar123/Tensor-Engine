@@ -218,8 +218,9 @@ outside the solves' LPs).
 At backward edges, `Spectral.checkedReading` checks the individual matrix extents before combining them:
 a shrinking factor can clamp to one even when the product's nominal power grows. Trusted graph data:
 the stored sides' dimensions (base sizes and full powers), orientation, group count (`groups`), norm ball
-(`ball`), parameter view (`pview`) and optimizer weight reads (`weightRead` from `weight_reads`). The core
-orients the sides and matches their projected powers to the rule's fans. The budget's `spectral` query uses
+(`ball`) and parameter view (`pview`). The core decides the optimizer weight read (`Optim.readsWeight`: a frozen
+parameter, or a bound descriptor without decay added to the gradient), orients the sides and matches their projected
+powers to the rule's fans. The budget's `spectral` query uses
 the same family check on stacked sides. A global budget must also grow fan-in on **every** graph and LP
 axis; this covers their nonzero nonnegative combinations (`Spectral.Family.covers_sound`). Otherwise a
 partial band keeps independence stated for the whole use, including on the rendered rule. Substituting

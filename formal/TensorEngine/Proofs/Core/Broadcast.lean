@@ -421,7 +421,7 @@ open TensorEngine.Rules
 
 -- The two claims agree in size. Sharing the second by let must not authorize its unstated premise.
 private def broadcastChecks : Bool := Id.run do
-  let .ok (g, _) := gop {} ["kind=norm", "in=x", "enc=_", "out=y"] | return false
+  let .ok (g, _) := gop {} ["kind=norm", "in=x", "enc=_", "out=y"] [] | return false
   let .ok base := parse "" | return false
   let c := { base with ops := [g], axis := "width" }
   let env : Env := {
