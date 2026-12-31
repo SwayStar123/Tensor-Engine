@@ -246,7 +246,7 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
     refused the module (``refused``: why); an axis missing from it is refused with that reason too. A refused rule's
     (`Rule.refused`) measured cell is `Outcome.NOT_DERIVED` unless it failed."""
     graph = derivation.graph
-    zero = _structural_zeros(graph)
+    zero = _structural_zeros(graph, derivation)
     structural = {}
     for op in graph.ops:
         for q in ON_USES:

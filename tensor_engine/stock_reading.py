@@ -33,7 +33,7 @@ class Reading:
 
 def _coupled(transform, decay: float) -> Chain:
     """``transform``'s chain with ``decay`` added to the gradient as L2 before it (torch's ``weight_decay`` there)."""
-    return Chain(transform, gradient_coupled_l2=True, coupled_decay=decay) if decay else Chain(transform)
+    return Chain(transform, gradient_coupled_l2=True, coupled_decay=decay) if decay else Chain(transform, decoupled_decay=False)
 
 
 def _plain_sgd() -> Identity:
@@ -56,7 +56,9 @@ def _adam(group: dict) -> Chain:
         raise ValueError("the group holds no decoupled_weight_decay (this torch's Adam predates it), so whether its "
                          "weight_decay is coupled is not read: use a newer torch")
     step = Elementwise(amsgrad=group["amsgrad"])
-    return Chain(step) if group["decoupled_weight_decay"] else _coupled(step, group["weight_decay"])
+    if group["decoupled_weight_decay"]:
+        return Chain(step, decoupled_decay=bool(group["weight_decay"]))
+    return _coupled(step, group["weight_decay"])
 
 
 def _adamw(group: dict) -> Chain:
@@ -164,6 +166,9 @@ def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torc
                          f"differ from its base's; read: {sorted(c.__name__ for c in READERS)})")
     descriptors = []
     for index, group in enumerate(optimizer.param_groups):
+        if not group["lr"] > 0:
+            raise ValueError(f"{name} group {index}: a nonpositive lr has no training-step law; freeze the "
+                             "parameters if they never move")
         if group["maximize"]:
             raise ValueError(f"{name} group {index}: maximize=True ascends the traced loss, which the derivation "
                              "descends: trace the negated objective")

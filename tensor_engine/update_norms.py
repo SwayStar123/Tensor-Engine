@@ -174,6 +174,14 @@ class UnitRMS(Wrapper):
         full = self.inner.full_rank()
         return self.inner.concentration(g, read, fi, fo) + full.entry(g, read, fo) - full.entry(g, fi, fo)
 
+    def entry_crossovers(self, tensor, geometry):
+        # fixed by the step's own RMS, or a full-rank inner over its full-rank RMS; else both entries' it reads
+        full = self.inner.full_rank()
+        if self.by == "actual" or self.inner == full:
+            return ()
+        return tuple(dict.fromkeys((*self.inner.entry_crossovers(tensor, geometry),
+                                    *full.entry_crossovers(tensor, geometry))))
+
     def below_damping_degree(self):
         if self.by == "actual" and self.inner.below_damping_degree() is not None:
             return 0
@@ -728,6 +736,9 @@ class PostSecondMoment(Wrapper):
     def concentration(self, g, read, fi, fo):
         # Q / sqrt(V) divides out the inner's; a row's mean runs over every stored column
         return spread(read, fi) if self.block is SecondMoment.ROWS else ONE
+
+    def entry_crossovers(self, tensor, geometry):
+        return ()       # its entry is fixed at every size
 
     def eps(self, g, fi, fo):
         return self.stored_eps(g, fi, fi, fo)

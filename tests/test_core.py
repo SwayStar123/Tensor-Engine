@@ -533,7 +533,8 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
     # Without the recurrence or a certified parameter-adjoint box, neither regime is read.
     assert names(aligned) - names(fallback) == {
         "random backward independence", "dense gradient support", "dense gradient support beyond the sample",
-        READOUT_COHERENCE, TERM_READ_FIELDS.name}
+        READOUT_COHERENCE, TERM_READ_FIELDS.name,
+        "joint support of moved paths"}
     assert names(fallback) - names(aligned) == {
         "eps-damped onset", "attainment unknown: recurrence refused", core.UNAVAILABLE.name, READOUT_COHERENCE_GENERIC}
     generic, = (s for s in fallback.stated if s.name == READOUT_COHERENCE_GENERIC)

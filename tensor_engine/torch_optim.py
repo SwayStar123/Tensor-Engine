@@ -33,7 +33,7 @@ import torch
 
 from .calculus import (Constraint, Manifold, ManifoldPer, ManifoldStep, Optimizer, SpectralBall, Stiefel,
                        check_betas, group_transform, no_unit_ball, with_settings)
-from .contract import describes, item
+from .contract import describes, item, require_motion
 from .damped import REUSED, Recording, recording
 from .errors import UnsupportedMeasurementError
 from .max_norm import within_uses
@@ -230,10 +230,11 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     @staticmethod
     def _validate_contract(group):
-        """A derived group executes the transform, constraint, stored layout and (where its decay makes the step read
-        it) gradient-coupled L2 its contract records (``transform``, ``manifold``, ``coupled l2``:
-        `contract.update_contract`; ``layout``: `stored_layout`, recorded by `torch_bridge.param_groups`); stored
-        transposed, its transform is the recorded one's `transposed`."""
+        """A derived group respects onset's motion requirements and executes the transform, constraint and
+        (when decay is nonzero) L2 coupling its contract records (`contract.update_contract`), in the layout
+        recorded by `torch_bridge.param_groups` (`stored_layout`). Stored transposed, its transform is the
+        recorded one's `transposed`."""
+        require_motion(group.get("name", ""), group["contract"], group)
         transform = group["transform"].transposed() if group.get("transposed") else group["transform"]
         recorded = next((i for i in group["contract"] if i.startswith("manifold: ")), "")
         if not recorded.startswith(("manifold: 'None'", "manifold: 'tensor_engine.calculus.")):

@@ -56,10 +56,10 @@ class Pointwise(Primitive):
 
         def execute(xs, w, ctx):
             expr = out
-            if ctx is None:
+            if not hasattr(ctx, "dtype"):
                 # Uniform onset executes a single coordinate in each tensor dtype.
                 x, = xs
-                ctx = SimpleNamespace(dtype=x.dtype)
+                ctx = SimpleNamespace(dtype=x.dtype, factor=getattr(ctx, "factor", None))
                 nodes = {}
                 for node in term.walk(out):
                     nodes[node] = replace(rebuild(node, nodes), labels=())

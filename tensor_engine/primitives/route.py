@@ -38,7 +38,7 @@ from ..objectives import CROSS_ENTROPY
 import dataclasses
 import functools
 import math
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from fractions import Fraction
 from types import MappingProxyType
 
@@ -600,6 +600,31 @@ class Run:
 Steps = Run | Fraction | tuple[Fraction, Fraction] | None     # `SelectionTail.refusal`'s runs
 
 
+def executed_steps(reference, target, steps: Steps,
+                   positions: Collection[str] | None) -> tuple[Fraction, Fraction] | str:
+    """The executed steps of the builds at ``reference`` and ``target`` from ``steps`` (`SelectionTail.refusal`), or
+    why they are not known. ``positions``: the axes the positions per step grow along (None: not known, so any axis
+    off D / B), whose move a Run or a bare T does not see."""
+    if steps is None:
+        return "the run's steps are not declared (base_steps)"
+    if isinstance(steps, tuple):
+        return Fraction(steps[0]), Fraction(steps[1])
+    axes = set(reference) | set(target) if positions is None else positions
+    if per_step := sorted(axis for axis in axes if axis not in dict(RUN_STEPS)
+                          and _moves(reference, target, ((axis, Fraction(1)),))):
+        return (f"the run's steps at the target are not derived: its tokens per optimizer step "
+                f"{'may move' if positions is None else 'move'} along {per_step}, not the batch (declare each "
+                "build's steps)")
+    if not isinstance(steps, Run):      # a bare T: the same D / B executes the same steps under any rule
+        if _moves(reference, target, RUN_STEPS):
+            return ("the run's executed steps at the target are not derived: its trainer's rule for them is not "
+                    "declared (declare a Run, the floor or ceil of D / B, or each build's steps)")
+        return Fraction(steps), Fraction(steps)
+    moved = certified.exact_product(_moved(reference, target, RUN_STEPS))
+    runs = Fraction(steps.steps()), Fraction(steps.steps(moved))
+    return "a build's run executes no step" if 0 in runs else runs
+
+
 def _selected(op: Op, uses: Mono, base: int | None) -> tuple[Mono, Fraction | None] | None:
     """A routed use's expected per-step count selecting a member, c = P k / N (rational: a mean count), as (scale, base
     value) from its per-step count ``uses`` (base ``base``); None where its route records no exposure."""
@@ -654,9 +679,9 @@ class SelectionTail:
     def under(self) -> tuple[Stated, ...]:
         return (BALANCED_EXPOSURE,) + ((LIMITING_MEMBER_TAIL,) if self.why is None else ())
 
-    def _inside(self, ratios, steps: Terms) -> bool:
-        """Whether a build at ``ratios`` (to the base build), its run of ``steps``, lies in the region, decided on
-        certified intervals (`certified.sign`; on its boundary, which it holds, where undecided)."""
+    def _inside(self, ratios, steps: Terms) -> bool | None:
+        """Whether a build at ``ratios`` (to the base build), its run of ``steps``, lies in the region (its boundary
+        included where k = N), decided on certified intervals (`certified.sign`; None: undecided)."""
         every = _at(self.selected, ratios) + [(x, -g) for x, g in _at(self.positions, ratios)]
         if core.sign_of_product(every) == 0:     # k = N: c = P
             return True
@@ -668,33 +693,18 @@ class SelectionTail:
         except ValueError as error:
             if str(error) != certified.UNDECIDED:
                 raise
-            return True
+            return None
 
     def _runs(self, reference, target, steps: Steps) -> tuple[Fraction, Fraction] | str:
-        """Each build's executed steps from ``steps`` (`refusal`), or why they are not known."""
-        if steps is None:
-            return "the run's steps are not declared (base_steps)"
-        if isinstance(steps, tuple):
-            return Fraction(steps[0]), Fraction(steps[1])
-        if per_step := [axis for axis, order in self.positions[1] if order and axis not in dict(RUN_STEPS)
-                        and _moves(reference, target, ((axis, Fraction(1)),))]:
-            return (f"the run's steps at the target are not derived: its tokens per optimizer step move along "
-                    f"{per_step}, not the batch (declare each build's steps)")
-        if not isinstance(steps, Run):      # a bare T: the same D / B executes the same steps under any rule
-            if _moves(reference, target, RUN_STEPS):
-                return ("the run's executed steps at the target are not derived: its trainer's rule for them is not "
-                        "declared (declare a Run, the floor or ceil of D / B, or each build's steps)")
-            return Fraction(steps), Fraction(steps)
-        moved = certified.exact_product(_moved(reference, target, RUN_STEPS))
-        runs = Fraction(steps.steps()), Fraction(steps.steps(moved))
-        return "a build's run executes no step" if 0 in runs else runs
+        """Each build's `executed_steps`, or why they are not known for this tail's positions."""
+        return executed_steps(reference, target, steps, [axis for axis, order in self.positions[1] if order])
 
     def refusal(self, reference, target, steps: Steps) -> str | None:
         """Why its eps does not transfer from a build at ``reference`` to one at ``target`` (ratios to the base build;
         None: it does). ``steps``: a `Run`, each build's executed steps by its trainer's rule; or each build's own
         (T_reference, T_target); a bare T only at the same horizon; None: undeclared. Refused: a move along a
         `blind` axis; else none where the builds read the same counts over the same steps; else an unlocated tail, runs
-        whose steps are not known, or a build outside the region."""
+        whose steps are not known, or a build outside the region or whose region test is undecided."""
         if blind := [axis for axis in self.blind if _moves(reference, target, ((axis, Fraction(1)),))]:
             return f"its counts have no traced law along {blind}"
         counts = not any(_moves(reference, target, orders)
@@ -708,8 +718,13 @@ class SelectionTail:
         runs = self._runs(reference, target, steps)
         if isinstance(runs, str):
             return runs
-        outside = [name for name, build, run in zip(("reference", "target"), (reference, target), runs)
-                   if not self._inside(build, [(run, Fraction(1))])]
+        inside = {name: self._inside(build, [(run, Fraction(1))])
+                  for name, build, run in zip(("reference", "target"), (reference, target), runs)}
+        outside = [name for name, verdict in inside.items() if verdict is False]
+        undecided = [name for name, verdict in inside.items() if verdict is None]
+        if undecided and not outside:
+            return (f"the region test of the {' and the '.join(undecided)} build"
+                    f"{'s' if len(undecided) > 1 else ''} is {certified.UNDECIDED}, so not certified inside it")
         if not outside:
             return None
         return f"the {' and the '.join(outside)} build{'s lie' if len(outside) > 1 else ' lies'} outside it"

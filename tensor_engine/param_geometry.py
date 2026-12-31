@@ -83,6 +83,51 @@ def step_uses(op, graph) -> tuple[Mono, int | None]:
     return graph.batch + sequence_uses(op), step_count(graph, graph.base_uses.get(op.output.name), op.output.name)
 
 
+def step_positions(graph) -> frozenset[str] | None:
+    """The axes the run's tokens per optimizer step grow along: every op's per-step uses (`step_uses`) without the
+    feature dims a parameter is broadcast over (`Graph._parameter_uses` counts them), the graph's positions and
+    sequence. A property of the run, not of one parameter (a head after pooling sees fewer). A broadcast dim growing
+    along no axis data is laid out along (heads a linear makes) carries no tokens; None, undecided, where it grows
+    along such an axis (`_data_dims`: patches, or a dim a token mixing writes) not declared a token axis, or a use
+    count is not one scale."""
+    tokens, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set()
+    for op in graph.ops:
+        count = op.attrs.get("uses", ONE)
+        if count is None:                   # no parameter use (a parameter-free residual)
+            continue
+        if not is_mono(count):
+            return None
+        uses, dims = _tokens(op, graph)
+        tokens |= uses.axes
+        broadcast |= set(dims)
+    data = {axis for dim in _data_dims(graph) for axis in dim.size.axes}
+    return None if any(set(dim.size.axes) - tokens & data for dim in broadcast) else frozenset(tokens)
+
+
+def _data_dims(graph) -> set:
+    """The feature dims data can be laid out along: a graph input's, or one a parameter-free op makes from them (a
+    relayout of a dim it drops)."""
+    data = {dim for t in graph.tensors.values() if t.producer is None for dim in t.dims}
+    for op in graph.ops:
+        dims = {dim for t in op.inputs for dim in t.dims}
+        if op.param is None and dims & data - set(op.output.dims):
+            data |= set(op.output.dims) - dims
+    return data
+
+
+def _tokens(op, graph) -> tuple[Mono, list]:
+    """``op``'s per-step uses over the tokens (`step_uses` without its parameter's broadcast feature dims), and those
+    dims."""
+    uses = step_uses(op, graph)[0]
+    if op.param is None or not op.inputs:
+        return uses, []
+    indexed = {*op.param.out_dims, *op.param.in_dims, *op.param.group_dims}
+    broadcast = [dim for dim in op.inputs[0].dims if dim not in indexed]
+    for dim in broadcast:
+        uses = uses - dim.size
+    return uses, broadcast
+
+
 def step_count(graph, base: int | None, name: str) -> int | None:
     """``name``'s ``base`` traced uses at the step's batch (`Graph.step_batch`); None: no base count."""
     if base is None:

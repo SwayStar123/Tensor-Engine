@@ -654,14 +654,20 @@ def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
     return None if ray is None else dict(ray)
 
 
-def nonnegative_ray(x: Scale, axes: Collection[str]) -> Annotated[dict[str, Fraction] | None, Record]:
-    """A nonzero nonnegative ray with x >= 0. LP proposals are checked at exact rational rates."""
+def nonnegative_ray(x: Scale, axes: Collection[str], growing: Mono | None = None
+                    ) -> Annotated[dict[str, Fraction] | None, Record]:
+    """A nonzero nonnegative ray with x >= 0, on which the size ``growing`` grows if given. LP proposals are checked
+    at exact rational rates."""
     from .lp import Inexact, Polyhedron, rational_point
-    axes = tuple(sorted(set(axes) | x.axes))
+    axes = tuple(sorted(set(axes) | x.axes | (set() if growing is None else growing.axes)))
     if not axes:
         return None
     zero, one = Fraction(0), Fraction(1)
-    total = dict.fromkeys(range(len(axes)), one)
+    total = dict.fromkeys(range(len(axes)), one)     # the ray's normalisation: total . rates = 1
+    if growing is not None:
+        total = {i: growing.get(axis) for i, axis in enumerate(axes) if growing.get(axis)}
+        if not total:
+            return None
     nonnegative = [({i: -one}, zero) for i in range(len(axes))]
     for group in _groups(x):
         rows = nonnegative + [({i: -m.get(axis) for i, axis in enumerate(axes) if m.get(axis)}, zero)
@@ -670,7 +676,7 @@ def nonnegative_ray(x: Scale, axes: Collection[str]) -> Annotated[dict[str, Frac
         if not proposed.optimal:
             continue
         try:
-            point = rational_point(rows + [(total, one), (dict.fromkeys(total, -one), -one)], {}, proposed.x)
+            point = rational_point(rows + [(total, one), ({i: -v for i, v in total.items()}, -one)], {}, proposed.x)
         except Inexact:
             continue
         ray = {axis: rate for axis, rate in zip(axes, point) if rate}

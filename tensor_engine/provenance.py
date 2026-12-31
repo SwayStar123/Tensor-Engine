@@ -1337,7 +1337,7 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
     from .param_geometry import param_geometry
     from .primitives import of
     prov = init_provenance(graph)
-    first = first or first_steps(graph)
+    first = first or first_steps(graph, optimizer=optimizer)
     geometry = param_geometry(graph)
     out = []
     for name, p in graph.params.items():
@@ -1368,18 +1368,35 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
 
 # ----- exact-zero dataflow over steps -------------------------------------------------------------
 
-def first_steps(graph: Graph, steps: int = 4, orders=None) -> dict[str, dict[str, int]]:
-    """Return first nonzero steps and, when supplied, first steady-order steps up to ``steps``."""
-    from .onset import onset
-    on = onset(graph, strict=False)
+class FirstSteps(dict):
+    """First dates by quantity. Dates are conditional on ``stated`` where nonempty."""
+
+    def __init__(self, dates, stated):
+        super().__init__(dates)
+        self.stated = stated
+
+    def __repr__(self):
+        dates = super().__repr__()
+        return dates if not self.stated else f"{dates} (conditional on {', '.join(s.name for s in self.stated)})"
+
+
+def first_steps(graph: Graph, steps: int = 4, orders=None, *, optimizer=None) -> FirstSteps:
+    """First nonzero and steady-order steps on the trajectory used by ``orders``, when supplied."""
+    from .onset import onset, zero_gradient_steps
+    from .param_geometry import param_geometry
+    if orders is not None and orders.onset is not None:
+        on = orders.onset
+    else:
+        stepping = zero_gradient_steps(graph, optimizer, param_geometry(graph)) if optimizer is not None else ()
+        on = onset(graph, strict=False, stepping=stepping)
 
     def within(d):
         return {k: v for k, v in d.items() if v is not None and v <= steps}
-    out = {"delta": within(on.change), "grad": within(on.grad), "update": within(on.update)}
+    out = {"delta": within(on.change), "grad": within(on.grad), "update": within(on.moved)}
     if orders is not None:
         for key, quantity in (("delta", "delta"), ("grad", "tensor_grad"), ("update", "update")):
             out[key + "_order"] = within({name: orders.first(quantity, name) for name in orders.steady[quantity]})
-    return out
+    return FirstSteps(out, on.stated if orders is None else tuple(dict.fromkeys(on.stated + orders.stated)))
 
 
 # ----- training-time coherence (activation_alignment; the propagation reading is `built_parts`) -------

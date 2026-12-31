@@ -79,9 +79,10 @@ def _merged(key, a: Bound, b: Bound, axis: str | None = None) -> Bound:
     """One bound from two on the same side, their reasons joined; two different assumptions or floors raise. A rank-one
     lift on an UPPER bound's quantity moves the rule it bounds by the lift: a raising (LOWER) lift leaves the measured at
     most ``lift`` above the exponent (UPPER, witnessed parts only rising: its floor kept), a lowering one below it (its
-    floor, which the lift may lower, dropped). Other opposite sides raise. Along ``axis`` they merge instead: opposite
-    sides to `UNDETERMINED`, the lower floor (none where either has none, deliberately: an unfloored bound's open side
-    is not closed by the other's floor), the first's assumption kept."""
+    floor, which the lift may lower, dropped). A bound already carrying a raising lift keeps its own floor. Other
+    opposite sides raise. Along ``axis`` they merge instead: opposite sides to `UNDETERMINED`, the lower floor (none
+    where either has none, deliberately: an unfloored bound's open side is not closed by the other's floor), the first's
+    assumption kept."""
     if UNDETERMINED in (a.side, b.side):
         return a if a.side == UNDETERMINED else b
     lifted = a if a.lift is not None else b if b.lift is not None else None
@@ -93,7 +94,8 @@ def _merged(key, a: Bound, b: Bound, axis: str | None = None) -> Bound:
             return Bound(UNDETERMINED, f"two lifts or a lift on a lower bound ({a.why}; {b.why})")
         raising = lifted.lift > 0
         a = other if raising else replace(other, floor=None)
-        b = Bound(UPPER, lifted.why, lifted.stated, other.floor if raising else None, lifted.lift, lifted.slack)
+        kept = other.floor if lifted.side == LOWER else lifted.floor    # a raw lift has no floor of its own
+        b = Bound(UPPER, lifted.why, lifted.stated, kept if raising else None, lifted.lift, lifted.slack)
     if a.side != b.side:
         if axis is None:
             raise DerivationError(f"{key}: bounded on both sides ({a.why}; {b.why})")

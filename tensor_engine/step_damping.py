@@ -12,10 +12,10 @@ from .errors import DerivationError
 from .onset import orders
 from .exponents import ONE, Mono, mono_max
 from .graph import Graph
-from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
+from .parameterization import optimizer_refusal
 from .provenance import backward_regimes_at, scoped, zero_set
-from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares
+from .solve import UNSETTLED_SHARES, Derivation, eps_sized_for, evaluate_resolved, evaluate_with_shares
 
 # statuses from the most to the least exact
 _STATUSES = ("exact", "upper_bound")
@@ -181,9 +181,13 @@ def _response_degree(optimizer, param, geometry) -> int:
 
 
 def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
-    """Each trained parameter's gradient and update deficit (below its trained update) over the first ``steps``."""
+    """Each trained parameter's gradient and update deficit (below its trained update) over the first ``steps``. Its eps
+    are sized for ``optimizer`` (`solve.eps_sized_for`); a derivation of other steps or eps is refused, as
+    `parameterize` refuses it."""
     with scoped(zero_set(derivation)), fixpoint.memoized():
-        return _damping(derivation, optimizer, steps)
+        if (error := optimizer_refusal(derivation, optimizer)) is not None:
+            raise error
+        return _damping(eps_sized_for(derivation, optimizer), optimizer, steps)
 
 
 def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
@@ -192,8 +196,9 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     graph = d.graph
     geometry = param_geometry(graph)
     training = evaluate_resolved(graph, d.scales, d.assumptions, d.evaluated_factors)
-    first = orders(derivation, optimizer, damping=False).grad[0]      # the init state's gradients (onset's step 1)
-    on = onset_of(d, strict=False)
+    run = orders(derivation, optimizer, damping=False)
+    first, on = run.grad[0], run.onset
+    d = replace(d, stated=tuple(dict.fromkeys(d.stated + on.stated)))
     reads, unsupported = _gradient_reads(graph)
     update_dependencies = _update_dependencies(graph)
     trained = [p for p, r in training.params.items() if r.mu is not None]      # not frozen or untrained
@@ -220,7 +225,12 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
         for p in trained:
             start = on.update[p]
             if start is None or k < start:
-                history[p].append(Step(None, False, None, "structural_zero"))
+                # orders has refused any earlier motion without a full-step law.
+                if on.moved[p] is not None and on.moved[p] <= k:
+                    history[p].append(Step(None, False, ONE))
+                    least[p] = ONE
+                else:
+                    history[p].append(Step(None, False, None, "structural_zero"))
                 continue
             built = [Estimate(accumulated[t].value * order, accumulated[t].status)
                      for t, order in reads[p].items() if t in accumulated]

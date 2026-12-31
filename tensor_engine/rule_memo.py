@@ -314,6 +314,20 @@ class OnceMemo:
         return value
 
 
+@contextlib.contextmanager
+def discarding(when):
+    """The `once` entries stored inside the block, dropped on its exit where ``when()`` holds (a reading taken under a
+    deferred refusal, `onset`, which a later call must not replay)."""
+    memo = _ONCE.get()
+    before = set() if memo is None else set(memo.entries)
+    try:
+        yield
+    finally:
+        if memo is not None and when():
+            for key in set(memo.entries) - before:
+                del memo.entries[key]
+
+
 def once(key: tuple, kept, compute):
     """``compute()`` once per ``key`` within the scope (outside one: every time), its `Logs` replayed where it is
     skipped; ``kept``: the objects whose ids ``key`` holds, kept alive with the entry. May read the graph and claims."""

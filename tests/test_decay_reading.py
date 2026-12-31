@@ -9,13 +9,15 @@ from functools import cache
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, DerivationError, Envelope, Mono, derive, derive_for, export_rules, load_rules,
-                           parameterize)
+from tensor_engine import (ADAM, SGD, DerivationError, Envelope, Graph, Mono, derive, derive_for, export_rules,
+                           load_rules, parameterize)
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.decay_reading import (DECAY_BOX, DECAY_EDGE, DECAY_FIXED_POINT, DECAY_HORIZON, DecayReading,
                                          DecayRun, holds_at, readings, step_shares)
 from tensor_engine.exponents import ONE, mono_min
+from tensor_engine.param_geometry import step_positions
 from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.primitives.route import Run, executed_steps
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.validate import _ratios
@@ -229,6 +231,94 @@ def test_param_groups_refuse_an_infeasible_decay_step():
     with pytest.raises(DerivationError, match="lr \\* weight_decay"):
         param_groups({name: torch.zeros(2, requires_grad=True)}, {name: rule}, _ratios("depth", 1e-3), run.lr, 1e-8,
                      base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps, stock=True)
+
+
+def test_param_groups_read_a_decay_reading_s_range_at_this_build_s_steps():
+    """The run record is the base run's; the retention q = (1 - lr wd)^T is this build's: a horizon reading chosen at
+    40 steps does not hold over 4e6, given as a pair's second count or by a trainer's rule at a moved D / B."""
+    run = RUNS[0]
+    name, rule = next(iter(_lazy(run).items()))
+    assert rule.decay_reading is DecayReading.HORIZON
+    params = {name: torch.zeros(2, requires_grad=True)}
+
+    def groups(steps, rule=rule, **moved):
+        return param_groups(params, {name: rule}, {"depth": 1.0, "width": 1.0, **moved}, run.lr, 1e-8,
+                            base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=steps, stock=True)
+
+    trainer = Run(Fraction(int(run.steps)), math.floor)
+    for steps in (run.steps, (run.steps, run.steps), trainer):
+        assert groups(steps)[0]["weight_decay"] == run.weight_decay
+    assert groups((run.steps, run.steps), tokens=1e5)[0]["weight_decay"] == run.weight_decay
+    for steps, moved in (((run.steps, 1e5 * run.steps), {}), (trainer, {"tokens": 1e5})):
+        with pytest.raises(DerivationError, match="undetermined in c"):
+            groups(steps, **moved)
+    with pytest.raises(DerivationError, match="executed steps at the target are not derived"):
+        groups(run.steps, tokens=1e5)
+    assert rule.step_positions == {"batch"} and groups(trainer, width=2.0)[0]["weight_decay"] == run.weight_decay
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step move along \['seq'\]"):
+        groups(trainer, seq=4.0, rule=replace(rule, step_positions=frozenset({"seq"})))
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['width'\]"):
+        groups(trainer, width=2.0, rule=replace(rule, step_positions=None))     # not rendered: any axis
+    assert groups((run.steps, run.steps), seq=4.0)[0]["weight_decay"] == run.weight_decay
+
+
+def test_every_rule_carries_the_runs_tokens_per_step_not_its_own_uses():
+    """A head reading one vector per example (after pooling) has per-step uses B, the body B seq: the tokens per step
+    are the run's, so the head's rule names seq too, and its decay steps refuse a Run moving seq."""
+    g = Graph()
+    x = g.input("x", g.dim("in"))
+    body = g.linear(x, g.dim("d", width=1), "W", uses=Mono.of(seq=1))
+    g.loss(g.linear(body, g.dim("out"), "V"))
+    rules = parameterize(derive_for(g, ADAM), ADAM)
+    assert rules["V"].step_positions == rules["W"].step_positions == {"batch", "seq"}
+    assert "move along ['seq']" in executed_steps({}, {"seq": 4}, Run(Fraction(40), math.floor),
+                                                  rules["V"].step_positions)
+
+
+@pytest.mark.parametrize("case", ["patches", "mixed", "written", "heads", "envelope"])
+def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step_or_refuses(case):
+    """A bias broadcast over input patches the graph declares no positions: whether they are tokens is undecided (a
+    token-mixing gain over them, or a dim a token-mixing linear writes on their axis, too), so a Run moving them
+    refuses; heads a linear makes carry no data, so no tokens; a use count that is not one scale is undecided."""
+    g = Graph()
+    patches, c = g.dim("patches", patches=1), g.dim("c", width=1)
+    if case in ("heads", "envelope"):
+        h = g.linear(g.input("x", g.dim("in")), (patches, c), "W")
+    else:
+        h = g.input("x", (patches, c), encoding="dense")
+    if case == "mixed":
+        h = g.gain(h, "mix", (patches, c))
+    rows = g.dim("q", patches=1) if case == "written" else patches
+    if case == "written":
+        h = g.linear(h, (rows, c), "mix")
+    h = g.bias(h, "b", dims=(c,))
+    g.loss(g.linear(g.feature_reduce(h, (rows,), (c,), "pool", "mean", (-2,), False), g.dim("out"), "V"))
+    if case == "envelope":
+        g.ops[-1].attrs["uses"] = mono_min([Mono.of(batch=1), Mono.of(seq=1)])
+    positions = step_positions(g)
+    assert positions == ({"batch"} if case == "heads" else None)
+    moved = executed_steps({}, {"patches": 4}, Run(Fraction(40), math.floor), positions)
+    assert (moved == (40, 40)) if case == "heads" else "may move along ['patches']" in moved
+
+
+def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_positions():
+    """With the graph, a Run's T = D / B misses a move of the positions per example: refused there, a width move and
+    each build's own steps admitted."""
+    run = RUNS[0]
+    d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2"), positions=Mono.of(seq=1)), ADAM)
+    name, rule = next((n, r) for n, r in parameterize(d, ADAM, run=run).items() if r.decay_reading is not None)
+    params = {name: torch.zeros(*[2] * len(d.graph.params[name].shape), requires_grad=True)}
+    trainer = Run(Fraction(int(run.steps)), math.floor)
+
+    def groups(steps, **moved):
+        return param_groups(params, {name: rule}, {"depth": 1.0, "width": 1.0, "seq": 1.0, **moved}, run.lr, 1e-8,
+                            base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=steps,
+                            optimizer=ADAM, graph=d.graph)
+
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step move along \['seq'\]"):
+        groups(trainer, seq=4.0)
+    for steps, moved in ((trainer, {"width": 2.0}), ((run.steps, run.steps), {"seq": 4.0})):
+        assert groups(steps, **moved)[0]["weight_decay"] == run.weight_decay
 
 
 def test_the_range_reads_the_actual_share_and_recurrence():

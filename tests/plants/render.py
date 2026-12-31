@@ -17,10 +17,12 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
+from tensor_engine.parameterization import (MultiplierFree, UnitInit, coefficient_premises, factor_branches,
+                                             optimizer_refusal, refusal, unit_rules)
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, clock_bound_record, filter_record
 from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.verification import Level, failed
 from tests.plants import Plant
 from tests.test_batch_duration import ranged
@@ -112,6 +114,26 @@ def _clocked(rule_change: dict | None = None, **change):
             "optimizer": HORIZON, "graph": graph} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
                         **call)
+
+
+def _decay_motion(base_weight_decay, declared=True, lr=.1, *, stock=True):
+    opt = Chain(Elementwise(), decoupled_decay=declared)
+    graph, rule = _ranged(opt)
+    return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                        {"width": 2, "batch": 16, "tokens": 4096}, lr, stock=stock, optimizer=opt, graph=graph,
+                        base_eps=1e-8, base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99))
+
+
+def _execute_motion(resume, *, coupled=False, **edit):
+    groups = _coupled(.01) if coupled else _decay_motion(None, False, stock=False)
+    if resume:
+        opt = EngineOptimizer(groups)
+        state = opt.state_dict()
+        state["param_groups"][0].update(edit)
+        opt.load_state_dict(state)
+    else:
+        groups[0].update(edit)
+        EngineOptimizer(groups)
 
 
 def _coupled(base_weight_decay: float):
@@ -245,6 +267,8 @@ LOAD_FAULTS = (
     lambda data, p: p["entries"]["lr"].pop("level"),
     lambda data, p: p["exposure"]["constant"].update(denominator=0),
     lambda data, p: p["exposure"]["constant"].update(numerator=-1),
+    lambda data, p: p.update(step_positions="seq"),
+    lambda data, p: p.pop("step_positions"),
     lambda data, p: p["role"].update(key=[]),
     lambda data, p: p["role"].update(gates=[1]),
     lambda data, p: p["role"].update(gates=["ghost"]),
@@ -258,6 +282,8 @@ LOAD_FAULTS = (
     lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
                                                            "premises": []}}),
     lambda data, p: data.update(base_gains={"fc1": 1.0}),
+    lambda data, p: data["factors"].update({"plant": {"expression": {"kind": "mono", "exponents": {}},
+                                                      "premises": []}}),     # determined, its crossovers missing
 )
 
 
@@ -289,6 +315,16 @@ def _verification(level: str, undetermined: bool = False, **found):
 
 
 PLANTS = {
+    "tensor_engine.contract:require_motion": (
+        Plant(fault=lambda: _decay_motion(.1, lr=0.), clean=lambda: _decay_motion(.1), raises=ValueError),
+        Plant(fault=lambda: _decay_motion(.1, False), clean=lambda: _decay_motion(None, False), raises=ValueError),
+        Plant(fault=lambda: _decay_motion(None), clean=lambda: _decay_motion(.1), raises=ValueError),
+        Plant(fault=lambda: _execute_motion(False, weight_decay=.1), clean=lambda: _execute_motion(False),
+              raises=ValueError),
+        Plant(fault=lambda: _execute_motion(True, lr=0.), clean=lambda: _execute_motion(True), raises=ValueError),
+        *(Plant(fault=lambda resume=resume: _execute_motion(resume, coupled=True, weight_decay=0.),
+                clean=lambda resume=resume: _execute_motion(resume, coupled=True), raises=ValueError)
+          for resume in (False, True))),
     "tensor_engine.torch_bridge:param_groups": (
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
         Plant(fault=_mixed, clean=_generated, raises=UnsupportedMeasurementError),
@@ -316,6 +352,8 @@ PLANTS = {
     "tensor_engine.parameterization:refusal": Plant(
         fault=lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM),
         clean=lambda: refusal(_adam()[0], ADAM)),
+    "tensor_engine.parameterization:optimizer_refusal": Plant(
+        fault=lambda: optimizer_refusal(_adam()[0], SGD), clean=lambda: optimizer_refusal(_adam()[0], ADAM)),
     "tensor_engine.parameterization:unit_rules": Plant(
         fault=lambda: unit_rules(_mixed_gauges()),
         clean=lambda: unit_rules(parameterize(_adam()[0], ADAM, gauge=UnitInit())), raises=ValueError),

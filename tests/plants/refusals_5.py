@@ -240,7 +240,7 @@ def _hand():
 def _provenance(extra=()):
     d, rules = _hand()
     return rules_data._provenance(d, rules | {name: rules["in"] for name in extra}, ADAM, MultiplierFree(), None,
-                                  DecayRadius.UPDATE, None)
+                                  DecayRadius.UPDATE, None, None)
 
 
 def _invalid_certificate(*args, **kwargs):
@@ -500,6 +500,9 @@ RULELANG = {
         Plant(lambda: semantics._eval_Times(lang.Times(lang.Unit(), lang.Str("fn")), _env()),
               lambda: semantics._eval_Times(lang.Times(lang.Unit(), lang.Str("route_margin_exponent")),
                                             _env(assumptions=Assumptions)), raises=ValueError),),
+    "tensor_engine.rulelang.semantics:_eval_Need": _evaluated(
+        semantics._eval_Need, lang.Need(lang.Unit(), "scale"), (lang.Need(lang.NOTHING, "scale"),),
+        raises=DerivationError),
     "tensor_engine.rulelang.semantics:_eval_Case": _evaluated(
         semantics._eval_Case, lang.Case(lang.Str("fn"), ((("relu",), lang.Unit()),)),
         (lang.Case(lang.Str("fn"), ((("tanh",), lang.Unit()),)),), raises=DerivationError),
