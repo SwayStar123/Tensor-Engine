@@ -10,8 +10,9 @@
    op line's fused literal (`adUse`, `adFactor`). Its scalar program (`prog`, read as a valued term by `ofProgram`)
    is bound under the same comparison, its extents (checked as the term's) and context leaves those of the `vt` nodes
    it shares (`pm`; a data-free move, checked within its instruction's class, or leaf is the `vt` node it shares),
-   its input floors holding of the witnessed inputs, and its key visibility asserting no more than (1, 1). A mask
-   (in `vt` or `prog`) is −∞ in this Float evaluation only; `Num ℝ` and the proofs never see it.
+   and its input floors holding of the witnessed inputs; its key visibility is the core's (`Cert.decideVisibles`,
+   reported per normalised row: `row`), not a wire claim. A mask (in `vt` or `prog`) is −∞ in this Float evaluation
+   only; `Num ℝ` and the proofs never see it.
    This is a finite differential at one point (class 2): not a proof that the term is the kernel. Free witness data
    the core does not tie: the values of buffer and table leaves and of draws (a term reading one is bound relative to
    those values), and `prog`'s labelling. `pm` is the emitter's node correspondence, trusted as witness data: the core
@@ -323,18 +324,12 @@ def within (r : Scalar.Range) (v : Float) : Bool :=
   (!r.sign.pos || v > 0) && (!r.sign.nn || v ≥ 0) && (!r.sign.np || v ≤ 0) &&
     r.bounds.all fun (a, b) => Float.ofInt a ≤ v && v ≤ Float.ofInt b
 
-/-- Why its program's floors or key visibility are not bound, none where they are. The visibility (`masked`,
-    `empty`) reaches the core only as a normalised row's safety (`Scalar.rowSafe masked empty sink`, `analyze`):
-    bound where it asserts no more than (1, 1) would; otherwise it is a structural claim no witness binds. -/
-def unboundFacts (p : Scalar.Program) (masked empty : Bool) (w : Witness) : Option String :=
+/-- Why its program's input floors are not bound, none where every witnessed input keeps them. -/
+def floorFault (p : Scalar.Program) (w : Witness) : Option String :=
   if p.nodes.any fun nd => match nd.op with
       | .input k r => !((w.xs.getD k none).getD #[]).all (within r)
       | _ => false then some "an input floor the witnessed input breaks"
-  else match Scalar.normalized p.nodes.toArray p.labels with
-    | some (_, _, sink) =>
-      if Scalar.rowSafe masked empty sink == Scalar.rowSafe true true sink then none
-      else some "its key visibility is a claim the witness does not bind"
-    | none => none
+  else none
 
 /-- Each op's witness by index (`wit` lines among the bound ones; `emit` puts them in a derivation's first solve), or
     why it has none. -/
@@ -399,9 +394,9 @@ def sharedFault (p : Scalar.Program) (t : Valued) (w : Witness) : Option String 
     certificate only, as `vtBinding`. -/
 def progBinding (c : Cert) : List (Nat × Option String) :=
   let ws := witnesses c
-  c.ops.zipIdx.filterMap fun (g, i) => g.program.map fun (p, masked, empty) => (i, match witnessed g i ws with
+  c.ops.zipIdx.filterMap fun (g, i) => g.term.map fun (p, _) => (i, match witnessed g i ws with
     | .error e => some e
-    | .ok (t, w) => (unboundFacts p masked empty w).orElse fun _ => (extentFault t (w.ve.getD · 0)).orElse fun _ =>
+    | .ok (t, w) => (floorFault p w).orElse fun _ => (extentFault t (w.ve.getD · 0)).orElse fun _ =>
       (sharedFault p t w).orElse fun _ =>
       let leaf := fun n => (w.pm.getD n none).bind (vtLeaf w)
       let hidden := fun n => (p.nodes[n]?).any (·.op matches .mask)
@@ -409,10 +404,18 @@ def progBinding (c : Cert) : List (Nat × Option String) :=
       | .error e => some e
       | .ok q => (factorFault g t (vtLeaf w)).orElse fun _ => mismatch q w ⟨w.pe, leaf, hidden⟩)
 
-/-- The `term-bind` request's reply: a line per bound projection, `vt|prog <op> ok` or its reason. -/
+/-- Per op whose program normalises a row (`Scalar.normalized`): none where the core reads every key of it visible
+    (`Cert.decideVisibles`), else why not. -/
+def rowVisibility (c : Cert) : List (Nat × Option String) :=
+  c.ops.zipIdx.filterMap fun (g, i) => g.term.bind fun (p, _) =>
+    (Scalar.normalized p.nodes.toArray p.labels).map fun _ => (i, g.hidden)
+
+/-- The `term-bind` request's reply: a line per bound projection, `vt|prog <op> ok` or its reason, then `row <op> ok`
+    or why its keys may be hidden. -/
 def answer (text : String) : Except String String := do
   let c ← Cert.parse text
   let line := fun (key : String) ((i, r) : Nat × Option String) => s!"{key} {i} {r.getD "ok"}"
-  pure ("\n".intercalate ((vtBinding c).map (line "vt") ++ (progBinding c).map (line "prog")))
+  pure ("\n".intercalate ((vtBinding c).map (line "vt") ++ (progBinding c).map (line "prog") ++
+    (rowVisibility c).map (line "row")))
 
 end TensorEngine.Core.TermBind

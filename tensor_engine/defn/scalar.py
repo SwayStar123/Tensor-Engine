@@ -375,10 +375,10 @@ def _guard(op, defn, z):
 
 
 def guarded(op, defn) -> str:
-    """The op's exact program, key visibility and labelling: a certificate op line's `prog` (`Core/ScalarApi.lean`
-    `guarded`)."""
-    _, wire, visibility = _guarded(op, defn, "exact")
-    return f"{wire} {visibility} {_labelling(op, defn)}"
+    """The op's exact program and labelling: a certificate op line's `prog` (`Core/ScalarApi.lean` `guarded`; the core
+    decides its key visibility, `Cert.decideVisibles`)."""
+    _, wire, _ = _guarded(op, defn, "exact")
+    return f"{wire} {_labelling(op, defn)}"
 
 
 def _labelling(op, defn) -> str:

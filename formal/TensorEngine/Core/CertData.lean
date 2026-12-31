@@ -61,8 +61,9 @@ structure GOp where
   mapped : Bool                           -- its parameter is read through a value-changing map (`Graph.fixed_inits`)
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
   zero : Bool                             -- its output is exactly zero at init: `GOp.decideZero` (set by `parse`)
-  prog : Option String                    -- its term's scalar program and key visibility (`ScalarApi.guarded`;
-                                          -- trusted: the term's encoding, its input floors and key visibility)
+  prog : Option String                    -- its term's scalar program and labelling (`ScalarApi.guarded`;
+                                          -- trusted: the term's encoding and its input floors)
+  hidden : Option String := some "undecided"  -- why an input may hold a hidden key: `decideVisibles` (set by `parse`)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   unknown : Bool                          -- its parameter's value is unknown at init (`unknown_value`), absent: yes
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
@@ -305,11 +306,33 @@ def GOp.depthEntry (g : GOp) : DepthRead.Entry := ⟨g.out, g.stream, Protocol.s
 def GOp.paramZero (g : GOp) : Bool := g.param.isSome && !g.mapped && Protocol.str g.fields "law" "-" == "zero"
 
 /-- Its term's program and labelling (`prog`), decoded. -/
-def GOp.term (g : GOp) : Option ((Scalar.Program × Bool × Bool) × Scalar.Labelling) :=
+def GOp.term (g : GOp) : Option (Scalar.Program × Scalar.Labelling) :=
   g.prog.bind fun t => (ScalarApi.opProgram t).toOption
 
-/-- Its term's program. -/
-def GOp.program (g : GOp) : Option (Scalar.Program × Bool × Bool) := g.term.map (·.1)
+/-- Its term's program and the key visibility `analyze` reads (`masked`, `empty`): the core's (`decideVisibles`),
+    asserting nothing of a row where an input may hold a hidden key. -/
+def GOp.program (g : GOp) : Option (Scalar.Program × Bool × Bool) :=
+  g.term.map fun (p, _) => (p, g.hidden.isSome, g.hidden.isSome)
+
+/-- Whether program `p` keeps finite inputs finite: its exact analysis (no input known zero, no key hidden) is safe with
+    a finite range. -/
+def finiteOut (p : Scalar.Program) : Bool :=
+  let v := (Scalar.analyze p { precision := .exact, zeros := [] } false false).value
+  v.safe && v.range.finite
+
+/-- The ops' `hidden` in order, `fin` holding whether each tensor an earlier op made is finite (the latest first) and
+    `made` whether any op makes a tensor. -/
+def visibleSweep (made : String → Bool) : List (String × Bool) → List GOp → List GOp
+  | _, [] => []
+  | fin, g :: gs =>
+    let hidden := (g.ins.take g.encs.length).find? fun x => !((fin.lookup x).getD !(made x))
+    let g := { g with hidden := hidden.map (s!"its input {·} may hold a hidden key") }
+    g :: visibleSweep made ((g.out, hidden.isNone && g.term.any (finiteOut ·.1)) :: fin) gs
+
+/-- Every op's `hidden`: none where each input it reads is finite, else why not. A tensor is finite where no op makes
+    it (a graph input) or the last earlier op making it reads finite inputs and its program keeps them finite
+    (`finiteOut`); one only a later op makes is not (`decideVisibles_sound`). -/
+def decideVisibles (ops : List GOp) : List GOp := visibleSweep (fun x => ops.any (·.out == x)) [] ops
 
 /-- Its init value's facts (`Scalar.atInit`) with these inputs' zero flags and its parameter's (`paramZero`). -/
 def GOp.atInit (g : GOp) (zeros : List Bool) : Option Scalar.AtInit :=
@@ -400,7 +423,7 @@ def GOp.decideOdd (g : GOp) : GOp :=
 def GOp.decideSums (g : GOp) (produced : String → Bool) : GOp :=
   { g with sums := match g.term with
     | none => [[]]
-    | some ((p, _), lab) => Scalar.summedSlots p lab (g.lookup produced) }
+    | some (p, lab) => Scalar.summedSlots p lab (g.lookup produced) }
 
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
@@ -1158,7 +1181,7 @@ def gop (tokens : List String) : Except String GOp := do
     | "-" => pure Option.none
     | t => do
       let text ← Protocol.pctDecode t
-      let ((p, _), _) ← ScalarApi.opProgram text
+      let (p, _) ← ScalarApi.opProgram text
       if p.arity != arity || (!param && p.nodes.any fun n => match n.op with | .param .. => true | _ => false) then
         throw "a program not over the op's inputs and parameter"
       pure (some (text, p))
@@ -1286,7 +1309,7 @@ def parse (text : String) : Except String Cert := do
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := #[], whys := [], assume := [], stated := [], decided := [], decidedOps := [] }
   let c ← (text.splitOn "\n").foldlM line empty
-  let c := { c with ops := decideLives (decideZeros c.ops) }
+  let c := { c with ops := decideLives (decideZeros (decideVisibles c.ops)) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   if let some why := c.varFault then throw why
