@@ -177,7 +177,7 @@ def test_a_training_sweep_needs_the_trained_premise_on_the_unbanded_edge(change)
     stated = "stated " + certificate.token(trained)
     assert stated in lines
     if change == "removed":
-        lines.remove(stated)
+        lines = [l for l in lines if l != stated and not l.startswith(stated + " ")]   # and each op's statement
         assert any(l.startswith("assume ") and " gs=training " in l for l in lines)
         conflict = [l + " gs=init" if " out=square " in l else l for l in lines]
         with pytest.raises(core.CoreError, match="gs: a field the core does not read"):

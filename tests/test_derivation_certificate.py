@@ -2223,16 +2223,17 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, re
     by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
     certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
     `kinkFresh` inspect. Emitted with its optimizer: the witness binds each plain descriptor (`Optim.unboundXf`). Read
-    as sent (`witness-whatif trusted`: a what-if, which accepts nothing); the strict reading
-    (`Core/Trust.lean`) certifies no coefficient, so it accepts nothing either. Fails, not skips, without the core."""
+    as sent (`witness-whatif trusted`: a what-if, which accepts nothing); the strict reading (`Core/Trust.lean`)
+    certifies every coefficient, so it accepts. Fails, not skips, without the core."""
     emitted, = plants._classes(certificate.emit(lambda: derive_for(graph(), PLAIN_SGD), PLAIN_SGD)[1])
     assert relu == any(" kind=act fn=relu " in line for line in emitted.text.split("\n") if line.startswith("op "))
-    unaccepted = "accepted false: a coefficient is not strictly certified"
-    assert core.ask("witness\n" + emitted.text).split("\n")[0].startswith("accepted false: ")
-    reply = core.ask("witness-whatif trusted\n" + emitted.text)
     names = ("ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk", "fwdFresh",
              "gateFresh", "unshared", "kinkFree", "kinkFresh")
-    assert reply.split("\n") == [unaccepted, *(f"{name} true" for name in names)], reply
+    conjuncts = [f"{name} true" for name in names]
+    strict = core.ask("witness\n" + emitted.text)
+    assert strict.split("\n") == ["accepted true", *conjuncts], strict
+    reply = core.ask("witness-whatif trusted\n" + emitted.text)
+    assert reply.split("\n") == ["accepted false: a coefficient is not strictly certified", *conjuncts], reply
 
 
 @needs_core
