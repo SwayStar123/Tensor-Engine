@@ -93,7 +93,14 @@ def normFloor (q : Rat) (p : Precision) (x : Fact) : Fact :=
 def unary (fn : String) (i : Nat) (x : Fact) : Fact :=
   let range := activation fn x.range
   let form := if fn == "sq" then Form.square i else .other
-  { x with range, form, floor := none, raw := false, safe := x.safe && x.range.finite && range.finite }
+  { x with
+    range
+    form
+    floor := none
+    raw := false
+    safe := x.safe && x.range.finite && range.finite
+    -- a zero slice of the operand stays one unless the output is positive on its range (e.g. exp at a zero input)
+    zeroSlice := x.hasZeroSlice && !range.sign.pos }
 
 def atNode (st : Array Fact) (i : Nat) := st[i]?.getD top
 
@@ -115,25 +122,31 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .epsilon => { form := .literal true true, range := { sign := positive } }
   | .mask => { range := { finite := false, masked := true } }
   | .leaf sign _ => { range := { sign } }
-  | .draw | .state => {}
-  | .partialSel _ => { safe := x.safe, range := { sign := { nn := true } } }
+  | .draw => {}
+  | .state => { zeroSlice := true }
+  | .partialSel _ => { safe := x.safe, range := { sign := { nn := true } }, zeroSlice := x.hasZeroSlice }
   | .relation .. => { range := { sign := { nn := true }, bounds := some (0,1) } }
-  | .sel axis => { safe := x.safe, form := .selector axis, range := { sign := { nn := true } } }
+  | .sel axis =>
+    { safe := x.safe, form := .selector axis, range := { sign := { nn := true } }, zeroSlice := x.hasZeroSlice }
   | .co "where" =>
     let z := get (node.args.getD 2 st.size)
     { safe := x.safe && y.safe && z.safe
-      range := { sign := y.sign.join z.sign, finite := y.range.finite && z.range.finite } }
+      range := { sign := y.sign.join z.sign, finite := y.range.finite && z.range.finite }
+      zeroSlice := y.hasZeroSlice || z.hasZeroSlice }
   | .co "add" => add x y false
   | .co "sub" => add x y true
   | .co "mul" => product i j x y
-  | .sharedMul => { combine x y with range := { sign := { nn := true } } }
+  | .sharedMul =>
+    { combine x y with range := { sign := { nn := true } }, zeroSlice := x.hasZeroSlice || y.hasZeroSlice }
   | .co "div" => divide x y
   | .co "rsqrt" =>
     let statZero := match x.form with
       | .shifted k _ _ => (get k).hasZeroSlice
       | _ => false
     reciprocalRoot x statZero
-  | .co fn => if node.args.length == 1 then unary fn i x else { top with dominated := x.dominated || y.dominated }
+  | .co fn =>
+    if node.args.length == 1 then unary fn i x
+    else { top with dominated := x.dominated || y.dominated, zeroSlice := x.hasZeroSlice || y.hasZeroSlice }
   | .clamp q => normFloor q env.precision x
   | .red how axes localOnly _ groups nonempty =>
     let measured := if env.measured == some st.size then env.statistic else none
@@ -149,15 +162,45 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
     let acc := node.args.foldl (fun a b => product st.size b a (get b)) { range := { sign := positive } }
     { acc with form := .other, floor := none }
   | .alias | .stop => x
-  | .fold => if i == j then { safe := x.safe } else x
+  | .fold => if i == j then { safe := x.safe, zeroSlice := true } else x
   | .cat => node.args.drop 1 |>.foldl (fun acc k => cat acc (get k)) x
   | .copy | .radix => { x with raw := false, form := .other }
-  | .patch => { safe := x.safe, range := { sign := x.sign.join zero, finite := x.range.finite } }
-  | .loop => { safe := x.safe && y.safe }
-  | .unsupported => top
+  | .patch =>
+    { safe := x.safe, range := { sign := x.sign.join zero, finite := x.range.finite }, zeroSlice := x.hasZeroSlice }
+  | .loop => { safe := x.safe && y.safe, zeroSlice := x.hasZeroSlice || y.hasZeroSlice }
+  | .unsupported => { top with zeroSlice := true }
 
 def facts (env : Env) (program : List Node) : Array Fact :=
   program.foldl (fun st node => st.push (transfer env st node)) #[]
+
+def Op.isDiv : Op → Bool
+  | .co "div" => true
+  | _ => false
+
+def Op.isRsqrt : Op → Bool
+  | .co "rsqrt" => true
+  | _ => false
+
+/-- The nodes `w` reads, itself included. -/
+def ancestors (ns : List Node) (w : Nat) : Array Bool :=
+  ns.zipIdx.foldr (fun (n, i) acc => if acc.getD i false then n.args.foldl (·.setIfInBounds · true) acc else acc)
+    ((Array.replicate ns.length false).setIfInBounds w true)
+
+/-- A fact with its failure forgotten: a transfer over these reads only its node's own guard. -/
+def Fact.bare (f : Fact) : Fact := { f with safe := true }
+
+/-- Every node passes its own guard (`st` is the program's facts), but the computation of a row weight `w` after its
+    scores `s` (`skip`), guarded by its row. A division or reciprocal root is exempt only as the weight itself. -/
+def divisorsSafe (env : Env) (st : Array Fact) (ns : List Node) (skip : Option (Nat × Nat)) : Bool :=
+  let row := skip.map (ancestors ns ·.1) |>.getD #[]
+  ns.zipIdx.all fun (n, i) => (transfer env ((st.extract 0 i).map Fact.bare) n).safe ||
+    match skip with
+    | some (w, s) => (n.op.isDiv && w == i) || (!n.op.isDiv && !n.op.isRsqrt && decide (s < i) && row.getD i false)
+    | none => false
+
+/-- Some clamp or reciprocal root is set by its epsilon at a possible zero slice (`normFloor`'s or `reciprocalRoot`'s
+    `dominated`), as far as the facts' zero-slice bits track one. -/
+def anyDominated (st : Array Fact) : Bool := st.any (·.dominated)
 
 /-- A fixed expression, a single input in place up to fixed scalar operations,
     or a bijective row-major view of such an input. -/

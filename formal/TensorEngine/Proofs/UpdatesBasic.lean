@@ -9,6 +9,7 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal.Updates
+import TensorEngine.Proofs.GaussMoments
 
 open MeasureTheory ProbabilityTheory
 
@@ -103,11 +104,8 @@ lemma variance_of_gaussian {X : Ω → ℝ} {m : ℝ} {v : NNReal} (hX : HasLaw 
 
 /-- E[X²] = 1 for X ~ N(0, 1). -/
 lemma integral_sq_of_std_gaussian {X : Ω → ℝ} (hX : HasLaw X (gaussianReal 0 1)) : ∫ ω, X ω ^ 2 = 1 := by
-  have h := variance_id_gaussianReal (μ := 0) (v := 1)
-  rw [variance_eq_integral aemeasurable_id] at h
-  simp only [id, integral_id_gaussianReal, sub_zero, NNReal.coe_one] at h
-  rw [show (∫ ω, X ω ^ 2) = volume[(fun x : ℝ => x ^ 2) ∘ X] from rfl,
-    hX.integral_comp (by fun_prop), h]
+  rw [show (∫ ω, X ω ^ 2) = volume[(fun x : ℝ => x ^ 2) ∘ X] from rfl, hX.integral_comp (by fun_prop)]
+  exact integral_sq_std
 
 end Gaussian
 

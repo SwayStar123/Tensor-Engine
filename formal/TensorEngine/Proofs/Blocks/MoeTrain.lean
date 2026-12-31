@@ -495,7 +495,7 @@ lemma noKink_jtf {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (u : Ω →
 lemma mt_flat_limit (F : PExpr (2 + 4 * (ds + N * df + N))) (hF : F.WF)
     (hk : F.NoKinkAtom (stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
       (fun ξ => joint 0 (blockZ (mtSpec ds df N hds) 4 ξ))) :
-    BCvP (mtSpec ds df N hds) (fun m W => (∑ j, F.eval (joint 0 (bvars (mtSpec ds df N hds) m W 4 j))) / m)
+    CvP (denseLaw (mtSpec ds df N hds)) (fun m W => (∑ j, F.eval (joint 0 (bvars (mtSpec ds df N hds) m W 4 j))) / m)
       (∫ ξ, F.eval (joint 0 (blockZ (mtSpec ds df N hds) 4 ξ))
         ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) := by
   intro ε hε
@@ -528,7 +528,7 @@ def mtMomLim : Fin 2 → ℝ :=
 
 include hCa ha in
 lemma mtMom_bcvp (i : Fin 2) :
-    BCvP (mtSpec ds df N hds) (fun m W => mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m W 4) i)
+    CvP (denseLaw (mtSpec ds df N hds)) (fun m W => mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m W 4) i)
       ((mtMomLim (hds := hds) (df := df) (N := N) (kk := kk) (act := act)) i) := by
   fin_cases i
   · exact mt_flat_limit (hds := hds) (df := df) (N := N) _ wf_cxE (noKink_fnE _ _ _)
@@ -553,7 +553,7 @@ include hCa ha hCd hd in
 theorem mt_f1_limit
     (h1 : R1NoTie (N := N) (act := act) df kk η ys (stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
       (fun ξ => joint ((mtMomLim (hds := hds) (df := df) (N := N) (kk := kk) (act := act))) (blockZ (mtSpec ds df N hds) 4 ξ))) :
-    BCvP (mtSpec ds df N hds) (fun m W => (∑ j, f1v (ds := ds) df N kk η ys act act'
+    CvP (denseLaw (mtSpec ds df N hds)) (fun m W => (∑ j, f1v (ds := ds) df N kk η ys act act'
         (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m W 4)) (bvars (mtSpec ds df N hds) m W 4 j))) / m)
       (∫ ξ, f1v (ds := ds) df N kk η ys act act' (joint ((mtMomLim (hds := hds) (df := df) (N := N) (kk := kk) (act := act))) (blockZ (mtSpec ds df N hds) 4 ξ))
         ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) := by

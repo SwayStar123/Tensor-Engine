@@ -23,11 +23,10 @@ import TensorEngine.Core.Box
 import TensorEngine.Core.Canonical
 import TensorEngine.Core.Chart
 import TensorEngine.Core.ContextReads
-import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
 import TensorEngine.Core.Fold
-import TensorEngine.Core.MehlerApi
+import TensorEngine.Core.InitMoment
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
@@ -41,7 +40,6 @@ import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.Slots
-import TensorEngine.Core.Step
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
@@ -66,6 +64,10 @@ def proved : List (String × List String) :=
    ("reads.seed", reads "seedAt_holds"), ("reads.seedev", reads "seedEventually_holds"),
    ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
+   ("reads.term", ["TensorEngine.Core.Term.readings_sound", "TensorEngine.Core.Term.keyReading_lag",
+     "TensorEngine.Core.Term.keyReading_varies", "TensorEngine.Core.Term.keyRow_reads"]),
+   ("reads.norms", ["TensorEngine.Core.Term.normalizer_spec"]),
+   ("reads.pairs", ["TensorEngine.Core.Term.aligned_sound"]),
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("equivalent", ["TensorEngine.Core.Term.Canonical.equivalent_sound"]),
    ("degree.bound", ["TensorEngine.Core.Degree.Row.bound_sound"]),
@@ -139,7 +141,7 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
      "TensorEngine.Core.Premises.contracted_sound", "TensorEngine.Core.Premises.consumed_sound"]),
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
-     "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
+     "TensorEngine.Core.Copy.anchor_sound"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("init.moment", (["opposite_sound", "uncorrelated_sound",
       "combine_sound", "events_sound", "fresh_sound", "projected_sound",
@@ -157,7 +159,9 @@ def proved : List (String × List String) :=
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moments", ["TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",
      "TensorEngine.Core.Cert.moment_sound_norm"]),
-   ("moment", ["TensorEngine.Core.Moment.sound"]),
+   ("moment", ["TensorEngine.Core.Moment.sound", "TensorEngine.Core.MomentApi.run_complete",
+     "TensorEngine.Core.MomentApi.run_sound",
+     "TensorEngine.Core.MomentApi.run_print"]),
    ("mehler", ["TensorEngine.Core.Mehler.sound",
                "TensorEngine.Core.HermiteGauss.correlation_mem_enclosure"]),
    ("time.dominant", time ["Program.dominant_sound"]),

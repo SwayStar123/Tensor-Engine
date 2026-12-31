@@ -15,7 +15,8 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FunProp
 import Mathlib.Tactic.NormNum
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.GaussMoments
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -47,9 +48,8 @@ theorem gaussian_row_hypotheses {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMea
     exact h.symm
   have hvar : ∀ l, ∫ ω, (V l ω) ^ 2 = (v : ℝ) := by
     intro l
-    rw [← variance_of_integral_eq_zero (hm l) (hmean l)]
-    have h := variance_map (μ := volume) (X := fun z : ℝ => z) (by fun_prop) (hm l)
-    rw [(hlaw l).map_eq, variance_fun_id_gaussianReal] at h
+    have h := integral_map (f := fun z : ℝ => z ^ 2) (hm l) (by fun_prop)
+    rw [(hlaw l).map_eq, integral_sq_gaussianReal_zero] at h
     exact h.symm
   have hsym : ∀ l, Measure.map (fun ω => -V l ω) volume = Measure.map (V l) volume := by
     intro l
@@ -80,7 +80,7 @@ theorem gaussian_row_hypotheses {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMea
   have hh2 : ∫ ω, h ω ^ 2 = k ^ 2 * ((v : ℝ) * ∑ l, x l ^ 2) := by
     have hv' : ∀ l, ∫ ω, (V l ω) ^ 2 = (Real.sqrt v) ^ 2 := fun l => by
       rw [hvar l, Real.sq_sqrt v.coe_nonneg]
-    have := second_moment_weighted n (Real.sqrt v) V x hL2 hind hmean hv'
+    have := Gram.second_moment_orth (Real.sqrt v) V x hL2 (Gram.orth_of_iIndepFun V hL2 hind hmean) hv'
     rw [Real.sq_sqrt v.coe_nonneg] at this
     rw [← this, ← integral_const_mul]
     congr 1; ext ω; simp only [hhdef]; ring

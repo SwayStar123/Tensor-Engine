@@ -36,12 +36,6 @@ lemma first_run_const {M L n : ℕ} (P : Program M L) (htr : P.tr 0 = false)
   simpa [Program.run, ClipMom.act, htr, hX, Ops.linear_apply, blk, mul_comm] using
     congrFun (ClipMom.gvarsT_last (mat := P.mat) (tr := P.tr) P.X (k := 0) W) i
 
-lemma standard_gaussian_square :
-    (∫ z, z^2 ∂gaussianReal 0 1) = 1 := by
-  have h := variance_fun_id_gaussianReal (μ := 0) (v := 1)
-  rw [variance_eq_integral measurable_id'.aemeasurable, integral_id_gaussianReal] at h
-  simpa using h
-
 /-- A program reading the first constant-input column has a nonzero sample mean a.s. -/
 lemma first_sample_mean_ne_zero {M L n : ℕ} (P : Program M L) (hn : 0 < n)
     (htr : P.tr 0 = false) (hX : ∀ (G : Fin n → Row 0) i, P.X 0 G i = 1)

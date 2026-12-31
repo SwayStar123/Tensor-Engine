@@ -30,7 +30,7 @@ structure Reg (c : Cfg) : Prop where
   εpos : 0 < c.ε
 
 /-- Regularity of the act-generic limit: act and ℓ' Lipschitz, 0 < β₂ < 1, ε > 0 (act' is a piecewise expression,
-    `AdamMlp.PwHyp`). -/
+    `AdamMlp.KinkFree`). -/
 structure RegA (c : Cfg) : Prop where
   act : Lip c.act
   dl : Lip c.dl

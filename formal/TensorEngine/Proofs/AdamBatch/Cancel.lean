@@ -39,8 +39,8 @@ lemma idealZ_eF0 (u m : ℕ → ℝ) {b : ℕ} (hb : b < c.B) : idealZ c Fs Gs u
 
 /-- The input of a step-0 forward use: x1_(0,b) = act(Σ_j x_b,j ξ_j), the first-layer coordinates only. -/
 lemma inp_fI0 {u b : ℕ} (hb : b < c.B) (hk : fI c.B d 0 b < u) (ξ : Fin u → ℝ) :
-    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs u) u (fI c.B d 0 b)
-        (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ξ)
+    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).star u) u (fI c.B d 0 b)
+        (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).star u) ξ)
       = c.act (∑ j : Fin d, c.xs b j * eg ξ j) := by
   have hkd : d + 1 ≤ fI c.B d 0 b := by unfold fI; omega
   unfold GenX.inpM
@@ -65,8 +65,8 @@ lemma cxU_fI0 {u b t : ℕ} (hb : b < c.B) (hk : fI c.B d 0 b < u) (ht : d ≤ t
       (fI c.B d 0 b) t = 0 := by
   unfold GenX.cxU
   set r : Fin u := ⟨t, htu⟩
-  rw [show (fun ζ : Fin u → ℝ => eg ζ t * GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs u) u
-      (fI c.B d 0 b) (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ζ))
+  rw [show (fun ζ : Fin u → ℝ => eg ζ t * GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).star u) u
+      (fI c.B d 0 b) (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).star u) ζ))
       = fun ζ => ζ r * c.act (∑ j : Fin d, c.xs b j * eg ζ j) from
     funext fun ζ => by rw [inp_fI0 hb hk, show eg ζ t = ζ r from dif_pos htu]]
   refine Programs.integral_odd_zero {r} ((continuous_apply r).mul (hc.act.continuous.comp
@@ -79,7 +79,7 @@ lemma cxU_fI0 {u b t : ℕ} (hb : b < c.B) (hk : fI c.B d 0 b < u) (ht : d ≤ t
 /-- **The step-0 limit outputs vanish**: f*_(0,b) = E[ξ_d act(Z_(0,b) − η F_(0,b))], where Z_(0,b) is linear in the
     forward coordinates (its Ż terms vanish, `cxU_fI0`), so the integrand is odd in the readout coordinate ξ_d. -/
 lemma mom_out0 (hF : OuterPL Fs) (hG : OuterPL Gs) {u b : ℕ} (hb : b < c.B) (hu : oI c.B d 0 b < u) :
-    pMom c T Fs Gs u (oI c.B d 0 b) = 0 := by
+    (limP c T Fs Gs).pMom u (oI c.B d 0 b) = 0 := by
   have hφ := jointPL_idealPhi hc hF hG
   set k := oI c.B d 0 b with hk
   set kf := fI c.B d 0 b with hkf
@@ -90,14 +90,16 @@ lemma mom_out0 (hF : OuterPL Fs) (hG : OuterPL Gs) {u b : ℕ} (hb : b < c.B) (h
   have hkK : k ≤ K c.B d T := (oI_lt_K (T := T) (Nat.zero_le T) hb).le
   set r0 : Fin k := ⟨d, hdk⟩
   simp only [eg, dif_pos hu]
-  rw [show pTh c T Fs Gs u = GenX.thetaStarG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs)
+  rw [show (limP c T Fs Gs).star u = GenX.thetaStarG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs)
     (idealPsi c Fs Gs) (K c.B d T) u from rfl,
     GenX.momStar_eq (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) hu]
   -- the G-var of the forward use: its Gaussian part, in the forward coordinates
   set L : (Fin k → ℝ) → ℝ := fun ξ => (∑ s : Fin kf, if cls (aMat c.B d T) (aTr d) s = cls (aMat c.B d T) (aTr d) kf
-      then GenX.pg (pTh c T Fs Gs k) 0 kf s * eg ξ s else 0) + GenX.pg (pTh c T Fs Gs k) 0 kf kf * eg ξ kf with hL
-  have hZ : ∀ ξ, pRow c T Fs Gs k ξ kf = L ξ := fun ξ => by
+      then GenX.pg ((limP c T Fs Gs).star k) 0 kf s * eg ξ s else 0) + GenX.pg ((limP c T Fs Gs).star k) 0 kf kf * eg ξ kf with hL
+  have hZ : ∀ ξ, (limP c T Fs Gs).pRow k ξ kf = L ξ := fun ξ => by
     simp only [eg, dif_pos hkfk]
+    show GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k (GenX.thetaStarG (aMat c.B d T) (aTr d)
+      (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K c.B d T) k) ξ ⟨kf, hkfk⟩ = L ξ
     rw [GenX.zG_decomp _ _ _ _ _ hφ hkK hkfk ξ]
     refine (add_eq_left.2 (Finset.sum_eq_zero fun t _ => ?_)).trans rfl
     split_ifs with h
@@ -116,19 +118,19 @@ lemma mom_out0 (hF : OuterPL Fs) (hG : OuterPL Gs) {u b : ℕ} (hb : b < c.B) (h
       · rfl
     · rw [eg_flipA_ne r0 ξ (by simp only [r0]; omega)]
   set G : (Fin k → ℝ) → ℝ := fun ξ => ξ r0 * c.act (L ξ - c.η * Fs 0 b (fun _ => 0))
-  have hrow : ∀ ξ : Fin k → ℝ, idealPsi c Fs Gs k (fun b : Fin k => GenX.pg (pTh c T Fs Gs k) 4 b b)
-      (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k (pTh c T Fs Gs k) ξ) = G ξ := by
+  have hrow : ∀ ξ : Fin k → ℝ, idealPsi c Fs Gs k (fun b : Fin k => GenX.pg ((limP c T Fs Gs).star k) 4 b b)
+      (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k ((limP c T Fs Gs).star k) ξ) = G ξ := by
     intro ξ
-    have hv : pRow c T Fs Gs k ξ d = ξ r0 := piv_row_first c T Fs Gs (by omega) hdk ξ
+    have hv : (limP c T Fs Gs).pRow k ξ d = ξ r0 := piv_row_first c T Fs Gs (by omega) hdk ξ
     unfold idealPsi
     rw [psiRow_oI c hb]
     unfold vv h2
     rw [idealZ_eF0 _ _ hb]
     simp only [Finset.univ_eq_empty, Finset.sum_empty, mul_zero, sub_zero]
-    change pRow c T Fs Gs k ξ d * c.act (pRow c T Fs Gs k ξ kf - c.η * Fs 0 b (fun _ => 0)) = G ξ
+    change (limP c T Fs Gs).pRow k ξ d * c.act ((limP c T Fs Gs).pRow k ξ kf - c.η * Fs 0 b (fun _ => 0)) = G ξ
     rw [hv, hZ]
-  rw [show (fun ξ => idealPsi c Fs Gs k (fun b : Fin k => GenX.pg (pTh c T Fs Gs k) 4 b b)
-      (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k (pTh c T Fs Gs k) ξ)) = G from funext hrow]
+  rw [show (fun ξ => idealPsi c Fs Gs k (fun b : Fin k => GenX.pg ((limP c T Fs Gs).star k) 4 b b)
+      (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k ((limP c T Fs Gs).star k) ξ)) = G from funext hrow]
   have hLc : Continuous L := by
     simp only [hL]
     refine (continuous_finsetSum _ fun s _ => ?_).add (continuous_const.mul (continuous_eg _))
@@ -143,14 +145,14 @@ lemma mom_out0 (hF : OuterPL Fs) (hG : OuterPL Gs) {u b : ℕ} (hb : b < c.B) (h
 /-- **A loss derivative of class b vanishing at 0 makes the pivot of bI(0, b) 0**: its limit input is
     ℓ'_b(f*_(0,b)) v_0 act'(h2) with f*_(0,b) = 0 (`mom_out0`), so it vanishes at every row. -/
 theorem bI0_pivot_zero (hF : OuterPL Fs) (hG : OuterPL Gs) {b : ℕ} (hb : b < c.B) (h0 : c.dl b 0 = 0) :
-    ¬ pPiv c T Fs Gs (bI c.B d 0 b) := by
+    ¬ (limP c T Fs Gs).piv (bI c.B d 0 b) := by
   set u := bI c.B d 0 b with hu
   have huv : u = d + 3 + 3 * b := by simp only [hu, bI]; omega
   have hou : oI c.B d 0 b < u := by simp only [hu, oI, bI]; omega
   intro hp
   apply hp
   refine GenX.pivot_zero_of_comb (aMat c.B d T) (aTr d) (fun _ => 1) (jointPL_idealPhi hc hF hG)
-    (pTh c T Fs Gs u) Fin.elim0 (fun i => i.elim0) (fun i => i.elim0) Fin.elim0 fun ξ => ?_
+    ((limP c T Fs Gs).star u) Fin.elim0 (fun i => i.elim0) (fun i => i.elim0) Fin.elim0 fun ξ => ?_
   rw [Finset.univ_eq_empty, Finset.sum_empty, piv_inp, phiRow_bI c hb]
   unfold dd
   rw [idealZ_eO _ _ hb, mom_out0 hc hF hG hb hou, h0, zero_mul, zero_mul]
@@ -158,7 +160,7 @@ theorem bI0_pivot_zero (hF : OuterPL Fs) (hG : OuterPL Gs) {b : ℕ} (hb : b < c
 /-- **Otherwise the first transposed pivot is nonzero** (act' never 0): bI(0, 0) is the first use of its class, and
     its limit input ℓ'_0(0) v_0 act'(h2) is nonzero at a row with v_0 = 1 (`GenX.pivot_first_ne`). -/
 theorem bI00_pivot_ne (hF : OuterPL Fs) (hG : OuterPL Gs) (hd : ∀ z, c.dact z ≠ 0) (h0 : c.dl 0 0 ≠ 0) :
-    pPiv c T Fs Gs (bI c.B d 0 0) := by
+    (limP c T Fs Gs).piv (bI c.B d 0 0) := by
   set u := bI c.B d 0 0 with hu
   have huv : u = d + 3 := by simp only [hu, bI]; omega
   have hou : oI c.B d 0 0 < u := by simp only [hu, oI, bI]; omega
@@ -237,10 +239,10 @@ include hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx hfl in
 /-- **Every pivot of the aggregated configuration is nonzero when its class derivatives avoid 0 at the limit
     outputs**, consistent labels or not. -/
 theorem agg_pivots : ∀ t ≤ T, ∀ u < B',
-    pPiv (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T (Fstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)
-      (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T) (fI B' d t u) ∧
-    pPiv (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T (Fstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)
-      (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T) (bI B' d t u) := by
+    (limP (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T (Fstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)
+      (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)).piv (fI B' d t u) ∧
+    (limP (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T (Fstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)
+      (Gstar (aggTanhCfg B hB' σ s ys xs η β₁ β₂ ε) T)).piv (bI B' d t u) := by
   obtain ⟨-, hd, hd2, -, -⟩ := tanh_logistic_T_hyps
   have hreg := reg_aggTanhCfg (B := B) hB' σ s ys xs (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
   exact sep_pivots hreg (hreg.outerPL_star T).1 (hreg.outerPL_star T).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη

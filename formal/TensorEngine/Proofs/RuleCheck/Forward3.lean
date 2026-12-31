@@ -1,7 +1,6 @@
 /- Soundness of the model's forward rules, continued: attention scores, softmax, attention average, lerp. -/
 import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Backward2Basic
-import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic

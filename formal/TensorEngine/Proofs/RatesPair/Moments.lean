@@ -6,7 +6,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.MeasureTheory.Order.Group.Lattice
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.RatesPair.Row
 

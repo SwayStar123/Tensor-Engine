@@ -28,19 +28,6 @@ lemma pseudoLipschitz_normSq {K : ℕ} : Limits.PseudoLipschitz (fun u : Fin K �
     mul_le_mul_of_nonneg_right h1 (add_nonneg hu hu')
   nlinarith
 
-/-- Convergence in probability to a constant implies boundedness in probability. -/
-lemma bddInProb_of_tendsto {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} (c : ℝ)
-    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => P n {Ws | ε ≤ |Y n Ws - c|}) atTop (nhds 0)) :
-    BddInProb Y P := by
-  intro δ hδ
-  refine ⟨c + 1, ?_⟩
-  filter_upwards [ENNReal.tendsto_nhds_zero.1 (h 1 one_pos) δ hδ] with n hn
-  refine (measure_mono fun Ws (hw : c + 1 < Y n Ws) => ?_).trans hn
-  show 1 ≤ |Y n Ws - c|
-  rw [le_abs]
-  left
-  linarith
-
 /-- The m-th power of the sup norm is at most the sum of the m-th powers of the coordinates. -/
 lemma norm_pow_le_sum {K : ℕ} (v : Fin K → ℝ) {m : ℕ} (hm : m ≠ 0) : ‖v‖ ^ m ≤ ∑ s, |v s| ^ m := by
   rcases isEmpty_or_nonempty (Fin K) with h | h
@@ -230,7 +217,7 @@ theorem avg_limit_transfer {K : ℕ} (G G' : (n : ℕ) → (Idx M n → ℝ) →
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => P n
       {Ws | ε ≤ |(∑ i, f (G' n Ws i)) / n - c|}) atTop (nhds 0) := by
   intro ε hε
-  have ht := avg_transfer G G' hd (bddInProb_of_tendsto c2 h2) hf (ε / 2) (by linarith)
+  have ht := avg_transfer G G' hd (Programs.Tight.of_tendsto c2 h2) hf (ε / 2) (by linarith)
   refine tendsto_measure_zero_of_subset (fun n Ws hw => ?_) ht (hc (ε / 2) (by linarith))
   have hw' : ε ≤ |(∑ i, f (G' n Ws i)) / n - c| := hw
   by_contra hcon

@@ -116,6 +116,15 @@ def top : Fact := { range := unknown, safe := false }
 
 def Fact.sign (x : Fact) := x.range.sign
 
+/-- A slice that may be exactly zero (or NaN where a reduction over no entries fed it): epsilon dominance. -/
+def Fact.hasZeroSlice (x : Fact) : Bool := x.zeroSlice || (x.sign.nn && x.sign.np)
+
+/-- Zero at zero: a zero slice of the operand is one of the output. -/
+def preservesZero : String → Bool
+  | "relu" | "relu6" | "hardswish" | "identity" | "leaky_relu" | "sin" | "tanh"
+  | "gelu" | "gelu_tanh" | "silu" | "abs" | "sq" | "sqrt" | "sqrt0" | "neg" => true
+  | _ => false
+
 def combine (x y : Fact) : Fact :=
   { safe := x.safe && y.safe, floor := x.floor.or y.floor, dominated := x.dominated || y.dominated }
 
@@ -128,9 +137,10 @@ def product (i j : Nat) (x y : Fact) : Fact :=
     | .normalized, .fixed | .fixed, .normalized
     | .normalized, .literal true _ | .literal true _, .normalized => .normalized
     | _, _ => .other
-  { combine x y with form, range := ⟨x.sign.mul y.sign, x.range.finite && y.range.finite, false, none⟩ }
-
-def Fact.hasZeroSlice (x : Fact) : Bool := x.zeroSlice || (x.sign.nn && x.sign.np)
+  { combine x y with
+    form
+    range := ⟨x.sign.mul y.sign, x.range.finite && y.range.finite, false, none⟩
+    zeroSlice := x.hasZeroSlice || y.hasZeroSlice }
 
 def add (x y : Fact) (sub : Bool) : Fact :=
   let b := if sub then y.sign.flip else y.sign
@@ -140,7 +150,7 @@ def add (x y : Fact) (sub : Bool) : Fact :=
   -- A zero slice of both operands is one of their sum (zeros, or NaN where a reduction over no entries fed it).
   { combine x y with
     form
-    range := ⟨x.sign.add b, x.range.finite && y.range.finite, false, none⟩
+    range := ⟨x.sign.add b, x.range.finite && y.range.finite, false, none⟩,
     zeroSlice := x.hasZeroSlice && y.hasZeroSlice }
 
 def cat (x y : Fact) : Fact :=
@@ -163,7 +173,9 @@ def reduce (get : Nat → Fact) (i : Nat) (axes : List Nat) (mean localOnly : Bo
   let s := match x.form with
     | .square _ => row.getD base.sign
     | _ => base.sign
-  { x with form, floor := none, raw := false, zeroSlice := false, range := { sign := s, finite := base.range.finite } }
+  { x with
+    form, floor := none, raw := false, zeroSlice := x.hasZeroSlice
+    range := { sign := s, finite := base.range.finite } }
 
 def reciprocalRoot (x : Fact) (statZero : Bool) : Fact :=
   let (form, floor) := match x.form with
@@ -177,7 +189,8 @@ def divide (x y : Fact) : Fact :=
   let safe := x.safe && y.safe && y.sign.nonzero
   { combine x y with
     safe,
-    range := { sign := x.sign.mul y.sign, finite := x.range.finite && y.range.finite && safe } }
+    range := { sign := x.sign.mul y.sign, finite := x.range.finite && y.range.finite && safe }
+    zeroSlice := x.hasZeroSlice }
 
 /-- A known row overrides its producer's sign. Endpoints are rounded in the execution dtype. -/
 def rowSign (lo hi : Rat) : Sign :=

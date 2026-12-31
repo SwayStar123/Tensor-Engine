@@ -1,6 +1,7 @@
 /- An op's value at init from its term's scalar program: exactly zero (the jet's `now`) or an exact copy of one input,
    and the slots its tangent reads (the jet's `live`), all under the divisor guard (`analyze`'s `safe`, the jet's kernel
    premise on division). -/
+import TensorEngine.Core.ScalarJet
 import TensorEngine.Core.ScalarKeys
 
 namespace TensorEngine.Core.Scalar

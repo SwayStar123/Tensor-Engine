@@ -3,7 +3,7 @@
    (`row_tie`), so n^(change) is the row's factor in the program `ub_lift` lifts (`row_tie_gain`, `row_tie_marked`).
    Its syntactic premises are decided in the core (`Core/NetsorRowTie.lean`: `Prog.tie`, `readsFrom_sound`,
    `chainRow_sound`). -/
-import TensorEngine.Proofs.Core.NetsorTie
+import TensorEngine.Proofs.Core.NetsorTermFwd
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Backward

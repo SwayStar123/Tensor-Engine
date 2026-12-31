@@ -16,7 +16,7 @@ open Limits (PseudoLipschitz)
 variable {M : ℕ}
 
 lemma bdd_of_toZero {X : RV M} (h : ToZero X) : BddInProb fun n Ws => |X n Ws| :=
-  bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero, abs_abs]) h ε hε
+  Programs.Tight.of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero, abs_abs]) h ε hε
 
 /-- Two random scalars are close: α − α' → 0 in probability, |α'| bounded in probability. -/
 def SCl (α α' : RV M) : Prop := ToZero (fun n Ws => α n Ws - α' n Ws) ∧ BddInProb fun n Ws => |α' n Ws|

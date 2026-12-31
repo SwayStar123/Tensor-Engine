@@ -4,10 +4,10 @@
    The lemmas (`Proofs/NormAdam/`): `Defs` / `Run` / `Moments` / `Observables` (the executed Adam run of the
    normalised network with a trained gain; its gradients are `NormNet`'s), `Construction` (the ideal programs),
    `NetDefs` / `NetRun` (the network as an `AdamNet.Net`; its executed run IS the net's run, `AsNet.toIR_run`),
-   `Layout` / `NetBridge` (the net's rows, ideal events and limit rows are the program's), `Congr` / `IdealPL` /
-   `Outer` / `Consistent` (the limit outer functions), `RowPW` (act' a piecewise expression: the rows obey the LLN
-   with no pivot hypothesis), `NetLimit` (the limit theorems, from the generic net limit), `PivDefs` / `Pivots`
-   (the limit pivots are nonzero), `Tanh` / `Sigmoid` (tanh, sigmoid with the logistic loss), `Eps0` (ε_norm ≥ 0
+   `Layout` / `NetBridge` (the net's rows, ideal events, causality and limit rows are the program's), `Outer` /
+   `Consistent` (the limit outer functions), `RowPW` (act' a piecewise expression: the rows obey the LLN
+   with no pivot hypothesis), `NetLimit` (the limit theorems and the ideal program's joint PL, from the generic net),
+   `PivDefs` / `Pivots` (the limit pivots are nonzero), `Tanh` / `Sigmoid` (tanh, sigmoid with the logistic loss), `Eps0` (ε_norm ≥ 0
    through clipped programs), `AdamLimit` / `ReluPos` / `ReluPiv` / `ReluNull` / `ReluLimit` (relu: the no-atom
    hypothesis is a theorem, for every program scale, so the relu limits hold at ε_norm > 0 and ε_norm ≥ 0). -/
 import TensorEngine.Generated.NormAdam
@@ -16,9 +16,9 @@ namespace TensorEngine
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_outer_consistent_identity_holds : norm_mlp_adam_outer_consistent_identity := by
-  intro c T e ha hb hε he hde
+  intro c T e ha hε he hde
   have hc : RegA c := regA_ofNet ha hε
-  exact ⟨(AsNet.outerPL_star (T := T) hc hb he hde).1, (AsNet.outerPL_star (T := T) hc hb he hde).2,
+  exact ⟨(AsNet.outerPL_star (T := T) hc he hde).1, (AsNet.outerPL_star (T := T) hc he hde).2,
     AsNet.consistent_star (c := (c : Cfg)) T⟩
 
 open Programs.NormAdamExec in

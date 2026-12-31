@@ -1694,10 +1694,20 @@ class Primitive:
             raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
         return self.divisor_nonzero(op, z) and jet(op, defn, z, pz).zero
 
+    def shift_free(self, op: Op, values: list) -> list:
+        """The inputs' one values (None: not known one), each read as zero where the op is exactly invariant to adding a
+        constant to that input (a shift of its own `invariance`): it is the same function there as at zero."""
+        if all(v is None or v.zero for v in values):
+            return values
+        own = self.invariance(op, frozenset(), [frozenset()] * len(op.inputs))
+        return [ZERO_VALUE if v is not None and kinds & (SHIFTS | {FEATURES, ANY}) and LOCAL not in kinds else v
+                for v, kinds in zip(values, own)]
+
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
-        not known one). Default: zero where `forward_zero` holds."""
+        not known one, `shift_free`). Default: zero where `forward_zero` holds."""
         from ..defn import moment
+        values = self.shift_free(op, values)
         zeros = [v is not None and v.zero for v in values]
         if any(zeros):
             from ..defn.program import require
@@ -1902,8 +1912,17 @@ class Primitive:
         defn = term_for(self, op)
         return False if defn is None else divisor(op, defn, z)
 
+    def has_eps(self, op: Op) -> bool:
+        """Whether some normaliser in the op may be set by its epsilon: a clamp or reciprocal root anywhere in its term
+        (where `eps_dominated` can answer True)."""
+        defn = term_for(self, op)
+        if defn is None:
+            return self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
+        return any(isinstance(t, term.Co) and t.fn in ("clamp", "rsqrt") for t in term.walk(defn.out))
+
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
-        """Whether a zero input may leave a normaliser set by its epsilon (`onset.Onset.eps_dominated`)."""
+        """Whether a zero input may leave a normaliser set by its epsilon (`onset.Onset.eps_dominated`). False rests on
+        the core's zero-slice tracking (`ZERO_SLICES_TRACKED`, stated by the derivation via `onset.eps_unset`)."""
         defn = term_for(self, op)
         if defn is None:
             return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None

@@ -4,13 +4,11 @@
      of the network's own fields (`netQ`) converge in probability to the limit rows' expectations (`trainQ`), for act
      and ℓ' Lipschitz and act' bounded and Lipschitz piecewise (`RegA`, `KinkFree`; relu' = step(var 0));
    * `adam_out_limit`, `adam_net_avg_limit`: the same for a Lipschitz act' (no kink).
-   `trainQ`, `netQ` and `trained_close` are also read by `StableDegree` and `Eps0`. -/
+   `trainQ` and `netQ` are also read by `StableDegree` and `Eps0`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.LimOut
 import TensorEngine.Proofs.NetLaw.AdamBatch
-import TensorEngine.Proofs.Programs.Adam.CloseInd
 import TensorEngine.Proofs.Programs.Adam.LimOut
-import TensorEngine.Proofs.Programs.Adam.NetBridge
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
@@ -47,38 +45,6 @@ lemma netQ_eq {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) {t : ℕ} (ht : t ≤ T) 
 /-- A Lipschitz act' as an expression has no kink. -/
 lemma kinkFree_fnE (Fs Gs : OuterFns) : KinkFree c T (NonSmooth.fnE c.dact (.var 0)) Fs Gs :=
   ⟨fun _ _ => noKink_fnE _, fun _ _ => noKink_fnE _⟩
-
-/-- The hypotheses for the constructed pair. -/
-lemma pwHyp {e : NonSmooth.PExpr 1} (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
-    (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T)) :
-    PwHyp c T e (Fstar c T) (Gstar c T) :=
-  ⟨hc, hb, he, hde, (outerPL_star hc he.wf hde T).1, (outerPL_star hc he.wf hde T).2, hk⟩
-
-/-- Under `Reg c` (act' Lipschitz: the step-free expression), the hypotheses for the constructed pair. -/
-lemma Reg.pwHyp (hc : Reg c) : PwHyp c T (NonSmooth.fnE c.dact (.var 0)) (Fstar c T) (Gstar c T) :=
-  AdamMlp.pwHyp hc.regA hc.dactB (lipWF_fnE hc.dact) (fun _ => rfl) (kinkFree_fnE _ _)
-
-section PW
-
-variable {e : NonSmooth.PExpr 1} {Fs Gs : OuterFns} (H : PwHyp c T e Fs Gs)
-include H
-
-variable (hcons : Consistent c T Fs Gs)
-include hcons
-
-lemma trained_close {t : ℕ} (ht : t ≤ T) (k : Fin 5) : CQ c T Fs Gs (trainQ c k t) := by
-  have hcols := gvars_close H hcons
-  have hS := steps_close H hcons t ht fun s hs => hcols s (by unfold fI K at *; omega)
-  have hx := step_h1 H ht hS fun s hs => hcols s (by unfold fI K at *; omega)
-  have hm := step_mid H hcons ht hS (fun s hs => hcols s (by unfold oI K at *; omega)) hx
-  fin_cases k
-  · exact hx.1
-  · exact hx.2
-  · exact hm.2.1
-  · exact hm.2.2.1
-  · exact hm.2.2.2.2.2
-
-end PW
 
 section Bridge
 
@@ -185,8 +151,6 @@ end Bridge
 section Limits
 
 variable {e : NonSmooth.PExpr 1}
-
-lemma regA_b (hc : RegA c) : AdamBatch.RegA (toBatch c) := ⟨hc.act, fun _ _ => hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos⟩
 
 lemma measurable_dact (he : e.LipWF) (hde : ∀ x, e.eval ![x] = c.dact x) : Measurable c.dact := by
   rw [show c.dact = fun x => e.eval ![x] from funext fun x => (hde x).symm]

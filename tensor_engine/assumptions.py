@@ -2423,6 +2423,13 @@ NORM_EPS_NEGLIGIBLE = Stated(
     "normalising moment m. An added epsilon passes the share rho = eps / (m + eps) of a rescaling of its input "
     "(x. dF/dx = rho F(x)); a clamp is degree 0 only on rows strictly above it. The reading takes rho = 0: the output "
     "unchanged by the rescaling, the gradient along it zero (m >= eps would only bound rho by 1/2).")
+ZERO_SLICES_TRACKED = Stated(
+    "zero slices tracked",
+    "At a zero input these ops' normalisers are read as not set by their epsilon (renormalising, scale-invariant), on "
+    "the word of `Primitive.eps_dominated`: the scalar core's zero-slice tracking (or, for an interpolation, a zero "
+    "numerator jet). The tracking is partial: it carries the slices of zero inputs through the transfer rules, but a "
+    "slice an op creates (x - x, a function of a nonzero input that hits zero) is missed, and none of it is proved "
+    "against executions. A missed zero slice would leave the normaliser at its eps.")
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",
@@ -2787,6 +2794,21 @@ READER_TOUCHES_SHOWN = Stated(
     "reader touches a shown slot",
     "a read certain through a masked score rests on its downstream reader touching, in each row it reads, a slot the "
     "mask shows (a row-wide use: a softmax, a weighted sum), not only masked ones: `ReadsMask.mask_shows`'s `hneed`.")
+
+TERM_READ_FIELDS = Stated(
+    "term reads hold of the executed op",
+    "an op's reads composed from its term (`defn.reads`, the core's `reads.term`) hold of its executed run where no "
+    "theorem gives them. `readings_sound` proves pointwise position bounds (identity, prefix, pick, slice, table, "
+    "part), identity and prefix key bounds and, on a dense term only, a live path to each read entry; "
+    "`keyReading_lag` that a key row's lag rests on a shift free of the input; `keyRow_reads` and `keyReading_varies` "
+    "that a key normalizer reading the input through logits it does not recognise leaves the keys unknown and unsure. "
+    "Unproved: certain reads of a non-dense term (a mask, a guard, a recurrence), a window's, block's, permute's or "
+    "regroup's position laws, a gather's functional law (one input position per output one), the lag, feature links, "
+    "moves, detached and through flags, consumed key, locality verdicts and row count. Tested on the conformance "
+    "sites only: `soundness.check_index_map` checks the pulled positions (may and must, so the lag), feature parts, "
+    "every-ness and all-key and causal key reads against the executed backward, skipping reads through other ops; "
+    "`check_local_along` the locality verdicts; `check_extents` the position counts, a gather's functional law and "
+    "own-position rows. Moves, detached flags, the consumed key and the row count are tested by none.")
 
 EXTENTS_AT_LEAST_ONE = Stated(
     "input extents at least one",

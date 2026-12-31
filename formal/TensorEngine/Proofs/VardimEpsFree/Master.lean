@@ -1,7 +1,5 @@
 import TensorEngine.Proofs.VardimEpsFree.Localization
 import TensorEngine.Proofs.VardimEpsFree.Vectors
-import TensorEngine.Proofs.Programs.Muon.Limit
-import TensorEngine.Proofs.Programs.Univ.Layered.Tail
 
 open MeasureTheory Filter Topology Finset
 
@@ -116,9 +114,10 @@ theorem local_feedback_master_real_ratios (P : LocalFeedbackPLProgram S T (S.alp
         _ = (S.freeze α).realLimit ρ c test :=
           realLimit_projectMoments_freeze (T := T) S α (Q.alpha ρ) α r ρ (fun b _ => hcenter b) c test
         _ = _ := congrArg (fun f : (Fin T → ℝ) → ℝ => (S.freeze α).realLimit ρ c f) htest
-    refine GenX.Muon.cvp_of_eq_on (E := fun m => staysInMomentBox Q T α r (n m))
-      (hstar.congr_lim hlim) hexit ?_
+    refine Rate.CvI.congr_off Rate.rateClosed_probRate (B := fun m => (staysInMomentBox Q T α r (n m))ᶜ) hexit ?_
+      (hstar.congr_lim hlim)
     intro m W hW
+    replace hW := of_not_not hW
     obtain ⟨hG, hm⟩ := heq m W hW
     have hread : ∀ b < T, projectMoment (α b) r (outMoment Q (n m) W b) = outMoment S (n m) W b :=
       fun b hb => (projectMoment_of_mem (hW b hb).le).trans (hm b hb).symm
@@ -135,9 +134,9 @@ theorem local_feedback_master_real_ratios (P : LocalFeedbackPLProgram S T (S.alp
   refine ⟨havg, fun b hb => ?_, fun k hk q hq => ?_⟩
   · have hm : CvP (fun m => law S (n m)) (fun m W => outMoment Q (n m) W b) (α b) :=
       projected_outMoment_cvp (T := T) (n := n) P hρ hν hn b hb
-    exact GenX.Muon.cvp_of_eq_on (E := fun m => staysInMomentBox Q T α r (n m)) hm hexit
-      (fun m W hW => (heq m W hW).2 b hb)
-  · have h (c : C) := Programs.Univ.cvp_tight
+    exact Rate.CvI.congr_off Rate.rateClosed_probRate (B := fun m => (staysInMomentBox Q T α r (n m))ᶜ) hexit
+      (fun m W hW => (heq m W (of_not_not hW)).2 b hb) hm
+  · have h (c : C) := Programs.Tight.of_tendsto _
       (havg c _ (Limits.pseudoLipschitz_one_add_norm_pow (k := T + T) ⌈q⌉₊))
     have hle (m : ℕ) (W : WIdx S (n m) → ℝ) := empiricalAbsPower_le_stackedAverage S (n m) W ⟨k, hk⟩ hq
     exact ⟨Tight.mono (Eventually.of_forall fun m W => (hle m W).1) (h (S.outputClass k)),
