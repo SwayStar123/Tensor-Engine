@@ -91,11 +91,13 @@ theorem chart_transfer_identity_holds : chart_transfer_identity := by
   intro code s r h
   obtain ⟨f,hf,_,w,hv,_⟩ := compute_sound h
   refine ⟨⟨f,hf⟩,hv,?_⟩
-  intro f' hf' ε A M p he ha hM hp
+  intro f' hf' hfm ε A M p he ha hM hp
   obtain rfl : f = f' := Option.some_injective _ (hf.symm.trans hf')
   obtain ⟨T,c,K,hT,hc,hK,H⟩ := chartEnvelope w he ha
   refine ⟨T, p*c^2, K^2*M, hT, by positivity, by positivity, ?_⟩
-  intro t ht ht' μ _ E hE hm mass hi hu hmeas
+  intro t ht ht' μ _ E hE hm mass hi hu
+  have hmeas : AEStronglyMeasurable (fun x => f (t*x) ^ 2) μ :=
+    ((hfm.comp (measurable_id.const_mul t)).pow_const 2).aestronglyMeasurable
   obtain ⟨up,lo⟩ := H t ht ht'
   let a := scale t r.witness.degree
   have hmaj (x : ℝ) : f (t*x) ^ 2 ≤ (K*a)^2 * scale (max 1 |x|) r.witness.growth ^ 2 := by

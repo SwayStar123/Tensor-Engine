@@ -29,7 +29,7 @@ VARDIM_BOREL_TOWER = Claim(
     statement=("At ρ = 1, the iterated-log margin forces failure with probability ≥ c > 0 on a clean path: the linear "
                "or 1{u≠0} test misses its population centre (`realLimit`) by ≥ 1 on the executed program at iid "
                "Gaussian init. The constant c comes from crude ½ caps; the paper gives P(bad) → 1."),
-    credit=True,
+    credit=False,
     terms=(),
     lean_identity=_TREE + """ {R δ : ℝ}, 0 ≤ R → 0 < δ →
   ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
@@ -68,7 +68,7 @@ VARDIM_TOWER_WINDOW = Claim(
     used_by=_USE,
     statement=("Recursive evaluation-width caps suffice once the last expected-hit bound is at most 1/2, which "
                "forces failure with probability ≥ c > 0."),
-    credit=True,
+    credit=False,
     terms=(),
     lean_identity=_TREE + """ {R t : ℝ}, 0 ≤ R → 1 < t →
   ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →

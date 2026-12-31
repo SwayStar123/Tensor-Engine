@@ -19,14 +19,13 @@ CHART_TRANSFER = Claim(
     lean_identity="""
 ∀ (code : List Code) (s : Rat) (r : Reply), compute code s = some r →
   (∃ f, eval reals code = some f) ∧ r.value = s * r.witness.degree ∧
-  ∀ f (hd_chart_function : eval reals code = some f), ∀ ε A M p : ℝ, 0 < ε → 0 < A → 0 < M → 0 < p →
+  ∀ f (hd_chart_function : eval reals code = some f) (hr_measurable : Measurable f), ∀ ε A M p : ℝ, 0 < ε → 0 < A → 0 < M → 0 < p →
   ∃ T l u : ℝ, 0 < T ∧ 0 < l ∧ 0 < u ∧
   ∀ (t : ℝ), 0 < t → (if 0 < s then T ≤ t else t ≤ T) →
   ∀ (μ : Measure ℝ) [IsFiniteMeasure μ] (E : Set ℝ), MeasurableSet E → p ≤ μ.real E →
     (∀ x ∈ E, ∃ b z, r.witness.support b ∧ ε ≤ z ∧ z ≤ A ∧ x = side b z) →
     Integrable (fun x => scale (max 1 |x|) r.witness.growth ^ 2) μ →
     (∫ x, scale (max 1 |x|) r.witness.growth ^ 2 ∂μ) ≤ M →
-    AEStronglyMeasurable (fun x => f (t*x) ^ 2) μ →
     Integrable (fun x => f (t*x) ^ 2) μ ∧
     l * scale t r.witness.degree ^ 2 ≤ ⟪∫ x, f (t*x) ^ 2 ∂μ⟫ ∧
     (⟪∫ x, f (t*x) ^ 2 ∂μ⟫) ≤ u * scale t r.witness.degree ^ 2

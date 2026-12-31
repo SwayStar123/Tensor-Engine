@@ -38,7 +38,7 @@ def sde_gradient_noise_scaling : Prop :=
     Used by: sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size)).
     Read by (generated): sde.exposure_unit, core.schedule, core.dominant. -/
 def sde_moment_candidate_identity : Prop :=
-  ∀ (s n : ℝ), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n
+  ∀ (s n : ℝ) (hr_at_least_one_term : 0 < n), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n
 
 /-- Exponent reading of `sde_moment_candidate_identity` (coefficients generated from the engine). -/
 def sde_moment_candidate_scaling : Prop :=

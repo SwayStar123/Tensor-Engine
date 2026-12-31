@@ -206,6 +206,20 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
     "∃ (α : Type) (_ : Preorder α), Filter.Eventually (fun _ : α => Pinned.read (x ^ 2) = x * x) Filter.atTop":
         "none",                                               # planted: vacuous on an empty α
     "∀ n : ℝ, 0 < n → ∃ C : ℝ, 0 < C ∧ ∀ m : ℝ, m = n → Pinned.read (m ^ 2) = C": "upper",  # planted: an alias of n
+    **{f"∀ n : ℝ, 0 < n → ∃ C : ℝ, 0 < C ∧ ∀ m : ℝ, {alias} → Pinned.read (m ^ 2) = C": "upper"   # planted: aliases
+       for alias in ("m - n = 0", "2 * m = 2 * n", "m ∈ Set.Icc n n", "|m - n| ≤ 0")},   # by co-occurrence
+    "Filter.Eventually (fun t : ℝ => t ≤ 1 → Pinned.read (t ^ 2) = 1) Filter.atTop": "none",  # planted: t is capped
+    **{f"∃ T : ℝ, ∀ t : ℝ, {first} → {second} → Pinned.read (t ^ 2) = 1": "none"   # planted: empty at T = 2
+       for cap in ("|t| ≤ 1", "t ^ 2 ≤ 1", "t + 0 ≤ 1", "t ∈ Set.Icc 0 1")
+       for first, second in (("T ≤ t", cap), (cap, "T ≤ t"))},
+    "∃ T : ℝ, ∀ t : ℝ, (if t ≤ 1 then T ≤ t else T ≤ -t) → Pinned.read (t ^ 2) = 1": "none",  # planted: empty at T = 2
+    "Pinned.read (x * 0) ≤ 0 * y ∧ 0 * y ≤ Pinned.read (x * 0)": "upper",  # planted: pairing checks the form
+    "Pinned.read (x - x) ≤ 0 ∧ 0 ≤ Pinned.read (x - x)": "upper",           # planted
+    "Pinned.read (x * y + 0 * y) ≤ x * y - 0 * y ∧ x * y - 0 * y ≤ Pinned.read (x * y + 0 * y)": "upper",  # planted
+    "Pinned.read (x * 0) = Finset.sum (Finset.Icc 2 1) fun k : ℕ => (k : ℝ) * y ^ 2": "upper",  # planted: empty
+    "Pinned.read (x * 0) = ∫ t : ℝ, t ^ 2 + y ^ 2": "upper",               # planted: not integrable, so zero
+    "Pinned.read (x * 0) = Real.sqrt (-(y ^ 2))": "upper",                 # planted: the root of a negative is zero
+    "Pinned.read (Real.sqrt (x ^ 2 + y ^ 2) * 1) = Real.sqrt (x ^ 2 + y ^ 2)": "exact",  # a root of a posynomial
 }
 
 
@@ -219,7 +233,9 @@ def test_the_side_check_reads_marked_shapes(tmp_path):
                 "def bad_identity_sides : Prop := ∀ x : ℝ, Pinned.read (x ^ 2) ≤ 2\n#print_sides\n")
     (tmp_path / "shapes.lean").write_text(
         "import Mathlib.Data.Real.Basic\nimport Mathlib.Algebra.BigOperators.Group.Finset.Defs\n"
-        "import Mathlib.Order.Filter.AtTopBot.Defs\n"
+        "import Mathlib.Order.Filter.AtTopBot.Defs\nimport Mathlib.Order.Interval.Finset.Nat\n"
+        "import Mathlib.MeasureTheory.Integral.Bochner.Basic\nimport Mathlib.MeasureTheory.Measure.Lebesgue.Basic\n"
+        "import Mathlib.Analysis.Real.Sqrt\n"
         "import TensorEngine.Proofs.Core.CreditCheck\nnamespace TensorEngine\n"
         + defs + "#print_sides\n" + mismatch + "end TensorEngine\n", encoding="utf-8")
     run = lean_file(tmp_path / "shapes.lean")

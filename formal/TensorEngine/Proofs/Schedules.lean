@@ -53,7 +53,7 @@ theorem sde_gradient_noise_scaling_holds : sde_gradient_noise_scaling := by
   ring
 
 theorem sde_moment_candidate_identity_holds : sde_moment_candidate_identity := by
-  intro s n
+  intro s n _
   rw [Real.sqrt_div (sq_nonneg s), Real.sqrt_sq_eq_abs]
 
 theorem sde_moment_candidate_scaling_holds : sde_moment_candidate_scaling := by
