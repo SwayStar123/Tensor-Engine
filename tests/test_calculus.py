@@ -422,7 +422,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
-    from tensor_engine.assumptions import BROAD_PREMISE_EXPORT, DENSE_GRADIENT_SUPPORT
+    from tensor_engine.assumptions import BOUNDED_GRADIENT_RATIO, BROAD_PREMISE_EXPORT, DENSE_GRADIENT_SUPPORT
     from tensor_engine.calculus import (EIGENBASIS_DIAGONAL_GRADIENT, FACTORED_SECOND_MOMENT, SPECTRUM_SIZED_EPS,
                                         FLAT_SPECTRUM, FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE,
                                         POST_FILTER_NORMALISATION_MEMORY,
@@ -431,14 +431,16 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     from tensor_engine.newton_schulz import orthogonal_saturated_branch
     orthogonal = (FLAT_SPECTRUM, orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
-    assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-    assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
+    # a damped step's eps reads `adam_damping` two-sided, which rests on the gradient band
+    assert BOUNDED_GRADIENT_RATIO in CLAIMS["adam_damping"].rests
+    assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, BOUNDED_GRADIENT_RATIO)
+    assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, BOUNDED_GRADIENT_RATIO)
     with pytest.raises(ValueError, match="no damping to place"):
         Elementwise(power=2, damped=False)
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, NONZERO_SIGN_ARGUMENTS)
     # one eps on sqrt(v) and ||M||_F; Adam's norm pins the flat step's entries, so its rank is a premise
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
-        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, BOUNDED_GRADIENT_RATIO, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, RANDOM_FORWARD_INDEPENDENCE,
                                                RELU_CHANGE_UNMASKED, SPLIT_DRAW_LAW, UNBUILT_CHANGE_INDEPENDENCE)
@@ -473,19 +475,22 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     # sign coherence, here and for Shampoo, is the Adam edge's (the biases'): no matrix's change reads it
     # (`InitStructure.delta_claims`)
     assert transforms(MUON) == (*orthogonal, ATTAINED_STEP_MAGNITUDE, POST_FILTER_NORMALISATION_MEMORY,
-                                CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+                                CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, BOUNDED_GRADIENT_RATIO)
     # on the sphere the retraction leaves Muon's row space: its capture is the uncertified one; its normalised step's
     # lr reads the full rank, which the mlp's undeclared counts leave stated
-    assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
-                                                   POST_FILTER_NORMALISATION_MEMORY, FLAT_SPECTRUM,
-                                                   orthogonal[1], UNCERTIFIED_INPUT_CAPTURE, FULL_RANK_GRADIENT)
-    assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
+    assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, BOUNDED_GRADIENT_RATIO,
+                                                   ATTAINED_STEP_MAGNITUDE, POST_FILTER_NORMALISATION_MEMORY,
+                                                   FLAT_SPECTRUM, orthogonal[1], UNCERTIFIED_INPUT_CAPTURE,
+                                                   FULL_RANK_GRADIENT)
+    assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, BOUNDED_GRADIENT_RATIO, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, NONZERO_SIGN_ARGUMENTS, ATTAINED_STEP_MAGNITUDE,
                                   POST_FILTER_NORMALISATION_MEMORY)
     assert transforms(Chain(Kronecker())) == (FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS, EIGENBASIS_DIAGONAL_GRADIENT,
-                                              ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+                                              ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+                                              BOUNDED_GRADIENT_RATIO)
     assert transforms(Chain(Kronecker(rank="one"))) == (RANK_ONE_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT,
-                                                        ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+                                                        ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+                                                        BOUNDED_GRADIENT_RATIO)
     assert FACTORED_SECOND_MOMENT in transforms(ADAFACTOR)
 
 
@@ -744,17 +749,12 @@ def test_a_spectral_entry_reading_states_the_comparable_singular_values_it_rests
     assert any(s in CLAIMS["spectral_entry_scale"].rests for s in d.stated)
 
 
-def test_an_elementwise_step_states_what_its_entry_and_eps_readings_rest_on():
-    """`sign_step` reads +-1 entries, so an undamped (sign) step states `NONZERO_SIGN_ARGUMENTS`; `adam_damping` reads
-    the root eps is added to two-sided only for gradients within a fixed ratio of their scale, so a damped step states
-    `BOUNDED_GRADIENT_RATIO`. Neither states the other's."""
-    from tensor_engine.assumptions import BOUNDED_GRADIENT_RATIO
-    from tensor_engine.calculus import NONZERO_SIGN_ARGUMENTS
-    assert BOUNDED_GRADIENT_RATIO in CLAIMS["adam_damping"].rests
-    lion, adam = derive_for(mlp(), LION).stated, derive_for(mlp(), ADAM)
-    assert NONZERO_SIGN_ARGUMENTS in lion and BOUNDED_GRADIENT_RATIO not in lion
-    assert "adam_damping" in adam.claims_read
-    assert BOUNDED_GRADIENT_RATIO in adam.stated and NONZERO_SIGN_ARGUMENTS not in adam.stated
+def test_a_sign_step_states_that_its_arguments_are_nonzero():
+    """`sign_step` reads +-1 entries, so an undamped (sign) step states `NONZERO_SIGN_ARGUMENTS`; Adam's does not."""
+    from tensor_engine.calculus import NONZERO_SIGN_ARGUMENTS, Elementwise
+    assert NONZERO_SIGN_ARGUMENTS in Elementwise(damped=False).assumes
+    assert NONZERO_SIGN_ARGUMENTS not in Elementwise().assumes
+    assert NONZERO_SIGN_ARGUMENTS in derive_for(mlp(), LION).stated
 
 
 def _hypotheses():
