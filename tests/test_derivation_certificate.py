@@ -3336,8 +3336,11 @@ def test_refused_bank_cannot_supply_an_unbound_training_power():
                 core.ask("adam-compile\n" + item.text)
             report, = certificate.check([item], certificate.TRUSTED)
             assert "weight_decay_equilibrium rests on decay equilibrium" in report.steps[key]
+            # the chain's own decay binds no descriptor, so no step is shown to read its weight only through decay
+            # (`Optim.readsWeight`): u's backward band is withdrawn and its random independence stays decided
             for kind in ("grad", "eps"):
-                assert report.step_blockers[kind, "u.weight"] == ("credit mul_backward", True)
+                assert report.step_blockers[kind, "u.weight"] == ("decided premise", True)
+                assert "random backward independence" in report.steps[kind, "u.weight"]
         # Changing the renderer record as well must invalidate the original digest.
         edited = forged.text.replace(" adPowers=-1:0:2 ", " adPowers=-1:0:1 ")
         assert edited != forged.text

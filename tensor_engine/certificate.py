@@ -228,9 +228,12 @@ def _fan_fields(op: Op, graph) -> dict[str, str]:
 
 
 def _value_map(op: Op) -> dict[str, str]:
-    """A parameter use's `vmap`: it reads its parameter through a value-changing map (`Op.value_mapped`); the core
-    derives the parameter's `mapped` (`Graph.fixed_inits`) from its uses' (`CertData.mappedParams`)."""
-    return {} if op.param is None else {"vmap": str(int(op.value_mapped))}
+    """A parameter use's view (`pview`: a parameter map) and `vmap`: it reads its parameter through a value-changing
+    map (`Op.value_mapped`); the core derives the parameter's `mapped` (`Graph.fixed_inits`) from its uses'
+    (`CertData.mappedParams`)."""
+    if op.param is None:
+        return {}
+    return {"vmap": str(int(op.value_mapped)), "pview": str(int(op.attrs.get("parameter_map") is not None))}
 
 
 def _storage_fields(op: Op) -> dict[str, str]:
@@ -241,7 +244,7 @@ def _storage_fields(op: Op) -> dict[str, str]:
     view = op.attrs.get("parameter_map")
     order = view.apply.order if view is not None and type(view.apply) is StorageOrder else ()
     return {"ball": str(int(op.param.ball is not None)), "groups": str(len(op.param.group_dims)),
-            "pview": str(int(view is not None)), "rawOrder": ",".join(map(str, order)) or "-",
+            "rawOrder": ",".join(map(str, order)) or "-",
             "reused": str(int(op.param.tied)), "execTranspose": str(int(bool(op.attrs.get("execution_transpose"))))}
 
 
