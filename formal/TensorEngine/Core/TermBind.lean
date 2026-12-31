@@ -4,7 +4,7 @@
    Soundness statement. An op's valued term (`vt`) is bound when, at its witness: every label holds extent ≥ 2, a
    label on a dim the dim's one extent (distinct dims distinct extents) and a fixed label its literal; `Valued.eval`
    (`Core/TermEval`, Float) equals the executed output and `Valued.vjp` at the fixed `cotangent` equals each input's
-   and the parameter's witnessed gradient (one with no autograd path: exactly zero), each entry within
+   and the parameter's witnessed gradient (one with no autograd path: exactly zero), each entry finite and within
    `tol · max(m, tiny)`, `m` the largest witnessed magnitude of that tensor; the output, every gradient
    with a path and every input and parameter the term reads are nonzero and not constant; each factor leaf equals the
    op line's fused literal (`adUse`, `adFactor`). Its scalar program (`prog`, read as a valued term by `ofProgram`)
