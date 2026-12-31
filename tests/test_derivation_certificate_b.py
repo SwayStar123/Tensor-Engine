@@ -804,7 +804,8 @@ def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
     lines = [line for line in emitted.text.splitlines() if line != f"{scoped} b_h1"]
     assert f"{scoped} W_out" in lines and f"s{scoped} b_h1" in lines
     none = [line for line in lines if not line.startswith(scoped + " ")]
-    without, absent = certificate.check([certificate.rebound(emitted, ls) for ls in (lines, none)])
+    # Separate derivations: solves of one derivation share their premise records (`Chain.checkedChain`).
+    (without,), (absent,) = (certificate.check([certificate.rebound(emitted, ls)]) for ls in (lines, none))
     for refused in (without, absent):
         assert refused.step_blockers["grad", "b_h1"][0] == "unstated premise"
         assert premise in refused.steps["grad", "b_h1"]
