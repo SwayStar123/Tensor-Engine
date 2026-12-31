@@ -14,7 +14,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.routing import ROUTED_EFFECTIVE_POSITIONS
-from tensor_engine.claims.core import TERMS_BOUNDS, TERMS_KINDS, Claim
+from tensor_engine.claims.core import TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, DIAGNOSTIC_CROSSOVER_CONSTANT, LOWERS, MIXED, PROBE,
                                      RAISES, BaseCount, Crossover, Reach, coverage_max_ratio, crossovers, reach)
@@ -106,7 +106,7 @@ def test_a_claim_not_an_identity_gives_crossovers_that_are_not_upper_bounds(kind
     reads = [(SIGN_UPDATE_COHERENCE, (("fan_in", Mono.of(width=1)), ("positions", Mono())))]
     counts = (BaseCount("positions", "uses", Mono(), 200, bound=True),)
     (identity,) = crossovers("W", "delta", reads, counts)
-    claim = replace(SIGN_UPDATE_COHERENCE, terms_kind=kind, bounds=TERMS_BOUNDS.get(kind))
+    claim = replace(SIGN_UPDATE_COHERENCE, terms_kind=kind)
     (other,) = crossovers("W", "delta", [(claim, reads[0][1])], counts)
     assert identity.conservative and identity.kind == "identity"
     assert other == replace(identity, kind=kind, conservative=False)

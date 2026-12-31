@@ -287,7 +287,6 @@ DELTA_RULE_BACKWARD_QUERY = Claim(
   N ^ b * N ^ ξk * N ^ ξv * N ^ γ * N ^ gv * N ^ gm
     = N ^ ({c0_beta} * b + {c0_k} * ξk + {c0_v} * ξv + {c0_g} * γ + {c0_value_sum} * gv + {c0_memory_sum} * gm)
 """,
-    rests=(ATTAINED_MEMORY_SUM,),
 )
 
 DELTA_RULE_BACKWARD_VALUE = Claim(
@@ -312,7 +311,6 @@ DELTA_RULE_BACKWARD_VALUE = Claim(
   N ^ b * N ^ ξq * N ^ ξk * N ^ γ * N ^ gk * N ^ gm
     = N ^ ({c0_beta} * b + {c0_q} * ξq + {c0_k} * ξk + {c0_g} * γ + {c0_key_sum} * gk + {c0_memory_sum} * gm)
 """,
-    rests=(ATTAINED_MEMORY_SUM,),
 )
 
 DELTA_RULE_BACKWARD_KEY = Claim(
