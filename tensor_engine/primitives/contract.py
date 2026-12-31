@@ -151,6 +151,7 @@ class Contract(Primitive):
         return [passes(out), passes(out) | ({POSITION} if shifted else set())]
 
     # ----- parities ------------------------------------------------------------------------------------------------
+    # not the term's rule: its sum reads the operands' rows apart (`provenance.apart`) in one shared layout
     def init_parity(self, op, xs, sweep):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):

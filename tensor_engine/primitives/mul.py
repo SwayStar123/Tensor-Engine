@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .. import provenance
 from ..assumptions import JointLaw
 from ..capture import Law
 from ..graph import Graph, Tensor
@@ -42,7 +41,7 @@ class Mul(Primitive):
         if not any(of(o).forward_zero(o, [False] * len(o.inputs), None if o.param is None else False)
                    for o in Graph.upstream_ops(op.inputs)):      # an op that is zero whatever its inputs
             return decl
-        return replace(decl, inputs=tuple(replace(m, passes=False, unsure=True) for m in decl.inputs))
+        return replace(decl, inputs=tuple(replace(m, passes=False, unsure=True, blind=True) for m in decl.inputs))
 
     @staticmethod
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
@@ -75,9 +74,6 @@ class Mul(Primitive):
 
     def dependence(self, op):
         return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], xs[1])
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")

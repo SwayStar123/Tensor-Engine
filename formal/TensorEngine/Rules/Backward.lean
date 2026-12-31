@@ -3,11 +3,34 @@ import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
 
-/-- `rules.backward`: the gradient's scale w.r.t. each input (`none`: Python's `mono_max([])`), given the output's
-    gradient scale `g`; `factor` is the op's resolved multiplier (`none` if it has no `factor` attr). -/
-def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (factor : Option Exp)
+/-- `semantics.pullback`: each input's gradient (`none`: none) summed over the copies its input is broadcast along
+    (`Gen.pullback`, read at that input with `grad` its gradient); a single input (`vocabulary.broadcast_copies`: none)
+    or an op none of whose inputs is broadcast passes them. -/
+def pullback (op : OpInfo) (a : Assumptions) (gs : List (Option Exp)) : RuleM (List (Option Exp)) :=
+  if gs.length ≤ 1 || op.broadcastCopies.isEmpty && !op.broadcastUnbound then pure gs else
+  gs.zipIdx.mapM fun
+    | (none, _) => pure none
+    | (some g, i) => do
+      return Exp.maxList (← eval { op, xs := [], g := some g, p := none, ctx := { assumptions := a }, item := some i }
+        Gen.pullback)
+
+/-- The op's backward rule set: the gradient's scale w.r.t. each input before the broadcast pullback (`none`: Python's
+    `mono_max([])`), given the output's gradient scale `g`; `factor` is the op's resolved multiplier (`none` if it has
+    no `factor` attr). -/
+def ruleBackward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (factor : Option Exp)
     (a : Assumptions) : RuleM (List (Option Exp)) := do
   if let some rs := Gen.backwardRules op.kind then return ← rs.runBackward op xs g p factor a
   throw s!"NotImplementedError {op.kind}"
+
+/-- `rules.backward`: `ruleBackward` pulled back over each input's broadcast copies. -/
+def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (factor : Option Exp)
+    (a : Assumptions) : RuleM (List (Option Exp)) := do
+  pullback op a (← ruleBackward op xs g p factor a)
+
+/-- An op none of whose inputs is broadcast: `backward` is its rule set's. -/
+theorem backward_of_unbroadcast {op : OpInfo} (hb : op.broadcastCopies = []) (hu : op.broadcastUnbound = false)
+    (xs : List Exp) (g : Exp) (p : Option ParamScales) (factor : Option Exp) (a : Assumptions) :
+    backward op xs g p factor a = ruleBackward op xs g p factor a := by
+  simp [backward, pullback, hb, hu]
 
 end TensorEngine.Rules

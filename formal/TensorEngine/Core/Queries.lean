@@ -9,7 +9,8 @@
    `Core/Step.lean`;
    `time.clock`, `time.filter` and `time.stepbound`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and
    `time.clip`:
-   `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
+   `Core/TimeProgramApi.lean`; the context axis's mixing reads (`context.reads`):
+   `Core/ContextReads.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
    The scalar projection (`scalar`, `scalar.*`): `Core/ScalarApi.lean`; `scalar.affine <program>` answers two bits
    (`Core/ScalarAffine.lean`): the output is affine in the inputs at a fixed parameter, and its input Jacobian reads
    no labelled constant.
@@ -21,6 +22,7 @@ import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
 import TensorEngine.Core.Canonical
 import TensorEngine.Core.Chart
+import TensorEngine.Core.ContextReads
 import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
@@ -64,6 +66,10 @@ def proved : List (String × List String) :=
    ("reads.seed", reads "seedAt_holds"), ("reads.seedev", reads "seedEventually_holds"),
    ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound" ++ reads "mask_shows"),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
+   ("reads.term", ["TensorEngine.Core.Term.readings_sound", "TensorEngine.Core.Term.keyReading_lag",
+     "TensorEngine.Core.Term.keyReading_varies", "TensorEngine.Core.Term.keyRow_reads"]),
+   ("reads.norms", ["TensorEngine.Core.Term.normalizer_spec"]),
+   ("reads.pairs", ["TensorEngine.Core.Term.aligned_sound"]),
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("equivalent", ["TensorEngine.Core.Term.Canonical.equivalent_sound"]),
    ("ray", ["TensorEngine.Core.Degree.ray_sound"]),
@@ -121,9 +127,13 @@ def proved : List (String × List String) :=
    ("step.leaf", ["TensorEngine.Core.Step.leaf_sound", "TensorEngine.Core.Step.change_sound",
      "TensorEngine.Core.Step.value_sound"]),
    ("chart", ["TensorEngine.Core.Chart.compute_sound"]),
+   ("chart.carrier", ["TensorEngine.Core.Chart.carrier_sound"]),
+   ("chart.joins", ["TensorEngine.Core.Chart.joins_sound"]),
    ("chart.action", ["TensorEngine.Core.Chart.action_sound"]),
+   ("context.reads", ["TensorEngine.Core.ContextReads.run_sound"]),
    ("chart.leaf", ["TensorEngine.Core.Chart.localSlope_sound"]),
-   ("chart.profile", ["TensorEngine.Core.Chart.profile_sound", "TensorEngine.Core.Chart.derivative_sound"]),
+   ("chart.profile", ["TensorEngine.Core.Chart.profile_sound", "TensorEngine.Core.Chart.derivative_sound",
+                      "TensorEngine.Core.Chart.reverseSlope_sound"]),
    ("scalar.series", ["TensorEngine.Core.ScalarMap.Series.compute_sound"]),
    ("scalar.map", ["TensorEngine.Core.ScalarMap.degree_sound", "TensorEngine.Core.ScalarMap.scalar_sound",
      "TensorEngine.Core.ScalarMap.multiple_sound"]),
@@ -135,7 +145,7 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
      "TensorEngine.Core.Premises.contracted_sound", "TensorEngine.Core.Premises.consumed_sound"]),
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
-     "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
+     "TensorEngine.Core.Copy.anchor_sound"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("init.moment", (["opposite_sound", "uncorrelated_sound",
       "combine_sound", "events_sound", "fresh_sound", "projected_sound",
@@ -223,7 +233,10 @@ def query (request : String) : Except String String :=
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
     | some "step.leaf" => Step.run.run' tokens.tail
     | some "chart" => Chart.run.run' tokens.tail
+    | some "chart.carrier" => Chart.runCarrier.run' tokens.tail
+    | some "chart.joins" => Chart.runJoins.run' tokens.tail
     | some "chart.action" => Chart.runAction.run' tokens.tail
+    | some "context.reads" => ContextReads.answer.run' tokens.tail
     | some "chart.leaf" => Chart.runLeaf.run' tokens.tail
     | some "chart.profile" => Chart.runProfile.run' tokens.tail
     | some "scalar.series" => ScalarMap.Series.run.run' tokens.tail

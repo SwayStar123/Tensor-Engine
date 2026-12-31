@@ -89,9 +89,6 @@ class Gain(Primitive):
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # w multiplies, independent of x: x's oddness holds
-
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
                                    name=name, weighted=1)       # one weight per output entry

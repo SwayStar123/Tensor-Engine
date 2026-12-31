@@ -93,9 +93,6 @@ class Dropout(Primitive):
     def dependence(self, op):
         return Dependence()     # a mask drawn independently of every source
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # odd in x; the mask is independent of every source
-
     def limit(self, op, model, xs, layer, name):
         """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its
         ``r^(2e)`` correction. Reject coordinate masks because their growing trial count needs a separate aggregate

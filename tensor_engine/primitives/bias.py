@@ -3,16 +3,13 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .. import provenance
 from ..capture import shifted
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ALL, Sums, KEYS, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Tail, heavier, pairwise_contractions, param_along,
-                   passes, scaled_tail,
-                   sign_symmetric_draw)
+from .base import (ALL, Sums, KEYS, POSITION, SHIFTS, SUBGAUSSIAN, Dependence, Primitive, Tail, heavier,
+                   pairwise_contractions, param_along, passes, scaled_tail)
 from ..defn.extents import crop_bounds
 
 
@@ -42,24 +39,6 @@ class AddedParameter(Primitive):
     def dependence(self, op):
         # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
         return Dependence()
-
-    def init_parity(self, op, xs, sweep):
-        # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
-        # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness, and x's law. Under the
-        # data's flips alone (`Sweep.data`) a draw is one value every position shares: a shift
-        if sweep.data and _draw(op, sweep):
-            return provenance.par_generic(xs[0])
-        if _reread_draw(op, sweep):
-            return provenance.par_merge(xs[0], provenance.source(op.param.name))
-        if _shifts(op, sweep):
-            return provenance.par_generic(xs[0])
-        # a draw broadcast along an output axis no stored axis is added along (`stored_axes`) adds one entry at several
-        # coordinates: no one coordinate's own values flip it
-        if not _draw(op, sweep):
-            return xs[0]
-        from ..defn.stochastic import stored_axes
-        broadcast = set(range(len(op.output.dims))) - set().union(*stored_axes(op)[1])
-        return provenance.own_mixed(xs[0]) if broadcast else xs[0]
 
     limit_masked = True
 
@@ -152,21 +131,3 @@ class Bias(AddedParameter):
             parameter = model.fixed_map(parameter, lambda value: value[lo:hi],
                                               (op.attrs["bias_dims"][0],), f"{name}.parameter_slice")
         return model.tape.add(xs[0], parameter, name)
-
-
-def _shifts(op, sweep) -> bool:
-    """Whether the bias is neither zero nor a sign-symmetric draw at init (a traced "const" or "rescaled" law, a
-    pretrained value)."""
-    p = op.param
-    return p.name not in sweep.out.zero and not sign_symmetric_draw(op)
-
-
-def _draw(op, sweep) -> bool:
-    """Whether the bias is a sign-symmetric draw at init (neither zero nor `_shifts`)."""
-    return op.param.name not in sweep.out.zero and not _shifts(op, sweep)
-
-
-def _reread_draw(op, sweep) -> bool:
-    """Whether the bias is a `_draw` whose entries another read also sees (`provenance.reread_params`): a flip of x and
-    of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
-    return _draw(op, sweep) and op.param.name in sweep.out.reread

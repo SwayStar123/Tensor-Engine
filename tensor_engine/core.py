@@ -944,7 +944,10 @@ def _chart_nodes(expr):
                 wire.extend(("q", _fraction(Fraction(x.value))))
             except (ValueError, OverflowError):
                 return None
-        elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
+        elif isinstance(x, Co) and x.fn.isidentifier():
+            # The tape uses only the larger-operand share; min swaps its arguments.
+            if (x.attr != "max" if x.fn == "share" else x.attr is not None):
+                return None
             wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
         else:
             return None
@@ -980,9 +983,32 @@ class Profile:
     slope_outer: Fraction | None
 
 
+@verified(lambda ops, streams: None)
+def context_reads(ops, streams) -> list[frozenset[tuple[int, bool]]] | None:
+    """`ContextReads.run`: per tensor id, every (op index, keyed) read some path of its cotangent reaches (`run_sound`);
+    None where the core is unavailable or its sweep is not closed. ``ops``: (output id, pairwise output, slots), a slot
+    (source id, mapped, positions kind, keys, moves, through, unsure, detached, pairwise input); ``streams``: (a stream
+    update's output id, its stream start's id)."""
+    def bit(b):
+        return str(int(bool(b)))
+    words = [str(len(ops))]
+    for out, pair_out, slots in ops:
+        words += [str(out), bit(pair_out), str(len(slots))]
+        for src, mapped, kind, keys, *flags in slots:
+            words += [str(src), bit(mapped), kind, keys, *map(bit, flags)]
+    words += [str(len(streams)), *(str(i) for pair in streams for i in pair)]
+    answer = ask("context.reads " + " ".join(words))
+    if answer == "_":
+        return None
+    tokens, found = iter(answer.split()), []
+    for count in tokens:
+        found.append(frozenset((int(next(tokens)), next(tokens) == "1") for _ in range(int(count))))
+    return found
+
+
 @verified(lambda out, positive, negative, rounded=None: None)
 def chart_profile(out, positive, negative, rounded=None):
-    """The certified profile and its reverse tape. Rounded arithmetic can only veto a reply."""
+    """Certified profile, analytic slope, and a separate reverse precision veto if needed."""
     from .defn.term import Const, co, walk
 
     value = _chart_nodes(out)
@@ -999,19 +1025,29 @@ def chart_profile(out, positive, negative, rounded=None):
         return None if n == "_" else Fraction(int(n, 0), int(next(tokens), 0))
 
     result = Profile(next(tokens), _read_fraction(tokens), _read_fraction(tokens), outer(), outer())
-    slots = list(walk(out))
-    for _ in range(int(next(tokens))):
-        fn = next(tokens)
-        if fn == "q":
-            node = Const((), _read_fraction(tokens))
-        elif fn == "pow":
-            node = co(fn, slots[int(next(tokens))], Const((), _read_fraction(tokens)))
-        else:
-            node = co(fn, *(slots[int(next(tokens))] for _ in range(int(next(tokens)))))
-        slots.append(node)
-    if next(tokens, None) is not None:
+
+    def tape():
+        size = int(next(tokens))
+        if not size:
+            return None
+        slots = list(walk(out))
+        for _ in range(size):
+            fn = next(tokens)
+            if fn == "q":
+                node = Const((), _read_fraction(tokens))
+            elif fn == "pow":
+                node = co(fn, slots[int(next(tokens))], Const((), _read_fraction(tokens)))
+            else:
+                args = [slots[int(next(tokens))] for _ in range(int(next(tokens)))]
+                node = (co("slope", *args, attr=("abs", None)) if fn == "sign" else
+                        co(fn, *args, attr="max" if fn == "share" else None))
+            slots.append(node)
+        return slots[-1]
+
+    slope, reverse = tape(), tape()
+    if slope is None or next(tokens, None) is not None:
         raise CoreError("invalid scalar profile reply")
-    return result, slots[-1]
+    return result, slope, reverse
 
 
 @verified(lambda expr, s: None)
@@ -1054,7 +1090,7 @@ def replay(log: Path) -> int:
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
         if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
-                            "chart ", "chart.leaf ", "chart.action ", "chart.profile ")):
+                            "chart ", "chart.")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")
