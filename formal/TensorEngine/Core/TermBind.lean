@@ -287,9 +287,21 @@ def progBinding (c : Cert) : List (Nat × Option String) :=
       | .error e => some e
       | .ok q => (factorFault g t (vtLeaf w)).orElse fun _ => mismatch q w ⟨w.pe, leaf⟩)
 
-/-- The `term-bind` request's reply: a line per bound projection, `vt|prog <op> ok` or its reason. -/
+/-- `c` reading `first`'s witnesses where it has none of its own and the same `op` lines: a derivation's witnesses are
+    emitted once, in its first solve. -/
+def sharing (c : Cert) (first : Option Cert) : Cert :=
+  let lines := fun (k : String) (d : Cert) => d.graph.filter (·.startsWith s!"{k} ")
+  match first with
+  | some d => if lines "wit" c == [] && lines "op" c == lines "op" d then { c with graph := c.graph ++ lines "wit" d }
+    else c
+  | none => c
+
+/-- The `term-bind` request's reply for its last solve (solves separated as in `Chain.answer`, the first's witnesses
+    shared: `sharing`): a line per bound projection, `vt|prog <op> ok` or its reason. -/
 def answer (text : String) : Except String String := do
-  let c ← Cert.parse text
+  let blocks := text.splitOn "\nsolve\n"
+  let c ← Cert.parse (blocks.getLastD "")
+  let c := if blocks.length > 1 then sharing c (some (← Cert.parse (blocks.headD ""))) else c
   let line := fun (key : String) ((i, r) : Nat × Option String) => s!"{key} {i} {r.getD "ok"}"
   pure ("\n".intercalate ((vtBinding c).map (line "vt") ++ (progBinding c).map (line "prog")))
 

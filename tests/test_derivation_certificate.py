@@ -3518,3 +3518,19 @@ def test_an_unrendered_optimizer_group_leaves_its_descriptor_unbound(renders):
     report, = certificate.check([emitted], certificate.TRUSTED)
     unrendered = "no optimizer witness (no param group renders)"
     assert report.bindings and all((why == unrendered) != renders for why in report.bindings.values()), report.bindings
+
+
+@needs_core
+def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
+    """`TermBind.sharing` (read by `Chain.witnessBound`): the term witnesses are emitted once per derivation, in its
+    first solve; a later solve, with the same op lines, binds each term as the first does, and alone binds none."""
+    g = GRAPHS["prenorm_mlp_stack"]() if "prenorm_mlp_stack" in GRAPHS else M.prenorm_mlp_stack()
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    first, *later = (e.text for e in emitted)
+    assert later and not any(line.startswith("wit ") for text in later for line in text.split("\n"))
+    own = term_witness.bindings(first)
+    assert "ok" in own["vt"].values()
+    for text in later:
+        assert term_witness.bindings(first + "\nsolve\n" + text) == own
+        alone = term_witness.bindings(text)
+        assert alone["vt"] and all(why.startswith("no witness") for why in alone["vt"].values()), alone

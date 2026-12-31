@@ -149,11 +149,7 @@ def ready (c : Cert) : Cert := (prepare c).1.withOptim
     also the bound step's (`Optim.bindings`, `readingFault`). -/
 def witnessBound (c : Cert) (shared : Option Cert := none) :
     List (String × String) × List (String × Option String × Option String) :=
-  let lines := fun (k : String) (d : Cert) => d.graph.filter (·.startsWith s!"{k} ")
-  let t := match shared with
-    | some d =>
-      if lines "wit" c == [] && lines "op" c == lines "op" d then { c with graph := c.graph ++ lines "wit" d } else c
-    | none => c
+  let t := TermBind.sharing c shared
   let ops := fun (key : String) (bs : List (Nat × Option String)) => bs.filterMap fun (i, why) =>
     if why.isNone then c.ops[i]?.map (·.out, key) else none
   let optim := Optim.bindings c
