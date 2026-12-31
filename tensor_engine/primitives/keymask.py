@@ -31,7 +31,7 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, get_args
 
 from .. import provenance, rules, rulelang
@@ -256,11 +256,13 @@ class Keymask(Primitive):
         block = op.attrs["block"]
         from .softmax import noted_visibility       # cycle: softmax imports this module
         # through ops keeping masked entries (a positive scale): the restrictions the selector and scores carry
+        declared = declared_key_extent(op)
         ctx.notes[op.output] = Visibility(op.attrs["mode"],
                                           count=ctx.size(count) if isinstance(count, Dim) else (count or 0),
                                           block=ctx.size(block) if block is not None else 1,
                                           within=noted_visibility(op.inputs[1], ctx) if len(op.inputs) > 1 else None,
-                                          extent=noted_visibility(op.inputs[0], ctx))
+                                          extent=noted_visibility(op.inputs[0], ctx),
+                                          key_count=None if declared is None else ctx.position_count(declared))
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
@@ -573,7 +575,8 @@ class Visibility:
     ``mode`` "causal" / "none" (a plain softmax), "window" / "blocks" / "topk" (a keymask; a top-k selection drawn at
     random among the ``within`` restriction, the selector being independent of the scores at init, of groups of
     ``block`` keys among the scores' ``extent``, None: T), "joint" (the ``parts`` concatenated along keys); ``sink``:
-    the logit of a sink slot in the denominator (None: none)."""
+    the logit of a sink slot in the denominator (None: none); ``key_count``: the scores' declared key count at the
+    noting pass's shape (None: as the mode gives it from T)."""
     mode: str
     count: int = 0
     block: int = 1
@@ -581,21 +584,24 @@ class Visibility:
     parts: tuple = ()
     sink: float | None = None
     extent: "Visibility | None" = None
+    key_count: int | None = None
 
     @classmethod
     def join(cls, notes) -> "Visibility":
         return cls("joint", parts=tuple(notes))
 
     def with_sink(self, sink: float) -> "Visibility":
-        return Visibility(self.mode, self.count, self.block, self.within, self.parts, sink, self.extent)
+        return replace(self, sink=sink)
 
     def keys(self, T: int) -> int:
+        if self.key_count is not None:
+            return self.key_count
         if self.mode == "blocks":
             return T // self.block
-        if self.mode == "topk" and self.block > 1:      # the scores' own keys, a tail past the last group masked
-            return self.extent.keys(T) if self.extent is not None else T
+        if self.mode == "topk" and self.extent is not None:     # the scores' own keys (a tail past the last group masked)
+            return self.extent.keys(T)
         if self.mode == "topk":
-            return self.within.keys(T) if self.within is not None else T
+            return self.within.keys(T) if self.within is not None and self.block == 1 else T
         if self.mode == "joint":
             return sum(p.keys(T) for p in self.parts)
         return T
@@ -623,5 +629,8 @@ class Visibility:
                     out[t, group * self.block:(group + 1) * self.block] = True
             return out if self.extent is None else out & self.extent.mask(T, keys)   # the scores' own mask stands
         if self.mode == "joint":
-            return np.concatenate([p.mask(T) for p in self.parts], axis=1)
+            widths = [p.keys(T) for p in self.parts]
+            if sum(widths) != keys:
+                raise ValueError(f"joint visibility over {keys} keys: its parts have {widths}")
+            return np.concatenate([p.mask(T, w) for p, w in zip(self.parts, widths)], axis=1)
         raise ValueError(f"unknown visibility {self.mode!r}")

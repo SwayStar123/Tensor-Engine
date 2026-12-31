@@ -34,6 +34,7 @@ import torch
 
 from . import roles, structural
 from .assumptions import Stated
+from .defn import memo as term_memo
 from .errors import DerivationError
 from .exponents import ONE
 from .physical_layout import factors, holds_features
@@ -215,10 +216,11 @@ def _part(mask: torch.Tensor, tensor) -> str:
 
 
 def _isolated(fn):
-    """An analysis: it draws from its own random state and holds none of the caller's top-k selections."""
+    """An analysis: it draws from its own random state, holds none of the caller's top-k selections and shares its
+    terms across its executions (`defn.memo.scope`)."""
     @functools.wraps(fn)
     def run(*args, **kwargs):
-        with torch.random.fork_rng(), selection_chooser(None):
+        with torch.random.fork_rng(), selection_chooser(None), term_memo.scope():
             return fn(*args, **kwargs)
     return run
 

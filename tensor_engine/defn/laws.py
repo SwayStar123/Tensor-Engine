@@ -96,6 +96,7 @@ class Law:
     image: Image | None = None
     selected: tuple[float, float] | None = None  # bracket on the contracted weights' squared length
     coords: Coords | None = None
+    mean: float = 0.0   # every entry's E y / rms (an activation's image); read by a centring norm, else read as 0
 
     @property
     def moments(self):
@@ -106,7 +107,8 @@ class Law:
         c = self.coords
         coords = c and k and replace(c, mean=k * c.mean, second=k * k * c.second,
                                      scale=None if c.scale is None else k * c.scale) or None
-        return replace(self, rms=self.rms * abs(k), image=image, rows=self.rows if k else {}, coords=coords)
+        return replace(self, rms=self.rms * abs(k), image=image, rows=self.rows if k else {}, coords=coords,
+                       mean=-self.mean if k < 0 else self.mean)
 
     def stated(self, dims: tuple):
         """Limit premises for using this row at its mean, with the variance dropped (None if not derived)."""
@@ -215,9 +217,9 @@ def _gain(g, op, ctx):
 
 def _normalised(r, op, x, ctx, n=None):
     """``n``: the entries one statistic sums over (default: the norm op's own count)."""
-    from ..primitives.norm import CENTRED_MEAN_SQUARE, reduction_count
+    from ..primitives.norm import centred_correlation, expected_statistic, reduction_count
     n, eps = reduction_count(op, ctx) if n is None else n, r.eps(ctx)
-    ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if r.centred else x.rms ** 2
+    ms = expected_statistic(r.centred, x.rms, x.mean, n)
     total = n * ms if r.summed else ms
     if r.clamp:
         rms = math.sqrt(ms) / max(math.sqrt(total), eps) if ms else 0.0
@@ -233,7 +235,10 @@ def _normalised(r, op, x, ctx, n=None):
             rms = math.sqrt(value / (n if r.summed else 1))
         if not r.centred and gain and (op.param is None or unknown_value(op) is None):
             rows[r.dims] = Iso(n, not eps, x, r.dims, (low, high))
-    return Law(rms * abs(gain), {k: Gram(g.rho) for k, g in x.gram.items()}, rows)
+    # centring leaves the fluctuations: their correlation, mean 0; a root statistic keeps the mean's share
+    mean = 0.0 if r.centred or not gain else x.mean if gain > 0 else -x.mean
+    gram = {k: Gram(centred_correlation(g.rho, x.mean) if r.centred else g.rho) for k, g in x.gram.items()}
+    return Law(rms * abs(gain), gram, rows, mean=mean)
 
 
 @dataclass(frozen=True)
@@ -516,7 +521,7 @@ def _broadcast(x, move, op):
     _even(x, op)
     if sum(lab.sort == sort for lab in move.labels) > 1:
         raise FirstStepRefused(f"{op.output.name}: no moment law for copies along one of several {sort} axes")
-    return Law(x.rms, {**x.gram, sort: Gram(1.0)})
+    return Law(x.rms, {**x.gram, sort: Gram(1.0)}, mean=x.mean)
 
 
 def _polynomial(y, op, read, ctx) -> Law | None:
@@ -602,9 +607,18 @@ def _table(atom, op, ctx):
     return tuple(keys), tuple(labels), a.squeeze(tuple(i for i, size in enumerate(a.shape) if size == 1))
 
 
+def _even_stats(law):
+    """An even law's per-coordinate (mean, second, centred scale, cosine): its mean `Law.mean`, its fluctuations'."""
+    import numpy as np
+    from ..primitives.norm import centred_correlation
+    m = law.mean
+    return (np.full((), m * law.rms), np.full((), law.rms ** 2), np.full((), law.rms * math.sqrt(max(1.0 - m * m, 0.0))),
+            centred_correlation(law.gram[t.POSITION].rho, m))
+
+
 def _uneven(poly, atoms, entries, tables, laws, op) -> Law:
     """`_polynomial` with per-coordinate moments: tables at their values, a read atom at its `Coords` (an even one at
-    mean zero), independent atoms' moments multiplied per coordinate. Only the position Gram."""
+    its `Law.mean`), independent atoms' moments multiplied per coordinate. Only the position Gram."""
     import numpy as np
     named = {}          # each key's label: two labels on one key (an H and a W position table) are refused
     for k, (keys, labels, _) in tables.items():
@@ -644,7 +658,7 @@ def _uneven(poly, atoms, entries, tables, laws, op) -> Law:
     for k, law in laws.items():
         c = law.coords
         stats[k] = ((embed(c.keys, c.mean), embed(c.keys, c.second), embed(c.keys, c.scale), c.kappa) if c else
-                    (np.zeros(()), np.full((), law.rms ** 2), np.full((), law.rms), law.gram[t.POSITION].rho))
+                    _even_stats(law))
     try:
         full = np.broadcast_shapes(*(v.shape for st in stats.values() for v in st[:3]), (1,) * len(frame))
     except ValueError as error:
@@ -738,7 +752,7 @@ def evaluate(out, op, xs, ctx) -> Law:
                 x = _even(read(y.args[0]), op)
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(partial(_mapped_rho, y.fn, x.rms, g)) for k, g in x.gram.items()}
-                return Law(rms, gram, image=Image(y.fn, x))
+                return Law(rms, gram, image=Image(y.fn, x), mean=constants.act_mean(y.fn, x.rms))
             if y.fn in STEPS and len(y.args) == 1:
                 return _step(y.fn, _even(read(y.args[0]), op), op)
             if (parts := selection.parts(y)) and selection.matches(None, parts):
@@ -775,7 +789,8 @@ def _step(fn: str, x: Law, op) -> Law:
 
 def predict(out, op, xs, ctx):
     state = getattr(ctx, "moments", None)
-    inputs = [state[x] for x in op.inputs] if state is not None else list(map(opaque, xs))
+    inputs = ([state[x] for x in op.inputs] if state is not None
+              else [x.law if isinstance(x, LawMoments) else opaque(x) for x in xs])
     law = evaluate(out, op, inputs, ctx)
     for x, law_x in zip(op.inputs, inputs):
         if law is law_x and x in ctx.notes:            # the identity carries its input's row law
