@@ -10,8 +10,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proof
 `formal/TensorEngine/Proofs/Norm.lean`."""
 from __future__ import annotations
 
-from ..assumptions import NONZERO_NORM_ROWS
-from .core import Bounds, F, Claim, claim_exports
+from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, NONZERO_NORM_ROWS
+from .core import Bounds, F, Claim, LowerCredit, claim_exports
 
 AREA = "Norm"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Norm.lean`, `Ops/NormResidual.lean`)
@@ -97,7 +97,8 @@ RMS_NORM_BACKWARD = Claim(
                "at the base build (1 / (ms + eps) <= 1 / eps). With "
                "the radial share cos^2(u, x) = T^2 / (n^2 ms mean(u^2)) and r = ms/(ms+eps), exactly "
                "mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), "
-               "and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading "
+               "and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved; the second is the lower "
+               "credit on `bounded radial share`). The reading "
                "assumes the radial share stays below a constant c < 1; then it is exact in exponent, "
                "two-sided within the factor 1 - c. For u independent of x's direction cos^2 ~ 1/n; at init u "
                "need not be (a consumer's backward built from its own forward output, e.g. a loss on W y): there the "
@@ -125,15 +126,23 @@ RMS_NORM_BACKWARD = Claim(
       Ops.meanSquare n (Ops.rmsnormVjp eps u x)
         = (1 - c * (Ops.meanSquare n x / (Ops.meanSquare n x + eps))
               * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps)))
-          * (Ops.meanSquare n u / (Ops.meanSquare n x + eps))) ∧
-    (∀ c : ℝ, 0 ≤ c → (∑ j, u j * x j) ^ 2 ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
-      (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n x + eps)) ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x))
+          * (Ops.meanSquare n u / (Ops.meanSquare n x + eps)))
 """,
     lean_scaling="""
 ∀ (N β γ ξ : ℝ), 0 < N →
   (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2
     = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_x} * ξ)) ^ 2
 """,
+    lower=LowerCredit(
+        conditions=(BOUNDED_RADIAL_SHARE.name,),
+        lean="""
+∀ (n : ℕ) (eps c : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+  ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x + eps),
+  ∀ (hp_bounded_radial_share : 0 ≤ c)
+    (hp_bounded_radial_share : (∑ j, u j * x j) ^ 2 ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2)),
+  (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n x + eps)) ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x)
+""",
+    ),
 )
 
 RMS_NORM_BACKWARD_ADJOINT = Claim(
@@ -169,10 +178,10 @@ LAYER_NORM_BACKWARD = Claim(
                "centre x, R^2 = ms(z) + eps > 0, r = ms(z)/R^2, T = sum_j u_j z_j, n > 0, eps >= 0, for every u: "
                "mean(dx^2) = ms(centre u)/R^2 - T^2 (2 - r)/(n^2 R^4) <= mean(u^2)/R^2; a u constant over the "
                "entries gives dx = 0 exactly; and if u's share in span{1, z}, (sum u)^2/n + T^2/|z|^2 <= c |u|^2, "
-               "then mean(dx^2) >= (1 - c) mean(u^2)/R^2. The rule reads mean(u^2)/R^2: exponent g + gain - x, x "
-               "the centred RMS (the input's under `LayerNorm uncorrelated coordinates`), g + gain where ms(z) is "
-               "at most eps at the base build, and exact in exponent while that share stays below c < 1 (`bounded "
-               "centred share`). Deterministic."),
+               "then mean(dx^2) >= (1 - c) mean(u^2)/R^2 (the lower credit on `bounded centred share`). The rule "
+               "reads mean(u^2)/R^2: exponent g + gain - x, x the centred RMS (the input's under `LayerNorm "
+               "uncorrelated coordinates`), g + gain where ms(z) is at most eps at the base build, and exact in "
+               "exponent while that share stays below c < 1 (`bounded centred share`). Deterministic."),
     terms=((("g", F(1)), ("gain", F(1)), ("x", F(-1))),),
     lean_identity="""
 ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
@@ -183,17 +192,24 @@ LAYER_NORM_BACKWARD = Claim(
             * (2 - Ops.meanSquare n (Ops.centre n x) / (Ops.meanSquare n (Ops.centre n x) + eps))
           / ((n : ℝ) ^ 2 * (Ops.meanSquare n (Ops.centre n x) + eps) ^ 2) ∧
     Ops.meanSquare n (Ops.layernormVjp eps u x) ≤ Ops.meanSquare n u / (Ops.meanSquare n (Ops.centre n x) + eps) ∧
-    (∀ a : ℝ, Ops.layernormVjp eps (fun _ => a) x = fun _ => 0) ∧
-    (∀ c : ℝ, (∑ j, u j) ^ 2 / n + (∑ j, u j * Ops.centre n x j) ^ 2 / ∑ j, Ops.centre n x j ^ 2
-        ≤ c * ∑ j, u j ^ 2 →
-      (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n (Ops.centre n x) + eps))
-        ≤ Ops.meanSquare n (Ops.layernormVjp eps u x))
+    (∀ a : ℝ, Ops.layernormVjp eps (fun _ => a) x = fun _ => 0)
 """,
     lean_scaling="""
 ∀ (N β γ ξ : ℝ), 0 < N →
   (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2
     = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_x} * ξ)) ^ 2
 """,
+    lower=LowerCredit(
+        conditions=(BOUNDED_CENTRED_SHARE.name,),
+        lean="""
+∀ (n : ℕ) (eps c : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+  ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n (Ops.centre n x) + eps),
+  ∀ (hp_bounded_centred_share :
+      (∑ j, u j) ^ 2 / n + (∑ j, u j * Ops.centre n x j) ^ 2 / ∑ j, Ops.centre n x j ^ 2 ≤ c * ∑ j, u j ^ 2),
+  (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n (Ops.centre n x) + eps))
+    ≤ Ops.meanSquare n (Ops.layernormVjp eps u x)
+""",
+    ),
 )
 
 LAYER_NORM_BACKWARD_ADJOINT = Claim(
@@ -260,7 +276,8 @@ L2_NORM_BACKWARD = Claim(
                "rule's g + gain - x), g + gain where S is at most eps at the base build. "
                "With cos^2(u, x) = T^2 / (n mean(u^2) S) and "
                "r = S/(S+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(S+eps), and if cos^2 <= c "
-               "then mean(dx^2) >= (1 - c) mean(u^2)/(S+eps) (both proved). Same reading as "
+               "then mean(dx^2) >= (1 - c) mean(u^2)/(S+eps) (both proved; the second is the lower credit on `bounded "
+               "radial share`). Same reading as "
                "`rms_norm_backward`: it assumes the radial share stays below a constant c < 1 (init: see there; "
                "trained: see there); a purely radial gradient would be an over-estimate."),
     terms=((("g", F(1)), ("gain", F(1)), ("size", F(-1, 2)), ("x", F(-1))),),
@@ -277,15 +294,23 @@ L2_NORM_BACKWARD = Claim(
     (∀ c : ℝ, ∀ (hd_squared_alignment : (∑ j, u j * x j) ^ 2 = c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2)),
       Ops.meanSquare n (Ops.l2normVjp eps u x)
         = (1 - c * (Ops.sumSq n x / (Ops.sumSq n x + eps)) * (2 - Ops.sumSq n x / (Ops.sumSq n x + eps)))
-          * (Ops.meanSquare n u / (Ops.sumSq n x + eps))) ∧
-    (∀ c : ℝ, 0 ≤ c → (∑ j, u j * x j) ^ 2 ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
-      (1 - c) * (Ops.meanSquare n u / (Ops.sumSq n x + eps)) ≤ Ops.meanSquare n (Ops.l2normVjp eps u x))
+          * (Ops.meanSquare n u / (Ops.sumSq n x + eps)))
 """,
     lean_scaling="""
 ∀ (N β γ f ξ : ℝ), 0 < N →
   (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ f * (N ^ ξ) ^ 2)
     = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_size} * f + {c0_x} * ξ)) ^ 2
 """,
+    lower=LowerCredit(
+        conditions=(BOUNDED_RADIAL_SHARE.name,),
+        lean="""
+∀ (n : ℕ) (eps c : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+  ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.sumSq n x + eps),
+  ∀ (hp_bounded_radial_share : 0 ≤ c)
+    (hp_bounded_radial_share : (∑ j, u j * x j) ^ 2 ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2)),
+  (1 - c) * (Ops.meanSquare n u / (Ops.sumSq n x + eps)) ≤ Ops.meanSquare n (Ops.l2normVjp eps u x)
+""",
+    ),
 )
 
 L2_NORM_BACKWARD_ADJOINT = Claim(
