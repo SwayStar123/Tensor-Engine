@@ -3,8 +3,12 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from fractions import Fraction
 
 import pytest
+import torch
+from torch import nn
+from torch.utils._python_dispatch import TorchDispatchMode
 
-from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
+from tensor_engine import (ADAM, SGD, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, core, derive_for,
+                           lint, trace)
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN,
                                        FIXED_ID_LAW, ROW_MEMORY, ROW_STEP_HITS, SWAMPING_AT_RMS_VALUES,
@@ -16,9 +20,11 @@ from tensor_engine.model_zoo.models import gpt, hdit_graph, mlp, multi_stream
 from tensor_engine.parameterization import UnitInit
 from tensor_engine.precision.accumulation import Rounding, op_errors
 from tensor_engine.precision import lint as precision_lint
-from tensor_engine.precision.lint import _loss_scale, _rays
+from tensor_engine.precision.lint import AUTOCAST_CAST, _loss_scale, _rays
+from tensor_engine.primitives import of
 from tensor_engine.precision.quantity import Open
-from tensor_engine.precision.range import MEAN_LOSS, ZERO_INIT, Kind, Regime, Stored, stored_tensors
+from tensor_engine.precision.range import (MEAN_LOSS, ZERO_INIT, Kind, Regime, Stored, at_regime, loss_scale,
+                                          stored_tensors)
 from tensor_engine.precision.rounding import rounding_noise
 from tensor_engine.precision.stagnation import DOMINANT_PART
 from tensor_engine.primitives.route import moe_block
@@ -105,6 +111,82 @@ def test_range_follows_the_gauge():
     assert mup_grad.scaling.endswith("within a size ratio of 2^30.0 along width")       # fp16: 30 binades
     assert unit_grad.scaling.startswith("entries like n^(-3/2): toward underflow along width;")
     assert "in fp16 over" in mup_grad.reason and "in fp16 over" in effective.reason
+
+
+def test_autocast_weight_reads_are_range_checked():
+    """Standard AMP stores the weights in fp32 but autocast hands each matrix product an fp16 copy, so W_h1 (n^-1/2) and
+    W_out (n^-1) drift out of fp16 as they do when stored in fp16; the fp32 master alone does not. The token embedding's
+    lookup is an index read, not cast."""
+    def drifting(precision):
+        return {f.params: f for f in of_kind(_mlp_findings(precision), "range")
+                if "weight entries" in f.reason or "weight copy entries" in f.reason}
+    stored, cast = drifting(Precision(FP16, FP16)), drifting(Precision(FP32, FP16))
+    assert set(cast) == set(stored) == {("W_h1",), ("W_out",)}
+    for params, finding in cast.items():
+        assert finding.scaling == stored[params].scaling and "in fp16" in finding.reason
+        assert AUTOCAST_CAST in finding.assumes
+    assert not drifting(Precision(FP32, FP32))
+
+
+def test_the_cast_reads_are_torchs():
+    """Each op's `casts_param` is what torch autocast does to a traced module: the parameters it copies to fp16."""
+    class Kernels(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(16, width)
+            self.conv = nn.Conv1d(width, width, 3, groups=width, padding=2, bias=False)
+            self.gain = nn.Parameter(torch.ones(width))
+            self.norm = nn.LayerNorm(width)
+            self.head = nn.Linear(width, 16)
+
+        def forward(self, ids):
+            x = self.conv(self.embed(ids).transpose(1, 2))[..., :ids.shape[1]].transpose(1, 2)
+            return self.head(self.norm(x * self.gain))
+
+    example = lambda _: (torch.randint(0, 16, (2, 4)),)  # noqa: E731
+    graph = trace(Kernels, example, (8, 16), {"ids": "BT"}, objective=CROSS_ENTROPY).graph
+    declared = {op.param.name for op in graph.ops if op.param is not None and of(op).casts_param(op)}
+    model, copied_params = Kernels(8), set()
+
+    class Copies(TorchDispatchMode):
+        def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+            if func is torch.ops.aten._to_copy.default:
+                copied_params.update(n for n, p in model.named_parameters() if args[0].data_ptr() == p.data_ptr())
+            return func(*args, **(kwargs or {}))
+
+    with torch.autocast("cpu", dtype=torch.float16), Copies():
+        model(*example(model))
+    assert declared == copied_params == {"conv.weight", "head.weight", "head.bias"}
+
+
+def test_eps_against_the_state_format():
+    """torch adds eps in the state's dtype (the weights' unless ``state`` says otherwise). Adam's 1e-8 is below half of
+    fp16's smallest subnormal (2^-25 ~ 3e-8), so a zero second moment divides 0 by 0; in fp32 it is safe at every
+    reachable width. Adam's eps shrinks like n^-1: from 1e-3 it reaches 2^-25 at a size ratio of 1e-3 * 2^25 ~
+    2^15.0. Without the base eps a narrow state is reported unchecked."""
+    def eps(precision):
+        return [f for f in _mlp_findings(precision) if f.reason.startswith("eps")]
+    (vanished,) = eps(Precision(FP32, FP16, state=FP16, eps=1e-8))
+    assert vanished.scaling == "already at the base sizes" and "fp16 (2^-25)" in vanished.reason
+    assert vanished.params == ("W_h1", "W_in", "W_out", "b_h1", "b_in", "b_out")
+    assert not eps(Precision(FP32, FP16, eps=1e-8))
+    shrinking = eps(Precision(FP16, FP16, eps=1e-3))
+    assert {p for f in shrinking for p in f.params} == {"W_h1", "W_in", "b_h1", "b_in"}
+    assert {f.scaling for f in shrinking} == {"eps like n^-1: vanishes within a size ratio of 2^15.0 along width"}
+    (unchecked,) = eps(Precision(FP16, FP16))
+    assert unchecked.kind == "precision unchecked" and not eps(Precision(BF16, FP16))
+
+
+def test_without_the_core_rounding_is_unchecked(monkeypatch):
+    """The schedule is undetermined without the compiled core: each rounding record says so instead of adding its
+    undetermined clocks."""
+    graph, d = _mlp_adam()
+    monkeypatch.setattr(core, "_LIB", None)
+    found = lint(graph, ADAM, derivation=d, training=WEAK,
+                 precision=Precision(BF16, FP16, rounding=Rounding.STOCHASTIC))
+    rounding = [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("rounding")]
+    assert {p for f in rounding for p in f.params} == set(graph.params)
+    assert all(core.UNAVAILABLE.statement in f.reason for f in rounding)
 
 
 def test_range_toward_overflow():
@@ -339,9 +421,10 @@ def normed_graph() -> Graph:
 def test_loss_scale_per_regime():
     """Init and trained gradients never meet in one step, so each regime's window is its own. SGD on `normed_graph`:
     trained, ln has backward and gradient n^-1, W_r, ln_r and unembed Theta(1) (ln off; spread 1, 2^30 in fp16). At
-    init ln's gradient is n^-1/2 and W_r's n^(1/2) (each spreads against its n^-1 or Theta(1) backward tensor): ln_r
-    and unembed hold 0, the rest are off; spread 3/2, 2^20. The lookup embed has no whole-tensor entry law, so it is
-    unchecked in both."""
+    init only the stored gradients have a reading (backward tensors are derived at the training scale only): ln's is
+    n^-1/2, W_r's n^(1/2), ln_r's and unembed's their trained 1 (equal, so no init row); ln and W_r are off the common
+    power 0, spread 1, 2^30. The unread backward tensors are reported. The lookup embed has no whole-tensor entry law,
+    so it is unchecked in both."""
     d = derive_for(normed_graph(), SGD)
     tensors, _ = stored_tensors(d, SGD)
     init = {t.name: t.rms for t in tensors if t.kind is Kind.GRADIENT and t.regime is Regime.INIT}
@@ -358,10 +441,15 @@ def test_loss_scale_per_regime():
     assert trained.fix == ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep W_r, ln, ln_r, "
                            "unembed open; embed unchecked (entry law not derived)")
     assert at_init.params == ("W_r", "ln")
-    assert at_init.scaling == "their powers along width span -1 to 1/2: closed within a size ratio of 2^20.0"
-    assert at_init.fix == ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep ln_r, unembed open, "
-                           "not W_r, ln (their own powers spread: per-tensor scales); embed unchecked (entry law not "
-                           "derived)")
+    assert at_init.scaling == "their powers along width span -1/2 to 1/2: closed within a size ratio of 2^30.0"
+    assert at_init.fix == ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep W_r, ln, ln_r, unembed "
+                           "open; embed unchecked (entry law not derived); backward tensors not checked (init: no "
+                           "reading)")
+    (unread_,) = [f for f in of_kind(lint(normed_graph(), SGD, precision=Precision(FP16, FP16)), "precision unchecked")
+                  if f.reason.startswith("loss scale (init)")]
+    assert unread_.scaling == "not checked"
+    scale = loss_scale(tensors, FP16, {t.key: 1.0 for t in tensors}, {}, {"width": 64}, 1e-3, 0.05, Regime.INIT, "ln")
+    assert (scale.low, scale.high) == (None, None) and "no init reading" in scale.why
 
 
 def test_loss_scale_blames_groups_not_rows():
@@ -390,8 +478,8 @@ def test_precision_checks_its_fields():
         Precision(BF16, FP16, rounding="stochastc")
     with pytest.raises(TypeError, match="weights: .* lint checks per-tensor formats"):
         Precision(MXFP8_E4M3, FP16)
-    with pytest.raises(TypeError, match="moments"):
-        Precision(BF16, FP16, moments=MXFP8_E4M3)
+    with pytest.raises(TypeError, match="state"):
+        Precision(BF16, FP16, state=MXFP8_E4M3)
 
 
 def test_rounding_grows_where_both_pieces_grow():
@@ -496,8 +584,8 @@ def test_fp8_precision():
     found = lint(dense_mlp(), ADAM, precision=Precision(E4M3, E4M3, E4M3))
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward")]
     assert "e4m3 accumulator (u = 2^-4)" in forward.reason and "from K = 2^4, swamps it from 2^5" in forward.reason
-    for moment_format in (E4M3, BF16):
-        checked = _mlp_findings(Precision(E4M3, E4M3, moments=moment_format))
+    for state in (E4M3, BF16):
+        checked = _mlp_findings(Precision(E4M3, E4M3, state=state))
         assert not [f for f in of_kind(checked, "range") if f.reason.startswith("stored second moment")]
         (moment,) = [f for f in of_kind(checked, "precision unchecked")
                      if f.reason.startswith("range (second moment") and f.params == ("W_h1",)]

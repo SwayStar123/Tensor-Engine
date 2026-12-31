@@ -1,4 +1,9 @@
 # Done
+- **Precision lint fixes (2026-12-31).** Weights are range-checked in the format autocast reads them in
+  (`Primitive.casts_param`, checked against torch), eps against the optimizer state format (`Precision.eps`, `state`,
+  replacing the dead `moments`), init loss-scale windows no longer mix trained backward rows (`at_regime`), core-free
+  rounding and batch laws report unchecked instead of raising, and `compounding.onsets` says `Holds.ALWAYS` /
+  `NEVER` for conditions no axis moves.
 - **`param_geometry` read once per graph state (2026-12-25).** `parameterize` re-read it outside any memo scope. Kept on the
   graph, keyed on its whole state, logs replayed. Golden shards identical; DeepSeek-V4.1 1052 → 684 s, Kimi-K3 174 → 117 s (4-core VM).
 - **Train landing time (2026-12-27).** Train D0 spent 5 h after its 4:44 run re-running master files and scanning

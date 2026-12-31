@@ -134,6 +134,9 @@ class MatrixUse(Primitive):
 
     own_stated = matrix.stated
 
+    def casts_param(self, op):
+        return not is_lookup_input(op.inputs[0])     # a lookup of ids is an index read (`nn.Embedding`)
+
     def defn(self, op):
         """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
         position's window; a routed member's group label counts its selected members."""

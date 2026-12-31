@@ -293,10 +293,39 @@ def _transient(name: str, trained: Scale, run: Orders | Undetermined) -> dict[Re
 
 
 def at_regime(tensors, regime: Regime) -> tuple[Stored, ...]:
-    """The rows that coexist in ``regime``: each tensor's row of that regime, else its only one (`stored_tensors` gives
-    a tensor a row per regime only where the regimes differ)."""
-    keys = {t.key for t in tensors}
-    return tuple(t for t in tensors if t.regime is regime or (t.kind, t.name, regime) not in keys)
+    """The rows that coexist in ``regime``: each tensor's row of that regime, else the one equal to it there
+    (`stored_tensors` gives a row per regime only where they differ; a gradient's extreme is then its init or trained
+    row). A backward tensor is read at the training scale only, so it has none outside TRAINED (`unread`)."""
+    groups: dict[tuple[Kind, str], dict[Regime, Stored]] = {}
+    for t in tensors:
+        groups.setdefault((t.kind, t.name), {})[t.regime] = t
+    chosen = set()
+    for (kind, _), rows in groups.items():
+        if regime in rows:
+            row = rows[regime]
+        elif kind is Kind.BACKWARD:
+            continue
+        else:
+            row = rows.get(Regime.TRAINED, rows.get(Regime.INIT))
+            if regime in (Regime.PEAK, Regime.LOW) and Regime.INIT in rows and Regime.TRAINED in rows:
+                first, trained = rows[Regime.INIT].rms, row.rms
+                if is_mono(first) and is_mono(trained):
+                    if (first.max if regime is Regime.PEAK else first.min)(trained) == first:
+                        row = rows[Regime.INIT]
+        if row is not None:
+            chosen.add(row.key)
+    return tuple(t for t in tensors if t.key in chosen)
+
+
+def unread(tensors, regime: Regime) -> tuple[Stored, ...]:
+    """The loss-scaled rows with no reading in ``regime``."""
+    read = {(t.kind, t.name) for t in at_regime(tensors, regime)}
+    return tuple(t for t in tensors if t.loss_scaled and (t.kind, t.name) not in read)
+
+
+def no_reading(regime: Regime) -> str:
+    return (f"backward tensors have no {regime.value} reading (their derived scale is the training one), so a shared "
+            f"{regime.value} window is not decided")
 
 
 # ----- windows ---------------------------------------------------------------------------------
@@ -434,18 +463,21 @@ def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[
                group: str | None = None) -> LossScale:
     """The AMP loss scale S multiplies the loss gradient and so every backward tensor and stored gradient (until
     unscaled before the optimizer step); weights, updates and v (accumulated from unscaled gradients) are untouched.
-    Only the rows of one ``regime`` coexist (`at_regime`): init and trained gradients are never in one step.
+    Only the rows of one ``regime`` coexist (`at_regime`): init and trained gradients are never in one step. A member
+    with no reading in it (`unread`) refuses the window.
     Loss-scaled tensors are linear in the loss gradient (power 1), so S multiplies their law RMS. A member open along
     an axis (`Stored.open`) leaves the window None where ``ratios`` move that axis, and no closing size along it.
     An unproved entry law or support mixture refuses the entire group's window with ``why``."""
     members = [t for t in at_regime(tensors, regime) if t.loss_scaled and (group is None or t.param == group)]
-    if not members:
+    missing = [t for t in unread(tensors, regime) if group is None or t.param == group]
+    if not members and not missing:
         raise ValueError(f"no loss-scaled tensor in group {group}")
     if any(t.power != 1 for t in members):
         raise ValueError("a loss-scaled tensor is linear in the loss gradient: power 1")
     laws = tuple(dict.fromkeys(t.range_law.reason for t in members if t.range_law is not None))
-    if laws:
-        return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes), "; ".join(laws))
+    if laws or missing:
+        why = (*laws, *((no_reading(regime),) if missing else ()))
+        return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes), "; ".join(why))
     if any(not is_mono(t.rms) or t.key not in base for t in members):              # no single power law
         return LossScale(group, None, None, tuple((axis, None) for axis in base_sizes))
     opened = frozenset().union(*(t.open.axes for t in members if t.open))
