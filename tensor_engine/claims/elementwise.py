@@ -1070,13 +1070,16 @@ GAIN_FORWARD = Claim(
                "not the gain's own RMS (as for `rms_norm_output_nonuniform`). The engine leaves the premise stated."),
     terms=((("sigma", F(1)), ("x", F(1))),),
     lean_identity="""
-∀ (n : ℕ) (lo hi : ℝ) (w x : Fin n → ℝ),
+∀ (lo hi : ℝ) (n : ℕ) (w x : Fin n → ℝ),
   Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i)) = (∑ i, w i ^ 2 * x i ^ 2) / n ∧
   (∀ c : ℝ, Ops.meanSquare n (fun i => Ops.scaleBy (x i) c) = c ^ 2 * Ops.meanSquare n x) ∧
   (∀ (hp_multiplier_scale_bounds : ∀ i, lo ≤ w i ^ 2),
     lo * Ops.meanSquare n x ≤ ⟪Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i))⟫) ∧
   (∀ (hp_multiplier_scale_bounds : ∀ i, w i ^ 2 ≤ hi),
-    ⟪Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i))⟫ ≤ hi * Ops.meanSquare n x)
+    ⟪Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i))⟫ ≤ hi * Ops.meanSquare n x) ∧
+  ∀ (hp_multiplier_scale_bounds : 0 < lo) (hp_multiplier_scale_bounds : ∀ i, lo ≤ w i ^ 2 ∧ w i ^ 2 ≤ hi),
+    lo * Ops.meanSquare n x ≤ ⟪Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i))⟫ ∧
+      ⟪Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i))⟫ ≤ hi * Ops.meanSquare n x
 """,
     lean_scaling="""
 ∀ (N σ ξ : ℝ), 0 < N →
@@ -1099,7 +1102,7 @@ GAIN_BACKWARD = Claim(
                "The engine leaves this premise stated; the multiplier's own RMS does not establish it."),
     terms=((("g", F(1)), ("sigma", F(1))),),
     lean_identity="""
-∀ (n : ℕ) (lo hi : ℝ) (dy w x v : Fin n → ℝ),
+∀ (lo hi : ℝ) (n : ℕ) (dy w x v : Fin n → ℝ),
   HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.gainMul (x i + t * v i) (w i))
       (∑ i, Ops.gainVjpX (dy i) (w i) * v i) 0 ∧
     Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i)) = (∑ i, dy i ^ 2 * w i ^ 2) / n ∧
@@ -1107,7 +1110,10 @@ GAIN_BACKWARD = Claim(
     (∀ (hp_multiplier_scale_bounds : ∀ i, lo ≤ w i ^ 2),
       lo * Ops.meanSquare n dy ≤ ⟪Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i))⟫) ∧
     (∀ (hp_multiplier_scale_bounds : ∀ i, w i ^ 2 ≤ hi),
-      ⟪Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i))⟫ ≤ hi * Ops.meanSquare n dy)
+      ⟪Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i))⟫ ≤ hi * Ops.meanSquare n dy) ∧
+    ∀ (hp_multiplier_scale_bounds : 0 < lo) (hp_multiplier_scale_bounds : ∀ i, lo ≤ w i ^ 2 ∧ w i ^ 2 ≤ hi),
+      lo * Ops.meanSquare n dy ≤ ⟪Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i))⟫ ∧
+        ⟪Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i))⟫ ≤ hi * Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ σ : ℝ), 0 < N →

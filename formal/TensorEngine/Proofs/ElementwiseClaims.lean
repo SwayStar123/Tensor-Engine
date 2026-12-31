@@ -81,9 +81,10 @@ theorem act_abs_forward_scaling_holds : act_abs_forward_scaling := by
   simp
 
 theorem gain_forward_identity_holds : gain_forward_identity := by
-  intro n lo hi w x
-  exact ⟨meanSquare_mul_right x w, fun c => meanSquare_const_mul x c,
-    (meanSquare_mul_bounds lo hi x w).1, (meanSquare_mul_bounds lo hi x w).2⟩
+  intro lo hi n w x
+  exact ⟨meanSquare_mul_right x w, fun c => meanSquare_const_mul x c, (meanSquare_mul_bounds lo hi x w).1,
+    (meanSquare_mul_bounds lo hi x w).2, fun _ h => ⟨(meanSquare_mul_bounds lo hi x w).1 fun i => (h i).1,
+      (meanSquare_mul_bounds lo hi x w).2 fun i => (h i).2⟩⟩
 
 theorem reshape_forward_identity_holds : reshape_forward_identity := by
   intro m n σ x hσ

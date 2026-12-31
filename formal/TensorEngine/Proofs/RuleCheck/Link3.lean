@@ -96,7 +96,7 @@ theorem fwdHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Option
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.scaleBy (X N ω i) (kf N)) :=
   FwdHypPrim.scale hk hf hkk ⟨EQ_nonneg n X, fun N _ => sq_nonneg _⟩
     (fun N _ => EQ_eq_mul _ X (fun N => kf N ^ 2) N
-      (fun ω => (gain_forward_identity_holds (n N) 0 0 (fun _ => 0) (X N ω)).2.1 (kf N)))
+      (fun ω => (gain_forward_identity_holds 0 0 (n N) (fun _ => 0) (X N ω)).2.1 (kf N)))
 
 /-- A learned gain with squared entries ≤ hi (hi with the gain's scale σ), from claims.GAIN_FORWARD. -/
 theorem fwdHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {σ : Exp} {μ g : Option Exp} {ctx : Ctx}
@@ -107,8 +107,8 @@ theorem fwdHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {σ : Exp} {�
       (EQ Ω n fun N ω i => Ops.gainMul (X N ω i) (w N ω i)) :=
   FwdHypPrim.gain hk hhi ⟨EQ_nonneg n X, h0⟩ 1 (fun N _ => by
     rw [one_mul, mul_comm]
-    exact EQ_le_one _ X hX (hi N) N (fun ω => (gain_forward_identity_holds (n N) 0 (hi N) (w N ω)
-      (X N ω)).2.2.2 (hw N ω)) |>.trans_eq (by ring))
+    exact EQ_le_one _ X hX (hi N) N (fun ω => (gain_forward_identity_holds 0 (hi N) (n N) (w N ω)
+      (X N ω)).2.2.2.1 (hw N ω)) |>.trans_eq (by ring))
 
 /-- ReLU, from claims.ACT_RELU_CHANGE at the base point 0 (relu 0 = 0): ms(relu x) ≤ ms x for every input. -/
 theorem genFwdHyp_act_relu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu")

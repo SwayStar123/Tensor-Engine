@@ -14,7 +14,7 @@ def normalized_update_operator_identity : Prop :=
     (∀ u : Fin n → ℝ, ∑ i, (∑ j, U i j * u j) ^ 2 ≤ ((m : ℝ) * n) * ∑ j, u j ^ 2) ∧
     (∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ (m : ℝ) ≤ ∑ i, (∑ j, U i j * u j) ^ 2) ∧
     (∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ (n : ℝ) ≤ ∑ i, (∑ j, U i j * u j) ^ 2) ∧
-    (∀ B : ℝ, (∀ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 → ∑ i, (∑ j, U i j * u j) ^ 2 ≤ B) → (m : ℝ) ≤ B ∧ (n : ℝ) ≤ B) ∧
+    (∀ (B : ℝ) (hd_norm_envelope : ∀ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 → ∑ i, (∑ j, U i j * u j) ^ 2 ≤ B), (m : ℝ) ≤ B ∧ (n : ℝ) ≤ B) ∧
     ((∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ ∑ i, (∑ j, U i j * u j) ^ 2 = (m : ℝ) * n) ↔
       ∃ (a : Fin m → ℝ) (b : Fin n → ℝ), ∀ i j, U i j = a i * b j)) ∧
   ∀ (m n : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < n), ∃ U : Fin m → Fin n → ℝ, ∑ i, ∑ j, U i j ^ 2 = (m : ℝ) * n ∧

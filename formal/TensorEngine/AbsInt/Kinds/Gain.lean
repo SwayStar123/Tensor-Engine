@@ -37,8 +37,8 @@ theorem ms_gain (d : ℕ) (x w : ℕ → ℝ) {lo hi : ℝ} (hlo : ∀ j < d, lo
     lo * ms d x ≤ ms d (fun j => Ops.gainMul (x j) (w j)) ∧
         ms d (fun j => Ops.gainMul (x j) (w j)) ≤ hi * ms d x := by
   rw [ms_eq_meanSquare, ms_eq_meanSquare]
-  have h := gain_forward_identity_holds d lo hi (fun i : Fin d => w i) (fun i : Fin d => x i)
-  exact ⟨h.2.2.1 fun i => hlo i i.2, h.2.2.2 fun i => hhi i i.2⟩
+  have h := gain_forward_identity_holds lo hi d (fun i : Fin d => w i) (fun i : Fin d => x i)
+  exact ⟨h.2.2.1 fun i => hlo i i.2, h.2.2.2.1 fun i => hhi i i.2⟩
 
 /-- **`gain` by a deterministic gain is sound at init** (`Pre.gainBounded`): with `w_j² ∈ [cLo, cHi] N^(2σ)` for
     every entry, `cLo N^(2σ) ms(x) ≤ ms(x w) ≤ cHi N^(2σ) ms(x)` (`ms_gain`), so the output holds `scale`'s

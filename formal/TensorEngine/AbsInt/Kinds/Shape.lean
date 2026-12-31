@@ -110,7 +110,7 @@ theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale
   have hval := scale_rule_val (A := A) (r := r) hkind hng hf he
   have hms : ∀ N ω, ms (od N) (fun i => Ops.scaleBy (v N ω i) (kf N)) = kf N ^ 2 * ms (od N) (v N ω) := fun N ω => by
     rw [ms_eq_meanSquare, ms_eq_meanSquare]
-    simpa [Ops.scaleBy] using (gain_forward_identity_holds (od N) 0 0 (fun _ => 0)
+    simpa [Ops.scaleBy] using (gain_forward_identity_holds 0 0 (od N) (fun _ => 0)
       (fun t : Fin (od N) => v N ω t)).2.1 (kf N)
   have hasm0 : (∀ s ∈ (Cert.of e (n.κ [c0]) (n.stated ++ c0.stated).eraseDups (n.law [c0]) (n.deps [c0])).stated,
       asm s) → ∀ s ∈ c0.stated, asm s := fun hasm s hs => hasm s (stated_sub (List.Subset.refl _) s hs)

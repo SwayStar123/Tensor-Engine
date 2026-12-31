@@ -54,9 +54,9 @@ theorem EQ_gain_whole_le {n : ℝ → ℕ} (X W ΔW : ∀ N, Ω N → Fin (n N) 
         + qG N * Ops.meanSquare (n N) (DX c N ω)) := by
     intro ω
     have hsplit := (gain_delta_identity_holds).2 (n N) (X N ω) (W N ω) (DX c N ω) (stepIn ΔW c N ω)
-    have g1 := (gain_forward_identity_holds (n N) 0 (B N) (W N ω) (DX c N ω)).2.2.2 (hW N ω)
-    have g2 := (gain_forward_identity_holds (n N) 0 (muQ qmu c N) (stepIn ΔW c N ω) (X N ω)).2.2.2 (hst ω)
-    have g3 := (gain_forward_identity_holds (n N) 0 (muQ qmu c N) (stepIn ΔW c N ω) (DX c N ω)).2.2.2 (hst ω)
+    have g1 := (gain_forward_identity_holds 0 (B N) (n N) (W N ω) (DX c N ω)).2.2.2.1 (hW N ω)
+    have g2 := (gain_forward_identity_holds 0 (muQ qmu c N) (n N) (stepIn ΔW c N ω) (X N ω)).2.2.2.1 (hst ω)
+    have g3 := (gain_forward_identity_holds 0 (muQ qmu c N) (n N) (stepIn ΔW c N ω) (DX c N ω)).2.2.2.1 (hst ω)
     have hD := Ops.meanSquare_nonneg (n N) (DX c N ω)
     have hX0 := Ops.meanSquare_nonneg (n N) (X N ω)
     have g3' : muQ qmu c N * Ops.meanSquare (n N) (DX c N ω) ≤ qG N * Ops.meanSquare (n N) (DX c N ω) :=
@@ -130,7 +130,7 @@ theorem deltaHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {σ mu gr :
     nlinarith [mul_nonneg hm hX0, mul_nonneg hw0 (hD 1), mul_nonneg hG0 (hD 1)]
   | 2 =>
     have h := EQ_le_one (gainChange X W0 G ΔW DX 2) (DX 2) (hDX 2) (qw N) N fun ω =>
-      (gain_forward_identity_holds (n N) 0 (qw N) (W0 N ω) (DX 2 N ω)).2.2.2 (hW0 N ω)
+      (gain_forward_identity_holds 0 (qw N) (n N) (W0 N ω) (DX 2 N ω)).2.2.2.1 (hW0 N ω)
     simp only [chq_CQ, CQ_fst, actedQ, muQ, if_true, if_false, Bool.false_eq_true]
     nlinarith [mul_nonneg hw0 (hD 2)]
   | 3 =>
@@ -142,9 +142,9 @@ theorem deltaHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {σ mu gr :
       have hs := add_bound_identity_holds.2.2 (n N) (fun i => Ops.gainMul (DX 3 N ω i) (W0 N ω i))
         (fun i => Ops.gainMul (DX 2 N ω i + DX 3 N ω i) (G N ω i))
       have hd := add_bound_identity_holds.2.2 (n N) (DX 2 N ω) (DX 3 N ω)
-      have g1 := (gain_forward_identity_holds (n N) 0 (qw N) (W0 N ω) (DX 3 N ω)).2.2.2 (hW0 N ω)
-      have g2 := (gain_forward_identity_holds (n N) 0 (qG N) (G N ω)
-        (fun i => DX 2 N ω i + DX 3 N ω i)).2.2.2 (hGsq N ω)
+      have g1 := (gain_forward_identity_holds 0 (qw N) (n N) (W0 N ω) (DX 3 N ω)).2.2.2.1 (hW0 N ω)
+      have g2 := (gain_forward_identity_holds 0 (qG N) (n N) (G N ω)
+        (fun i => DX 2 N ω i + DX 3 N ω i)).2.2.2.1 (hGsq N ω)
       simp only [Ops.biasAdd] at hs hd
       have hG2 : qG N * Ops.meanSquare (n N) (fun i => DX 2 N ω i + DX 3 N ω i)
           ≤ qG N * (2 * (Ops.meanSquare (n N) (DX 2 N ω) + Ops.meanSquare (n N) (DX 3 N ω))) :=

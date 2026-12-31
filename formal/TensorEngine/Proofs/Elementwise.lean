@@ -1361,13 +1361,14 @@ theorem gain_backward_scaling_holds : gain_backward_scaling := by
   congr 1; ring
 
 theorem gain_backward_identity_holds : gain_backward_identity := by
-  intro n lo hi dy w x v
+  intro lo hi n dy w x v
   have hms : meanSquare n (fun i => Ops.gainVjpX (dy i) (w i)) = (∑ i, dy i ^ 2 * w i ^ 2) / n := by
     simp only [gainVjpX]
     rw [meanSquare_mul_right]
     exact congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ => mul_comm _ _)
-  refine ⟨?_, hms, fun c => meanSquare_const_mul dy c,
-    (meanSquare_mul_bounds lo hi dy w).1, (meanSquare_mul_bounds lo hi dy w).2⟩
+  refine ⟨?_, hms, fun c => meanSquare_const_mul dy c, (meanSquare_mul_bounds lo hi dy w).1,
+    (meanSquare_mul_bounds lo hi dy w).2, fun _ h => ⟨(meanSquare_mul_bounds lo hi dy w).1 fun i => (h i).1,
+      (meanSquare_mul_bounds lo hi dy w).2 fun i => (h i).2⟩⟩
   refine (hasDerivAt_affine_sum _ (fun i => dy i * (x i * w i)) (fun i => dy i * w i * v i)
       fun i t => ?_).congr_deriv (Finset.sum_congr rfl fun i _ => by simp [gainVjpX])
   simp only [gainMul]; ring

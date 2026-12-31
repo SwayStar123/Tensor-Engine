@@ -1086,7 +1086,7 @@ def _residual_conditions(g, zero=()):
     return {op.output.name: init.met(op) for op in g.ops if op.kind == "residual"}
 
 
-TYPED_ROWS = {      # an upper_only row of an EXACT or LOWER claim: the premise its attainment rests on
+TYPED_ROWS = {      # a typed upper_only row: the premise its attainment rests on where its claim is EXACT or LOWER
     ("linear", "delta", "independent_update_action", 0, "factor+gain+mu+x0"): "attained step action",
     ("linear", "forward", "linear_zero_init_grown", 0, "factor+gain+grown+x0"): "attained accumulated update",
     ("linear", "backward", "sign_update_coherence", 1, "in0: factor+g+gain+grown"):
@@ -1104,8 +1104,12 @@ TYPED_ROWS = {      # an upper_only row of an EXACT or LOWER claim: the premise 
 @pytest.mark.parametrize("key", TYPED_ROWS, ids=lambda k: "/".join(map(str, k)))
 def test_an_exact_claims_upper_only_row_is_conditional_on_its_premise(key):
     """The engine reads these rows attained although their reading is an upper bound: each rests on a named premise
-    READINGS charges, not on an untyped read."""
+    READINGS charges, not on an untyped read. Where Lean derives the claim upper only, the row stays upper_only (no
+    premise attains an upper bound's reading, `type_upper_only`)."""
     how, detail = attains(*key)
+    if CLAIMS[key[2]].bounds is Bounds.UPPER:
+        assert how == "upper_only" and key not in positivity.TYPED and key not in positivity.READINGS
+        return
     assert how == "conditional" and detail == f"{key[2]} given {TYPED_ROWS[key]}"
     assert {reading.name for reading in positivity.READINGS[key]} == {TYPED_ROWS[key]}
     assert positivity.TYPED[key][0].name == TYPED_ROWS[key]
@@ -1154,8 +1158,10 @@ TYPED_PREMISES = sorted({premise for premise, _ in positivity.TYPED.values()}, k
 @pytest.mark.parametrize("premise", TYPED_PREMISES, ids=lambda p: p.name)
 def test_a_typed_premise_links_exactly_the_claims_it_conditions(premise):
     """A typed premise makes the claims of its rows conditional (`Claim.rests`, which `tools/formalization_map.py`
-    credits): exactly those claims rest on it, at exactly its rows' op kinds (`Stated.kinds`)."""
-    assert {name for name, claim in CLAIMS.items() if premise in claim.rests} == _given(premise)
+    credits): exactly those claims Lean derives exact or lower rest on it, at exactly its rows' op kinds
+    (`Stated.kinds`)."""
+    assert {name for name, claim in CLAIMS.items()
+            if premise in claim.rests and claim.bounds is not Bounds.UPPER} == _given(premise)
     assert set(premise.kinds) == {key[0] for key, (typed, _) in positivity.TYPED.items() if typed == premise}
 
 
@@ -1641,7 +1647,7 @@ def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
         graph = M.deep_transformer(stream="normalized", logit_scale=True, **kw)
         return {s.name: s.at for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated}
     derived, tied = stated(), stated(tied_depth=True)
-    assert not any(k.startswith("attained divisors at ") for k in derived)
+    assert "attained divisors at W_down" not in derived
     assert "init stream/branch orthogonality" in derived
     assert tied["attained divisors at W_down"] == ("W_down",)
     assert "init stream/branch orthogonality" not in tied

@@ -134,7 +134,7 @@ adam_sde_scaled_var_m_lower_identity_holds 1
 adam_sde_susceptibility_bounds_identity_holds 7
 adam_sde_susceptibility_identity_holds 3
 adam_sde_var_m_lower_identity_holds 1
-adam_step_bound_identity_holds 4
+adam_step_bound_identity_holds 3
 adam_step_bound_scaling_holds 5
 adam_step_half_identity_holds 2
 adam_transposed_pivots_identity_holds 8

@@ -116,7 +116,7 @@ theorem lowHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {σ : Exp} {�
   unfold EQ
   rw [← integral_const_mul]
   exact integral_mono ((hX N).const_mul _) (hout N) (fun ω =>
-    (gain_forward_identity_holds (n N) (lo N) 0 (w N ω) (X N ω)).2.2.1 (hw N ω))
+    (gain_forward_identity_holds (lo N) 0 (n N) (w N ω) (X N ω)).2.2.1 (hw N ω))
 
 /-- A sum of orthogonal parts (every entry: E[x_i y_i] = 0, in L²), from claims.ADD_FORWARD: E ms(x + y) =
     E ms x + E ms y ≥ E ms x (no cancellation). -/

@@ -89,7 +89,7 @@ theorem EQ_norm_ratio_le (n : ℝ → ℕ) (Gy w V : ∀ N, Ω N → Fin (n N) �
     EQ Ω n V N ≤ EQ Ω n Gy N * hi N / xlow N := by
   have hpt : ∀ ω, Ops.meanSquare (n N) (V N ω) ≤ hi N / xlow N * Ops.meanSquare (n N) (Gy N ω) := by
     intro ω
-    have hu := (gain_forward_identity_holds (n N) 0 (hi N) (w N ω) (Gy N ω)).2.2.2 (hw N ω)
+    have hu := (gain_forward_identity_holds 0 (hi N) (n N) (w N ω) (Gy N ω)).2.2.2.1 (hw N ω)
     have hu' : Ops.meanSquare (n N) (fun i => Gy N ω i * w N ω i) ≤ hi N * Ops.meanSquare (n N) (Gy N ω) := hu
     have hu0 := Ops.meanSquare_nonneg (n N) (fun i => Gy N ω i * w N ω i)
     calc Ops.meanSquare (n N) (V N ω)
@@ -162,7 +162,7 @@ theorem bwdHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {a : Assumpti
   BwdHyp.gain hk hhi ⟨EQ_nonneg n Gy, hhi0⟩ 1 (fun N _ => by
     rw [one_mul, mul_comm]
     exact EQ_le_one _ Gy hGy (hi N) N (fun ω =>
-      (gain_backward_identity_holds (n N) 0 (hi N) (Gy N ω) (w N ω) 0 0).2.2.2.2 (hw N ω)))
+      (gain_backward_identity_holds 0 (hi N) (n N) (Gy N ω) (w N ω) 0 0).2.2.2.2.1 (hw N ω)))
 
 /-- A learned lerp (entries w_i² ≤ hi), from claims.LERP_BACKWARD: to the end ms(dy w) ≤ hi ms dy, to the start
     ms(dy (1 - w)) ≤ 2 (ms dy + hi ms dy). -/
@@ -175,7 +175,7 @@ theorem bwdHyp_lerp_of_claim {op : OpInfo} (hk : op.kind = "lerp") {a : Assumpti
   have hB : ∀ N ω, Ops.meanSquare (n N) (fun i => Ops.lerpVjpB (Gy N ω i) (w N ω i))
       ≤ hi N * Ops.meanSquare (n N) (Gy N ω) := by
     intro N ω
-    have h := (gain_backward_identity_holds (n N) 0 (hi N) (Gy N ω) (w N ω) 0 0).2.2.2.2 (hw N ω)
+    have h := (gain_backward_identity_holds 0 (hi N) (n N) (Gy N ω) (w N ω) 0 0).2.2.2.2.1 (hw N ω)
     simpa [Ops.gainVjpX, Ops.lerpVjpB] using h
   refine BwdHyp.lerp hk hhi ⟨EQ_nonneg n Gy, hhi0⟩ 2 (fun N hN => ?_) (fun N hN => ?_)
   · have := EQ_le_one (fun N ω i => Ops.lerpVjpA (Gy N ω i) (w N ω i)) Gy hGy (2 * (1 + hi N)) N (fun ω => by

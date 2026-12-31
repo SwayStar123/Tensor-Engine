@@ -633,13 +633,16 @@ def add_backward_scaling : Prop :=
     Used by: rules.forward (gain: [sigma + x]; scale: [x + factor]).
     Read by (generated): primitives.gain.Gain.rule_set.forward, primitives.lerp.Lerp.rule_set.forward, primitives.scale.Scale.rule_set.forward, primitives.scale.Scale.rule_set.delta. -/
 def gain_forward_identity : Prop :=
-  ∀ (n : ℕ) (lo hi : ℝ) (w x : Fin n → ℝ),
+  ∀ (lo hi : ℝ) (n : ℕ) (w x : Fin n → ℝ),
     Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i)) = (∑ i, w i ^ 2 * x i ^ 2) / n ∧
     (∀ c : ℝ, Ops.meanSquare n (fun i => Ops.scaleBy (x i) c) = c ^ 2 * Ops.meanSquare n x) ∧
     (∀ (hp_multiplier_scale_bounds : ∀ i, lo ≤ w i ^ 2),
       lo * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i))) ∧
     (∀ (hp_multiplier_scale_bounds : ∀ i, w i ^ 2 ≤ hi),
-      Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i)) ≤ hi * Ops.meanSquare n x)
+      Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i)) ≤ hi * Ops.meanSquare n x) ∧
+    ∀ (hp_multiplier_scale_bounds : 0 < lo) (hp_multiplier_scale_bounds : ∀ i, lo ≤ w i ^ 2 ∧ w i ^ 2 ≤ hi),
+      lo * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i)) ∧
+        Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i)) ≤ hi * Ops.meanSquare n x
 
 /-- Exponent reading of `gain_forward_identity` (coefficients generated from the engine). -/
 def gain_forward_scaling : Prop :=
@@ -650,7 +653,7 @@ def gain_forward_scaling : Prop :=
     Used by: rules.backward (gain: [g + sigma]; scale: [g + factor]).
     Read by (generated): primitives.gain.Gain.rule_set.backward, primitives.lerp.Lerp.rule_set.backward, primitives.scale.Scale.rule_set.backward. -/
 def gain_backward_identity : Prop :=
-  ∀ (n : ℕ) (lo hi : ℝ) (dy w x v : Fin n → ℝ),
+  ∀ (lo hi : ℝ) (n : ℕ) (dy w x v : Fin n → ℝ),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.gainMul (x i + t * v i) (w i))
         (∑ i, Ops.gainVjpX (dy i) (w i) * v i) 0 ∧
       Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i)) = (∑ i, dy i ^ 2 * w i ^ 2) / n ∧
@@ -658,7 +661,10 @@ def gain_backward_identity : Prop :=
       (∀ (hp_multiplier_scale_bounds : ∀ i, lo ≤ w i ^ 2),
         lo * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i))) ∧
       (∀ (hp_multiplier_scale_bounds : ∀ i, w i ^ 2 ≤ hi),
-        Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i)) ≤ hi * Ops.meanSquare n dy)
+        Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i)) ≤ hi * Ops.meanSquare n dy) ∧
+      ∀ (hp_multiplier_scale_bounds : 0 < lo) (hp_multiplier_scale_bounds : ∀ i, lo ≤ w i ^ 2 ∧ w i ^ 2 ≤ hi),
+        lo * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i)) ∧
+          Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i)) ≤ hi * Ops.meanSquare n dy
 
 /-- Exponent reading of `gain_backward_identity` (coefficients generated from the engine). -/
 def gain_backward_scaling : Prop :=

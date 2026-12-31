@@ -119,7 +119,7 @@ theorem deltaHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Opti
         = fun i => Ops.scaleBy (DX c N ω i) (kf N) := by
       funext i; simp [Ops.scaleBy]; ring
     rw [he]
-    exact (gain_forward_identity_holds (n N) 0 0 (fun _ => 0) (DX c N ω)).2.1 (kf N))
+    exact (gain_forward_identity_holds 0 0 (n N) (fun _ => 0) (DX c N ω)).2.1 (kf N))
 
 /-- An activation claims.ACT_LIPSCHITZ covers: its change in each channel. -/
 theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
