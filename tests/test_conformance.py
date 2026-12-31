@@ -56,7 +56,7 @@ from tests import bands, disk_cache
 from tests.cached import cache, copied
 from tests.test_conformance_cases import (ATTNRES_QUERIES, _at_measurement, _case_derivation, _cases,
                                           _counts, _deriving, _optimizer,
-                                          _shared_derivation, _structure, gate_rows, lr_miss)
+                                          _shared_derivation, _structure, gate_rows)
 from tests.diagnosed import DiagnosedMiss, expect_departure
 from tests.known_misses import listed
 from tests.rank_counts import first_step_crossed
@@ -915,13 +915,20 @@ def test_exp_of_an_exp_is_refused():
 def test_a_diagnosed_miss_excuses_its_rows_alone():
     """`gate_rows`: a diagnosed row missing xfails; a miss on any other row is a hard failure beside it; a diagnosed row
     conforming fails as XPASS, one only underpowered or undetermined fails, so labelled."""
-    miss = lr_miss("planted", ("own", "W"))
+    miss = frozenset({("own", "W")})
     hit, wrong, ok = (Check("own", "W", 0.0, 1.0, 0.01, 4), Check("forward", "h", 0.0, 1.0, 0.01, 4),
                       Check("forward", "h", 0.0, 0.0, 0.01, 4))
-    with pytest.raises(pytest.xfail.Exception, match="planted"):
+    with pytest.raises(pytest.xfail.Exception, match="known_misses"):
         gate_rows([hit, ok], validate.SMALL_SIZES, miss)
     with pytest.raises(AssertionError, match="forward"):
         gate_rows([hit, wrong], validate.SMALL_SIZES, miss)
+    refuted = replace(hit, engine=math.nan, undetermined="premise refuted", refuted="premise refuted")
+    with pytest.raises(AssertionError, match="UNDETERMINED measured"):
+        gate_rows([refuted, ok], validate.SMALL_SIZES)
+    with pytest.raises(pytest.xfail.Exception, match="known_misses"):
+        gate_rows([refuted, ok], validate.SMALL_SIZES, refuted=miss)
+    with pytest.raises(pytest.fail.Exception, match="not refuted"):      # still missing, but not by refutation
+        gate_rows([hit, ok], validate.SMALL_SIZES, refuted=miss)
     with pytest.raises(pytest.fail.Exception, match=r"XPASS\(strict\): \[\('own', 'W'\)\]"):
         gate_rows([replace(hit, measured=0.0), ok], validate.SMALL_SIZES, miss)
     with pytest.raises(AssertionError, match="underpowered, the diagnosed miss not detected"):
@@ -950,15 +957,6 @@ def _transformer_width(opt, init_law):
     return tuple(expect(checks, HEAD, "width"))
 
 
-# the diagnosed first-step misses of `test_transformer_width`, by (optimizer, init law): under the uniform law W_down's
-# own row detects the same miss (-0.35 se 0.013, as when #476 listed these); under the others it stays in the allowance
-WIDTH_MISSES = {("adamuon", law): lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is "
-                                          "unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
-                                          *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up",
-                                                                       *("W_down",) * (law == "uniform"))))
-                for law in INIT_LAWS}
-
-
 @pytest.mark.parametrize("init_law", INIT_LAWS)
 @pytest.mark.parametrize("opt", WIDTH_OPTIMIZERS)
 def test_transformer_width(opt, init_law):
@@ -970,7 +968,9 @@ def test_transformer_width(opt, init_law):
     assert all(c.quantity == "damped" and ("sign_term_count" in c.undetermined or "full_rank_gradient"
                                            in c.undetermined) for c in undetermined)
     assert bool(undetermined) == (opt == "adamuon")
-    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get((opt, init_law)))
+    missed = frozenset((quantity, name) for o, law, quantity, name in listed("transformer width first step")
+                       if (o, law) == (opt, init_law))
+    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, missed)
 
 
 def test_transformer_width_head_change_is_seen():
