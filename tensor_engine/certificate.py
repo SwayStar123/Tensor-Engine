@@ -615,7 +615,8 @@ def lookup_counts(op, enc) -> dict:
 
 def init_zeros(graph, zero) -> tuple[frozenset[str], dict[str, bool]]:
     """`zero_at_init`, its tensor flags only where `node_fields` reads one, at an op without a term (the core decides a
-    term's exact zero from its `prog`): a constant no term rule evaluates is not refused unread."""
+    term's exact zero from its `prog`): a constant no term rule evaluates is not refused unread. The sweep's refusal
+    guards a flag read as nonzero; with every op's zero decided by the core from its term, no flag is read."""
     if all(term_for(primitives.of(op), op) is not None for op in graph.ops):
         return onset.zero_params(graph, zero), {}
     return zero_at_init(graph, zero)
