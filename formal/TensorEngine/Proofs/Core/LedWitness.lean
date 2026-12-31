@@ -18,7 +18,8 @@ private def demo : Cert :=
   { graph := [], ops := [leaf], vars := #[("alpha", "y"), ("F", "y")], axis := "width",
     lp := ⟨[], [], 0, [], [-1, 0], [], [], [], []⟩, whys := [],
     calls := #[⟨0, "forward", [("channel", "shared"), ("xs", "1")]⟩],
-    assume := [("aa", "aligned")], stated := ["multiplier scale bounds"], decided := [], decidedOps := [] }
+    assume := [("aa", "aligned")], stated := ["multiplier scale bounds"], decided := [], decidedOps := [],
+    cuts := [("y", ⟨false, false, false⟩)] }
 
 private def alpha : Row := ⟨[(0, 1)], 0⟩
 private def rs : List Replay :=
