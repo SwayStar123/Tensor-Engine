@@ -31,7 +31,7 @@ KINDS = {
     'broadcast_backward_sum_identity': 'exact',
     'capture_descent_identity': 'lower',
     'capture_frame_identity': 'lower',
-    'chart_transfer_identity': 'exact',
+    'chart_transfer_identity': 'upper',
     'concat_forward_identity': 'exact',
     'contract_init_forward_identity': 'exact',
     'contract_self_diagonal_identity': 'lower',

@@ -187,9 +187,16 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
        "l * z ^ 2 ≤ Pinned.read (2 * z ^ 2) ∧ Pinned.read (2 * z ^ 2) ≤ u * z ^ 2": side   # s a setting only on finitely
        for h, side in (("(s = 1 ∨ s = -1) → ", "exact"), ("", "upper"), ("(s = 1 ∨ s = x) → ", "upper"))},  # many values
     **{f"∀ c : {ty}, ∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ z : ℝ, (c = {v} → 0 < z) → "
-       "l * z ^ 2 ≤ Pinned.read (2 * z ^ 2) ∧ Pinned.read (2 * z ^ 2) ≤ u * z ^ 2": side   # a non-numeric c is a setting
-       for ty, v, side in (("Except String Unit", ".ok ()", "exact"), ("ℕ", "0", "upper"))},
-    "∀ n : ℝ, 0 < n → ∃ C : ℝ, 0 < C ∧ ∀ (c : Except String Unit) (m : ℝ), (c = .ok () → m = n) → "
+       "l * z ^ 2 ≤ Pinned.read (2 * z ^ 2) ∧ Pinned.read (2 * z ^ 2) ≤ u * z ^ 2": side   # c of a finite type is a
+       for ty, v, side in (("Bool", "true", "exact"), ("ℕ", "0", "upper"), ("PLift ℕ", "⟨0⟩", "upper"),   # setting;
+                           ("Except String Unit", ".ok ()", "upper"))},   # planted: a value that may carry a number
+    "∀ (ι : Type) [Fintype ι], ∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ z : ℝ, 0 < z → l * z ^ 2 ≤ "
+    "Pinned.read ((Fintype.card ι : ℝ) * z ^ 2) ∧ Pinned.read ((Fintype.card ι : ℝ) * z ^ 2) ≤ u * z ^ 2": "upper",
+    # planted: a type may carry a size
+    **{f"∀ (s : ℝ) (c : PLift ℝ), (s = 1 ∨ s = -1) → {h}∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ z : ℝ, (0 < c.down → 0 < z) → "
+       "l * z ^ 2 ≤ Pinned.read (2 * z ^ 2) ∧ Pinned.read (2 * z ^ 2) ≤ u * z ^ 2": side   # c computed from settings
+       for h, side in (("PLift.up s = c → ", "exact"), ("", "upper"), ("PLift.up (s * x) = c → ", "upper"))},
+    "∀ n : ℝ, 0 < n → ∃ C : ℝ, 0 < C ∧ ∀ (c : Bool) (m : ℝ), (c = true → m = n) → "
     "Pinned.read (m ^ 2) = C": "upper",
     # planted: a setting stops only its own premises' aliases
 }

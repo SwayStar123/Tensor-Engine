@@ -296,22 +296,39 @@ partial def confines (x c : Expr) : Bool :=
     (a == x && closed b) || (b == x && closed a)
   else false
 
-/-- Whether a value of type `t` can be a scale: a value orderable or with a zero (a function of such values too). -/
+/-- Whether a value of type `t` can be a scale: anything but a proof or a value of a closed finite type (a witness is
+    then a maximum over its values; `Finite` is looked up by name, so without Mathlib every type is numeric). -/
 def numeric (t : Expr) : MetaM Bool := do
-  if (← isProp t) || (← whnf t).isSort then return false     -- a proof, a type
-  let has (c : Name) : MetaM Bool := do try return (← synthInstance? (← mkAppM c #[t])).isSome catch _ => return false
-  return (← has ``LE) || (← has ``Zero)
+  if (← isProp t) then return false
+  if t.hasFVar then return true
+  try return (← synthInstance? (← mkAppM `Finite #[t])).isNone catch _ => return true
+
+/-- The value an equation `c` gives `x`, as `e = x` or `e = some x`. -/
+def determines (x c : Expr) : Option Expr :=
+  let c := c.consumeMData
+  let is (e : Expr) := let e := e.consumeMData
+    e == x || (e.isAppOfArity ``Option.some 2 && e.appArg!.consumeMData == x)
+  if !c.isAppOfArity ``Eq 3 then none
+  else if is (c.getArg! 2) then some (c.getArg! 1) else if is (c.getArg! 1) then some (c.getArg! 2) else none
 
 /-- Whether variable `x` is a setting, fixed along the scaling axes: a stated premise pins it (`Scope.pinned`), its
-    type is not `numeric` (a program, a proof, a type), or a premise in scope `confines` it (a witness is then a
-    maximum over its values). -/
+    type is not `numeric`, a premise in scope `confines` it to closed values, or one `determines` it from settings. -/
 def setting (s : Scope) (x : Expr) : MetaM Bool := do
-  if s.pinned.contains x then return true
-  if !(← numeric (← inferType x)) then return true
-  for d in ← getLCtx do
-    if !d.isImplementationDetail && (← isProp d.type) && (conjuncts (← instantiateMVars d.type)).any (confines x) then
-      return true
-  return false
+  let premises ← (← getLCtx).foldlM (init := #[]) fun acc d => do
+    if d.isImplementationDetail || !(← isProp d.type) then return acc
+    return acc ++ (conjuncts (← instantiateMVars d.type)).toArray
+  let vars := (← getLCtx).foldl (init := #[]) fun acc d => if d.isImplementationDetail then acc else acc.push d.toExpr
+  let mut fixed ← vars.filterM fun v => do
+    return s.pinned.contains v || !(← numeric (← inferType v)) || premises.any (confines v)
+  let mut grown := true
+  while grown && !fixed.contains x do
+    grown := false
+    for v in vars do
+      if !fixed.contains v && premises.any (fun c => (determines v c).any fun e =>
+          !e.hasMVar && (collectFVars {} e).fvarIds.all fun i => fixed.contains (.fvar i)) then
+        fixed := fixed.push v
+        grown := true
+  return fixed.contains x
 
 /-- The factors of `b` that are not positive constants (numerators, denominators), for a bound on `q`: a constant is
     positive and mentions only `∃` variables and variables bound before every variable of `q` and of their types (the
