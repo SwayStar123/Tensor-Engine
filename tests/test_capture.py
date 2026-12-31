@@ -797,8 +797,11 @@ def test_capture_fold_claims_no_law_its_term_leaves_open():
     assert laws(buffer, [(F, D)]) == [U]
     rolled = [term.move(x.labels, term.Mod(f, f, shift=1), x) for _ in range(2)]     # two nodes, one value
     top = term.Sel(x.labels, x, f, 1)
-    for expr in (term.co("sub", *rolled), term.co("where", top, x, zero), term.co("mul", zero, x)):
+    same = term.move(x.labels, term.Mod(f, f), x)
+    for expr in (term.co("sub", *rolled), term.co("sub", x, same), term.co("where", top, x, zero),
+                 term.co("where", term.Sel(x.labels, y, f, 1), x, zero), term.co("mul", zero, x)):
         assert laws(expr, each) == [U, U, U]
+    assert laws(term.co("add", x, term.co("mul", zero, y)), [(D, M)]) == [D]
     assert laws(term.move(x.labels, term.Aff(f, f, lo=1, hi=1, fill=float("-inf")), x), each) == [F, M, U]
 
     width = g.dim("width", width=1)

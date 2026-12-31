@@ -126,13 +126,11 @@ class _Fold:
         return shifted(law) if fixed else law, set().union(*(inputs for _, inputs, _, _ in data))
 
     def _where(self, condition, branches):
-        """The branches' join by energy, a fixed branch filling a value (not `_blank`) shifting; a data condition only
-        through a selection of inputs the branches do not read, a coordinate one as a coordinate factor."""
-        read = {n.index for b in branches for n in term.walk(b) if isinstance(n, term.Input)}
-        if id(condition) in self.data and not (isinstance(_unmoved(condition), term.Sel) and read.isdisjoint(
-                n.index for n in term.walk(condition) if isinstance(n, term.Input))):
+        """Every branch's join (each fills the output), a fixed branch filling a value (not `_blank`) shifting; a
+        coordinate condition as a coordinate factor, a data one (possibly correlated with the branches) not derived."""
+        if id(condition) in self.data:
             return Law.UNKNOWN, set()
-        law, inputs = self._join([(b, ((),)) for b in branches if not _blank(b)], self._energy)
+        law, inputs = self._join([(b, ((),)) for b in branches if not _blank(b)], lambda *_: ONE)
         if law is FIXED or id(condition) in self.varying and law is not Law.DIFFUSE:
             return Law.UNKNOWN, set()
         return law, inputs
@@ -257,6 +255,8 @@ def _summands(t, fold):
             return _summands(step, fold)
         case term.Stop(arg=x):
             return _summands(x, fold)
+        case term.Co(fn="mul") if any(_blank(a) for a in t.args):
+            return []
         case term.Co(fn="mul") if _scaled(t, fold):
             fixed = [a for a in t.args if fold.law(a)[0] is FIXED]
             x, = (a for a in t.args if fold.law(a)[0] is not FIXED)
@@ -292,12 +292,6 @@ def _leaves(out):
     return data, grown, varying
 
 
-def _unmoved(t):
-    while isinstance(t, term.Move) and len(t.args) == 1:
-        t = t.args[0]
-    return t
-
-
 def _blank(fill) -> bool:
     """A fill adding no value to the population: exactly zero."""
     value = fill.value if isinstance(fill, term.Const) else fill
@@ -307,7 +301,7 @@ def _blank(fill) -> bool:
 @fact
 def _shapes(out) -> dict[int, tuple]:
     """A key per node of ``out``, equal for nodes computing the same value: an input by its index, `Stop` as its
-    operand, any other node by its fields and its operands' keys (a draw only as itself)."""
+    operand, as an identity move, any other node by its fields and its operands' keys (a draw only as itself)."""
     keys = {}
 
     def key(v):
@@ -318,7 +312,7 @@ def _shapes(out) -> dict[int, tuple]:
         match n:
             case term.Input(index=i):
                 keys[id(n)] = ("input", i)
-            case term.Stop(arg=x):
+            case term.Stop(arg=x) | term.Move(args=(x,), ix=term.Mod(shift=0, extent=None)):
                 keys[id(n)] = keys[id(x)]
             case term.Draw():
                 keys[id(n)] = id(n)
