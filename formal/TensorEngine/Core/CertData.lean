@@ -590,39 +590,53 @@ def Cert.decidedHere (c : Cert) (out p : String) : Bool :=
     its remainder beyond the sample): no parameter's gradient is identically zero. -/
 def attainPremises : List String := ["dense gradient support", "dense gradient support beyond the sample"]
 
-/-- The tensors a may-live path (the ops' `sends`) carries to a loss input avoiding edge `e` (op index, input slot):
-    each op's output where it is a loss input or a reaching later op reads it, from the last op backwards. -/
-def reachesAvoiding (ops : List GOp) (e : Option (Nat × Nat)) : List String :=
-  ops.zipIdx.foldr (fun (g, j) acc =>
-    if g.loss || acc.contains g.out then
-      g.out :: (g.ins.zip g.sends).zipIdx.filterMap (fun ((t, s), i) => if s && e != some (j, i) then some t else none)
-        ++ acc
-    else acc) []
-
-/-- Attainment's reads (`attSends`, `attLive`): the gradient on an edge or a use not identically zero, by the chain
-    rule through a cut. A parameter whose live uses `attainPremises` cover there has a gradient not identically zero;
-    where every may-live path from its live uses to a loss input passes through edge `e` (none reaches avoiding it),
-    that gradient factors through `e`'s, which is then not identically zero either; a use of it is where it is its only
-    use reaching a loss input. Nothing else is attained. -/
-def decideAttained (c : Cert) : List GOp :=
-  let ops := c.ops
-  let uses := fun (p : String) => ops.filter fun g => g.param == some p && g.live
-  let covered := fun (p : String) => (uses p).all fun g =>
-    attainPremises.all fun q => c.statedFor g.out q && !c.decidedHere g.out q
-  let params := (ops.filterMap fun g => if g.live && g.trainable then g.param else none).eraseDups.filter covered
-  let reaches := fun (avoid : List String) (g : GOp) => g.loss || avoid.contains g.out
-  let full := reachesAvoiding ops none
-  let cut := fun (j i : Nat) =>
-    let avoid := reachesAvoiding ops (some (j, i))
-    params.any fun p => (uses p).all fun u => !reaches avoid u
-  ops.zipIdx.map fun gj =>
-    { gj.1 with attSends := gj.1.sends.zipIdx.map fun si => si.1 && cut gj.2 si.2,
-                attLive := gj.1.live && gj.1.param.any fun p => params.contains p &&
-                  (uses p).all fun u => u.out == gj.1.out || !reaches full u }
-
 /-- Premise `p` may be read at op output `out`: stated for it and not decided there by the engine. -/
 def Cert.premised (c : Cert) (out p : String) : Bool :=
   c.statedFor out p && !c.decidedHere out p
+
+/-- `reachesAvoiding`'s step at op `g` (index `j`) given what the later ops reach (`acc`): where `g` reaches, its
+    output and the inputs it sends a gradient to other than `e`. -/
+def avoidStep (e : Option (Nat × Nat)) : GOp × Nat → List String → List String
+  | (g, j), acc =>
+    if g.loss || acc.contains g.out then
+      g.out :: (g.ins.zip g.sends).zipIdx.filterMap (fun ((t, s), i) => if s && e != some (j, i) then some t else none)
+        ++ acc
+    else acc
+
+/-- The tensors a may-live path (the ops' `sends`) carries to a loss input avoiding edge `e` (op index, input slot):
+    each op's output where it is a loss input or a reaching later op reads it, from the last op backwards
+    (`livePath_reaches`). -/
+def reachesAvoiding (ops : List GOp) (e : Option (Nat × Nat)) : List String := ops.zipIdx.foldr (avoidStep e) []
+
+/-- Its output is a loss input or among `avoid` (`reachesAvoiding`'s). -/
+def GOp.reaches (g : GOp) (avoid : List String) : Bool := g.loss || avoid.contains g.out
+
+/-- Parameter `p`'s live uses, with their op index. -/
+def Cert.liveUses (c : Cert) (p : String) : List (GOp × Nat) :=
+  c.ops.zipIdx.filter fun (g, _) => g.param == some p && g.live
+
+/-- Parameter `p`'s gradient is not identically zero by `attainPremises`, stated and undecided at each live use. -/
+def Cert.attainCovered (c : Cert) (p : String) : Bool :=
+  (c.liveUses p).all fun (g, _) => attainPremises.all (c.premised g.out ·)
+
+/-- The trained parameters with a live use that `attainCovered` covers. -/
+def Cert.attainParams (c : Cert) : List String :=
+  (c.ops.filterMap fun g => if g.live && g.trainable then g.param else none).eraseDups.filter c.attainCovered
+
+/-- Attainment's reads (`attSends`, `attLive`): the gradient on an edge or a use not identically zero, by the chain
+    rule through a cut. An `attainParams` parameter's gradient is not identically zero; where no may-live path from
+    its live uses reaches a loss input avoiding edge `e`, that gradient factors through `e`'s, which is then not
+    identically zero either; a use is where every other live use of its parameter reaches no loss input
+    (`decideAttained_sends`, `decideAttained_live`). Nothing else is attained. -/
+def decideAttained (c : Cert) : List GOp :=
+  let params := c.attainParams
+  let full := reachesAvoiding c.ops none
+  c.ops.zipIdx.map fun (g, j) =>
+    { g with attSends := g.sends.zipIdx.map fun (s, i) => s &&
+               (let avoid := reachesAvoiding c.ops (some (j, i))
+                params.any fun p => (c.liveUses p).all fun (u, _) => !u.reaches avoid),
+             attLive := g.live && g.param.any fun p => params.contains p &&
+               (c.liveUses p).all fun (u, k) => k == j || !u.reaches full }
 
 /-- Premise `p` is stated for the whole derivation, or for some op unless it is a premise on the whole model. -/
 def Cert.statedAny (c : Cert) (p : String) : Bool :=

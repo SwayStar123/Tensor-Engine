@@ -54,12 +54,16 @@ An attained update reads its gradient at its derived scale: the backward and `pa
 give the scale from the loss seed (`unit loss gradient per entry`, a proved loss law) under their premises; what they
 do not exclude is a gradient identically zero by structure they do not see (the loss invariant to a tensor, paths that
 cancel, a flat slot). The core reads an edge or use as carrying a gradient (`attSends`, `attLive`, read by
-`Attained.gradNode`, `Witness.live`, AdamCompile) only where it shows it not identically zero (`decideAttained`): a
-parameter's gradient is not identically zero by the stated, seed-checked `dense gradient support` (and its remainder
-beyond the sample); where every may-live path from its uses to the loss crosses an edge, or where a use is its only
-one reaching the loss, the chain rule factors that gradient through the edge's or use's, which is then not identically
-zero either. Each attained read lists both premises. Not decided: an edge every covered parameter can bypass (a
-residual stream's skip inside a stack). A premise-free route evaluates the bound terms' network gradient at a point.
+`Attained.gradNode`, `Witness.live`, AdamCompile) only where `decideAttained` shows it not identically zero from the
+bound `sends` and `live`: a trained parameter's gradient is not identically zero by the stated, seed-checked `dense
+gradient support` (and its remainder beyond the sample) at each live use; where no may-live path from those uses
+reaches a loss input avoiding an edge, the chain rule factors that gradient through the edge's
+(`decideAttained_sends`, `livePath_reaches`); a use whose parameter's other live uses reach no loss input carries the
+parameter's (`decideAttained_live`). Each attained read lists both premises. Such an edge is then its tensor's only
+live reader reaching a loss input (another would be a path around it), so along an attained chain no sum of
+contributions can cancel and the rules' scale is the whole gradient's: Θ, not merely nonzero. Not decided: an edge
+every covered parameter can bypass (a residual stream's skip inside a stack). A premise-free route evaluates the bound
+terms' network gradient at a point.
 
 ## Credit
 

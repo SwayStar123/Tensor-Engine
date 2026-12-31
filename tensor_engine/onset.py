@@ -412,35 +412,21 @@ def gradient_cut(graph: Graph) -> frozenset[str]:
     return loss_read(graph) - reached
 
 
-def gradient_cuts(graph: Graph) -> tuple[frozenset[str], dict[str, frozenset]]:
-    """What zeroes a loss gradient beyond the ops' terms (the certificate's trusted `ign` and `cut`): the tensors the
-    loss ignores (`loss_ignored`), and per op (by output name) the slots (input index, `PARAM`) whose gradient is zero
-    at any value: flat (`Primitive.flat_at`), a detached parameter use, or one the loss is invariant to in its
-    parameter (`Invariances.null_uses`)."""
-    null = invariances(graph, dominated=eps_dominated(graph)).null_uses
-
-    def cut(op):
-        flats, param_flat = of(op).flat_at(op, [None] * len(op.inputs), graph)
-        detached = bool(op.attrs.get("parameter_detached"))
-        own = op.param is not None and (param_flat or detached or op.output.name in null)
-        return frozenset([i for i, flat in enumerate(flats) if flat] + [PARAM] * own)
-    return loss_ignored(graph), {op.output.name: cut(op) for op in graph.ops}
-
-
 def gradient_reach(graph: Graph) -> tuple[frozenset[str], frozenset[str]]:
     """`gradient_free`'s reach once every zero-init parameter has grown (no ``zero`` set): the tensors whose loss
     gradient is not identically zero, neither cut by the graph's structure (`Primitive.backward_zero`) nor ignored by
     the loss (`loss_ignored`); and the parameter uses (by output name) among them passing one to their parameter
-    (`gets_gradient`) through no parameter cut (`gradient_cuts`: flat, detached or one the loss is invariant to in
-    it). For an op with a term the certificate's core decides its own may-reach, without `gradient_cuts`, which only
-    its attainment reads (`Cert.decideLives`)."""
+    (`gets_gradient`, not where detached) unless flat there (`Primitive.flat_at`) or the loss is invariant to it in it
+    (`Invariances.null_uses`). The certificate sends both for an op without a term; its core decides an op with one
+    (`Cert.decideLives`)."""
     def compute():
-        ignored, cuts = gradient_cuts(graph)
+        null = invariances(graph, dominated=eps_dominated(graph)).null_uses
         _, gzero = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False),
-                                   ignored=ignored)
+                                   ignored=loss_ignored(graph))
         reached = frozenset(t for t, zero in gzero.items() if not zero)
-        return reached, frozenset(op.output.name for op in graph.ops if op.output.name in reached
-                                  and PARAM not in cuts[op.output.name] and gets_gradient(op, backward_cuts(op)[1]))
+        return reached, frozenset(
+            op.output.name for op in graph.ops if op.output.name in reached and op.output.name not in null
+            and gets_gradient(op, backward_cuts(op)[1]) and not of(op).flat_at(op, [None] * len(op.inputs), graph)[1])
     return rule_memo.once(("gradient reach", graph), graph, compute)
 
 

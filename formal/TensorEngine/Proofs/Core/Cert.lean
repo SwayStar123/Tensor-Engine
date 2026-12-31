@@ -10,7 +10,8 @@
    `sends` and `live` (likewise; else `decideLives_spec`: a `true`, the only value the bounds read, is a may-reach, the
    jet's live slots, so a cancellation the jet does not see, e.g. a one-slot softmax or `x - copy(x)`, gives `true` on
    an identically zero gradient; attainment reads them only where `decideAttained` shows that gradient not identically
-   zero, on `attainPremises`, stated: `decideAttained_within`), `sums` (`[[]]` without a term; else `decideSums_spec`, `Scalar.summedSlots_spec`:
+   zero, on `attainPremises`, stated: `decideAttained_sends`, `decideAttained_live`), `sums` (`[[]]` without a term;
+   else `decideSums_spec`, `Scalar.summedSlots_spec`:
    proved only of the classification code, not against the term's value; trusted: the label sorts and their placement
    on the inputs' axes, the whole-axis selections and the declared lookup encodings),
    `odd` (none without a term; else `decideOdd_spec`, `Scalar.mem_oddSlots_some`: the parity table's, not the
@@ -952,24 +953,156 @@ theorem decideLive_spec (g : GOp) (later : List GOp) :
 def GOp.attWithin (g : GOp) : Prop :=
   (∀ i, g.attSends.getD i false = true → g.sends.getD i false = true) ∧ (g.attLive = true → g.live = true)
 
-private theorem zipIdx_and_getD {l : List Bool} {P : Nat → Bool} (i : Nat) :
-    (l.zipIdx.map fun si => si.1 && P si.2).getD i false = true → l.getD i false = true := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_zipIdx]
-  cases h : l[i]? with
-  | none => simp
-  | some b => simp_all
+/-- A may-live gradient path from op `j`'s output to a loss input avoiding edge `e` (op index, input slot): op `j` is a
+    loss op, or a later op reads its output at a slot other than `e` it sends a gradient to, and has one. -/
+inductive LivePath (ops : List GOp) (e : Option (Nat × Nat)) : Nat → Prop
+  | loss {j : Nat} {g : GOp} : ops[j]? = some g → g.loss = true → LivePath ops e j
+  | step {j k i : Nat} {g u : GOp} : ops[j]? = some g → ops[k]? = some u → j < k → u.ins[i]? = some g.out →
+      u.sends[i]? = some true → e ≠ some (k, i) → LivePath ops e k → LivePath ops e j
 
-/-- Every op `decideAttained` decides has attainment's reads within the bounds'. -/
+private theorem avoidStep_sub (e : Option (Nat × Nat)) (x : GOp × Nat) (acc : List String) :
+    acc ⊆ avoidStep e x acc := by
+  obtain ⟨g, j⟩ := x
+  intro a ha
+  simp only [avoidStep]
+  split
+  · exact List.mem_cons_of_mem _ (List.mem_append_right _ ha)
+  · exact ha
+
+private theorem foldr_drop_sub (e : Option (Nat × Nat)) (l : List (GOp × Nat)) (n : Nat) :
+    (l.drop n).foldr (avoidStep e) [] ⊆ l.foldr (avoidStep e) [] := by
+  induction l generalizing n with
+  | nil => simp
+  | cons x xs ih =>
+    cases n with
+    | zero => exact List.Subset.refl _
+    | succ n => exact List.Subset.trans (ih n) (avoidStep_sub e x _)
+
+private theorem drop_of_getElem? {α : Type} {l : List α} {j : Nat} {x : α} (h : l[j]? = some x) :
+    l.drop j = x :: l.drop (j + 1) := by
+  obtain ⟨hj, hx⟩ := List.getElem?_eq_some_iff.mp h
+  rw [List.drop_eq_getElem_cons hj, hx]
+
+private theorem zipIdx_of_getElem? {ops : List GOp} {j : Nat} {g : GOp} (h : ops[j]? = some g) :
+    ops.zipIdx[j]? = some (g, j) := by
+  simp [List.getElem?_zipIdx, h]
+
+/-- Op `j` on a may-live path avoiding `e` is included in `reachesAvoiding`'s fold from it: a loss op, or its output
+    reached by the later ops'. -/
+private theorem livePath_included {ops : List GOp} {e : Option (Nat × Nat)} {j : Nat} (hp : LivePath ops e j) :
+    ∀ g, ops[j]? = some g → g.loss = true ∨ g.out ∈ (ops.zipIdx.drop (j + 1)).foldr (avoidStep e) [] := by
+  induction hp with
+  | loss hg hl =>
+    intro g' hg'
+    rw [hg] at hg'
+    obtain rfl := Option.some.inj hg'
+    exact .inl hl
+  | @step j k i g u hg hu hjk hin hs he _ ih =>
+    intro g' hg'
+    rw [hg] at hg'
+    obtain rfl := Option.some.inj hg'
+    right
+    have hk := ih u hu
+    have hmem : g.out ∈ (ops.zipIdx.drop k).foldr (avoidStep e) [] := by
+      rw [drop_of_getElem? (zipIdx_of_getElem? hu), List.foldr_cons]
+      simp only [avoidStep]
+      rw [ite_cond_eq_true _ _ (eq_true (by rcases hk with h | h <;> simp [h]))]
+      refine List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_filterMap.mpr ⟨((g.out, true), i), ?_, ?_⟩))
+      · rw [List.mem_zipIdx_iff_getElem?]
+        exact List.getElem?_zip_eq_some.mpr ⟨hin, hs⟩
+      · simp [he]
+    have hd : ops.zipIdx.drop k = (ops.zipIdx.drop (j + 1)).drop (k - (j + 1)) := by
+      rw [List.drop_drop]
+      congr 1
+      omega
+    exact foldr_drop_sub e _ _ (hd ▸ hmem)
+
+/-- Every op on a may-live path avoiding `e` reaches in `reachesAvoiding` (`GOp.reaches`): an op that does not has no
+    such path. -/
+theorem livePath_reaches {ops : List GOp} {e : Option (Nat × Nat)} {j : Nat} {g : GOp} (hp : LivePath ops e j)
+    (hg : ops[j]? = some g) : g.reaches (reachesAvoiding ops e) = true := by
+  rcases livePath_included hp g hg with h | h
+  · simp [GOp.reaches, h]
+  · simp [GOp.reaches, reachesAvoiding, foldr_drop_sub e ops.zipIdx (j + 1) h]
+
+private theorem decideAttained_getElem? {c : Cert} {j : Nat} {g : GOp} (h : (decideAttained c)[j]? = some g) :
+    ∃ g₀, c.ops[j]? = some g₀ ∧ g = { g₀ with
+      attSends := g₀.sends.zipIdx.map fun (s, i) => s &&
+        (let avoid := reachesAvoiding c.ops (some (j, i))
+         c.attainParams.any fun p => (c.liveUses p).all fun (u, _) => !u.reaches avoid),
+      attLive := g₀.live && g₀.param.any fun p => c.attainParams.contains p &&
+        (c.liveUses p).all fun (u, k) => k == j || !u.reaches (reachesAvoiding c.ops none) } := by
+  simp only [decideAttained, List.getElem?_map, List.getElem?_zipIdx, Option.map_map, Option.map_eq_some_iff,
+    Function.comp_def, Nat.zero_add] at h
+  obtain ⟨g₀, hg₀, rfl⟩ := h
+  exact ⟨g₀, hg₀, rfl⟩
+
+private theorem mem_liveUses {c : Cert} {p : String} {k : Nat} {u : GOp} (hu : c.ops[k]? = some u)
+    (hp : u.param = some p) (hl : u.live = true) : (u, k) ∈ c.liveUses p := by
+  simp [Cert.liveUses, List.mem_filter, List.mem_zipIdx_iff_getElem?, hu, hp, hl]
+
+private theorem mem_attainParams {c : Cert} {p : String} (h : p ∈ c.attainParams) :
+    (∃ (k : Nat) (u : GOp), c.ops[k]? = some u ∧ u.param = some p ∧ u.live = true ∧ u.trainable = true) ∧
+      ∀ (k : Nat) (u : GOp), c.ops[k]? = some u → u.param = some p → u.live = true →
+        ∀ q ∈ attainPremises, c.premised u.out q = true := by
+  simp only [Cert.attainParams, List.mem_filter, List.mem_eraseDups, List.mem_filterMap] at h
+  obtain ⟨⟨u, hu, hpu⟩, hc⟩ := h
+  refine ⟨?_, fun k u hu hp hl q hq => ?_⟩
+  · obtain ⟨k, hk⟩ := List.getElem?_of_mem hu
+    split at hpu
+    · rename_i hlt
+      simp only [Bool.and_eq_true] at hlt
+      exact ⟨k, u, hk, hpu, hlt.1, hlt.2⟩
+    · cases hpu
+  · simp only [Cert.attainCovered, List.all_eq_true] at hc
+    have := hc _ (mem_liveUses hu hp hl)
+    exact this q hq
+
+/-- An attained edge (`attSends`, slot `i` of op `j`) is one the bounds send a gradient through and some trained
+    parameter's gradient factors through: the parameter has a live use, `attainPremises` (its gradient not identically
+    zero) are stated and undecided at each of them, and no may-live path from any of them reaches a loss input
+    avoiding the edge. -/
+theorem decideAttained_sends {c : Cert} {j i : Nat} {g : GOp} (h : (decideAttained c)[j]? = some g)
+    (ha : g.attSends.getD i false = true) :
+    g.sends.getD i false = true ∧ ∃ p,
+      (∃ (k : Nat) (u : GOp), c.ops[k]? = some u ∧ u.param = some p ∧ u.live = true ∧ u.trainable = true) ∧
+      ∀ (k : Nat) (u : GOp), c.ops[k]? = some u → u.param = some p → u.live = true →
+        (∀ q ∈ attainPremises, c.premised u.out q = true) ∧ ¬ LivePath c.ops (some (j, i)) k := by
+  obtain ⟨g₀, _, rfl⟩ := decideAttained_getElem? h
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_zipIdx, Nat.zero_add] at ha ⊢
+  cases hs : g₀.sends[i]? with
+  | none => simp [hs] at ha
+  | some s =>
+    simp only [hs, Option.map_some, Option.getD_some, Bool.and_eq_true, List.any_eq_true, List.all_eq_true] at ha
+    obtain ⟨rfl, p, hp, hall⟩ := ha
+    obtain ⟨hex, hprem⟩ := mem_attainParams hp
+    refine ⟨rfl, p, hex, fun k u hu hpu hl => ⟨hprem k u hu hpu hl, fun hpath => ?_⟩⟩
+    have := hall _ (mem_liveUses hu hpu hl)
+    simp [livePath_reaches hpath hu] at this
+
+/-- An attained use (`attLive` of op `j`) is a live use of a trained parameter whose live uses all have
+    `attainPremises` stated and undecided, every other one reaching no loss input along a may-live path: its gradient
+    is the parameter's. -/
+theorem decideAttained_live {c : Cert} {j : Nat} {g : GOp} (h : (decideAttained c)[j]? = some g)
+    (ha : g.attLive = true) :
+    g.live = true ∧ ∃ p, g.param = some p ∧
+      (∃ (k : Nat) (u : GOp), c.ops[k]? = some u ∧ u.param = some p ∧ u.live = true ∧ u.trainable = true) ∧
+      ∀ (k : Nat) (u : GOp), c.ops[k]? = some u → u.param = some p → u.live = true →
+        (∀ q ∈ attainPremises, c.premised u.out q = true) ∧ (k ≠ j → ¬ LivePath c.ops none k) := by
+  obtain ⟨g₀, hg₀, rfl⟩ := decideAttained_getElem? h
+  simp only [Bool.and_eq_true, Option.any_eq_true, List.all_eq_true, List.contains_iff_mem] at ha ⊢
+  obtain ⟨hl, p, hp, hpm, hall⟩ := ha
+  obtain ⟨hex, hprem⟩ := mem_attainParams hpm
+  refine ⟨hl, p, hp, hex, fun k u hu hpu hlu => ⟨hprem k u hu hpu hlu, fun hk hpath => ?_⟩⟩
+  have := hall _ (mem_liveUses hu hpu hlu)
+  simp [hk, livePath_reaches hpath hu] at this
+
+/-- Every op `decideAttained` decides has attainment's reads within the bounds' (`decideAttained_sends`,
+    `decideAttained_live`). -/
 theorem decideAttained_within (c : Cert) : ∀ g ∈ decideAttained c, g.attWithin := by
   intro g hg
-  simp only [decideAttained, List.mem_map] at hg
-  obtain ⟨gj, _, rfl⟩ := hg
-  refine ⟨fun i h => ?_, fun h => ?_⟩
-  · dsimp only at h ⊢
-    exact zipIdx_and_getD i h
-  · dsimp only at h ⊢
-    simp only [Bool.and_eq_true] at h
-    exact h.1
+  obtain ⟨j, hj⟩ := List.getElem?_of_mem hg
+  exact ⟨fun _ h => (decideAttained_sends hj h).1, fun h => (decideAttained_live hj h).1⟩
 
 /-- The step `GOp.liveSlots` reads: no slot assumed zero, none moved. -/
 def liveStep (g : GOp) (p : Scalar.Program) : Scalar.Step :=
