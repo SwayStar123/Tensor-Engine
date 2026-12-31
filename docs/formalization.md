@@ -180,6 +180,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   row-norm ratio (exact after qk-norm)
 - [x] softmax: constant scores give exactly 1/(q+1) on the q+1 unmasked keys, 0 ≤ p ≤ 1 for any scores
   (`softmax_uniform_init`; row sums to 1: `causalSoftmaxRow_sum`); forward and delta read it
+  `Core.Term.RowSlope.same_sound`: equal certified logit slopes modulo row constants give equal TermEval values
+  and VJPs over ℝ on a nonempty axis; `fixed_sound` gives a constant and zero VJP for fixed roots, including
+  the simplex sum (`simplex`).
 - [x] spread attention (P42, `SpreadAttention`): repeated keys with equal in-class scores and every class >= delta K give
   P_max <= 1/(delta K), K_eff >= delta K (sharp; `softmax_repeated_key_spread`, special case of SPREAD_ATTENTION); weights
   in [a/K, b/K] give a/K |v - mean v| <= |J v| <= b/K |v - mean v|, so the two-sided derivative needs noncancellation
