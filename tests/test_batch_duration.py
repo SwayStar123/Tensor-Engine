@@ -13,7 +13,7 @@ import torch
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            Graph, derive_for, parameterize)
-from tensor_engine import calculus, core, sde
+from tensor_engine import calculus, core, parameterization, sde
 from tensor_engine import training_conformance as conformance
 from tensor_engine.symbolic_betas import Gaps
 from tensor_engine.contract import update_contract
@@ -2287,3 +2287,22 @@ def test_emitted_training_factors_keep_the_run_iso_horizon(axis, name):
         assert str(row) in failing and set(failing) <= {str(c) for c in wrong if c.name == param}, (
             plant, [str(c) for c in wrong])
         assert row.power(abs(row.error) - allowance, level) >= POWER, (plant, str(row))
+
+
+def test_an_engine_side_schedule_error_fails_the_run(monkeypatch):
+    """A wrong schedule, the rules emitted from it, fails its rows rather than passing or being refused: the run's
+    predictions read the training scale and `sde.ISO_HORIZON`, not the schedule under test."""
+    faults = {"W_in": ("lr", Mono.of(batch=Fraction(1, 2))), "W_out": ("weight_decay", Mono.of(batch=Fraction(1, 2)))}
+    derived = sde.parameter_schedules
+
+    def wrong(*args, **kwargs):
+        schedules = derived(*args, **kwargs)
+        return schedules | {name: replace(schedules[name], **{field: getattr(schedules[name], field) + shift})
+                            for name, (field, shift) in faults.items()}
+
+    for module in (parameterization, conformance):
+        monkeypatch.setattr(module, "parameter_schedules", wrong)
+    checks = training_run("sgd", "batch")
+    failing = fired(checks, conformance.POINTS["batch"].allowance)
+    assert {(c.quantity, c.name) for c in checks if str(c) in failing} == {
+        ("displacement", "W_in"), ("decay", "W_in"), ("decay", "W_out")}, [str(c) for c in checks]

@@ -843,8 +843,9 @@ def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
     """The loss of one loss input ``t`` (executed value ``y``) under its objective's law (`objectives.law`), summed over
     its feature entries and positions and averaged over the batch: cross-entropy over its classes (its one feature dim)
     against ``targets`` (uniform random classes, drawn now if None; the first positions if ``y`` has fewer, e.g. after a
-    `pool`; or class weights of ``y``'s shape, any sign: the gradient is softmax less them), or, for a pairwise (batch, queries, keys, *dims) tensor such as a top-k selector's scores
-    (`keymask.objective`), over the keys against a uniform random visible (finite) key per row (`_visible_rows`, rows
+    `pool`; or class weights of ``y``'s shape summing to one, any sign: the gradient is softmax less them), or, for a
+    pairwise (batch, queries, keys, *dims) tensor such as a top-k selector's scores (`keymask.objective`), over the keys
+    against a uniform random visible (finite) key per row (`_visible_rows`, rows
     without one left out); the squared error against real ``targets`` of its shape; the value itself; or a
     supplied cotangent law's linear objective, whose gradient is that law."""
     law = objective_law(graph, t)

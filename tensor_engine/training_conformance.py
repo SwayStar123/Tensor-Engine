@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from fractions import Fraction
 
 import numpy as np
 import torch
@@ -15,7 +14,7 @@ from . import rule_memo
 from .errors import UnsupportedMeasurementError
 from .objectives import law as objective_law
 from .parameterization import Rule
-from .sde import TrainingScale, Undetermined, parameter_schedules, sums_batch
+from .sde import TrainingScale, parameter_schedules, sums_batch
 from .solve import Derivation
 from .torch_bridge import param_groups
 from .torch_model import AxisRatios, GraphModel, Shape
@@ -52,8 +51,9 @@ def training_conformance(derivation: Derivation, rules: Mapping[str, Rule], opti
                          base_depth: Mapping[str, int] | None = None, seeds: int | None = None,
                          seed_offset: int = 0) -> list[Check]:
     """Each stepped parameter's displacement slope along ``axis`` ("batch" or "tokens", at its `POINTS` entry) against
-    ``training``'s Delta exponent at its exposure (`sde.ISO_HORIZON`), and, under ``base_weight_decay``, each decayed
-    nonzero init's lost share against its schedule's decay horizon lr wd K; to be gated at that point's allowance.
+    ``training``'s Delta exponent at its exposure (`sde.ISO_HORIZON`), and, under ``base_weight_decay``, the lost share
+    of each nonzero init off a manifold against a fixed decay horizon (`sde.ISO_HORIZON`); a dropped decay rule fails
+    its row. To be gated at that point's allowance.
 
     Args:
         rules: `parameterize(derivation, optimizer, training=training)`'s, as they are to be checked.
@@ -65,10 +65,10 @@ def training_conformance(derivation: Derivation, rules: Mapping[str, Rule], opti
     Assumptions:
         The targets are the model's own init softmax plus a centred Gaussian of a sampled label's covariance, so the
         mean gradient is zero at init, the innovations are Gaussian (`sde.Innovations`) and the displacement is the step
-        noise's diffusion; a schedule whose diffusion does not carry Delta along ``axis`` is refused. The displacement
-        is read orthogonal to the init, which decay shrinks. Claimed for lr, decoupled weight decay and a beta clock
-        that sets the step's gain (heavy ball's); an EMA's clocks (unit gain, `sde_step_diffusion`) and eps are not
-        checked.
+        noise's diffusion, which carries Delta in a noise-dominated run (a mean-dominated scale is refused). The
+        displacement is read orthogonal to the init, which decay shrinks. Claimed for lr, decoupled weight decay and
+        a beta clock that sets the step's gain (heavy ball's); an EMA's clocks (unit gain, `sde_step_diffusion`) and
+        eps are not checked.
     """
     point = POINTS[axis]
     seeds = point.seeds if seeds is None else seeds
@@ -79,20 +79,17 @@ def training_conformance(derivation: Derivation, rules: Mapping[str, Rule], opti
     if (len(graph.loss_inputs) != 1 or objective_law(graph, graph.loss_inputs[0]) != "cross_entropy"
             or sums_batch(graph)):
         raise UnsupportedMeasurementError("the labels sample one batch-mean cross-entropy loss")
+    if training.mean_noise_ratio is None or not training.mean_noise_ratio < 1:
+        raise UnsupportedMeasurementError("a noise-only run realises a noise-dominated scale (mean_noise_ratio < 1): "
+                                          "a mean-dominated one moves the parameters by its drift")
     schedules = parameter_schedules(derivation, optimizer, training)
-    for name, schedule in schedules.items():
-        delta = schedule.exposure.seen(training.displacement).get(axis)
-        diffusion = schedule.step_diffusion
-        if isinstance(diffusion, Undetermined) or (diffusion + schedule.steps * Fraction(1, 2)).get(axis) != delta:
-            raise UnsupportedMeasurementError(f"{name}: its step noise's diffusion does not carry the displacement "
-                                              f"along {axis}, so a noise-only run does not realise it")
     decayed = set()
     if base_weight_decay is not None:
         for name in schedules:
             r = derivation.params[name]
             if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
                 raise UnsupportedMeasurementError(f"{name}: a decay coupled into the gradient has no decay row")
-            if rules[name].weight_decay is not None and r.sigma is not None:
+            if optimizer.manifold_for(r.param, r.geometry) is None and r.sigma is not None:
                 decayed.add(name)
     shape = Shape(dict(base), AxisRatios({}), dict(base_depth or {}))
     largest = max(RATIOS) ** point.batch_power
@@ -134,9 +131,8 @@ def training_conformance(derivation: Derivation, rules: Mapping[str, Rule], opti
         checks.append(Check("displacement", name, float(schedule.exposure.seen(training.displacement).get(axis)),
                             slope.slope, slope.se, seeds, stated=stated))
         if name in decayed:
-            slope = fit(x, lost, 1, varying=False)
-            horizon = schedule.lr + schedule.weight_decay + schedule.steps
-            checks.append(Check("decay", name, float(horizon.get(axis)), slope.slope, slope.se, seeds, stated=stated))
+            slope = fit(x, lost, 1, varying=False)     # `ISO_HORIZON`'s decay is fixed in normalised time
+            checks.append(Check("decay", name, 0.0, slope.slope, slope.se, seeds, stated=stated))
     return checks
 
 
