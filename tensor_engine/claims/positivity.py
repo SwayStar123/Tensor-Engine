@@ -28,7 +28,7 @@ from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDAT
                            OFFSET_MEAN_KEPT, PRODUCT_CHANGE_MOMENTS, REPEATED_SELECTION, ROW_SPACE_SHARE,
                            SPREAD_ATTENTION_BEYOND_SAMPLE,
                            SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SUM_SEPARATION, SYMMETRIC_ACT_INPUT, Stated,
-                           UPDATE_INPUT_ALIGNMENT,
+                           UNCORRELATED_SUMMED_COORDINATES, UPDATE_INPUT_ALIGNMENT,
                            VALUES_GRADIENT_INDEPENDENCE, floor_attained)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
@@ -837,6 +837,8 @@ ALIGNED_MEAN_READINGS = {
                            ('contract_backward_queries', 'in1: factor+g+x0'),
                            ('equicorrelated_sum', 'in1: factor+g+x0'))},
 }
+# the weights' gradient's noise term, attained where the values' noise is uncorrelated over the summed dims
+NOISE_READINGS = {('attend', 'backward', 'attend_backward_probs', 1, 'in0: g+x1'): UNCORRELATED_SUMMED_COORDINATES}
 # the attention mean term read through its overlap (claims.ATTENTION_SCORE_SCALE_MOMENT's score-value covariance) and
 # its two parts: two-sided for the linearised output, the exact output's comparison stated (`ATTAINED_SCORE_SCALE`)
 SCORE_SCALE_READINGS = {
@@ -982,8 +984,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: aligned attention changes (activation_alignment); '
          + _TIES),
     ('attend', 'delta', 'mul_delta', 2, 'dx0+dx1+gain'): TIES_CONDITIONAL,
-    ('attend', 'backward', 'attend_backward_probs', 1, 'in0: g+x1'):
-        'conditional: attend_backward_probs_noise given uncorrelated summed coordinates',
+    ('attend', 'backward', 'attend_backward_probs', 1, 'in0: g+x1'): 'lower: attend_backward_probs_noise',
     ('attend', 'backward', 'attend_backward_values', 1, 'in1: g+x0'): 'exact',
     # ----- bias -----
     ('bias', 'forward', 'add_forward', 0, 'x0'): 'exact',
@@ -1527,8 +1528,8 @@ def tie_readings(entries: dict) -> dict:
 READINGS = {key: (reading,) for key, reading in {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
-    **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,
-    **OFFSET_FORWARD_READINGS, SCATTER_KEY: REPEATED_SELECTION}.items()} | OWN_UPDATE_READINGS
+    **ALIGNED_MEAN_READINGS, **NOISE_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS,
+    **SPREAD_ATTENTION_READINGS, **OFFSET_FORWARD_READINGS, SCATTER_KEY: REPEATED_SELECTION}.items()} | OWN_UPDATE_READINGS
 
 
 # premises the core requires on a row (`attainment._rests`) beyond its `given` and READINGS, stated by their own
