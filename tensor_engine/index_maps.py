@@ -21,11 +21,13 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from . import core, dataflow
 from .checks import Fired
+from .errors import DerivationError
 from .graph import Dim, Graph, Op, Tensor, conv_extent, exact_count
 from .physical_layout import holds_features
 
 if TYPE_CHECKING:
     from .assumptions import Stated
+    from .defn.term import JetShift
 
 EVENTUALLY = None           # the floor a transfer runs at for every length large enough (`certified_from`)
 
@@ -164,7 +166,35 @@ class IndexMap:
     pairs: bool = False        # preserves unrestricted pairs without a key-dependent use
     origins: tuple[int, ...] = ()  # value operands whose live position sources the output retains
     indexed: bool = False      # parameter reached only at particular pairs
-    centres: frozenset[int] | None = None    # axes of the first input along which a common shift cancels
+    centres: JetShift | None = None
+
+
+def centred_copies(shifts, copies) -> dict[Op, int]:
+    """Inputs invariant under the declared shifts (Core.Copy.covered_sound). Use each
+    term's full shift contract: the row reader only keeps it for position-wise maps."""
+    from .defn import copy
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check centring on copies")
+    covered = {}
+    for op, shift in shifts.items():
+        slots = copies[op.inputs[shift.i].name]
+        # A grouped statistic also splits its own axis. Warnings can only cause refusal.
+        exposed = slots.split | (slots.packed & shift.partitioned)
+        if copy.covered(shift.axes, slots.exact):
+            covered[op] = shift.i
+        elif exposed and copy.covered(shift.axes, slots.exact | exposed):
+            raise DerivationError(f"{op.output.name}: centring after a mixed radix split, selection or join "
+                                  "needs a copy law for the individual pieces or signed index aliases")
+    return covered
+
+
+def _origins(inputs, decl, copies):
+    """Only the shifted operand loses its origin: it can be replaced by zero independently of the rest."""
+    from .defn import copy
+    shift = decl.centres
+    if shift is not None and copy.covered(shift.axes, copies.get(inputs[shift.i].name, frozenset())):
+        return tuple(i for i in decl.origins if i != shift.i)
+    return decl.origins
 
 
 def lead_axes(t: Tensor, layout) -> tuple[tuple[int, ...], tuple[int, ...]]:
@@ -810,9 +840,7 @@ def _flows(graph, declarations, spans, varied):
         decl = declarations[op.output]
         form, caps = _form(op, decl, spans)
         inputs = [rows[t].text() for t in op.inputs]
-        origins = [rows[op.inputs[i]].life for i in decl.origins]
-        if decl.centres is not None and decl.centres <= copies.get(op.inputs[0].name, frozenset()):
-            origins = []       # centring exact copies gives zero
+        origins = [rows[op.inputs[i]].life for i in _origins(op.inputs, decl, copies)]
         limits = _Rows(one=_token(caps.one), two=_token(caps.two), short=str(int(caps.singleton)))
         result = ask(f"reads.flow {form} {_list(inputs)} {_list(origins)} {limits.text()}")
         rows[op.output] = _Rows(*result.split())

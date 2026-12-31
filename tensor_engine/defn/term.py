@@ -533,12 +533,21 @@ class Rec(Term):
 
 
 @dataclass(frozen=True)
+class JetShift:
+    """Kernel contract: shifts of input i constant on these copy.slots leave the value, every executed
+    VJP and every floor statistic unchanged, including definedness. Value invariance alone does not suffice.
+    Empty axes disable coverage certification (unbound or no remaining coordinate)."""
+    i: int
+    axes: frozenset[int]
+    partitioned: frozenset[int] = frozenset()  # a statistic per group rather than per whole axis
+
+
+@dataclass(frozen=True)
 class Defn:
     out: Term
     executes_as: Callable | None = None       # kernel for a primitive; absent for Graph.define
-    # Value contracts: origins hold on any derived map (point, table or draw rows); centres on point rows only.
-    origins: tuple[int, ...] = ()
-    centres: frozenset[int] | None = None
+    origins: tuple[int, ...] = ()  # value origins on any derived map (point, table or draw rows)
+    centres: JetShift | None = None
     # Reading conventions, not part of the executed value compared by correspondence.agrees.
     normalise: tuple[Label, ...] = ()    # base factor includes inverse square root of these extents
     coherence: Mono | None = None        # effective horizon of the moment reading

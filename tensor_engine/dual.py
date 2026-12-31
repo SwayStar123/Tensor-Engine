@@ -100,9 +100,7 @@ class Dual(Transform):
     @property
     def damped_quantities(self):
         # the orthogonaliser's (Newton-Schulz's ||M||_F + eps), or each line's norm + eps in the state's dtype (`lmo`);
-        # the sign is undamped; in a max of uses' norms, the governing uses' own steps' (`max_norm.step`)
-        if self.uses:
-            return tuple(q for use in self.uses if use.governs for q in self._of(use).damped_quantities or ()) or None
+        # the sign is undamped. A max of uses' norms steps its governing uses, all of this kind (`_children`)
         if self.kind == "sign":
             return None
         return self._orthogonal.damped_quantities if self._matrix else ((self._lines, Formed.STATE),)
@@ -187,8 +185,12 @@ class Dual(Transform):
 
     @functools.cached_property
     def _children(self) -> tuple[Dual, ...]:
-        """The step in each use's norm alone, one object per use (its damped quantities are this step's)."""
-        return tuple(dataclasses.replace(self, kind=use.kind, flipped=use.flipped, uses=()) for use in self.uses)
+        """The step in each use's norm alone, one object per use, over this step's record nodes: what a governing use's
+        step damps is a node of this `output`."""
+        children = tuple(dataclasses.replace(self, kind=use.kind, flipped=use.flipped, uses=()) for use in self.uses)
+        for child in children:
+            child.__dict__.update(_orthogonal=self._orthogonal, _lines=self._lines)    # the cached records
+        return children
 
     def _of(self, use) -> Dual:
         """The step in one use's norm alone."""

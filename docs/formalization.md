@@ -295,6 +295,15 @@ New area `StepConstants` (`Proofs/StepConstants.lean`, `Proofs/StepConstants/{Ga
 - [ ] The Gamma-matched root for heavy-tailed entries, the scale-mixture kurtosis rule, Muon's spectrum for K > 1 uses, the cross-use factors (`pair_correlation`, `action_ratio`, the block algebra of `use_kernels`, `ParamStep.coupling`): derived and validated, not proved
 - [ ] First-step rules and claims for the 11 excluded primitive kinds and the 4 excluded transform cases (todo P0.7.6; reasons in `first_step_excluded`)
 - [ ] The invariance sweep (`Primitive.invariance`, `onset.invariant_params`): the softmax shift invariance is tested against autograd; a Lean statement (a loss invariant to a key shift has gradient 0 there) is not written
+- Onset: `Core.Copy.support_sound` certifies constancy from absent dependencies, not variation from their presence.
+  `covered_sound` handles copied shifts under the exact `JetShift` contract. For an accepted marked addition,
+  `route_sound` proves that its real sum is a nonzero constant on the probes or differs on two probes. This requires
+  `Models` and `Positioned` for both operands on the **same** assignments: zero and positive free entries, or two
+  coordinates on one nontrivial free-input axis. Positive values alone do not prove variation. Fixed totals use
+  certified whole fibres. At marked meetings, `product_meeting` and `contract_meeting` require a proved zero or
+  a nonzero probe for the result. The corner probes put a unit impulse at the same end of each free dense port.
+  Contractions using a corner require nonnegative products and a simultaneous hit on the contracted fibre.
+  These local laws assume the codec, alignment and feasible assignments; they do not prove generic liveness.
 Statement review (what each says; what it does not):
 - `step_gaussian_atoms`: closed forms of Gaussian integrals only; real gradient entries are heavy-tailed (E abs / sqrt(E sq) < sqrt(2/pi)), so the sign constant over-estimates there and the engine corrects through the Gamma-matched roots, which are NOT part of the claim.
 - `step_first_order_gain`: the executed ops for a rank-one gradient (ONE use). A weight used at K positions has a gradient of rank up to K: not covered (Muon's response for K > 1 reads a Gaussian-ensemble spectrum, unproved; `RankCap` brackets the step size). It is the first-order LOSS decrease, not "the function-space step" (reworded).

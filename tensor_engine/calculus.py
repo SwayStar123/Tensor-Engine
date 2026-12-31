@@ -1015,6 +1015,7 @@ class Wrapper(Transform):
     entry = _inner_hook("entry")
     eps = _inner_hook("eps")
     eps_crossovers = _inner_hook("eps_crossovers")
+    entry_crossovers = _inner_hook("entry_crossovers")
     below_damping_degree = _inner_hook("below_damping_degree")
     stored_rows = _inner_hook("stored_rows")
     second_moment_statistics = _inner_hook("second_moment_statistics")
@@ -3310,6 +3311,14 @@ class Grafted(Transform):
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
         return out
+
+    def entry_crossovers(self, tensor, geometry):
+        return self.norm.entry_crossovers(tensor, geometry)     # its size is the norm part's
+
+    def eps_crossovers(self, tensor, geometry):
+        """Either part's: the parts' one eps (`eps`) holds only where both readings do."""
+        return tuple(dict.fromkeys(c for part in (self.norm, self.direction)
+                                   for c in part.eps_crossovers(tensor, geometry)))
 
     def full_rank(self):
         return Grafted(self.norm.full_rank(), self.direction.full_rank())

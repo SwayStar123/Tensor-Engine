@@ -14,7 +14,7 @@ import torch
 import torch.nn.functional as F
 from torch import fx, nn
 
-from tensor_engine import ADAM, DUAL, MUON, Mono, derive_for, overdrive, primitives, step_damping
+from tensor_engine import ADAM, DUAL, MUON, SGD, Mono, derive_for, overdrive, primitives, step_damping
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.claims import attainment
 from tensor_engine.claims.attainment import InitStructure, Symbolic, concrete, forward_attained, sym
@@ -229,6 +229,8 @@ PLANTS = {
         _difference, (Q(theta("tau"), Mono.of(width=1)), Q(theta("moment"), Mono.of(width=1)), "a bound"), [
             (Q(theta("tau"), Mono.of(width=1)), C(1), "a bound"),
             (C(1), Q(theta("eta"), Mono.of(width=1)), "a bound")]),
+    "tensor_engine.step_damping:damping": Plant(
+        lambda: step_damping.damping(derive_for(M.mlp(), SGD), ADAM), _damping, raises=ValueError),
     "tensor_engine.step_damping:_damping": (
         Plant(lambda: _damping(("onset_of", _late)), _damping, raises=RuntimeError),
         Plant(lambda: _damping(("evaluate_with_shares", _unsettling)), _damping, raises=DerivationError),

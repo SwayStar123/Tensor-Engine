@@ -58,7 +58,7 @@ class LoadedRules:
     factor_verification: dict[str, Verification]    # `verification.verified`, by factor
     base_gains: dict[str, float]            # a unit gauge's: each parameter use's base gain, by op (`base_gains`)
     ray_limits: tuple[RayLimit, ...]
-    factor_branches: dict[str, FactorBranch | Undetermined]
+    factor_branches: dict[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined]   # `factor_branches`
 
 
 def _mono_data(value: Mono) -> dict:
@@ -513,8 +513,8 @@ def _diagnostics(derivation: Derivation) -> list[str]:
 
 
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
-                training: TrainingScale | None, decay_radius: DecayRadius | str,
-                run: DecayRun | None) -> tuple[dict, dict]:
+                training: TrainingScale | None, decay_radius: DecayRadius | str, run: DecayRun | None,
+                base: BaseHyperparameters | None) -> tuple[dict, dict]:
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     independent, init = derivation.derived_with
@@ -541,7 +541,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         if diagnostics:
             requires[label] = diagnostics
             continue
-        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run)
+        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run, base)
         dependency = ":".join(label.split(":")[:2])
         for name, rule in rules.items():
             if name not in changed:
@@ -601,7 +601,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     requires = {}
     if include_provenance and derivation.outside_domain is None:
         provenance, requires = _provenance(
-            derivation, rules, optimizer, gauge, training, decay_radius, run)
+            derivation, rules, optimizer, gauge, training, decay_radius, run, base)
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
         entries = {}
@@ -643,6 +643,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "contract": None if (contract := rendered[name].contract) is None else {
                 "optimizer": contract.optimizer, "update": list(contract.update)},
             "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
+            "step_positions": None if rule.step_positions is None else sorted(rule.step_positions),
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
             "deduplicated": [{"child": _stated(r.child), "parent": _stated(r.parent), "claim": r.claim}
@@ -684,7 +685,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if derivation.ray_limits:
         domains = {"ray_limits": [{"output": limit.output, "growth": _expression(limit.growth), "reason": limit.reason}
                                   for limit in derivation.ray_limits]}
-    branches = factor_branches(derivation) if domains else {}
+    past = {name: branch.past if isinstance(branch, FactorBranch) else branch
+            for name, branch in factor_branches(derivation).items() if not isinstance(branch, Undetermined)}
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes, **domains,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
@@ -701,8 +703,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                "level": (Level.UNDETERMINED if isinstance(factor, Undetermined)
                                          else factors[name].level).value,
                                "verification": _links({name: factors[name]}),
-                               **({"past_crossover": [_past_data(c) for c in branches[name].past]}
-                                  if isinstance(branches.get(name), FactorBranch) else {})}
+                               **({"past_crossover": [_past_data(c) for c in past[name]]} if name in past else {})}
                         for name, factor in sorted(derivation.factors.items())}}
 
 
@@ -937,6 +938,9 @@ def load_rules(data: Mapping) -> LoadedRules:
         if constant <= 0:
             raise ValueError(f"{name}.exposure.constant: expected a positive rational")
         exposure = Exposure(_decode_monomial_expression(exposure_data["scale"], f"{name}.exposure.scale"), constant)
+        positions = parameter.get("step_positions", ...)
+        if positions is not None and (not isinstance(positions, list) or not all(isinstance(a, str) for a in positions)):
+            raise ValueError(f"{name}.step_positions: expected null or a list of axis names")
         role_data = parameter["role"]
         if (not isinstance(role_data, Mapping) or not isinstance(role_data.get("key"), list)
                 or not role_data["key"] or not all(isinstance(item, str) for item in role_data["key"])):
@@ -980,7 +984,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             capture=_load_capture(parameter["capture"], name, tuple(r.child for r in deduplicated)),
                             deduplicated=deduplicated,
                             past_crossover=tuple(map(_load_past, parameter["past_crossover"])), ray_limits=limits,
-                            exposure=exposure,
+                            exposure=exposure, step_positions=None if positions is None else frozenset(positions),
                             role=role,
                             stock=_load_stock(parameter["stock"], name, parameter["gradient_coupled_l2"],
                                               values["lr"], values["eps"], update),
@@ -1035,13 +1039,19 @@ def load_rules(data: Mapping) -> LoadedRules:
     if mismatch := [name for name, items in premises.items()
                     if bool(limits) != any(item.name == EXCLUDED_RULE_DIRECTIONS for item in items)]:
         raise ValueError(f"factors {mismatch}: a restricted factor and its ray_limits must accompany each other")
-    branches = {name: factor if isinstance(factor, Undetermined) else
-                FactorBranch(limits, tuple(map(_load_past, data["factors"][name]["past_crossover"])))
-                for name, factor in factors.items() if limits}
     if differ := sorted(name for name in premises.keys() & result.keys()
                         if premises[name] != result[name].qualified_by):
         raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
     premises |= {name: rule.qualified_by for name, rule in result.items()}
+    branches = {}
+    for name, factor in factors.items():
+        if isinstance(factor, Undetermined):
+            branches[name] = factor
+            continue
+        if "past_crossover" not in data["factors"][name]:
+            raise ValueError(f"factors.{name}: missing past_crossover")
+        past = tuple(map(_load_past, data["factors"][name]["past_crossover"]))
+        branches[name] = FactorBranch(limits, past) if limits else past
     factor_verification = {name: _load_verification(entry.get("level"), entry.get("verification"), f"factors.{name}",
                                                     undetermined=isinstance(factors[name], Undetermined))
                            for name, entry in data["factors"].items()}

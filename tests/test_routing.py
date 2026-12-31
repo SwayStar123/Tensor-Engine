@@ -30,6 +30,7 @@ import torch.nn.functional as F
 from scipy import stats
 from scipy.stats import binom, poisson
 
+from tensor_engine import certified
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
@@ -986,6 +987,22 @@ def test_a_partial_batch_counts_as_its_trainer_executes_it(executed, refused):
     assert tail.refusal({}, half, Run(Fraction(1), math.floor)) == "a build's run executes no step"
     with pytest.raises(ValueError, match="math.floor or math.ceil"):
         Run(Fraction(1), round)
+
+
+def test_a_region_test_left_undecided_is_refused(monkeypatch):
+    """c = 52, N = 4, one step: in the region (cutoff 47.9) where its sign is decided. A sign undecided at the last
+    precision does not certify a build inside; k = N needs no sign."""
+    tail = SelectionTail("w", (Fraction(52), ()), (Fraction(104), ()), (Fraction(4), ()))
+    every = SelectionTail("w", (Fraction(104), ()), (Fraction(104), ()), (Fraction(4), ()))
+    target, run = {"tokens": Fraction(5, 4)}, Run(Fraction(1), math.floor)
+    assert tail.refusal({}, target, run) is None
+
+    def undecided(value):
+        raise ValueError(certified.UNDECIDED)
+    monkeypatch.setattr(certified, "sign", undecided)
+    refused = tail.refusal({}, target, run)
+    assert refused is not None and "undecided" in refused and "outside" not in refused
+    assert every.refusal({}, target, run) is None
 
 
 def test_a_traced_seq_move_takes_each_builds_steps():

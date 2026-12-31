@@ -174,9 +174,15 @@ class AdEMAMix(Wrapper):
         factor = 1 + alpha * (1 - beta3)
         return StepResponse(factor * inner.gain, factor * inner.fro)
 
-    def momentum_filter(self, betas):
+    def _with_slow(self, filt, betas):
         alpha, b3 = self.mixture(self.warmup, betas[0])     # stationary: past the warmup
-        return self.inner.momentum_filter(betas) + Filter.ema(b3).scaled(alpha)
+        return filt + Filter.ema(b3).scaled(alpha)
+
+    def momentum_filter(self, betas):
+        return self._with_slow(self.inner.momentum_filter(betas), betas)
+
+    def step_scale_filter(self, betas):
+        return self._with_slow(self.inner.step_scale_filter(betas), betas)
 
 
 @dataclass(frozen=True)
@@ -236,8 +242,14 @@ class Corrected(Wrapper):
     def filtered(self, g, state, betas):
         return super().filtered(self._corrected(g, state), state, betas)
 
+    def _prefiltered(self, filt):
+        return filt.convolved((1 + self.gain, -self.gain))
+
     def momentum_filter(self, betas):
-        return self.inner.momentum_filter(betas).convolved((1 + self.gain, -self.gain))
+        return self._prefiltered(self.inner.momentum_filter(betas))
+
+    def step_scale_filter(self, betas):
+        return self._prefiltered(self.inner.step_scale_filter(betas))
 
     def zero_state_term(self, betas):
         """c_1 = g_1 is the stationary c_1 minus gain g_1: gain times the inner's filter, plus the inner's own term."""

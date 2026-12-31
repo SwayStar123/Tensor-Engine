@@ -35,6 +35,7 @@ from .exponents import ONE, Envelope, Mono, is_envelope
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
                   TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
+from .param_geometry import step_positions
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
@@ -350,6 +351,8 @@ class Rule:
     one_minus_beta1: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta2: Mono | Envelope | Undetermined | None = ONE
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
+    # the axes the run's tokens per optimizer step grow along (`param_geometry.step_positions`); None: not rendered
+    step_positions: frozenset[str] | None = field(default=None, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     deduplicated: tuple[Deduplicated, ...] = field(default=(), kw_only=True)    # dropped beside a parent in ``assumes``
     decided: tuple[Decided, ...] = field(default=(), kw_only=True)    # obligations decided at this use, under a guard
@@ -440,9 +443,8 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
     return rules[name]
 
 
-def refusal(d: Derivation, optimizer: Optimizer,
-            training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
-    """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+def optimizer_refusal(d: Derivation, optimizer: Optimizer) -> Exception | None:
+    """Why ``d``, derived for other steps or eps than ``optimizer``'s, cannot be read under it (None: it can)."""
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         streams = ", ".join(d.assumptions.grown_starts)
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
@@ -455,6 +457,14 @@ def refusal(d: Derivation, optimizer: Optimizer,
         r = d.params[name]
         if (why := mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
             return ValueError(f"{name}: the derivation was {why}")
+    return None
+
+
+def refusal(d: Derivation, optimizer: Optimizer,
+            training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
+    """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+    if (error := optimizer_refusal(d, optimizer)) is not None:
+        return error
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                                + "; ".join(d.unsettled) + ")")
@@ -562,6 +572,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
     unit_base = (UNIT_BASE_RATIOS,) if gauge.unit else ()     # where a stepped rule's base lr and eps act
     exposures = parameter_exposures(d.graph, d.trained_uses)
+    run_positions = step_positions(d.graph)      # the same for every rule: tokens per step are the run's
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
@@ -667,6 +678,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            optimizer.rule_data_for(r.param, r.geometry).memory_class.value,
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
+                           step_positions=run_positions,
                            qualified_by=premises[name],
                            role=roles[name], stock=stock_class(optimizer, r.param, r.geometry),
                            status=Status.STEPPED,
