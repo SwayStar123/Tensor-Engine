@@ -57,7 +57,7 @@ from ..assumptions import Stated, buffer_law
 from ..crossover import FLOORED_DIVISOR
 from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import is_envelope
 from ..objectives import law as objective_law
 from ..objectives import batch_scale, seed as objective_seed
@@ -69,13 +69,14 @@ from ..primitives import of
 from ..primitives.base import sign_symmetric_draw, weight_std
 from ..provenance import source
 from ..sde import Undetermined
+from ..torch_bridge import rendered_betas
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .series import (MAX_PARTS, UNDETERMINED, WINDOW, Families, Origin, Saturated, Scalar, Series, Term, kept, merged,
-                     par_generic, par_merge, par_mul, smooth as series_smooth, sum_origin)
+from .series import (MAX_PARTS, UNDETERMINED, WINDOW, Families, Kink, Origin, Saturated, Scalar, Series, Term, kept,
+                     merged, par_generic, par_merge, par_mul, smooth as series_smooth, sum_origin)
 from .slices import Slices
 from .spaces import split
 from .tape import Exact, Layout, Node, Tape, Unknown, exact, regroup
@@ -385,6 +386,16 @@ def _kept(method):
     return run
 
 
+CONTINUOUS_MAP = Stated("continuous traced map", "A traced parameter map is read as continuous, with derivative kinks "
+                        "anywhere, a fixed share of base values on them: its limit is floored for that, "
+                        "which leaves what it moves undetermined.")
+
+
+SUPPLIED_LAW_MAY_JUMP = Stated("supplied loss law may jump", "A supplied cotangent law is read as piecewise, with "
+                               "jumps in its value anywhere, a fixed share of base values on them: its seed is "
+                               "floored for that, which leaves what it feeds undetermined once its input moves.")
+
+
 class LookupInput(Node):
     """A graph input built from token ``ids`` (batch, positions) by ``build`` (its encoding's) over ``size`` classes,
     held as the ids: a row lookup gathers its rows (`LimitModel.lookup`); its value, the built array, is built on each
@@ -467,7 +478,8 @@ class LimitModel:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
                 eps = None if (base_eps is None or r.eps is None) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
                 self.hyper[name] = Hyper(transform_of(optimizer, p, geometry[name], momentum), lr, eps,
-                                         to_scalar(r.multiplier, self.ratios), betas)
+                                         to_scalar(r.multiplier, self.ratios),
+                                         self._betas(name, r, optimizer, p, geometry[name], betas))
             self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult
         if momentum is not None and not any(_takes(h.transform, "momentum") for h in self.hyper.values()):
             raise ValueError(f"momentum={momentum}: no trained parameter's transform takes it (SGD's heavy ball runs "
@@ -505,6 +517,25 @@ class LimitModel:
         self.update_refused: dict = {}          # the last `step`'s undetermined explicit updates' refusals
 
     # ----- setup ----------------------------------------------------------------------------
+    def _betas(self, name: str, rule, optimizer, param, geometry, base: tuple) -> tuple:
+        """The betas the finite run takes (`torch_bridge.param_groups`): the rule's clocks at the ratios. Its weight
+        decay, as there (no base decay is given, so none is applied): refused where undetermined or where the descriptor
+        declares a coupled L2 lambda of its own."""
+        def read(coefficient: str):
+            value = getattr(rule, coefficient)
+            if value is None or isinstance(value, Undetermined):
+                why = "it has no rule" if value is None else value.reason
+                raise LimitRefusal(f"{name}: {coefficient} is undetermined: {why}")
+            return value
+        if isinstance(rule.weight_decay, Undetermined):
+            read("weight_decay")
+        if optimizer.coupled_l2_decay(param, geometry) not in (None, 0.0):
+            raise LimitRefusal(f"{name}: the descriptor declares a coupled L2 lambda, which the limit does not apply")
+        try:
+            return rendered_betas(name, read, self.shape.ratios, base)
+        except DerivationError as refusal:
+            raise LimitRefusal(str(refusal)) from refusal
+
     def stream(self, name: str) -> torch.Generator:
         """The random stream of the source ``name`` ("param <key>", "op <output>", "objective <loss input>") at this
         run's seed, continued across calls: two runs at one seed draw alike from a source they share while its draws
@@ -796,7 +827,25 @@ class LimitModel:
         if not parameter_map.value_changing:        # a layout map (a view, reshape or index read): fixed and linear
             return self.tape.linear_map(value, fn, axes, name)
         degree, odd = symmetry(fn, value.shape, self.dtype)
-        return self.tape.smooth(fn, [value], [degree], axes, odd=odd, name=name)
+        # a traced map has no registry entry: continuous (stated), with kinks anywhere
+        self.rests_on(name, CONTINUOUS_MAP)
+        return self.tape.smooth(fn, [value], [degree], axes, odd=odd, name=name, kink=Kink(1))
+
+    def stored_order(self, p) -> tuple[int, ...]:
+        """The permutation of a stored array of ``p`` to its engine axes (`ParameterMap.axes`; identity if none)."""
+        for op in self.graph.ops:
+            if op.param is None or op.param.name != p.name:
+                continue
+            parameter_map = op.attrs.get("parameter_map")
+            if parameter_map is not None and parameter_map.storage_shape:
+                order = self._mapped_axes(op, tuple(range(len(parameter_map.storage_shape))))
+                unused = tuple(k for k in range(len(parameter_map.storage_shape)) if k not in order)
+                if len(set(order)) != len(order) or len(order) != len(p.shape) or any(
+                        self.layout.vsize(parameter_map.storage_shape[k]) != 1 for k in unused):
+                    raise LimitRefusal(f"parameter map of {p.name!r} is not a permutation of its storage axes")
+                return (*unused, *order)
+            break
+        return tuple(range(len(p.shape)))
 
     @staticmethod
     def _mapped_axes(op: Op, stored: tuple) -> tuple:
@@ -890,13 +939,14 @@ class LimitModel:
         return lambda x, w: run(op, [x], w, ctx)
 
     def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None,
-               all_orders: bool = False) -> Node:
-        """A single-input smooth map, its degree and oddness probed once per op (`symmetry`); ``radial``: a normaliser's."""
+               all_orders: bool = False, kink: Kink | None = None) -> Node:
+        """A single-input smooth map, its degree and oddness probed once per op (`symmetry`); ``radial``: a
+        normaliser's; ``kink``: `series.smooth`."""
         if op not in self._symmetry:
             self._symmetry[op] = symmetry(fn, x.shape, self.dtype)
         degree, odd = self._symmetry[op]
         return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial,
-                                all_orders=all_orders)
+                                all_orders=all_orders, kink=kink)
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)
@@ -1162,7 +1212,10 @@ class LimitModel:
                 if weights is not None:
                     raise LimitRefusal(f"position weights on {t.name!r} under law {law!r}: they weight cross-entropies")
                 fn = self._law_seed(law, node, base, targets, counts)
-            seed = series_smooth(fn, [node.value], [None], like=[base], all_orders=True, name=f"{t.name} loss gradient")
+            if callable(law):
+                self.rests_on(t.name, SUPPLIED_LAW_MAY_JUMP)
+            seed = series_smooth(fn, [node.value], [None], like=[base], all_orders=True, name=f"{t.name} loss gradient",
+                                 kink=Kink(0) if callable(law) else None)
             # times the objective's seed (`objectives.seed`), r^e in the limit, and its batch reduction's factor
             seeds.append((node, seed.times(to_scalar(objective_seed(self.graph, t), self.ratios))
                           .scale(batch_scale(self.graph, t, self._loss_rows(node)[0]))))

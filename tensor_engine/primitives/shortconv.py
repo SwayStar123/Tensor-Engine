@@ -86,6 +86,9 @@ class ShortConv(Primitive):
     sums_operands = False
     unit_constant = False
 
+    def casts_param(self, op):
+        return True     # a depthwise convolution
+
     def index_map(self, op):
         return IndexMap((Map("prefix"),), None)        # a causal window per position
 

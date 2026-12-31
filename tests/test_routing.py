@@ -47,7 +47,11 @@ from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.verification import Level
-from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
+from tensor_engine.sde import (MixedExposure, TrainingScale, Undetermined, parameter_exposures, parameter_schedules,
+                               step_root_moment)
+from tensor_engine.formats import BF16
+from tensor_engine.precision.rounding import rounding_noise
+from tools.behaviour_dump import _exposure_text
 from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
 from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.claims import attainment, positivity
@@ -880,7 +884,7 @@ def test_an_eps_operand_transfers_where_its_limiting_member_holds():
         (held,) = eps_selections(d, coupled)["expert"]
         assert held.why is not None and admits({}, {"width": 4}, held)
         assert not admits(at(4 * least), at(2 * least), held)
-        if top == 1:        # at top 2 the router's two exposures refuse its rule (`parameter_exposures`)
+        if top == 1:        # at top 2 the router's two exposures leave its schedule undetermined (`MixedExposure`)
             rules = parameterize(d, ADAM)
             (past,) = rules["expert"].past_crossover
             assert (past.fields, past.side, past.tail, rules["router"].past_crossover) == (("eps",), "selection", tail,
@@ -1045,14 +1049,32 @@ def test_a_use_no_gradient_reaches_does_not_set_the_exposure(cut):
     assert ("router" in parameter_schedules(d, ADAM, TrainingScale())) != cut
 
 
-def test_a_weight_trained_through_differently_exposed_uses_is_refused():
-    """Top-2 routing reaches the routed use with a gradient too: the router's two trained uses see different data."""
-    d = derive_for(_tied_router(cut=False, top=2), ADAM)
+def test_a_weight_trained_through_differently_exposed_uses_leaves_only_its_schedule_undetermined():
+    """Top-2 routing reaches the routed use with a gradient too: the router's two trained uses see different data, so
+    its exposure (`MixedExposure`, kept through a rules export) and every batch / duration coefficient are
+    undetermined; its width rules and the other parameters' schedules stand."""
+    graph = _tied_router(cut=False, top=2)
+    d = derive_for(graph, ADAM)
     assert {"router", "router_dense"} <= d.trained_uses
-    with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
-        parameterize(d, ADAM, training=TrainingScale())
-    with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
-        parameter_schedules(d, ADAM, TrainingScale())
+    routed = next(op for op in d.graph.ops if op.output.name == "router")
+    training = TrainingScale.noise_dominated("experts", duration_exponent=Fraction(-1, 2))
+    rules = parameterize(d, ADAM, training=training)
+    mixed = rules["router"].exposure
+    assert isinstance(mixed, MixedExposure) and "router: parameter uses have different data exposures" in mixed.reason
+    assert mixed.exposures == {Exposure(), Exposure(routed.attrs["exposure_scale"], routed.attrs["exposure_constant"])}
+    assert all(getattr(rules["router"], f) == mixed for f in ("lr", "weight_decay", "one_minus_beta1"))
+    assert all(isinstance(rules[n].lr, Mono) for n in ("expert", "readout"))
+    assert isinstance(parameterize(d, ADAM)["router"].lr, Mono)     # width-only: no exposure read
+    sizes = {"d": 16, "experts": 8, "top": 2, "batch": 16, "tokens": 4096, "width": 1}
+    data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, training=training, base_sizes=sizes)))
+    assert load_rules(data).rules["router"].exposure == mixed
+    # the schedule's readers carry the refusal: root moment, rounding memory, the dump; the dense use keeps it fed
+    router = parameter_schedules(d, ADAM, training)["router"]
+    assert step_root_moment(d.graph, training, router) == (None, (), mixed.reason)
+    assert rounding_noise(d, ADAM, training, BF16)["router"].memory == mixed
+    assert _exposure_text(mixed) == f"undetermined ({mixed.reason})"
+    assert not [f for f in lint(graph, training=training, derivation=d) if "router" in f.params
+                and f.kind in ("starved", "exposure")]
 
 
 def test_every_stepped_parameter_has_a_trained_use_read_off_its_own_gradient():
@@ -1082,7 +1104,7 @@ def _gated_copies() -> Graph:
 def test_a_use_zero_at_the_copies_symmetric_point_is_trained_only_where_they_may_break():
     """At the training scale the copies stay exact (their trained deviation is None): the gate use gets no gradient all
     run, so only the routed use's exposure is read. At the init scale the copies may yet break: the gate use is read with
-    them broken, stated, and its exposure conflicts with the routed use's."""
+    them broken, stated, and its exposure conflicts with the routed use's: undetermined."""
     trained = derive_for(_gated_copies(), ADAM)
     assert trained.deviation[("copies", "experts")] is None and "W_pre" not in trained.trained_uses
     rule = parameterize(trained, ADAM, training=TrainingScale())["W_pre"]
@@ -1091,8 +1113,7 @@ def test_a_use_zero_at_the_copies_symmetric_point_is_trained_only_where_they_may
     at_init = derive_for(_gated_copies(), ADAM, Assumptions(gradient_scale=GradientScale.INIT))
     assert at_init.grad["W_pre"] is None and {"W_pre", "router"} <= at_init.trained_uses
     assert any(i.startswith("use W_pre of a parameter is zero at the copies' symmetric point") for i in at_init.issues)
-    with pytest.raises(DerivationError, match="W_pre: parameter uses have different data exposures"):
-        parameterize(at_init, ADAM, training=TrainingScale())
+    assert isinstance(parameterize(at_init, ADAM, training=TrainingScale())["W_pre"].exposure, MixedExposure)
 
 
 @pytest.mark.parametrize("uses", ["router", ("not_a_use",)], ids=["bare str", "unknown name"])
@@ -3180,18 +3201,6 @@ def test_hash_routing_rejects_non_integer_token_ids(token_ids):
     config = HashRouting([[0], [1]])
     with pytest.raises(ValueError, match="token_ids must be integer"):
         config.selection(torch.zeros(1, 2, 2), 1, token_ids)
-
-
-def test_a_parameter_used_with_different_exposures_is_rejected():
-    g = Graph()
-    width = g.dim("width")
-    h = g.linear(g.input("x", width), width, "W")
-    g.loss(g.linear(h, width, "V", shared="W"), CROSS_ENTROPY)
-    op = g.ops[-2]
-    op.attrs.update(support_over=g.dim("experts", experts=1), support=Mono(), exposure_scale=Mono.of(experts=-1),
-                    exposure_constant=Fraction(1, 2), support_spreads=(SPREAD_ROUTING,))
-    with pytest.raises(DerivationError, match="W: parameter uses have different data exposures"):
-        parameterize(derive_for(g, ADAM), ADAM)
 
 
 def test_a_routed_use_without_its_support_is_rejected():

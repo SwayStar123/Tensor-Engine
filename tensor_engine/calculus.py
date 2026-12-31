@@ -1117,7 +1117,8 @@ class Wrapper(Transform):
 SHARED_DAMPING = Stated(
     "shared damping tracks the smallest quantity",
     "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
-    "sqrt(V) and its inner's) tracks the smallest of them on every ray, so it exceeds none and the larger quantities' "
+    "sqrt(V) and its inner's) tracks the smallest of them on every ray where the own batch and K = D/B are at least "
+    "one, so it exceeds none and the larger quantities' "
     "damping vanishes against them. The rules hold for the base constant at which the damping is a guard (a damped "
     "Newton-Schulz is linear, not orthogonalising).")
 

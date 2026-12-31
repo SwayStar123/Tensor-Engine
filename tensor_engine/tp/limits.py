@@ -154,6 +154,9 @@ class Orthogonal(LimitRule):
         rows = math.prod(model.layout.vsize(d) for d in p.out_dims)
         members = math.prod(model.layout.vsize(d) for d in p.group_dims)      # each member of a stack on its own
         eps = _stored_eps(h)
+        # the coefficient is stored as the executor stores the parameter (`ParameterMap.axes`): to (group, out, in)
+        stored = model.stored_order(p)
+        coef = term.coef.permute(stored)
 
         def member(mat):
             if any(model.layout.grows(d) for d in p.out_dims):
@@ -171,12 +174,13 @@ class Orthogonal(LimitRule):
                 return [(shift, k @ mat) for shift, k in cores]
             return [(-e, h.transform.orthogonaliser(mat, eps=0.0 if eps is None else eps.coef))]
 
-        done = [member(mat) for mat in term.coef.reshape(members, rows, -1)]
+        done = [member(mat) for mat in coef.reshape(members, rows, -1)]
         out = Series()
         for index, (shift, _) in enumerate(done[0]):      # every member has the same exponents
             orth = torch.stack([cores[index][1] for cores in done])
             out.add_term(h.lr.exp + h.mult.exp + e + shift,
-                         orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef), term.parity, term.origin,
+                         orth.reshape(coef.shape).permute(tuple(sorted(range(len(stored)), key=stored.__getitem__)))
+                         * (-h.lr.coef * h.mult.coef), term.parity, term.origin,
                          dependencies=term.dependencies)
         top = h.lr.exp + h.mult.exp + e + max(shift for shift, _ in done[0])
         floor = None if u.floor is None else Floor(step_order(u.floor, e, top), par_merge(term.parity, u.floor.parity))

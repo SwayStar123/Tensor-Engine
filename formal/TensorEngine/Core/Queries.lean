@@ -175,7 +175,9 @@ def proved : List (String × List String) :=
      "Program.schedule_regime", "Program.schedule_rows", "Program.schedule_unasserted", "Program.schedule_gain",
      "Program.schedule_size", "Program.schedule_readout", "Program.schedule_decay", "Program.schedule_per_step",
      "Program.schedule_coupled", "Program.schedule_update", "Program.schedule_diffusion", "Program.schedule_eps",
-     "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset", "Program.offset_sound"]),
+     "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset", "Program.offset_sound",
+     "Program.certified_clock_bound"]),
+   ("time.clip", time ["Program.clip_sound"]),
    ("box.corner", ["TensorEngine.Core.Box.corner_sound", "TensorEngine.Core.Box.corner_init"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]),
    ("time.round", time ["sval_stepOrder", "sval_compact", "sval_merge", "round_roundTrip"] ++

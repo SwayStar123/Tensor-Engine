@@ -20,7 +20,8 @@ from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, FactorBranch, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, factor_branches, parameterize, unit_rules)
 from .roles import ParamRole
-from .sde import BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
+from .sde import (BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure, MixedExposure, TrainingScale,
+                  Undetermined)
 from .errors import CoherentCopySum, CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, coherent_at_init, memoized, scoped, zero_set
 from .crossover import BaseCount, Crossover
@@ -241,6 +242,28 @@ def _decode_expression(value, field: str) -> Mono | Envelope:
 
 def _axes(value: Mono | Envelope | None) -> set[str]:
     return set() if value is None or isinstance(value, Undetermined) else value.axes
+
+
+def _exposure_axes(exposure: Exposure | MixedExposure) -> set[str]:
+    candidates = exposure.exposures if isinstance(exposure, MixedExposure) else (exposure,)
+    return set().union(*(e.scale.axes for e in candidates))
+
+
+def _exposure_data(exposure: Exposure | MixedExposure) -> dict:
+    if isinstance(exposure, MixedExposure):
+        return {"undetermined": exposure.reason,
+                "candidates": sorted((_exposure_data(e) for e in exposure.exposures), key=repr)}
+    return {"scale": _mono_data(exposure.scale), "constant": _rational_data(exposure.constant)}
+
+
+def _load_exposure(data: Mapping, name: str) -> Exposure | MixedExposure:
+    if "undetermined" in data:
+        candidates = frozenset(_load_exposure(e, name) for e in data["candidates"])
+        return MixedExposure(data["undetermined"], exposures=candidates)
+    constant = _load_rational_data(data["constant"], f"{name}.exposure.constant")
+    if constant <= 0:
+        raise ValueError(f"{name}.exposure.constant: expected a positive rational")
+    return Exposure(_decode_monomial_expression(data["scale"], f"{name}.exposure.scale"), constant)
 
 
 def _validate_base_sizes(sizes: Mapping, used: set[str]) -> dict[str, int | float]:
@@ -573,7 +596,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them)."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
-    used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
+    used |= {axis for rule in rules.values() for axis in _exposure_axes(rule.exposure)}
     used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
     used |= {axis for factor in derivation.factors.values() for axis in _axes(factor)}
     used |= {axis for limit in derivation.ray_limits for axis in limit.growth.axes}
@@ -640,7 +663,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             # the rendered contract: the rule's update (checked above), labelled by the exported optimizer
             "contract": None if (contract := rendered[name].contract) is None else {
                 "optimizer": contract.optimizer, "update": list(contract.update)},
-            "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
+            "exposure": _exposure_data(rule.exposure),
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
             "deduplicated": [{"child": _stated(r.child), "parent": _stated(r.parent), "claim": r.claim}
@@ -912,7 +935,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                                    "one_minus_beta2")
                                                  or coefficient == "init_std" and rule_status is Status.UNREACHED):
                 values[coefficient] = None
-            elif status == "undetermined" and (coefficient in ("lr", "eps", "weight_decay")
+            elif status == "undetermined" and (coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1",
+                                                                "one_minus_beta2")
                                                 or EXCLUDED_RULE_DIRECTIONS in kinds and parameter["refused"]):
                 reason = entry["reason"]
                 if not isinstance(reason, str) or not reason:
@@ -932,11 +956,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                     undetermined=isinstance(values[coefficient], Undetermined)),
                     conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
             provenance[name][coefficient] = tuple(entry["depends_on"])
-        exposure_data = parameter["exposure"]
-        constant = _load_rational_data(exposure_data["constant"], f"{name}.exposure.constant")
-        if constant <= 0:
-            raise ValueError(f"{name}.exposure.constant: expected a positive rational")
-        exposure = Exposure(_decode_monomial_expression(exposure_data["scale"], f"{name}.exposure.scale"), constant)
+        exposure = _load_exposure(parameter["exposure"], name)
         role_data = parameter["role"]
         if (not isinstance(role_data, Mapping) or not isinstance(role_data.get("key"), list)
                 or not role_data["key"] or not all(isinstance(item, str) for item in role_data["key"])):
@@ -1008,7 +1028,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         numeric_scales[key] = (_decode_monomial_expression(entry["expression"], field + ".expression"), reason)
     used = {axis for rule in result.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
-    used |= {axis for rule in result.values() for axis in rule.exposure.scale.axes}
+    used |= {axis for rule in result.values() for axis in _exposure_axes(rule.exposure)}
     used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
     factors = {name: (_load_share(expr, f"factors.{name}.expression") if isinstance(expr, Mapping)
                       and "undetermined" in expr else _decode_expression(expr, f"factors.{name}.expression"))

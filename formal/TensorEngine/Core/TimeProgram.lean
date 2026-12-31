@@ -1,5 +1,6 @@
 /- Schedule instructions. Orders of filters live on batch and step count; the rows, damping and decay read
-   monomials after exposure. The linear forms are generated from the claims in claims/schedules.py. -/
+   monomials after exposure, damping, decay and clips ordered in own coordinates (`ownLe`). The linear forms are
+   generated from the claims in claims/schedules.py. -/
 import TensorEngine.Core.SignLog
 import TensorEngine.Core.StepBound
 import TensorEngine.Core.TimeForms
@@ -50,13 +51,14 @@ structure Demand where
   mean : Exp
   ratio : Option Rat
   ranges : List (String × Rat × Rat)
+  constant : Rat  -- the exposure's constant: own data sizes are c B E and c D E
+  exposure : Exp
 
 structure Input extends Demand where
   noise : Exp
   delta : Exp
   batch : Exp
   tokens : Exp
-  exposure : Exp
   unit : Option Exp  -- included in mean and noise; none when only their ratio is known
   clocks : Clocks
   momentum : Option Filter
@@ -89,7 +91,6 @@ structure Input extends Demand where
   zeroInit : Option Bool
   centring : Bool
   entrywise : Bool
-  constant : Rat
   skew : Option (Rat × Rat)
   sums : Option (Rat × Rat)
 
@@ -120,15 +121,21 @@ def Input.declared (i : Input) := i.meanResponse.isSome || i.covariance.isSome
 def Input.seen (i : Input) (o : Order) := shiftMono i.exposure (ofOrder o)
 def Input.stepNoise (i : Input) := Forms.moment_candidate i.noise i.batch
 
+/-- Power of data in the shifted ``x``: the shift scales it by 1 + the exposure's own. -/
+def Demand.dataPower (d : Demand) (x : Exp) : Rat := unitDegree x / (1 + unitDegree d.exposure)
+
+/-- The ratio is given where every axis is one; read at the own data sizes it gains c^(power of data). -/
 def dominant (d : Demand) (noise : Exp) : Result := do
   if d.mean == noise then return noise
   let some r := d.ratio | throw .missingRatio
   let powers := d.mean - noise
   let missing := powers.axes.filter fun a => (d.ranges.lookup a).isNone
   if !missing.isEmpty then throw (.missing missing)
+  if 1 + unitDegree d.exposure == 0 && d.constant != 1 then throw .undecided
   let corners := powers.foldr (fun (a, q) xs =>
     let (lo, hi) := (d.ranges.lookup a).getD (1, 1)
-    if lo == hi then xs.map ((lo, q) :: ·) else xs.flatMap fun x => [(lo, q) :: x, (hi, q) :: x]) [[(r, 1)]]
+    if lo == hi then xs.map ((lo, q) :: ·) else xs.flatMap fun x => [(lo, q) :: x, (hi, q) :: x])
+    [[(r, 1), (d.constant, d.dataPower powers)]]
   let signs ← (corners.mapM signLog).mapError fun _ => .undecided
   if signs.contains 0 then throw .boundary
   if signs.contains 1 && signs.contains (-1) then throw .crossing
@@ -202,7 +209,7 @@ def clockPremises (i : Input) : List Premise :=
   let dom := if i.mean == i.stepNoise then Premise.sameOrders else .dominance
   [if i.declared then .convergence else .iso, dom, .memory] ++ whenP i.change .forgetting ++
     whenP (i.delta != []) .displacement ++ whenP (i.gaps.any (fun x => i.seen x != [])) .kept ++
-    whenP (i.gaps.any (·.batch != 0)) .ownBatch ++ match clockBound i with
+    whenP (i.gaps.any (·.batch != 0) || i.exposure != []) .ownBatch ++ match clockBound i with
       | .none => []
       | .assumed => [.moving]
       | .ema => [.clock, .representable]
@@ -301,16 +308,16 @@ def rows (m : Exp) (cov : Option Exp) (delta : Exp) : Result :=
   if cov.all (Forms.fixed_matching m · == H) then
     .ok (Forms.horizon_response H m delta []) else .error .rows
 
-def least (xs : List Exp) : Result :=
-  match xs.find? (fun x => xs.all (x.le ·)) with
+def least (E : Exp) (xs : List Exp) : Result :=
+  match xs.find? (fun x => xs.all (ownLe E x ·)) with
   | some x => .ok x
   | none => .error (.damping xs)
 
 def trained (i : Input) : Result :=
   if i.zeroInit == some true || i.delta == [] then .ok i.delta
   else if i.zeroInit.isNone then .error .init
-  else if i.delta.le [] then .ok []
-  else if Exp.le [] i.delta then .ok i.delta else .error .trained
+  else if ownLe i.exposure i.delta [] then .ok []
+  else if ownLe i.exposure [] i.delta then .ok i.delta else .error .trained
 
 def decay (delta trained lr : Exp) := Forms.decay_displacement H delta trained - lr
 
@@ -356,8 +363,9 @@ def Reading.check (r : Reading) (i : Input) := gate i r.g r.v r.nonneg (derived 
 
 def Reading.transmitted (r : Reading) := Exp.smul r.g.1 r.gain
 
-def clipBinds (bounded : Option Bool) (rms : Option Exp) : Bool :=
-  bounded == some false && !rms.any (·.le [])
+/-- A gradient-sized step's cap may bind: its RMS is underived or `le` does not certify it no larger than the base's. -/
+def clipBinds (le : Exp → Bool) (bounded : Option Bool) (rms : Option Exp) : Bool :=
+  bounded == some false && !rms.any le
 
 def Input.epsReadsUnit (i : Input) := i.dominant != some true && i.damping.any readsGradient
 
@@ -370,7 +378,7 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
     | .error e => return refuse i e source ps
   let weak := regime i r.b == .weak
   if !weak && i.duration.isSome then return refuse i .unread source ps
-  if i.relative && !i.delta.le [] then return refuse i .relative source ps
+  if i.relative && !ownLe i.exposure i.delta [] then return refuse i .relative source ps
   let effective := x + r.transmitted - i.delta
   let matched := effective.get "tokens"
   let shift := Exp.smul (i.duration.getD matched - matched) i.tokens
@@ -383,7 +391,7 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
   let scales := damped.map fun f => (i.damping.map (read f r.b)).eraseDups
   let eps := if i.dominant == some true then Except.ok []
     else if i.missingResponse || (i.unit.isNone && i.epsReadsUnit) then .error .unit
-    else if firstDamped && i.separateDamping then .error .separateDamping else scales.bind least
+    else if firstDamped && i.separateDamping then .error .separateDamping else scales.bind (least i.exposure)
   let size := trained i
   let perStep := size.map (Forms.decay_displacement H i.delta)
   let wd := if i.missingResponse then .error Reason.unit else size.bind fun t => lr.map (decay i.delta t)
@@ -405,7 +413,7 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
     whenP (i.atMean r.b r.g (some false) && lr.isOk) .covarianceBound ++
     whenP (i.atMean r.b r.g none && lr.isOk) .noiseResponse
   if let .ok l := lr then
-    if clipBinds i.boundedClip (update.toOption.map (· - l)) then
+    if clipBinds (ownLe i.exposure · []) i.boundedClip (update.toOption.map (· - l)) then
       let cause := match update with
         | .error e => Reason.clipUnknown e
         | .ok u => .clip (u - l)

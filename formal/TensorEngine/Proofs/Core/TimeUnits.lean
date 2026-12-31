@@ -95,4 +95,112 @@ theorem unitShift_mono (hb : "batch" ∈ A) (hd : "tokens" ∈ A)
   · simpa [unitRay, d] using hD
   simpa [unitRay, b, d] using hw a b d
 
+/-- A ray of the schedule's domain: every axis but batch and tokens grows, and so do the own batch B E and
+    K = D / B. -/
+def OnDomain (A : Finset String) (E : Exp) (w : String → ℝ) : Prop :=
+  (∀ a, a ≠ "batch" → a ≠ "tokens" → 0 ≤ w a) ∧ 0 ≤ w "batch" + val A w E ∧ w "batch" ≤ w "tokens"
+
+/-- An exposure that moves neither batch nor tokens itself. -/
+def Free (E : Exp) : Prop := E.get "batch" = 0 ∧ E.get "tokens" = 0
+
+theorem get_own (E x : Exp) (a : String) :
+    (own E x).get a = if a = "batch" then unitDegree x else x.get a - unitDegree x * E.get a := by
+  unfold own
+  rw [get_build]
+  by_cases hb : a = "batch"
+  · simp [hb]
+  · have hm : a ∈ "batch" :: (x - Exp.smul (unitDegree x) E).axes ∨
+        (x - Exp.smul (unitDegree x) E).get a = 0 := by
+      by_cases h : a ∈ (x - Exp.smul (unitDegree x) E).axes
+      · exact Or.inl (List.mem_cons_of_mem _ h)
+      · exact Or.inr (get_eq_zero_of_not_mem _ _ h)
+    have key : (x - Exp.smul (unitDegree x) E).get a = x.get a - unitDegree x * E.get a := by
+      change get (sub x _) a = _
+      simp
+    rcases hm with h | h
+    · simp [hb, h, key]
+    · simp only [hb, beq_iff_eq, ↓reduceIte]
+      split_ifs <;> linarith
+
+private def rest (A : Finset String) := (A.erase "batch").erase "tokens"
+
+/-- A monomial's value on a ray, in own coordinates. -/
+theorem val_own (hE : Free E) (hb : "batch" ∈ A) (ht : "tokens" ∈ A) (x : Exp) :
+    val A w x = ((own E x).get "batch" : ℝ) * (w "batch" + val A w E) +
+      ((own E x).get "tokens" : ℝ) * (w "tokens" - w "batch") + ∑ a ∈ rest A, ((own E x).get a : ℝ) * w a := by
+  have split (f : String → ℝ) : ∑ a ∈ A, f a = f "batch" + f "tokens" + ∑ a ∈ rest A, f a := by
+    have ht' : "tokens" ∈ A.erase "batch" := Finset.mem_erase.mpr ⟨by decide, ht⟩
+    rw [← Finset.add_sum_erase _ _ hb, ← Finset.add_sum_erase _ _ ht', rest, add_assoc]
+  have hr : ∀ a ∈ rest A, a ≠ "batch" ∧ a ≠ "tokens" := fun a h => by
+    simp only [rest, Finset.mem_erase] at h
+    exact ⟨h.2.1, h.1⟩
+  have hsum : ∑ a ∈ rest A, ((own E x).get a : ℝ) * w a =
+      ∑ a ∈ rest A, (x.get a : ℝ) * w a - (unitDegree x : ℝ) * ∑ a ∈ rest A, (E.get a : ℝ) * w a := by
+    rw [Finset.mul_sum, ← Finset.sum_sub_distrib]
+    refine Finset.sum_congr rfl fun a h => ?_
+    simp only [get_own, (hr a h).1, ↓reduceIte]
+    push_cast
+    ring
+  rw [hsum, val, val, split, split (fun a => (E.get a : ℝ) * w a), get_own, get_own, hE.1, hE.2]
+  simp only [show ("tokens" = "batch") = False by decide, ↓reduceIte]
+  simp only [unitDegree]
+  push_cast
+  ring
+
+/-- `ownLe` decides the order on the schedule's domain. -/
+theorem ownLe_val {x y : Exp} (h : ownLe E x y = true) (hb : "batch" ∈ A) (ht : "tokens" ∈ A)
+    (hw : OnDomain A E w) : val A w x ≤ val A w y := by
+  unfold ownLe at h
+  simp only [Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true] at h
+  rcases h with rfl | ⟨⟨h1, h2⟩, hle⟩
+  · rfl
+  have hE : Free E := ⟨h1, h2⟩
+  have hl := (le_true_iff _ _).mp hle
+  have c (a : String) : ((own E x).get a : ℝ) ≤ (own E y).get a := by exact_mod_cast hl a
+  rw [val_own hE hb ht x, val_own hE hb ht y]
+  have hrest : ∑ a ∈ rest A, ((own E x).get a : ℝ) * w a ≤ ∑ a ∈ rest A, ((own E y).get a : ℝ) * w a := by
+    refine Finset.sum_le_sum fun a h => mul_le_mul_of_nonneg_right (c a) ?_
+    simp only [rest, Finset.mem_erase] at h
+    exact hw.1 a h.2.1 h.1
+  have := mul_le_mul_of_nonneg_right (c "batch") hw.2.1
+  have := mul_le_mul_of_nonneg_right (c "tokens") (sub_nonneg.mpr hw.2.2)
+  linarith
+
+private theorem val_pair (w : String → ℝ) (e : Exp) :
+    val {"batch", "tokens"} w e = (e.get "batch" : ℝ) * w "batch" + (e.get "tokens" : ℝ) * w "tokens" := by
+  simp [val]
+
+/-- Under a free exposure the order is exact on `OnDomain`, whose rays allow a raw batch below one (only B E >= 1):
+    a pair ordered on every domain ray is ordered by `ownLe`; on the raw domain the order can be conservative. -/
+theorem ownLe_exact {x y : Exp} (hE : Free E)
+    (h : ∀ (A : Finset String) (w : String → ℝ), "batch" ∈ A → "tokens" ∈ A → OnDomain A E w →
+      val A w x ≤ val A w y) : ownLe E x y = true := by
+  have hle : (own E x).le (own E y) = true := by
+    refine (le_true_iff _ _).mpr fun a => ?_
+    have pair (wb wt : ℝ) (h0 : 0 ≤ wb) (h1 : wb ≤ wt) :
+        (x.get "batch" : ℝ) * wb + x.get "tokens" * wt ≤ (y.get "batch" : ℝ) * wb + y.get "tokens" * wt := by
+      have := h {"batch", "tokens"} (fun c => if c = "batch" then wb else if c = "tokens" then wt else 0)
+        (by simp) (by simp) ⟨fun c h2 h3 => by simp [h2, h3], by simp [val_pair, hE.1, hE.2, h0], by simpa⟩
+      simpa [val_pair] using this
+    have hr : ((own E x).get a : ℝ) ≤ (own E y).get a := by
+      rw [get_own, get_own]
+      by_cases ha : a = "batch"
+      · simp only [ha, ↓reduceIte, unitDegree]
+        push_cast
+        linarith [pair 1 1 zero_le_one le_rfl]
+      by_cases hd : a = "tokens"
+      · simp only [hd, hE.2, show ("tokens" = "batch") = False by decide, ↓reduceIte, mul_zero, sub_zero]
+        linarith [pair 0 1 le_rfl zero_le_one]
+      have hv := h {a, "batch", "tokens"}
+        (fun c => if c = a then 1 else if c = "batch" ∨ c = "tokens" then -(E.get a : ℝ) else 0)
+        (by simp) (by simp)
+        ⟨fun c h1 h2 => by simp [h1, h2]; split_ifs <;> norm_num,
+         by simp [val, ha, hd, hE.1, hE.2, Ne.symm ha, Ne.symm hd], by simp [Ne.symm ha, Ne.symm hd]⟩
+      simp [val, ha, hd, Ne.symm ha, Ne.symm hd] at hv
+      simp only [ha, ↓reduceIte, unitDegree]
+      push_cast
+      linarith
+    exact_mod_cast hr
+  simp [ownLe, hE.1, hE.2, hle]
+
 end TensorEngine.Core.Time
