@@ -131,8 +131,8 @@ class Budgeted(LoadFileScheduling):
     replacement takes to start: waiting longer costs more than restarting, ski rental) is recycled: shut down, it runs
     the item admitted with its peak and frees its leftover, and a fresh worker replaces it, as xdist replaces a
     crashed one. When every worker waits and none is shutting down (nothing would free memory), the holder holding the
-    most is recycled, else the fresh worker holding the most shut down. `READERS` wait for every
-    `FIRST` unit to start, except on the worker holding every unstarted one. ``clock``: the time decisions read."""
+    most is recycled, else the fresh worker holding the most shut down. `READERS` wait for every `FIRST` unit to start,
+    except on the worker holding every unstarted one. ``clock``: the time decisions read."""
 
     def __init__(self, config, log=None, *, budget, times, memory, restart, clock=time.monotonic):
         super().__init__(config, log)

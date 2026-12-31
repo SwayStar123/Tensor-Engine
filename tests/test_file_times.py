@@ -295,13 +295,20 @@ def _tables(units, fresh=1.0):
             {"fresh": fresh, "units": {unit: [increase, held] for unit, (_, _, increase, held) in units.items()}})
 
 
-def test_a_fresh_worker_refused_beside_a_drained_one_waits_for_its_removal():
-    """No unit fits beside two fresh workers at 6 GiB: one is shut down. Drained but not yet removed, it still counts
-    against the budget; the other, refused beside it, waits for the removal instead of being shut down too with every
-    unit queued."""
+def test_no_unit_fitting_beside_two_fresh_workers_shuts_one_down():
+    """At 6 GiB no unit fits beside two fresh workers: one is shut down, and the other runs every unit."""
     units = {"test_a.py": (2.0, 2, 5.0, 0.5), "test_b.py": (8.0, 1, 5.0, 0.0), "test_c.py": (1.0, 1, 5.0, 0.0)}
     _, decisions = projected_run(*_tables(units), 2, 6.0)
-    assert {unit for _, _, unit in decisions} - {None} == units.keys()
+    assert by_worker(decisions) == [["test_a.py", "test_b.py", "test_c.py"]]
+
+
+def test_a_worker_refused_beside_a_draining_one_waits_for_its_removal():
+    """Both workers are refused, holding test_a.py and test_b.py's last item: test_a.py's is recycled. test_b.py's,
+    refused again while the other drains (counting against the budget until removed), waits for the removal, which
+    frees the memory, and takes test_c.py, instead of being recycled too."""
+    units = {"test_a.py": (2.0, 1, 3.0, 2.0), "test_b.py": (2.0, 2, 2.0, 2.0), "test_c.py": (2.0, 2, 3.0, 0.5)}
+    _, decisions = projected_run(*_tables(units), 2, 8.0, restart=3.0)
+    assert by_worker(decisions) == [["test_a.py"], ["test_b.py", "test_c.py"]]
 
 
 def test_a_starting_replacement_counts_against_the_budget():
