@@ -88,7 +88,7 @@ def bound(primitive, op, xs: list, weight, ctx) -> OpBound:
     except ValueError as e:     # a tensor with no executed axis per feature dim (`lipschitz.feature_axes`)
         placed, why = False, e
     if not placed:
-        return _Walk(op, xs, weight, ctx, "max").moved(defn.out) or no_rule(op, f"no bound derived: {why}")
+        return _Walk(op, xs, weight, ctx, "max").bound(defn.out, why)
     norms = {x.norm for x in xs}
     for norm in dict.fromkeys((*norms, "rms") if len(norms) == 1 else ("rms",)):
         try:
@@ -135,20 +135,10 @@ class _Walk:
         self.op, self.xs, self.weight, self.ctx, self.norm = op, xs, weight, ctx, norm
         self.states: dict[int, _State] = {}
 
-    def moved(self, out) -> OpBound | None:
-        """A term of moves takes each output entry from an input entry (or a fill of 0 or -inf): its largest entry is
-        kept whatever axes hold the features. None: not moves alone."""
-        nodes = term.walk(out)
-        if not all(isinstance(n, term.Input) or isinstance(n, term.Move) and getattr(n.ix, "fill", 0) in (0, -math.inf)
-                   for n in nodes):
-            return None
-        self.count_keys(out)
-        read = {n.index for n in nodes if isinstance(n, term.Input)}
-        return OpBound(("max",) * len(self.xs), tuple(UNIT_BOUND if i in read else ZERO for i in range(len(self.xs))),
-                       largest(*(self.xs[i].size_in("max") for i in read)), "max", keys=self.output_keys(out))
-
-    def count_keys(self, out):
-        """The key count of each KEY label."""
+    def bound(self, out, unplaced=None) -> OpBound:
+        """``unplaced``: why the term's features are off the executed axes. A term of moves then still has a bound, as
+        it takes each output entry from an input entry (or a fill of 0 or -inf): its largest entry is kept."""
+        self.normalisers = len(sites(out))
         self.keys = {lab: self.xs[t.index].keys for t in term.walk(out) if isinstance(t, term.Input)
                      and self.xs[t.index].keys is not None for lab in t.labels if lab.sort == term.KEY}
         for t in term.walk(out, bodies=False):    # a key a join or gather makes holds its parts' or picked keys
@@ -161,16 +151,19 @@ class _Walk:
                     self.keys[t.ix.out] = unbounded(f"{self.op.output.name}: its made key {e} has no count")
         self.keys |= {lab: key_count(self.op, self.ctx) for lab in out.labels if lab.sort == term.KEY
                       and lab not in self.keys}
-
-    def output_keys(self, out) -> Bound | None:
         slots = {lab for lab in out.labels if lab.sort != term.FEATURE}
-        return next((self.keys[lab] for lab in slots if lab.sort == term.KEY), None) or next(
+        keys = next((self.keys[lab] for lab in slots if lab.sort == term.KEY), None) or next(
             (self.xs[t.index].keys for t in term.walk(out) if isinstance(t, term.Input) and self.xs[t.index].keys
              is not None and slots == {lab for lab in t.labels if lab.sort != term.FEATURE}), None)
-
-    def bound(self, out) -> OpBound:
-        self.normalisers = len(sites(out))
-        self.count_keys(out)
+        if unplaced is not None:
+            nodes = term.walk(out)
+            if not all(isinstance(n, term.Input) or isinstance(n, term.Move)
+                       and getattr(n.ix, "fill", 0) in (0, -math.inf) for n in nodes):
+                return no_rule(self.op, f"no bound derived: {unplaced}")
+            read = {n.index for n in nodes if isinstance(n, term.Input)}
+            return OpBound(("max",) * len(self.xs),
+                           tuple(UNIT_BOUND if i in read else ZERO for i in range(len(self.xs))),
+                           largest(*(self.xs[i].size_in("max") for i in read)), "max", keys=keys)
         for node in term.walk(out, bodies=False):
             self.states[id(node)] = self.rule(node)
         s = self.states[id(out)]
@@ -178,7 +171,6 @@ class _Walk:
             raise _NoNorm
         op = self.op
         inputs = tuple(s.change.get(i, ZERO) for i in range(len(op.inputs)))
-        keys = self.output_keys(out)
         also = {"max": s.top} if s.norm != "max" and s.top is not None and s.own else {}
         also |= {n: size for n, (size, _) in s.alt.items()
                  if n not in (s.norm, *also) and size is not None and (n != "keys_l1" or keys is not None)}
