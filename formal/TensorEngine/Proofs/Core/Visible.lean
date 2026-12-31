@@ -148,7 +148,11 @@ theorem decideVisibles_closure (ops : List GOp) (k : Nat) (g : GOp) (hg : (decid
     | true => rfl
     | false =>
       simp only [GOp.maskFault, ht] at mask
-      simp [hrow, e] at mask
+      simp only [hrow] at mask
+      have h := mask () (by simp)
+      simp only [List.size_toArray] at e
+      rw [e] at h
+      cases h
   · simp only [GOp.program, hidden, Option.isSome_none, Option.map_eq_some_iff] at hp
     obtain ⟨_, _, e⟩ := hp
     simp only [Prod.mk.injEq] at e
