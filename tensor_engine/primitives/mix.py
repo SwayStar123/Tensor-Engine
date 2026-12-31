@@ -40,7 +40,8 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
 from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums,
-from .base import coherent_sum, ZERO, visible_counts
+                   UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, weights_logits)
+from .base import ZERO, coherent_sum, visible_counts
 
 
 STREAM_MOMENTS = Stated(
