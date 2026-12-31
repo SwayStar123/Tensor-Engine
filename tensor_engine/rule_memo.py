@@ -165,6 +165,7 @@ class _View:
     soundness) and the effects it has (issues, regimes; in order); using anything else of the context makes the call
     unrecordable."""
     __slots__ = ("ctx", "assumptions", "deviation_axis", "tied", "channel", "emitted", "reads", "effects", "complete")
+    consumer_domain = False     # a recorded forward is never a consumer re-read (`forward_terms`)
 
     def __init__(self, ctx):
         self.ctx = ctx
@@ -430,7 +431,7 @@ def forward_terms(compute, op, xs: list, p, ctx) -> list:
     """``compute(op, xs, p, ctx)`` (`rules.forward` on an evaluation context), replayed with its effects where recorded
     (it reads the context's channel and leaves it as it found it)."""
     memo = _MEMO.get()
-    if memo is None or must_run():
+    if memo is None or must_run() or getattr(ctx, "consumer_domain", False):
         return compute(op, xs, p, ctx)
     held = token(ctx.assumptions)
     key = ("forward", op, id(held), ctx.channel, ctx.deviation_axis, ctx.tied, exact_key(xs), param_key(p))
