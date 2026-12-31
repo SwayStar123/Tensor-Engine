@@ -2,6 +2,7 @@
 reference box fits its budget, no scheduling unit is long enough to dominate that run, the tables' rows are the units
 the suite collects, and the replayed `Budgeted` scheduler makes the decisions of a real xdist run."""
 import functools
+import inspect
 import json
 import os
 import subprocess
@@ -314,13 +315,23 @@ def test_a_worker_refused_beside_a_draining_one_waits_for_its_removal():
 
 
 def test_a_starting_replacement_counts_against_the_budget():
-    """test_c.py's worker, refused while it holds test_c.py, is recycled at the next event; its replacement starts 1 s
-    after it ends. test_b.py's worker, asking at 4 s, would fit test_d.py beside no other worker but not beside the
-    starting one: it is refused, and the replacement takes test_d.py."""
-    units = {"test_a.py": (8.0, 1, 3.0, 2.0), "test_b.py": (4.0, 2, 4.0, 2.0), "test_c.py": (1.0, 1, 0.0, 0.0),
-             "test_d.py": (1.0, 1, 3.0, 2.0)}
-    _, decisions = projected_run(*_tables(units), 2, 8.0, restart=1.0)
-    assert by_worker(decisions) == [["test_b.py", "test_a.py"], ["test_c.py"], ["test_d.py"]]
+    """test_a.py's worker, refused while it holds test_a.py, is recycled 1 s on; its replacement starts 1 s after it
+    ends. test_c.py's worker, asking meanwhile, would fit test_d.py beside no other worker but not beside the starting
+    one: it is refused, and the replacement takes test_d.py."""
+    units = {"test_a.py": (2.0, 1, 2.0, 2.0), "test_b.py": (1.0, 1, 0.0, 0.5), "test_c.py": (4.0, 1, 0.0, 2.0),
+             "test_d.py": (2.0, 1, 2.0, 2.0)}
+    _, decisions = projected_run(*_tables(units), 2, 6.0, restart=1.0)
+    assert by_worker(decisions) == [["test_a.py"], ["test_c.py", "test_b.py"], ["test_d.py"]]
+
+
+def test_workers_refused_beside_a_starting_replacement_wait_their_own_restart():
+    """At 4.5 s the workers holding test_a.py and test_c.py are both refused while test_d.py's replacement starts. Its
+    joining is an event to come, so neither is recycled before its own 3 s (test_c.py's at 5 s), and test_e.py's worker
+    takes test_b.py once test_c.py's leaves."""
+    units = {"test_a.py": (1.0, 2, 2.0, 0.5), "test_b.py": (1.0, 1, 3.0, 2.0), "test_c.py": (4.0, 2, 3.0, 2.0),
+             "test_d.py": (1.0, 2, 0.0, 0.5), "test_e.py": (4.0, 1, 4.0, 2.0)}
+    _, decisions = projected_run(*_tables(units), 3, 10.0, restart=3.0)
+    assert by_worker(decisions) == [["test_c.py"], ["test_d.py"], ["test_e.py", "test_a.py", "test_b.py"]]
 
 
 def test_the_last_worker_is_never_shut_down_for_its_leftover():
@@ -390,17 +401,28 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
 
 def test_a_refused_worker_holding_an_item_is_replaced_in_a_real_run(tmp_path):
     """test_h.py is one item, which xdist runs once another arrives; test_x.py and test_y.py fit beside test_l.py on
-    neither worker. Still refused at test_l.py's first event `RESTART` s on, the worker holding test_h.py is recycled:
-    shut down, it runs test_h.py then (not once test_l.py ends, as when it waited), and its replacement takes test_y.py
-    once test_l.py ends. The real run decides as the replay."""
+    neither worker. Woken `RESTART` s on (no test ends then), the worker holding test_h.py is recycled: shut down, it
+    runs test_h.py then (not once test_l.py ends, as when it waited), and its replacement, joining 1 to 10 s later
+    alike, takes test_y.py once test_l.py ends. The real run decides as the replay."""
     units = {"test_l.py": (15.0, 5, 6.5, 0.1), "test_h.py": (1.2, 1, 4.0, 0.1), "test_x.py": (2.4, 2, 5.2, 0.1),
              "test_y.py": (1.2, 1, 5.3, 0.1)}
     times, memory = _tables(units, fresh=0.5)
-    _, decisions = projected_run(times, memory, 2, 12.25, restart=RESTART)
-    assert {unit: time for time, _, unit in decisions if unit}["test_h.py"] == 3.0
-    replayed = by_worker(decisions)
-    assert replayed == [["test_h.py"], ["test_l.py", "test_x.py"], ["test_y.py"]]
-    assert _real_run(tmp_path, times, memory, units=units, restart=RESTART) == replayed
+    runs = [projected_run(times, memory, 2, 12.25, restart=RESTART, join=join)[1] for join in range(1, 11)]
+    assert all({unit: time for time, _, unit in decisions if unit}["test_h.py"] == RESTART for decisions in runs)
+    assert {repr(by_worker(decisions)) for decisions in runs} == {repr([["test_h.py"], ["test_l.py", "test_x.py"],
+                                                                         ["test_y.py"]])}
+    assert _real_run(tmp_path, times, memory, units=units, restart=RESTART) == by_worker(runs[0])
+
+
+def test_the_xdist_session_has_what_a_recycle_uses():
+    """`Budgeted` uses xdist's private `DSession`: `_clone_node` for a replacement, its event `queue` and the dispatch
+    of an event ``name`` to ``worker_<name>`` for a wakeup, `shuttingdown` and `shouldstop` to stop replacing."""
+    from xdist.dsession import DSession
+    assert callable(DSession._clone_node)
+    assert "self.queue" in inspect.getsource(DSession.__init__)
+    assert '"worker_" + callname' in inspect.getsource(DSession.loop_once)
+    assert "self.shuttingdown" in inspect.getsource(DSession.__init__)
+    assert "self.shouldstop" in inspect.getsource(DSession.pytest_runtestloop)
 
 
 @pytest.mark.parametrize("workers, suite", [(WORKERS, []), (WORKERS - 1, []), (WORKERS, ["tests/test_unrun.py"])],
