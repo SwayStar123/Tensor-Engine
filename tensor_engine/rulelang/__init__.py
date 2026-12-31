@@ -536,9 +536,7 @@ class RuleSet:
 
     def claims(self, direction: str | None = None, lean: bool = False) -> tuple[str, ...]:
         """The names of the claims its rules (or the one rule ``direction``) read; ``lean``: those Lean reads."""
-        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r, lean)]
-        return tuple(sorted({n.name for n in nodes if isinstance(n, Claim)}
-                            | {n.claim for n in nodes if isinstance(n, Scale)}))
+        return claims_of([r for d, roots in self.roots() if direction in (None, d) for r in roots], lean)
 
 
 def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
@@ -558,6 +556,13 @@ def linear_reduction(name: str, size, coherent: bool = False) -> RuleSet:
     init = Sum(X, SumGains(size, "independent"), K)
     return RuleSet(name, forward=If(INIT_COHERENT, Sum(X, coherent_split(size), K), init) if coherent else init,
                    delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
+
+
+def claims_of(roots, lean: bool = False) -> tuple[str, ...]:
+    """The names of the claims expressions ``roots`` read; ``lean``: those Lean reads."""
+    nodes = [n for r in roots for n in walk(r, lean)]
+    return tuple(sorted({n.name for n in nodes if isinstance(n, Claim)}
+                        | {n.claim for n in nodes if isinstance(n, Scale)}))
 
 
 def walk(node, lean: bool = False):

@@ -1,7 +1,9 @@
 /- The optimizer step coefficients (`calculus.Optimizer.lr`, `eps`, `weight_decay` in the multiplier-free gauge) on a
-   transform's step reading (`calculus.Transform.step_reading`, a certificate's `sx` line): lr and weight decay run the
-   engine's own step rules (`Rules/StepRules.lean`, generated from `calculus.STEP_RULES`), entry and eps read the
-   reading's claims. Lean core only. -/
+   transform's step reading (`calculus.Transform.step_reading`, a certificate's `sx` line). lr and the update-radius
+   weight decay run `Rules/StepRules.lean`, generated from `calculus.STEP_RULES` (tied to Python by generation and
+   `tests/test_rulelang.py`'s freshness test); entry and eps decode the reading's (claim, power) pairs, which
+   `step_reading` probes from the Python transform once and refuses where the pair does not reproduce it. Not
+   generated: the init-radius decay and the overrides of `Optimizer.weight_decay` / `step_entry`. Lean core only. -/
 import TensorEngine.Rules.Claims.AdamDamping
 import TensorEngine.Rules.Claims.AdamStepBound
 import TensorEngine.Rules.Claims.SgdMomentum
@@ -35,11 +37,13 @@ def read (name : String) (env : List (String × Exp)) (among : List Claim := cla
 /-- `Transform.entry`: the step's entry exponent per unit lr. -/
 def entry (r : Reading) (g : Exp) : Except String Exp := read r.entry [("grad", g)]
 
-/-- A step rule's one term, each name bound to one term (`rulelang.semantics.bound_term`). -/
+/-- A step rule's environment: no op, each name bound to one term (`rulelang.semantics.bound_term`). -/
+def env (values : List (String × Exp)) : Env :=
+  { op := { kind := "step" }, xs := [], p := none, ctx := {}, bound := values.map fun (n, v) => (n, [v]) }
+
+/-- A step rule's one term at `values`. -/
 def run (e : Expr) (values : List (String × Exp)) : Except String Exp := do
-  let bound := values.map fun (n, v) => (n, [v])
-  let env : Env := { op := { kind := "step" }, xs := [], p := none, ctx := {}, bound }
-  match ← (eval env e).run' {} with
+  match ← (eval (env values) e).run' {} with
   | [t] => pure t
   | ts => throw s!"a step rule: {ts.length} terms"
 

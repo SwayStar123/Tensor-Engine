@@ -2,7 +2,8 @@
 `claims/`. A function naming a claim (or a dataclass field a call fills with its name,
 ``Activation.lipschitz_claim``) *reads* it when a reading of it (`COMPUTES`, or a fact) is used in a computation,
 followed through locals, resolved calls, fields and returns (`_Flow`); otherwise it *mentions* it (a listing, a
-message, a guard that only raises). A primitive's rule-language rules read the claims they evaluate. A nested function
+message, a guard that only raises). A primitive's rule-language rules read the claims they evaluate, as does a function
+running a module-level rule outside any op (`rulelang.semantics.bound_term`) where its result is used. A nested function
 counts with its enclosing one. Mutable field/slot stores without established receiver identity and lifetime stay
 mentions. `used_by_references` / `resolves` check the claims' `used_by` links."""
 from __future__ import annotations
@@ -246,6 +247,10 @@ class _Flow:
     def computes(self, node: ast.AST) -> bool:
         """Whether the claim ``node`` holds reaches a reading whose value is used other than in a message."""
         return self._reaches(node, "claim")
+
+    def value_used(self, node: ast.AST) -> bool:
+        """Whether the value read at ``node`` (a claim's reading) is used other than in a message."""
+        return self._reaches(node, "value")
 
     def _reaches(self, node: ast.AST, mode: str | _Slot) -> bool:
         """Whether the value of ``node`` (in ``mode``) reaches a computation: a search over `_next`. A nested search
@@ -811,6 +816,24 @@ def _evaluator_claims(read: dict[str, list[str]], flow: _Flow, labels: dict) -> 
     return out
 
 
+def _evaluated(roots, helpers: dict[str, set[str]]) -> set[str]:
+    """The claims (Python names) rule-language expressions ``roots`` evaluate: their own and their evaluators' helpers'
+    (`evaluator_claims`)."""
+    from . import rulelang
+    nodes = [n for root in roots for n in rulelang.walk(root)]
+    return set(rulelang.claims_of(roots)).union(*(helpers.get(type(n).__name__, ()) for n in nodes))
+
+
+def _bound_rule(call: ast.Call, prefix: str, label: str):
+    """The module-level rule a `rulelang.semantics.bound_term` call in module ``prefix`` runs."""
+    if not call.args or not isinstance(call.args[0], ast.Name):
+        raise ValueError(f"{label}: bound_term runs a rule its module names, not {ast.unparse(call)}")
+    rule = getattr(importlib.import_module(f"{__package__}.{prefix}"), call.args[0].id, None)
+    if rule is None:
+        raise ValueError(f"{label}: {call.args[0].id} is not a module-level rule of {prefix}")
+    return rule
+
+
 @cache
 def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], dict[str, frozenset[str]],
                         dict[str, tuple[str, ...]]]:
@@ -821,15 +844,13 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]],
     modules = {_label(path): ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()}
     read, named, flow, labels, unresolved = _function_readings(modules)
     helpers = _evaluator_claims(read, flow, labels)
-    for prefix, tree in modules.items():      # a function running a module's rule outside any op (`bound_term`)
+    for prefix, tree in modules.items():
         for label, function in _definitions(tree.body, prefix):
-            for call in (n for n in ast.walk(function) if isinstance(n, ast.Call)):
-                if ast.unparse(call.func).rpartition(".")[2] == "bound_term" and isinstance(call.args[0], ast.Name):
-                    rule = getattr(importlib.import_module(f"{__package__}.{prefix}"), call.args[0].id)
-                    nodes = list(rulelang.walk(rule))
-                    for claim in {n.name for n in nodes if isinstance(n, rulelang.Claim)}.union(
-                            *(helpers.get(type(n).__name__, ()) for n in nodes)):
-                        read.setdefault(claim, []).append(label)
+            for call in (n for n in ast.walk(function) if isinstance(n, ast.Call)
+                         and ast.unparse(n.func).rpartition(".")[2] == "bound_term"):
+                rule = _bound_rule(call, prefix, label)
+                for claim in _evaluated((rule,), helpers):
+                    (read if flow.value_used(call) else named).setdefault(claim, []).append(label)
     for primitive in PRIMITIVES.values():
         cls = type(primitive)
         prefix = cls.__module__.removeprefix("tensor_engine.")
@@ -837,9 +858,7 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]],
                if label.startswith(f"{prefix}.{cls.__name__}.") or label.rpartition(".")[0] == prefix}
         if "rule_set" in vars(cls):     # its rules (`rulelang`) evaluate their claims and their helpers' readings
             for direction, roots in primitive.rule_set.roots():
-                nodes = [n for root in roots for n in rulelang.walk(root)]
-                evaluated = set(primitive.rule_set.claims(direction)).union(
-                    *(helpers.get(type(n).__name__, ()) for n in nodes))
+                evaluated = _evaluated(roots, helpers)
                 for claim in evaluated:
                     read.setdefault(claim, []).append(f"{prefix}.{cls.__name__}.rule_set.{direction}")
                 own |= evaluated

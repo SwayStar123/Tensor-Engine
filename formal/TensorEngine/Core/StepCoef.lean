@@ -17,8 +17,8 @@
    gate and that the lines do not depend on the minima's coordinates, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
    are the generated rules' (the engine's refinements of them are not rebuilt: where one moves a value the coefficient
    is uncertified), the `sx` readings' damping and flags are the transforms' (`readingOf` checks the entry against
-   `xf`), the seeds the objectives'. lr and weight decay run the engine's own step rules (`Rules/StepRules.lean`,
-   generated from `calculus.STEP_RULES`); the `sx` reading's eps is its damped claim times its power.
+   `xf`), the seeds the objectives'. lr and the update-radius weight decay are generated from `calculus.STEP_RULES`
+   (`Rules/Step.lean` says what is not); the `sx` reading's eps is its damped claim times its power.
    Lean core only. -/
 import TensorEngine.Core.AdamCredit
 import TensorEngine.Core.Cert
@@ -348,12 +348,18 @@ def readingOf (c : Cert) (p : String) : Checked Rules.Step.Reading := do
     throw ⟨"step reading", s!"{p}'s step reading enters at gradient power {probe.get gradAxis}, its transform at {power}"⟩
   pure r
 
+/-- The claims step rule `e` reads (`usedExpr`). -/
+def stepClaims (e : Expr) : Checked (List String) := do
+  let some used := (usedExpr (Rules.Step.env []) [] e).all | throw (unbuilt "a step rule's claims do not resolve")
+  pure used
+
 /-- Parameter `p`'s lr exponent (`Step.lr`) at its update's value. -/
 def lrOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := do
   let r ← readingOf c p
   if r.peak then throw (unbuilt s!"{p}'s step is sized at its run's peak gradient, which the rows do not rebuild")
   let some i := varOf c "mu" p | throw (unbuilt s!"no update variable of {p}")
-  stepRule c p [r.entry] (Rules.Step.lr r (c.along (c.lp.at i))) grad { value := 0, vars := [i] }
+  stepRule c p (r.entry :: ← stepClaims StepRules.lr) (Rules.Step.lr r (c.along (c.lp.at i))) grad
+    { value := 0, vars := [i] }
 
 /-- `c` with its gradients read at its other gradient scale (`gs`): init for training, training for init. -/
 def Cert.otherScale (c : Cert) : Cert :=
@@ -404,7 +410,7 @@ def epsOf (c : Cert) (grad : Checked Derived) (other : Unit → Checked Derived)
 /-- Parameter `p`'s weight-decay exponent (`Step.weightDecay`) at its lr. -/
 def wdOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := do
   let lr ← lrOf c grad p
-  stepRule c p [Claims.WEIGHT_DECAY_EQUILIBRIUM.name] (fun _ => Rules.Step.weightDecay (c.along lr.value)) grad lr
+  stepRule c p (← stepClaims StepRules.weightDecay) (fun _ => Rules.Step.weightDecay (c.along lr.value)) grad lr
 
 /-- Coefficient `kind` of parameter `p`, re-derived. -/
 def derive (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (o : Thunk Rescaled) (kind p : String) :

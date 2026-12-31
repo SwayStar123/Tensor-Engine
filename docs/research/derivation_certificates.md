@@ -207,9 +207,15 @@ a bounded copy sum, a manifold, count-reading, weight-relative or non-entrywise 
 gradient, an eps sized at an onset step's reading) and `unstated coefficient` are open: a limitation, never a refutation or a
 value. Trusted beside the boundary above: the `sx` line's damped claim, power and flags (its entry claim is checked
 against `xf`), the op lines' `seed` (the objective's), and that the generated rules are the engine's rows.
-`Rules/Step.lean` runs the step rules `calculus.Optimizer` runs (`calculus.STEP_RULES`, generated into
-`Rules/StepRules.lean`) on the generated claims; it omits `step_gradient`'s peak and `eps_gradient` (hence the two
-flags; the core rebuilds the latter's two gradient scales, not its onset steps).
+In `Rules/Step.lean`, lr and the update-radius weight decay are generated from `calculus.STEP_RULES`
+(`Rules/StepRules.lean`; the tie is generation plus `tests/test_rulelang.py`'s freshness test). Entry and eps are an
+encode/decode: `Transform.step_reading` probes one (claim, power) pair from the Python `entry` / `eps` at one symbolic
+gradient and fans and writes `?` where that pair does not reproduce the probe; the core checks only the entry's power
+against `xf`. Debt: the init-radius decay (ratio `(mu - sigma).min(1)`, `Optimizer.weight_decay`) is not generated and
+the `sx` line carries no radius, so such a derivation's decay is rejected as a value mismatch; the overrides of
+`Optimizer.weight_decay` / `step_entry` (`Chain`, `Assignment`, manifolds) are outside the generated rules. It omits
+`step_gradient`'s peak and `eps_gradient` (hence the two flags; the core rebuilds the latter's two gradient scales, not
+its onset steps).
 
 The variable list (`Derived.vars`) is conservative support, not an exact read trace. Shared lead roots can add an
 ancestor's update variable even if its forward forms do not use it. `readVars` excludes exact minima; the checker
