@@ -724,11 +724,13 @@ def _coherent(entry: str | None) -> certificate.Report:
                      for line in _lines()], rebound=True)
 
 
-def _copies(op: int, edit=lambda line: line) -> certificate.Report:
-    """mlp's Adam certificate with op ``op``'s line edited by ``edit``, checked as its bound lines, Python's analyses
-    and decisions read as sent."""
+def _copies(op: int, edit=lambda line: line, coherent: str | None = None) -> certificate.Report:
+    """mlp's Adam certificate with op ``op``'s line edited by ``edit`` and ``coherent`` declared read coherent at init
+    (`ic`), checked as its bound lines, Python's analyses and decisions read as sent."""
     e = _stepped(ADAM)
-    lines = [edit(line) if line.startswith(f"op {op} ") else line for line in e.text.split("\n")]
+    lines = [edit(line) if line.startswith(f"op {op} ") else
+             re.sub(r" ic=\S+", f" ic={coherent}", line) if coherent and line.startswith("assume ") else line
+             for line in e.text.split("\n")]
     return certificate.check([certificate.rebound(e, lines)], certificate.TRUSTED | certificate.DECIDED | CREDIT)[0]
 
 
@@ -1537,12 +1539,13 @@ PLANTS = {
               fired=_uncertified(CLEAN, "W_in's forward reads are split"), silent=_certified(CLEAN), core=True),
         Plant(lambda: _own_rows(True), lambda: _own_rows(False), fired=_reads_split("Wf"),
               silent=lambda r: not _reads_split("Wf")(r), core=True),
-        # `GOp.decideCopies`: W_out's members (a grouped parameter) cut its input's gradient; b_h1's own gradient sums
-        # copies along hidden (its term's leaf left unlabelled)
+        # `GOp.decideCopies`: W_out's members (a grouped parameter) cut its input's gradient; b_h1's own gradient,
+        # declared coherent at init, sums copies along hidden (its term's leaf left unlabelled)
         Plant(lambda: _copies(6, lambda line: line.replace(" groups=0 ", " groups=1 ")), lambda: _copies(6),
               fired=_step_names(("grad", "b_h1"), "W_out sends its inputs' gradients through a bounded copy sum"),
               silent=_step_certified(("grad", "b_h1")), core=True),
-        Plant(lambda: _copies(4, lambda line: _vt(line, " leaf 1 2 co ", " leaf 0 co ")), lambda: _copies(4),
+        Plant(lambda: _copies(4, lambda line: _vt(line, " leaf 1 2 co ", " leaf 0 co "), "b_h1>hidden~width:1"),
+              lambda: _copies(4, coherent="b_h1>hidden~width:1"),
               fired=_step_names(("grad", "b_h1"), "b_h1 sends its parameter's gradient through a bounded copy sum"),
               silent=_step_certified(("grad", "b_h1")), core=True),
         # the recipe's calls read every operand the core derives: attend's scores past its inputs
