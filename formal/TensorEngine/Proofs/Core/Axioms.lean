@@ -17,9 +17,12 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.MomentApi
 import TensorEngine.Proofs.Core.Moments
-import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorGrad
+import TensorEngine.Proofs.Core.NetsorTermPasses
+import TensorEngine.Proofs.Core.NetsorTie
+import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
@@ -29,11 +32,11 @@ import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
+import TensorEngine.Proofs.Core.ScalarDirection
 import TensorEngine.Proofs.Core.ScalarFlat
-import TensorEngine.Proofs.Core.ScalarSeries
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarRows
-import TensorEngine.Proofs.Core.ScalarDirection
+import TensorEngine.Proofs.Core.ScalarSeries
 import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -41,12 +44,10 @@ import TensorEngine.Proofs.Core.Shift
 import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
-import TensorEngine.Proofs.Core.Step
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramMean
-import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Transport
@@ -840,6 +841,15 @@ namespace TensorEngine.Core.Moment
 #print axioms leaky_second
 
 end TensorEngine.Core.Moment
+
+namespace TensorEngine.Core.MomentApi
+
+#print axioms term_encodes
+#print axioms run_complete
+#print axioms run_sound
+#print axioms run_print
+
+end TensorEngine.Core.MomentApi
 
 namespace TensorEngine.Rules
 

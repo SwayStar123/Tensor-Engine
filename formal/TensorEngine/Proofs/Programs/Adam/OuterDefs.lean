@@ -80,38 +80,4 @@ lemma regular_QG (hc : RegA c) (t : ℕ) : ∃ B L, 0 ≤ L ∧ Outer.Regular (Q
   obtain ⟨L, hL0, hL⟩ := Uf_lip hc t
   exact ⟨B, L, hL0, Outer.elementwise_form_regular_T (Uf c t) hL0 hB hL (iA t) (iB t) (iC t)⟩
 
-/-- QF reads the outer row through its first t coordinates only. -/
-lemma QF_congr (t : ℕ) {u u' : Fin (t + t + 1) → ℝ} (h : ∀ s, u (iA t s) = u' (iA t s)) (w : Fin (t + t + 1) → ℝ) :
-    QF c t u w = QF c t u' w := by
-  unfold QF; simp only [h]
-
-/-- QG reads the outer row through its middle t coordinates only. -/
-lemma QG_congr (t : ℕ) {u u' : Fin (t + t + 1) → ℝ} (h : ∀ s, u (iB t s) = u' (iB t s)) (w : Fin (t + t + 1) → ℝ) :
-    QG c t u w = QG c t u' w := by
-  unfold QG; simp only [h]
-
-lemma rowF_iA (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowF c t u z (iA t s) = dd c u z s := by
-  unfold rowF iA; simp [s.isLt]
-lemma rowF_iB (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowF c t u z (iB t s) = x1 c u z s := by
-  unfold rowF iB; simp
-lemma rowF_iC (t : ℕ) (u z : ℕ → ℝ) : rowF c t u z (iC t) = x1 c u z t := by
-  unfold rowF iC; simp
-lemma rowG_iA (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowG c t u z (iA t s) = dd c u z s := by
-  unfold rowG iA; simp [s.isLt]
-lemma rowG_iB (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowG c t u z (iB t s) = x1 c u z s := by
-  unfold rowG iB; simp
-lemma rowG_iC (t : ℕ) (u z : ℕ → ℝ) : rowG c t u z (iC t) = dd c u z t := by
-  unfold rowG iC; simp
-
-/-- The accumulated W update of entry (i, j) is Uf of the products δh2_r,i x1_r,j. -/
-lemma sum_qW {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s = Uf c t (fun s => rowF c t (A i) (Z i) (iA t s) * rowF c t (A j) (Z j) (iB t s)) := by
-  unfold Uf qW
-  simp only [rowF_iA, rowF_iB]
-
-lemma sum_qW' {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s = Uf c t (fun s => rowG c t (A i) (Z i) (iA t s) * rowG c t (A j) (Z j) (iB t s)) := by
-  unfold Uf qW
-  simp only [rowG_iA, rowG_iB]
-
 end TensorEngine.Programs.AdamMlp

@@ -223,14 +223,6 @@ lemma good_rows_mixed (hf : Admissible S q f m₀ z)
     exact (show ε/2 ≤ (∑ i, U j (F n ω i)) / n - ∫ ξ, U j (z ξ) ∂(stdPi k) by linarith).trans (le_abs_self _)
   · exact Or.inl (le_of_not_gt hnear)
 
-lemma tight_of_cvI_prob {Y : ∀ n, Ω n → ℝ} {c : ℝ} (hY : CvI ProbRate μ Y c) :
-    Tight μ Y := by
-  intro ε hε
-  refine ⟨c+1, ?_⟩
-  filter_upwards [ENNReal.tendsto_nhds_zero.1 (hY 1 one_pos) ε hε] with n hn
-  exact (measure_mono fun ω (hω : c+1 < Y n ω) =>
-    show 1 ≤ |Y n ω - c| from (show 1 ≤ Y n ω - c by linarith).trans (le_abs_self _)).trans hn
-
 def selectedAvg (B : ∀ n, Ω n → Finset (Fin n))
     (X : ∀ n, Ω n → Fin n → ℝ) (n : ℕ) (ω : Ω n) : ℝ :=
   (∑ i ∈ B n ω, X n ω i) / n

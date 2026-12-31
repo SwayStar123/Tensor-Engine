@@ -62,7 +62,7 @@ theorem lln_param_reg_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : Rate
     (hθ : ∀ δ > 0, I fun n => Limits.weightLaw n k {E | δ ≤ ‖θ n E - θ₀‖}) :
     CvI I (fun n => Limits.weightLaw n k) (fun n E => (∑ i, F (θ n E) (E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi k)) := by
   obtain ⟨hm, C, p, D, -, hgr, hDm, hDb, hD, hlim⟩ := hF
-  exact lln_envelope hI.toRateClosed (N := id) (μ := fun n => Limits.weightLaw n k) hD
+  exact lln_envelope hI.toRateClosed (N := id) (μ := fun n => Limits.weightLaw n k) (Filter.Eventually.of_forall hD)
     (tendsto_integral_stdPi_of_growth hDm hDb hlim) (fun _ E => E) θ
     (avg_cvI_of_growth hI hm (C := C) (p := p) fun e => hgr θ₀ e (by simp))
     (fun j => avg_cvI_of_growth hI (hDm j) (hDb j)) hθ

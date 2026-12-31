@@ -43,16 +43,6 @@ end Cfg
 
 /-! ### The expanded batch -/
 
-/-- Rescaling the coordinates of the argument keeps a function pseudo-Lipschitz (a diagonal `mv`). -/
-lemma pl_scale {D : ℕ} {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) (s : Fin D → ℝ) :
-    ∃ L', PseudoLipschitz (fun q => f fun e => s e * q e) L' 1 := by
-  have e : (fun q => f (mv (fun a b => if a = b then s a else 0) q)) = fun q => f fun e => s e * q e := by
-    funext q
-    congr 1
-    funext a
-    simp [mv]
-  exact ⟨_, e ▸ Programs.PseudoLipschitz.comp_mv hf (fun a b => if a = b then s a else 0)⟩
-
 section Expanded
 
 /-- The distinct batch with labels κ_u and loss derivatives weighted by B' m_u / B. -/
@@ -116,7 +106,7 @@ theorem weighted_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
   have hreg := reg_weightedTanhCfg (B := B') (hB := hB') (ys := κ) (xs := xs)
     (w := fun u => (B' : ℝ) * mult u / B) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
   have hD : Dedup c c' σ s := dedup_tanh_weighted hB hB' σ mult s ys κ xs η β₁ β₂ ε hmap hsgn hκ hfiber
-  obtain ⟨L', hf'⟩ := pl_scale hf sc
+  obtain ⟨L', hf'⟩ := AsNet.pl_scale hf sc
   let sel' : Fin D → Fin 5 × ℕ × ℕ := fun e => (qIdx (s (sel e).2.2) (sel e).1, (sel e).2.1, σ (sel e).2.2)
   let F : ∀ n, (ℕ → Net n d) → ℝ := fun n S =>
     (∑ i, f fun e => sc e * netQState c' (S (sel e).2.1) (qIdx (s (sel e).2.2) (sel e).1) (σ (sel e).2.2) i) / n

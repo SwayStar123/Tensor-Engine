@@ -40,13 +40,13 @@ lemma plx_aOutStat (p : Fin S) : PLx (fun v : JA S dh => aOutStat S dh τ p (aSt
     converge in probability to the master theorem's limits. No rank, pivot or nondegeneracy hypothesis. -/
 theorem train_all_exec_limit :
     (∀ (g : (Fin (S * dh + S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), PLx g →
-      BCvP (allSpec S dh τ hdh)
+      CvP (denseLaw (allSpec S dh τ hdh))
         (fun m W => (∑ j, g (aVec S dh (aState S dh m (aW1 S dh τ η ys hdh W) j))) / m)
         (blockLimit (allSpec S dh τ hdh) (aK S)
           (fun r => g (aVec S dh (aSt1 S dh τ η ys (joint (aMomLim S dh τ η ys hdh 2) r)))))) ∧
-    (∀ p : Fin S, BCvP (allSpec S dh τ hdh) (fun m W => aF S dh m τ (aW0 S dh τ hdh W) p)
+    (∀ p : Fin S, CvP (denseLaw (allSpec S dh τ hdh)) (fun m W => aF S dh m τ (aW0 S dh τ hdh W) p)
       (aMomLim S dh τ η ys hdh 2 ⟨p, by simp only [aN]; omega⟩)) ∧
-    (∀ p : Fin S, BCvP (allSpec S dh τ hdh) (fun m W => aF S dh m τ (aW1 S dh τ η ys hdh W) p)
+    (∀ p : Fin S, CvP (denseLaw (allSpec S dh τ hdh)) (fun m W => aF S dh m τ (aW1 S dh τ η ys hdh W) p)
       (blockLimit (allSpec S dh τ hdh) (aK S)
         (fun r => aOutStat S dh τ p (aSt1 S dh τ η ys (joint (aMomLim S dh τ η ys hdh 2) r))))) := by
   obtain ⟨hmom, hstat⟩ := train_all_program_limit S dh τ η ys hdh
@@ -58,14 +58,14 @@ theorem train_all_exec_limit :
     exact all_exec_state hm _ (fun p => aExMom_f S dh τ η ys hdh W 2 p) (aExMom_R S dh τ η ys hdh W 2)
       (fun p' p => aExMom_G1 S dh τ η ys hdh W p' p) j
   refine ⟨fun g hg => ?_, fun p => ?_, fun p => ?_⟩
-  · refine bcvp_congr_pos (fun m hm W => ?_) (hstat g hg)
+  · refine CvP.congr_ev ((Filter.eventually_gt_atTop 0).mono fun m hm W => Eq.symm ?_) (hstat g hg)
     congr 1
     refine Finset.sum_congr rfl fun j _ => ?_
     rw [hstate m hm W j]
-  · refine bcvp_congr_pos (fun m hm W => ?_) (hmom 2 ⟨p, by simp only [aN]; omega⟩)
+  · refine CvP.congr_ev ((Filter.eventually_gt_atTop 0).mono fun m hm W => Eq.symm ?_) (hmom 2 ⟨p, by simp only [aN]; omega⟩)
     rw [(all_exec_moments hm).2, aExMom_f]
   · have hH := plx_aOutStat S dh τ η ys p
-    refine bcvp_congr_pos (fun m hm W => ?_)
+    refine CvP.congr_ev ((Filter.eventually_gt_atTop 0).mono fun m hm W => Eq.symm ?_)
       (block_master_stat (allSpec_blockPL S dh τ hdh) (allSpec_momentFree S dh τ hdh) (aK S) (aN S) hH _ _ (hmom 2))
     simp only [hstate m hm W]
     rw [aF_eq S dh τ hm hdh]

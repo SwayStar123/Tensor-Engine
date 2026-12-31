@@ -24,11 +24,10 @@ import TensorEngine.Core.Canonical
 import TensorEngine.Core.Chart
 import TensorEngine.Core.Closed
 import TensorEngine.Core.ContextReads
-import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
 import TensorEngine.Core.Fold
-import TensorEngine.Core.MehlerApi
+import TensorEngine.Core.InitMoment
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
@@ -42,7 +41,6 @@ import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.Slots
-import TensorEngine.Core.Step
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
@@ -160,7 +158,9 @@ def proved : List (String × List String) :=
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moments", ["TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",
      "TensorEngine.Core.Cert.moment_sound_norm"]),
-   ("moment", ["TensorEngine.Core.Moment.sound"]),
+   ("moment", ["TensorEngine.Core.Moment.sound", "TensorEngine.Core.MomentApi.run_complete",
+     "TensorEngine.Core.MomentApi.run_sound",
+     "TensorEngine.Core.MomentApi.run_print"]),
    ("mehler", ["TensorEngine.Core.Mehler.sound",
                "TensorEngine.Core.HermiteGauss.correlation_mem_enclosure"]),
    ("time.dominant", time ["Program.dominant_sound"]),

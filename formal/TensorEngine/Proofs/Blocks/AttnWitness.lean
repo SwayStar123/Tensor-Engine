@@ -234,8 +234,8 @@ theorem attnWit_blockLimit (dh : ℕ) (hdh : 2 ≤ dh) (f : (Fin 6 → Fin dh �
     (hf : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (blockFlat f) L p) :
     blockLimit (attnWit dh hdh) 6 f = ∫ ξ, blockFlat f ξ ∂(stdPi (6 * dh)) := by
   haveI : ∀ m, IsProbabilityMeasure (denseLaw (attnWit dh hdh) m) := fun m => denseLaw_prob _ m
-  refine prob_limit_unique (fun m => denseLaw (attnWit dh hdh) m)
-    (fun m Wd => (∑ j, f (bvars (attnWit dh hdh) m Wd 6 j)) / m) ?_ (fun ε hε => attnWit_cvp dh hdh f hf ε hε)
+  refine Programs.CvP.unique (μ := (fun m => denseLaw (attnWit dh hdh) m))
+    (X := fun m Wd => (∑ j, f (bvars (attnWit dh hdh) m Wd 6 j)) / m) ?_ (fun ε hε => attnWit_cvp dh hdh f hf ε hε)
   intro ε hε
   exact block_master_free (attnWit dh hdh) (attnWit_blockPL dh hdh) (attnWit_momentFree dh hdh) 6 f hf ε hε
 

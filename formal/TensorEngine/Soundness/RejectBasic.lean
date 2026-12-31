@@ -2,6 +2,7 @@
    σ_in, μ_in, the hidden σ and μ, and μ_out (a probe at least `c n^e X` with `X ≳ 1` is not O_P(1)). -/
 import TensorEngine.Soundness.Blocks
 import TensorEngine.Soundness.Grad
+import TensorEngine.Soundness.RatesBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

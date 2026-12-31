@@ -111,7 +111,7 @@ theorem close_outer {D : ℕ} {R R' : (n : ℕ) → (Idx M n → ℝ) → Fin n 
   have hNR' : BddInProb (M := M) fun n Ws => nsq (R' n Ws) :=
     Tight.mono (.of_forall fun n Ws => nsq_le _) (Tight.sum _ fun d _ => hR' d)
   have hNdB : BddInProb (M := M) fun n Ws => nsq (fun i => R n Ws i - R' n Ws i) :=
-    bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero]) hNd ε hε
+    Programs.Tight.of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero]) hNd ε hε
   have hNR : BddInProb (M := M) fun n Ws => nsq (R n Ws) :=
     Tight.mono (.of_forall fun n Ws => nsq_sub_le _ (R' n Ws))
       (Tight.add (Tight.const_mul hNdB (by norm_num)) (Tight.const_mul hNR' (by norm_num)))

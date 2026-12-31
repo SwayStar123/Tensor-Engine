@@ -148,15 +148,6 @@ lemma not_tight_of_growth [∀ n, IsProbabilityMeasure (μ n)] {X Y V : ∀ n, �
   rw [h8] at hsum
   exact absurd hsum (not_le.2 (ENNReal.ofReal_lt_one.2 (by norm_num)))
 
-lemma tight_of_cvP {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) : Tight μ X := by
-  intro δ hδ
-  refine ⟨c + 1, ?_⟩
-  filter_upwards [eventually_le_of_tendsto (h 1 one_pos) hδ] with n hn
-  refine (measure_mono fun ω (hω : c + 1 < X n ω) => ?_).trans hn
-  show 1 ≤ |X n ω - c|
-  linarith [le_abs_self (X n ω - c)]
-
-
 lemma tendsto_mul_rpow {c e : ℝ} (hc : 0 < c) (he : 0 < e) :
     Tendsto (fun n : ℕ => c * (n : ℝ) ^ e) atTop atTop :=
   ((tendsto_rpow_atTop he).comp tendsto_natCast_atTop_atTop).const_mul_atTop hc

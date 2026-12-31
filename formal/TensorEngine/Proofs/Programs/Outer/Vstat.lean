@@ -21,23 +21,21 @@ open Limits (PLn PseudoLipschitz)
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n))
 
-/-- Events of vanishing probability. -/
+/-- Events of vanishing probability: bad events in `ProbRate`. -/
 def Vanish (S : ∀ n, Set (Ω n)) : Prop := Tendsto (fun n => μ n (S n)) atTop (𝓝 0)
 
 variable {μ}
 
 lemma Vanish.mono {S S' : ∀ n, Set (Ω n)} (h : Vanish μ S) (hs : ∀ n, S' n ⊆ S n) : Vanish μ S' :=
-  tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds h (fun _ => zero_le) fun n => measure_mono (hs n)
+  Rate.rateClosed_probRate.subset hs h
 
 lemma Vanish.union {A B : ∀ n, Set (Ω n)} (hA : Vanish μ A) (hB : Vanish μ B) :
-    Vanish μ fun n => A n ∪ B n := by
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (by simpa using hA.add hB)
-    (fun _ => zero_le) fun n => measure_union_le _ _
+    Vanish μ fun n => A n ∪ B n :=
+  Rate.rateClosed_probRate.union hA hB
 
 lemma vanish_biUnion {ι : Type*} (T : Finset ι) {S : ι → ∀ n, Set (Ω n)} (h : ∀ t ∈ T, Vanish μ (S t)) :
-    Vanish μ fun n => ⋃ t ∈ T, S t n := by
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (by simpa using tendsto_finsetSum T h)
-    (fun _ => zero_le) fun n => measure_biUnion_finset_le T _
+    Vanish μ fun n => ⋃ t ∈ T, S t n :=
+  Rate.rateClosed_probRate.biUnion T h
 
 /-- A variable converging in probability exceeds its limit by 1 with vanishing probability. -/
 lemma CvP.vanish_gt {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) : Vanish μ fun n => {ω | c + 1 ≤ X n ω} :=

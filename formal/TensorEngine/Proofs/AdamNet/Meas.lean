@@ -44,10 +44,10 @@ theorem RE.measurable_eval {bdd : Vec → Prop} {u m : α → Tag → ℝ} {w : 
         (measurable_eval hu hm hw e h.2)
   | .lip _ e, h => h.1.continuous.measurable.comp (measurable_eval hu hm hw e h.2)
   | .bmul _ e e', h =>
-      ((NonSmooth.PExpr.measurable_eval _ h.2.1.wf).comp (measurable_pi_iff.2 fun i => by
+      ((NonSmooth.PExpr.measurable_eval _ h.1).comp (measurable_pi_iff.2 fun i => by
         fin_cases i
-        exact measurable_eval hu hm hw e h.2.2.2.1)).mul
-        (measurable_eval hu hm hw e' h.2.2.2.2)
+        exact measurable_eval hu hm hw e h.2.2.1)).mul
+        (measurable_eval hu hm hw e' h.2.2.2)
   | .vmul v e, h => (hw v).mul (measurable_eval hu hm hw e h.2)
 
 namespace Net
