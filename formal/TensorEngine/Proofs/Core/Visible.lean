@@ -94,14 +94,21 @@ theorem visibleSweep_sound (ops : List GOp) :
       · subst e
         rw [lookup_cons_self]
         refine ⟨fun hb => ?_, fun h => by cases h⟩
-        simp only [Option.some.injEq, Option.orElse_eq_none_iff, Option.map_eq_none_iff] at hb
-        obtain ⟨none, own⟩ := hb
-        cases ht : o.term with
-        | none => rw [ht] at own; cases own
-        | some p =>
-          rw [ht] at own
-          simp only [ite_eq_left_iff, reduceCtorEq, imp_false, Bool.not_eq_false] at own
-          exact .made n o p (by omega) hn rfl (fun i h ni ik _ => by omega) (reads none) ht own
+        simp only [Option.some.injEq] at hb
+        cases hroot : (o.ins.take o.encs.length).findSome?
+            (fun x => (unfinite (fun x => ops.any (·.out == x)) fin x).map (x, ·)) with
+        | some r => simp [hroot, Option.orElse] at hb
+        | none =>
+          simp only [hroot, Option.map_none, Option.orElse] at hb
+          cases ht : o.term with
+          | none => simp [ht] at hb
+          | some p =>
+            simp only [ht] at hb
+            have own : finiteOut p.1 = true := by
+              cases e : finiteOut p.1
+              · simp [e] at hb
+              · rfl
+            exact .made n o p (by omega) hn rfl (fun i h ni ik _ => by omega) (reads hroot) ht own
       · rw [lookup_cons_other _ _ e]
         refine ⟨fun hb => ((table y).1 hb).lift fun h hh => ?_, fun hnone j h hj hh => ?_⟩
         · rw [hn] at hh
