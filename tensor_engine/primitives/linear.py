@@ -23,7 +23,8 @@ from ..defn.matrix import (
     _USED_FAN_IN as _USED_FAN_IN)
 from .base import (MAPS, POSITION, SUBGAUSSIAN, Accumulation, Dependence,
                    Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   gradient_formed, linked_slots, normalised_over, param_along, passes, sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
+                   gradient_formed, linked_slots, normalised_over, param_along, passes, sign_symmetric_draw, stored_std,
+                   use_positions, weight_gradient, weight_std)
 from .base import forward_accumulation
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError

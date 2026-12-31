@@ -30,7 +30,8 @@ from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn.surface import Surface
 from ..index_maps import IndexMap, Map
-from .base import (Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, weight_gradient, weight_std, use_positions)
+from .base import (Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, weight_gradient,
+                   weight_std, use_positions)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",

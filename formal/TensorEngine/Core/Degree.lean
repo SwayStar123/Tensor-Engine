@@ -152,7 +152,7 @@ def transfer (t : Diagram) (i : Slot) (dominant : Bool) (get : Nat → Fact) (n 
     | some x => reduction t n x
     | none => {}
   | .move _ es =>
-    -- Any fixed routing or fill keeps unscaled operands unscaled.
+    -- Any fixed routing or fill keeps unscaled operands unscaled (the proof's `routed` model fills 0).
     let ds := es.map fun e => (get e.1).degree
     if movable (t.val n) (t.tag n) || ds.all (· == some 0) then {degree := common ds} else {}
   | .sel _ _ a => if (get a).degree == some 0 then known 0 else {}

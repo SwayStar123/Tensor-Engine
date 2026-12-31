@@ -743,15 +743,16 @@ def test_global_character_alone_cannot_cancel_position_scales(monkeypatch):
 
 
 def test_joint_rays_scale_the_executed_value():
-    """`core.joint` against the interpreter: x + y^2 z (one tie: x's weight is 2 y's plus z's) and a fixed-condition
-    where with a zero branch, each ray scaling the value by its degree."""
+    """`core.joint` against the interpreter: x + y^2 z (one tie: x's weight is 2 y's plus z's), a fixed-condition
+    where with a zero branch and sqrt (the activation's degree 1/2), each ray scaling the value by its degree."""
     g = Graph()
     d = g.dim("channels", base_size=X.size(1))
     parts = [g.input(name, d, encoding="dense") for name in ("x", "y", "z")]
     op = g.concat(parts, (g.dim("joined", base_size=3 * X.size(1)),), "joined").producer
     x, y, z = (t.Input((t.B, t.feature(d)), i) for i in range(3))
     cases = ((t.co("add", x, t.co("mul", t.co("sq", y), z)), [X, Y, X + Y], 2),
-             (t.co("where", t.co("relu", y), x, t.Const((), 0)), [X, Y, Y], 2))
+             (t.co("where", t.co("relu", y), x, t.Const((), 0)), [X, Y, Y], 2),
+             (t.co("sqrt", t.co("abs", x)), [X, Y, Y], 3))
     for out, xs, dimension in cases:
         definition = t.Defn(out)
         rays = core.joint(op, definition, [0, 1, 2])

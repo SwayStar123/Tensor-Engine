@@ -18,7 +18,8 @@ from ..graph import Graph, Tensor
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (POSITION, Accumulation,
-                   Dependence, Primitive, Sums, backward_sum, derived_factor, key_axis, passes, stream_depth_sums, undeclared, use_positions, weight_gradient)
+                   Dependence, Primitive, Sums, backward_sum, derived_factor, key_axis, passes,
+                   stream_depth_sums, undeclared, use_positions, weight_gradient)
 from .base import forward_accumulation
 
 

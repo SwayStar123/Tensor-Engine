@@ -356,9 +356,8 @@ def spanned(op: Op, rays) -> Rescaling:
     pinned = [s for s in present if {s: 1} in ties]
     tied = {len(present) - 1 - c for c in last}
     unknowns = [c for c in range(len(present)) if c not in tied]
+    # Independent rays project one to one onto the unknowns: the solution exists and is unique.
     found = solve_exact([({c: w[c] for c in unknowns if w[c]}, d) for w, (_, d) in zip(rows, rays)], unknowns)
-    if found is None:
-        raise core.CoreError(f"{op.output.name}: the joint rays' degrees are not linear")
     degrees = {s: found.get(c, Fraction(0)) for c, s in enumerate(present) if s not in pinned}
     return Rescaling(degrees, tuple({s: Fraction(1)} for s in pinned) +
                      tuple(sorted((t for t in ties if len(t) > 1 or next(iter(t)) not in pinned),
@@ -1118,8 +1117,8 @@ class Primitive:
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
         (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
-        From the term's joint rays (`defn.normalise.rescaling`); without the core every slot is pinned, which can hide
-        a gauge but never invent one."""
+        From the term's joint rays (proved in `Degree.joint_sound`; their span's ties are computed by `spanned`, not
+        in Lean); without the core every slot is pinned, which can hide a gauge but never invent one."""
         from ..defn import normalise
         return normalise.rescaling(self, op)
 

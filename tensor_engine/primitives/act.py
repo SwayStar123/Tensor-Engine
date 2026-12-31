@@ -12,7 +12,8 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (ALL, BOUNDED, POSITIVE,
-                   Dependence, Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, subgaussian, NONPOSITIVE, entry_ceiling)
+                   Dependence, Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes,
+                   subgaussian, NONPOSITIVE, entry_ceiling)
 
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
 FLOORED = "floored"         # a floored activation's input (`Activation.floored`)
