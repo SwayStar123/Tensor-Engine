@@ -95,7 +95,6 @@ from .primitives.base import (Premise, branch_stated, floor_bound, introduced_pr
 from .primitives.softmax import plain_rows
 from .primitives.route import SelectionTail, eps_selections, selects_every_member
 from .rules import reselects, update_gains
-from .primitives.keymask import objective
 from .lineage import WHOLE
 from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
@@ -108,7 +107,7 @@ from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .forward_check import qualified
 from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, fetched,
-                       drew, generator_states, graph_reads, input_signature, node_block,
+                       drew, generator_states, graph_reads, input_signature, node_block, objective,
                        original_parameter_name, recorded_form, restore_generators, same_form, stack_member,
                        stack_stream, stream_inputs, tensor_layout, trace, trace_form)
 from .fused_reference import module_call, module_parameters, reference
@@ -844,7 +843,7 @@ def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
     its feature entries and positions and averaged over the batch: cross-entropy over its classes (its one feature dim)
     against ``targets`` (uniform random classes, drawn now if None; the first positions if ``y`` has fewer, e.g. after a
     `pool`), or, for a pairwise (batch, queries, keys, *dims) tensor such as a top-k selector's scores
-    (`keymask.objective`), over the keys against a uniform random visible (finite) key per row (`_visible_rows`, rows
+    (`frontend.objective`), over the keys against a uniform random visible (finite) key per row (`_visible_rows`, rows
     without one left out); the squared error against real ``targets`` of its shape; the value itself; or a
     supplied cotangent law's linear objective, whose gradient is that law."""
     law = objective_law(graph, t)

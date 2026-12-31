@@ -1249,7 +1249,7 @@ def test_a_causal_sink_softmax_executed_unmasked_is_refuted_at_its_first_row(mon
     assert causal and not any(soundness.check_index_map(site) for site in causal)
 
     def unmasked(self, op, xs, w, ctx):
-        return sink_softmax(xs[0].movedim((1, 2), (-2, -1)), w, causal=False).movedim((-2, -1), (1, 2))
+        return sink_softmax(xs[0].movedim((1, 2), (-2, -1)), w).movedim((-2, -1), (1, 2))
     monkeypatch.setattr(type(PRIMITIVES["sink_softmax"]), "run", unmasked)
     found = [r for site in causal for r in soundness.check_index_map(site) or ()]
     assert found and all("query 0" in r for r in found), found

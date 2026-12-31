@@ -37,7 +37,8 @@ from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConf
                                     executed_extents, expected_quantities, fired, measured, module_conformance, off,
                                     powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
-from tensor_engine.primitives.keymask import keymask, objective
+from tensor_engine.primitives.keymask import keymask
+from tensor_engine.frontend import objective
 
 
 

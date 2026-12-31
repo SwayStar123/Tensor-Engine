@@ -20,7 +20,13 @@ class Surface:
     (builder argument, axis) of a dim read off that parameter's shape; ``axes``: (builder argument, tensor, axis) of a
     dim read off a traced tensor's feature axis; ``fixed``: builder arguments the call fixes;
     ``leading``: the roles the function hard-codes on its tensors' first axes (a term reading the recorded layout
-    does not); ``numeric``: arguments read through their law over the builds (`_Builder.numeric`);
+    does not); ``numeric``: arguments read through their law over the builds (`_Builder.numeric`); ``held``: arguments
+    the op holds at their default (a call changing one is refused); ``sizes``: int arguments read as the dim of their
+    values over the builds (`_Builder.dim`), None where absent; ``counts``: int arguments kept where constant over the
+    builds, else read as ``sizes`` are; ``pairs``: the pairwise tensor whose visible pair counts,
+    else its traced (query, key) extents, are the builder's ``keys`` and ``queries``; ``trailing``: the roles the function
+    hard-codes on its tensors' last axes; ``keeps``: the tensor whose traced axes the output keeps (an op entrywise over
+    its layout: the term reads each tensor in its storage order);
     every other argument is passed to the builder by its name, one value in every build."""
     function: str
     tensors: tuple[str, ...] = ()
@@ -30,6 +36,12 @@ class Surface:
     fixed: tuple[tuple[str, Any], ...] = ()
     leading: tuple[str, ...] = ()
     numeric: tuple[str, ...] = ()
+    held: tuple[str, ...] = ()
+    sizes: tuple[str, ...] = ()
+    counts: tuple[str, ...] = ()
+    pairs: str | None = None
+    trailing: tuple[str, ...] = ()
+    keeps: str | None = None
 
     def resolve(self):
         return resolve(self.function)
@@ -53,6 +65,7 @@ def trace(primitive, builder, node):
     """The frontend's `Value` of traced call ``node`` of ``primitive.surface``'s function."""
     from ..errors import FrontendError
     from ..frontend import Value
+    from ..primitives.base import MASKED, visible_counts
     surface = primitive.surface
     function = surface.resolve()
     signature = _signature(function)
@@ -84,23 +97,42 @@ def trace(primitive, builder, node):
         if found is None or found.role != "feat":
             raise FrontendError(f"{node.name}: {function.__name__}'s {name} must have a feature axis at {axis}")
         kwargs[into] = found.dim
+    if surface.pairs is not None:
+        source = arguments.arguments[surface.pairs]
+        shown = builder.traced_pair_counts(visible_counts(values[surface.pairs].tensor, MASKED),
+                                           builder.sizes(source, -2), builder.sizes(source, -1))
+        kwargs |= {"keys": shown.keys, "queries": shown.queries}
     for index, (name, parameter) in enumerate(parameters.items()):
         if name in surface.numeric:
             kwargs[name] = builder.numeric(node, name)
         elif name not in surface.traced:
             position = None if parameter.kind == parameter.KEYWORD_ONLY else index
             found = builder.literal(node, position, name, parameter.default)
-            if any(type(v) is not type(found[0]) or v != found[0] for v in found[1:]):
+            constant = all(type(v) is type(found[0]) and v == found[0] for v in found[1:])
+            if name in surface.sizes + surface.counts and any(v is not None for v in found):
+                if not all(type(v) is int and v > 0 for v in found):
+                    raise FrontendError(f"{node.name}: {function.__name__}'s {name} must be positive integers, not "
+                                        f"{found}")
+                if name in surface.sizes or not constant:
+                    kwargs[name] = builder.dim(*found)
+                    continue
+            if not constant:
                 raise FrontendError(f"{node.name}: {function.__name__}'s {name} differs between builds")
-            kwargs[name] = found[0]
+            if name not in surface.held:
+                kwargs[name] = found[0]
+            elif found[0] != parameter.default:
+                raise FrontendError(f"{node.name}: {function.__name__}'s {name} is held at {parameter.default!r}")
     kwargs.setdefault("name", node.name)
     op = getattr(builder.g, primitive.kind)(**kwargs).producer
     reads = _reads(primitive, op, node, values)
     if op.param is not None:
         _check_param(builder, node, op, shapes)
-    axes = _axes(term_for(primitive, op).out.labels, reads, node.name)
+    axes = _axes(term_for(primitive, op), reads, node.name) if surface.keeps is None else _kept(
+        primitive, op, node, values[surface.keeps])
     if op.param is not None:        # the traced use count replaces the builder's estimate from the graph
-        op.attrs["uses"] = builder.parameter_uses(node.name, tuple(k for k, a in enumerate(axes) if a.role == "feat"))
+        counts = builder.use_counts(node.name, tuple(k for k, a in enumerate(axes) if a.role == "feat"))
+        op.attrs["uses"] = builder.factor(*counts)
+        builder.g.base_uses[op.output.name] = counts[0]
     return Value(op.output, axes)
 
 
@@ -116,18 +148,19 @@ def _reads(primitive, op, node, values) -> list:
     surface's argument order, each traced as the term reads it."""
     from ..errors import FrontendError
     leaves = [leaf for leaf in term.walk(term_for(primitive, op).out) if isinstance(leaf, term.Input)]
-    reads, fixed = [], primitive.surface.leading
+    surface, reads = primitive.surface, []
     for name, value in values.items():
-        if tuple(axis.role for axis in value.axes[:len(fixed)]) != fixed:
-            raise FrontendError(f"{node.name}: {primitive.surface.resolve().__name__}'s {name} must lead with "
-                                f"{fixed}, not {tuple(axis.role for axis in value.axes)}")
+        roles = tuple(axis.role for axis in value.axes)
+        if roles[:len(surface.leading)] != surface.leading or roles[len(roles) - len(surface.trailing):] != surface.trailing:
+            raise FrontendError(f"{node.name}: {surface.resolve().__name__}'s {name} must lead with {surface.leading} "
+                                f"and end with {surface.trailing}, not {roles}")
         for leaf in leaves:
             if op.inputs[leaf.index] is not value.tensor:
                 continue
             # a position bound from the executed layout (`term.positions`' later axes) is no position the term reads
             wanted = tuple(None if label == term.UNPLACED or label.sort == term.POSITION and label.width is not None
                            else ROLES.get(label.sort) for label in leaf.labels)
-            traced = tuple(axis.role for axis in value.axes)
+            traced = roles if surface.keeps is None else value.storage_axes
             if wanted != traced:
                 raise FrontendError(f"{node.name}: {primitive.kind} reads its {name} as {wanted}, not the traced "
                                     f"{traced}")
@@ -135,12 +168,28 @@ def _reads(primitive, op, node, values) -> list:
     return reads
 
 
-def _axes(labels, reads, node: str) -> list:
-    """The output's axis per out label: the axis of the first argument carrying it (its lineage)."""
+def _kept(primitive, op, node, value) -> list:
+    """The kept tensor's axes, where the output's labels are those of the term's every read of it."""
     from ..errors import FrontendError
+    defn = term_for(primitive, op)
+    leaves = {leaf.labels for leaf in term.walk(defn.out)
+              if isinstance(leaf, term.Input) and op.inputs[leaf.index] is value.tensor}
+    if leaves != {defn.out.labels}:
+        raise FrontendError(f"{node.name}: {primitive.kind}'s output is not laid out as its {primitive.surface.keeps}")
+    return list(value.axes)
+
+
+def _axes(defn, reads, node: str) -> list:
+    """The output's axis per out label: the axis of the first argument carrying it (its lineage); a label no leaf of
+    the term reads is the op's own (a broadcast, a parameter's dim), a fresh axis of its sort."""
+    from ..errors import FrontendError
+    from ..frontend import Axis
+    read = {label for leaf in term.walk(defn.out) if isinstance(leaf, term.Input) for label in leaf.labels}
     axes = []
-    for out in labels:
-        found = next((traced[j] for read, traced in reads for j, label in enumerate(read) if label == out), None)
+    for out in defn.out.labels:
+        found = next((traced[j] for labels, traced in reads for j, label in enumerate(labels) if label == out), None)
+        if found is None and out not in read and out.sort in ROLES:
+            found = Axis(ROLES[out.sort], out.dim if out.sort == term.FEATURE else None)
         if found is None:
             raise FrontendError(f"{node}: its output's {out.name} is no traced argument's axis")
         axes.append(found)

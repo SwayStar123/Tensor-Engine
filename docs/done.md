@@ -3310,3 +3310,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   says whether its parameter is trained). The library carries its sources' digest (`core_sources`); `core` loads no
   other and the disk cache keys on it. What an op adds is read from its program (`Core/Sums.lean`), never sent.
   A noise source (the op line's `noise`) is refused, its draw and the trained scales required as variables.
+- **Traces from `Surface` (2026-12-31, calculus inventory task 3).** depth_push, depth_stack, depth_read, keymask and
+  sink_softmax declare a `Surface`; their hand `trace` / `traced` go (10 of 22 allowlisted overrides). `Surface` gains
+  `held` (arguments fixed at their default), `sizes` / `counts` (ints read as dims), `pairs` (keys and queries from a
+  pairwise tensor), `trailing` roles, `keeps` (an entrywise op keeps its tensor's traced axes), fresh axes for out
+  labels the op creates, and the traced base use count for every parameter use. `objective` is a frontend marker
+  beside `multiplier`; `sink_softmax` takes `mask` as `Graph.sink_softmax` does. Left: dropout (library drop-path
+  tables), grouped (reused / tied weights, op named by its parameter), mix (broadcast weights), pool (zero-logit
+  tables, block position lineage), rope (frequency tables), route (selection-bias buffer, configurations).

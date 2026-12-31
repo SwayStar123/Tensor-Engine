@@ -25,6 +25,7 @@ from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, o
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from ..defn import term
+from ..defn.surface import Surface
 from ..defn.fold import GROWN_RESPONSE_READ, grown_response, summed_forward
 
 STACK, ENTRY, DEPTH = Input(0), Input(1), Attr("depth")         # the stack's blocks (`Primitive.depth_rules`)
@@ -140,14 +141,7 @@ class DepthPush(Gather, Primitive):
         new = model.fixed_map(entry, lambda a: a.unsqueeze(2), axes)
         return model.tape.concat([stack, new], 2, axes, name)
 
-    # ----- the torch frontend ----------------------------------------------------------------------------------------
-    def traced(self):
-        return (depth_push,)
-
-    def trace(self, builder, node, args):
-        from ..frontend import Value
-        stack, entry = args
-        return Value(builder.g.depth_push(stack.tensor, entry.tensor, node.name), stack.axes)
+    surface = Surface("tensor_engine.primitives.depth_push.depth_push", tensors=("stack", "entry"))
 
     def conformance_case(self):
         from .depth_read import attnres_case

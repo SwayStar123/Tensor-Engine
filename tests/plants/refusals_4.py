@@ -40,9 +40,8 @@ from tensor_engine.precision.quantity import Open, Quantity
 from tensor_engine.precision.range import Kind, Regime, Stored, block_fractions, loss_scale
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import MASKED, ZERO, KeyRestriction
-from tensor_engine.primitives.depth_stack import depth_stack
 from tensor_engine.primitives.hyper_residual import HyperResidual
-from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, members, visible
+from tensor_engine.primitives.keymask import Keymask, Visibility, _within, members, visible
 from tensor_engine.primitives.linear import Linear, _row_gradient, spatial
 from tensor_engine.primitives import position_reduce
 from tensor_engine.primitives.position_reduce import fixed_reduction_dims, reduction_shape
@@ -60,7 +59,6 @@ from tensor_engine.update_norms import Clipped
 from tensor_engine.validate import _ratios_of
 from tests.plants import Plant, guards
 from tests.step_constants_cases import _law
-from tests.test_attnres_residual_reading import SEQ as STACK_SEQ, VOCAB as STACK_VOCAB, Net as StackedNet
 from tests.test_frontend_gather import EXAMPLES, NODES, LikeNodes
 from tests.test_frontend_reach import _check_at
 from tests.test_generality_audit_primitives_a import _routed_lookup
@@ -460,27 +458,6 @@ def _first_step_visibility(mask, queries=4):
     return first_step_visibility(_masked()[2].producer, mask, queries, 4, 4)
 
 
-class _KeymaskedLinear(nn.Module):
-    """A window keymask over q k^T, or (``on_features``) over a projection whose last axis is features."""
-
-    def __init__(self, width, length, on_features=False, count=2):
-        super().__init__()
-        self.length, self.on_features, self.count = length, on_features, count
-        self.q, self.k = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
-
-    def forward(self, x):
-        if self.on_features:
-            return keymask(self.q(x), "window", count=2)
-        return torch.softmax(keymask(self.q(x) @ self.k(x).transpose(-1, -2), "window", count=self.count),
-                             dim=-1) @ self.k(x)
-
-
-def _traced_keymask(on_features: bool, count=2):
-    return trace(lambda **config: _KeymaskedLinear(**config, on_features=on_features, count=count),
-                 lambda m: (torch.randn(2, m.length, m.q.in_features),), widths=None,
-                 axes={"width": (8, 16), "length": (4, 8)}, layouts={"x": "BTF"})
-
-
 ROWS = np.ones((2, 3), dtype=bool)
 
 ATTENTION = {
@@ -540,9 +517,6 @@ ATTENTION = {
                            DerivationError))) + (
         Plant(lambda: _mix_query_count(True, False), lambda: _mix_query_count(True, True), raises=DerivationError),
     ),
-    "tensor_engine.primitives.keymask:Keymask.trace": (
-        Plant(lambda: _traced_keymask(True), lambda: _traced_keymask(False), raises=FrontendError),
-        Plant(lambda: _traced_keymask(False, 1.5), lambda: _traced_keymask(False), raises=FrontendError)),
     "tensor_engine.primitives.keymask:members": Plant(lambda: members(torch.ones(1, 4, dtype=torch.bool), 3, 11),
                                                       lambda: members(torch.ones(1, 3, dtype=torch.bool), 3, 11),
                                                       raises=ValueError),
@@ -923,24 +897,6 @@ def _limit_reference(optimizer):
                            virtual=8, sample=16)
 
 
-class _StackedFeatures(nn.Module):
-    """An embedding put on a depth stack with its features before its positions, then read out."""
-
-    def __init__(self, width, depth):
-        super().__init__()
-        self.embed, self.head = nn.Embedding(STACK_VOCAB, width), nn.Linear(width, STACK_VOCAB, bias=False)
-
-    def forward(self, idx):
-        x = self.embed(idx)
-        depth_stack(x.transpose(1, 2))
-        return self.head(x)
-
-
-def _stack_trace(build):
-    return trace(build, lambda m: (torch.randint(0, STACK_VOCAB, (2, STACK_SEQ)),), None, {"idx": "BT"},
-                 axes={"width": (32, 64), "depth": (1, 2)})
-
-
 REST = {
     "tensor_engine.precision.range:block_fractions": Plant(lambda: block_fractions(MXFP8_E4M3, 1e60),
                                                            lambda: block_fractions(MXFP8_E4M3, 1.0),
@@ -963,9 +919,6 @@ REST = {
         lambda: Reference().real, raises=ValueError),
     "tensor_engine.tp.reference:limit_reference": Plant(lambda: _limit_reference(None), lambda: _limit_reference(SGD),
                                                         raises=ValueError),
-    "tensor_engine.primitives.depth_stack:DepthStack.trace": Plant(
-        lambda: _stack_trace(_StackedFeatures),
-        lambda: _stack_trace(lambda width, depth: StackedNet(width, depth, True)), raises=FrontendError),
 }
 
 PLANTS = (CALCULUS | COEFFICIENTS | ATTENTION | POSITION_REDUCE | FIXPOINT | ACTIVATION_PLANTS | PRIMITIVES | LIVENESS

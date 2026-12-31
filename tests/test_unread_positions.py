@@ -21,7 +21,8 @@ from tensor_engine.index_maps import (ALL, EVENTUALLY, FREE, SOME, TOP, Input, M
                                       transfer)
 from tensor_engine.errors import FrontendError
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
-from tensor_engine.primitives.keymask import keymask, objective
+from tensor_engine.primitives.keymask import keymask
+from tensor_engine.frontend import objective
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
 from tests import bands
