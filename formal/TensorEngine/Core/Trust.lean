@@ -152,7 +152,7 @@ def firstOf (entries : List Entry) (keys : List String) : Option String :=
   (entries.find? (keys.contains ·.key)).map (·.key)
 
 /-- How a check reads the wire: the strict check's safe values (`substitute`), the families a what-if accepts, and the
-    keys the solve binds by a check on witness data, by op output or parameter (none yet). -/
+    keys the solve binds by a check on witness data, by op output or parameter (`Chain.witnessBound`). -/
 structure Reading where
   substitute : Bool := false
   accepts : List String := []
