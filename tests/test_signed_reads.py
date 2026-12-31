@@ -7,6 +7,7 @@ from torch import nn
 from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, SHAMPOO2, Assumptions, CoreUnavailableWarning, Graph,
                            Mono, certificate, core, derive, derive_for, onset, parameterize, rule_memo, solve)
 from tensor_engine.defn.signed_reads import cancelled
+from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import trace
@@ -135,7 +136,7 @@ def test_an_activation_named_neg_is_not_proof_of_negation(monkeypatch):
     x = g.input("x", g.dim("d"), encoding="dense")
     h = g.act(x, "neg")
     # Exercise the kernel guard independently of the unit-gain boundary.
-    monkeypatch.setattr(of(h.producer), "unit_constant", False)
+    monkeypatch.setitem(vars(of(h.producer)), "unit_constant", False)
     g.loss(g.add(x, h), MSE)
     a = torch.ones(1, 2, 3, requires_grad=True)
     b = of(h.producer).run(h.producer, [a], None, None)
@@ -1267,7 +1268,11 @@ def _head_read(g, inputs=None):
     model = GraphModel(g, None, supplied, Shape({k: d.base_size for k, d in g.dims.items()}, {"width": 1.}, {}))
     (v, *_), _ = model(None, inputs=inputs or {"x": torch.randn(1, 2, 3)})
     grad, = torch.autograd.grad(v.sum(), model.params[model.key("head", 0)])
-    return grad, parameterize(derive_for(g, ADAM), ADAM)["head"]
+    try:
+        return grad, parameterize(derive_for(g, ADAM), ADAM)["head"].refused
+    except DegenerateInit as error:     # onset proves the zero gradient first: no rule is derived at all
+        assert "['head']" in str(error)
+        return grad, (str(error),)
 
 
 @pytest.mark.parametrize("shared, offset", [(True, False), (False, False), (True, True)])
@@ -1281,9 +1286,9 @@ def test_reconstructed_storage_is_one_value_not_just_one_gradient(shared, offset
         l = g.offset(l, "offset", value=2.)
     u = g.add(l, g.scale(r, Mono(), "minus", base_factor=-1.), "diff")
     g.loss(g.linear(u, d, "head"), MSE)
-    grad, rule = _head_read(g)
+    grad, refused = _head_read(g)
     assert bool(grad.any()) == (not shared or offset)
-    assert any("identically zero" in why for why in rule.refused) == (shared and not offset)
+    assert any("identically zero" in why for why in refused) == (shared and not offset)
 
 
 def test_an_independent_unsupported_domain_does_not_remove_a_refusal():
@@ -1306,8 +1311,8 @@ def test_a_unary_zero_is_a_refusal_origin(doubled):
     h = g.linear(g.input("x", d, encoding="dense"), n, "W")
     a = g.scale(h, Mono(), "a", base_factor=0.)
     g.loss(g.linear(g.add(a, a) if doubled else a, d, "head"), MSE)
-    grad, rule = _head_read(g)
-    assert not grad.any() and any("identically zero" in why for why in rule.refused)
+    grad, refused = _head_read(g)
+    assert not grad.any() and any("identically zero" in why for why in refused)
 
 
 @pytest.mark.parametrize("late", [False, True])
@@ -1338,8 +1343,8 @@ def test_a_shared_input_does_not_make_a_valid_zero_depend_on_an_unsupported_sibl
     diff = g.add(h, g.scale(h, Mono(), base_factor=-1.), "diff")
     g.loss(g.linear(diff, d, "head"), MSE)
     g.loss(g.spatial_transform(x, "pad", ("pad", (0, 0, 1, 1), 1.), input_shape=x.layout), MSE)
-    grad, rule = _head_read(g)
-    assert not grad.any() and any("identically zero" in why for why in rule.refused)
+    grad, refused = _head_read(g)
+    assert not grad.any() and any("identically zero" in why for why in refused)
 
 
 @pytest.mark.parametrize("restart", [False, True])
@@ -1358,9 +1363,9 @@ def test_overflow_does_not_silently_discard_a_refusal(restart):
     diff = (g.scale(a, Mono(), base_factor=0.) if restart else
             g.add(a, g.scale(total(xs[::-1], "right"), Mono(), base_factor=-1.), "diff"))
     g.loss(g.linear(diff, n, "head"), MSE)
-    grad, rule = _head_read(g, {x.name: torch.full((1, 2, 3), float(i)) for i, x in enumerate(xs)})
+    grad, refused = _head_read(g, {x.name: torch.full((1, 2, 3), float(i)) for i, x in enumerate(xs)})
     reason = "identically zero" if restart else "budget"
-    assert not grad.any() and any(reason in why for why in rule.refused)
+    assert not grad.any() and any(reason in why for why in refused)
 
 
 @pytest.mark.parametrize("factor", [0, -1, -2])
@@ -1382,8 +1387,8 @@ def test_a_new_affine_region_can_start_at_an_opaque_split(factor):
     else:
         u = g.scale(a, Mono(), base_factor=0.)
     g.loss(g.linear(u, d, "head"), MSE)
-    grad, rule = _head_read(g)
+    grad, refused = _head_read(g)
     dead = factor != -2
     assert (not grad.any()) == dead
     assert (u.name in zero_values(g)) == (a in cancelled(g).tensors) == dead
-    assert any("identically zero" in why for why in rule.refused) == dead
+    assert any("identically zero" in why for why in refused) == dead

@@ -134,20 +134,23 @@ RECORDS = {
            "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings",
            "lr_crossovers",     # a hint on which build decides the lr's branch (#501), not a claim the step reads
            "deduplicated",      # premises dropped beside a parent in ``assumes``: what the rule states, not executes
-           "step_positions"},   # read only at a moved build, which these cases do not reach (`test_decay_reading`)
+           "step_positions",    # read only at a moved build, which these cases do not reach (`test_decay_reading`)
+           "step_limits"},      # read only for a moved build's step fields (`require_branch`), as ``step_positions``
     Derivation: {
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
         "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",
         "assumed", "own_fractions", "write_means", "buffered_means", "coupled", "floated_inits", "held_inits",
         "held_check", "held_maximal", "joint_optimality_unchecked", "capped_shares", "under_read", "built_changes",
-        "stated", "param_stated", "decided", "attained_forward", "gradient_sized", "claims_read",
+        "stated", "param_stated", "op_stated", "decided", "attained_forward", "gradient_sized", "claims_read",
         "capture", "pretraining", "noise", "deviation", "streams", "grown_operators", "gradient_uses", "tensor_layers",
         "derived_with", "source", "unstepped", "unreached", "given_inits", "scales", "evaluated_factors",
-        "orders_memo", "eps_sized", "reads", "exempt", "enforced", "bound", "ray_binding", "coupled_unmet",
+        "orders_memo", "eps_sized", "reads", "exempt", "attained_compared", "enforced", "bound", "ray_binding",
+        "coupled_unmet",
         "desiderata_conflicts", "desiderata_built", "pruning", "uniqueness_report",
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
         "exchange_certificates", "uncertified_exchanges", "carried_reads", "met", "deduplicated",
         "conventions", "eps_unsettled", "face_readings", "refusal_only_attainment", "refuted_premises",
+        "adjusted_consumers", "strict_consumers",   # consumer joins re-checked by the onset recurrence (`orders`)
         "row_regimes",      # the regimes each row's rule logged, which `_premises_by_rule` places premises on
         "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
 }

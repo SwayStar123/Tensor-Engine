@@ -1108,6 +1108,7 @@ def pytest_configure(config):
     import tensor_engine
     for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
         importlib.import_module(module.name)
+    derive_cache.pristine.note()        # their bindings as imported (no `derive_cache.Snapshots` saw these imports)
 
 
 @pytest.hookimpl(tryfirst=True)

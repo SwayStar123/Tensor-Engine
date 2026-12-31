@@ -100,7 +100,7 @@ def _require_operand(monkeypatch, op, index, lower=False):
     rs = primitive.rule_set
     expr = r.Sub(r.ONE_, r.Input(index)) if lower else r.Input(index)
     guarded = r.Do(r.Require(expr, "bounded operand"), rs.forward)
-    monkeypatch.setattr(primitive, "rule_set", replace(rs, forward=guarded))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(rs, forward=guarded))
 
 
 def test_backward_reconstructs_auxiliary_operands_of_the_forward(monkeypatch):
@@ -173,7 +173,7 @@ def test_invalid_domain_does_not_expand_a_box_of_every_input(monkeypatch, lower)
     rs = primitive.rule_set
     x = r.Item("input")
     requirement = r.Each(r.Require(r.Sub(r.ONE_, x) if lower else x, "bounded operand"))
-    monkeypatch.setattr(primitive, "rule_set", replace(rs, forward=r.Do(requirement, rs.forward)))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(rs, forward=r.Do(requirement, rs.forward)))
     calls = []
     forward = primitive.forward
 
@@ -181,7 +181,7 @@ def test_invalid_domain_does_not_expand_a_box_of_every_input(monkeypatch, lower)
         calls.append(None)
         return forward(*args)
 
-    monkeypatch.setattr(primitive, "forward", counted)
+    monkeypatch.setitem(vars(primitive), "forward", counted)
     ctx = solve._EvalContext(graph, Assumptions(gradient_scale=GradientScale.INIT), {})
     ctx.low = dict.fromkeys(xs, Mono.of(width=-1))
     acts = dict.fromkeys(graph.tensors.values(), Mono())
@@ -242,7 +242,7 @@ def test_a_failed_cut_vjp_cannot_reach_a_siblings_live_input(monkeypatch):
     stopped = graph.act(x, "tanh", "stopped")
     graph.loss(stopped, MSE)
     graph.loss(graph.linear(x, d, "live"), MSE)
-    monkeypatch.setattr(primitives.of(stopped.producer), "backward_zero", lambda *args: ([True], None))
+    monkeypatch.setitem(vars(primitives.of(stopped.producer)), "backward_zero", lambda *args: ([True], None))
     v = solve.Violation("stopped", "backward", "invalid VJP", Mono.of(width=1))
     assert ("param", "weight") not in solve._unsound(graph, [v], Assumptions(), graph.params)
 
@@ -259,7 +259,7 @@ def test_one_tensor_supplies_one_box_coordinate_to_both_rules(monkeypatch, share
     primitive = primitives.of(joined.producer)
     rs = primitive.rule_set
     equal = r.Require(r.Input(0), "repeated operand", bound=r.Input(1))
-    monkeypatch.setattr(primitive, "rule_set", replace(rs, forward=r.Do(equal, rs.forward)))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(rs, forward=r.Do(equal, rs.forward)))
     a = Assumptions(gradient_scale=GradientScale.INIT)
     seed = solve._EvalContext(graph, a, {})
     seed.low[x] = seed.low[y] = Mono.of(width=-1)
@@ -284,7 +284,7 @@ def test_joint_requirement_is_not_pruned_by_a_constant_vjp(monkeypatch):
     primitive = primitives.of(joined.producer)
     rs = primitive.rule_set
     joint = r.Require(r.ONE_, "one nonshrinking input", bound=r.MaxOf(r.Each(r.Item("input"))))
-    monkeypatch.setattr(primitive, "rule_set", replace(rs, forward=r.Do(joint, rs.forward)))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(rs, forward=r.Do(joint, rs.forward)))
     ctx = solve._EvalContext(graph, Assumptions(gradient_scale=GradientScale.INIT), {})
     ctx.low = dict.fromkeys(xs, Mono.of(width=-1))
     solve._backward(graph, dict.fromkeys(graph.tensors.values(), Mono()), {}, ctx)
@@ -303,7 +303,7 @@ def test_a_variable_bound_that_can_fail_inside_the_box_is_not_certified_by_its_c
     # x <= max(2x, y) passes the corners and centre, fails at (-1/2, -1).
     x = r.Input(0)
     domain = r.Require(x, "variable bound", bound=r.MaxOf(r.Cat(r.Sum(x, x), r.Input(1))))
-    monkeypatch.setattr(primitive, "rule_set", replace(rs, forward=r.Do(domain, rs.forward)))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(rs, forward=r.Do(domain, rs.forward)))
     ctx = solve._EvalContext(graph, Assumptions(gradient_scale=GradientScale.INIT), {})
     ctx.low = dict.fromkeys(xs, Mono.of(width=-1))
     solve._backward(graph, dict.fromkeys(graph.tensors.values(), Mono()), {}, ctx)
@@ -532,7 +532,7 @@ def _guard_identity(monkeypatch, op, effect):
 
     primitive = primitives.of(op)
     rs = primitive._rules(op)
-    monkeypatch.setattr(primitive, "_rules", lambda current: replace(rs, forward=r.Do(effect, rs.forward)))
+    monkeypatch.setitem(vars(primitive), "_rules", lambda current: replace(rs, forward=r.Do(effect, rs.forward)))
 
 
 @pytest.mark.parametrize("empty", [False, True])

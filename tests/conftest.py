@@ -37,7 +37,8 @@ from pathlib import Path
 
 from tests import read_stamp
 
-read_stamp.install()     # first: a journaled process (a shared build) records every file it reads (`tests.disk_cache`)
+if os.environ.get(read_stamp.JOURNAL):     # first: a journaled process (a shared build) records every file it reads
+    read_stamp.install()                   # (`tests.disk_cache`); elsewhere its audit hook would run on every `id()`
 
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
 # torch and OpenBLAS read OMP_NUM_THREADS at import, so set it first; the user's own setting wins.
