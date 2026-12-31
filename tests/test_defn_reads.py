@@ -201,3 +201,55 @@ def test_sibling_crops_that_leave_a_gap_or_overlap_read_no_window(monkeypatch):
         outs, alone = _crops(monkeypatch, parts)
         (found,) = with_siblings(outs["low"].producer, list(outs.values()), alone["low"])
         assert found.unsure and not found.features, parts
+
+
+def test_a_row_analysis_never_clears_a_blind_unsure_read():
+    """A top-k's cut leaves the value read unsure for a reason no row demand (`demand_sound`) speaks to: a masked row's
+    lag keeps it unsure (`Map.blind`)."""
+    from tensor_engine.index_maps import _demand, _Rows
+    term, f = _labels()
+    x = term.Input((term.B, term.P, f), 0)
+    m, = _probe(term.co("mul", x, term.Sel(x.labels, x, term.P, 1)), x).index_map.inputs
+    assert m.unsure and m.blind
+    demanded, _, _ = _demand(m, "mask", _Rows(), _Rows("masked", "live", "3"), ("1",))
+    assert demanded.unsure and demanded.lag == 0
+
+
+@pytest.mark.parametrize("shift, lag, keys", [("stopped max", 1, "prefix"), ("max", 0, "prefix"),
+                                               ("sum", 0, "top")])
+def test_a_causal_row_lags_only_past_a_shift_that_reads_no_position(shift, lag, keys):
+    """exp(z - c) / sum_k exp(z - c) over causal scores z, c constant along keys: a stopped row max keeps position 0
+    unread (lag 1); an unstopped one reads row 0's score (lag 0, keys still the causal prefix); a sum of the input over
+    positions and keys reads position 0 and every key from every row (`keyReading_lag`)."""
+    term, f = _labels()
+    k = term.Label("k", term.KEY)
+    x = term.Input((term.B, term.P, k), 0)
+    z = term.Co(x.labels, "where", (term.Pred((term.P, k), ("<=", k, term.P)), x, term.Const((), float("-inf"))))
+    c = {"stopped max": term.Stop(term.red("max", (k,), z)), "max": term.red("max", (k,), z),
+         "sum": term.red("sum", (term.P, k), x)}[shift]
+    e = term.co("exp", term.co("sub", z, c))
+    m = _probe(term.co("div", e, term.red("sum", (k,), e)), x).index_map.inputs[0]
+    assert (m.lag, m.keys) == (lag, keys)
+
+
+@pytest.mark.parametrize("shift", ["sum over positions", "plus the row max", "two differences", "second input"])
+def test_logits_a_key_row_does_not_recognise_leave_its_keys_unknown(shift):
+    """exp(z - c) / sum_k exp(z - c) over causal scores z with c varying along the keys (or two such differences, or a
+    second input's sum): neither a key set nor a lag is claimed for any input read, and no row demand clears the read
+    (`keyRow_reads`, `keyReading_varies`)."""
+    from tensor_engine.index_maps import _demand, _Rows
+    term, f = _labels()
+    k = term.Label("k", term.KEY)
+    x, y = term.Input((term.B, term.P, k), 0), term.Input((term.B, term.P, k), 1)
+    z = term.Co(x.labels, "where", (term.Pred((term.P, k), ("<=", k, term.P)), x, term.Const((), float("-inf"))))
+    a = {"sum over positions": term.co("sub", z, term.red("sum", (term.P,), x)),
+         "plus the row max": term.co("sub", z, term.co("add", x, term.red("max", (k,), x))),
+         "two differences": term.co("sub", term.co("sub", z, term.red("sum", (term.P,), x)),
+                                    term.red("sum", (term.P,), x)),
+         "second input": term.co("sub", z, term.red("sum", (term.P,), y))}[shift]
+    e = term.co("exp", a)
+    reads = _probe(term.co("div", e, term.red("sum", (k,), e)), x, y).index_map.inputs
+    for m in reads[:2 if shift == "second input" else 1]:
+        assert (m.keys, m.lag, m.unsure, m.blind) == ("top", 0, True, True)
+        demanded, _, _ = _demand(m, "mask", _Rows(), _Rows("masked", "live", "3"), ("1",))
+        assert demanded.unsure
