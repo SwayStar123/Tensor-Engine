@@ -7,9 +7,11 @@ from fractions import Fraction
 from unittest import mock
 from urllib.parse import quote
 import pytest
-from tensor_engine import ADAM, Graph, Mono, assumptions, certificate, claims, core, derive_for, parameterize, rules, solve
+from tensor_engine import (ADAM, Graph, Mono, assumptions, certificate, claims, core, derive_for, onset, parameterize,
+                           rules, solve)
 from tensor_engine.assumptions import Assumptions, Decision, attained_divisors
 from tensor_engine.calculus import SGD
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Var
 from tensor_engine.graph import DENSE
 from tensor_engine.model_zoo import models as M
@@ -455,6 +457,12 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     attention, masked = M.attention_block(), self_masked_attention("blocks", False, grown=False)
     assert decided(attention, frozenset())["attn"][0] == Mono() and "attn" not in decided(attention, {"embed"})
     assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
+    # a keymask of zero scores, which no Python term rule evaluates: the onset sweep refuses it, the lines leave its
+    # zero to the core's reading of its program (`certificate.init_zeros`)
+    with pytest.raises(DerivationError, match="mask: computed from constants at init"):
+        onset.zero_at_init(masked, {"W_in"})
+    mask, = [line for line in certificate.overlap_lines(masked, frozenset({"W_in"})) if " out=mask " in line]
+    assert " prog=" in mask and " zero=" not in mask
 
     # A declared zero is available when binding the operand list. A solve-only zero must not
     # let replay restore the overlap without a bound score operand.
