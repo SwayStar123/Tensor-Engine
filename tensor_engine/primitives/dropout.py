@@ -18,7 +18,6 @@ of a depth-alpha > 1/2 residual stack) is reported by `solve.Derivation.noise_ra
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from typing import Literal, get_args
 
 from ..capture import averaged
@@ -28,7 +27,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, masked, probability
 from ..defn import pointwise, term
-from .base import Dependence, Primitive, Sums, rescaled
+from .base import Primitive, Sums
 
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
@@ -88,14 +87,6 @@ class Dropout(Primitive):
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])             # fresh masks: a dictionary's mean stays, its finite support does not
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})  # m x / q
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # a mask drawn independently of every source
 
     def limit(self, op, model, xs, layer, name):
         """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its

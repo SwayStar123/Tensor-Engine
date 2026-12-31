@@ -1,7 +1,9 @@
 /- The update-structure decision (`Core/Structure.lean`). Proved: `Desc.decide` agrees with the table `Spec` and is
    its only reading (`decide_sound`, `Spec.deterministic`); three readings take a fact as premise (`rotatedUnit`,
    `balancedOuter`, `balancedRank`). The other flat and sign readings carry none: they rest on the stated premises the
-   transforms' `assumes` lists (e.g. `FLAT_SPECTRUM`, `BALANCED_POSITION_SUM`). A certificate's replay reads the
+   transforms' `assumes` lists (e.g. `FLAT_SPECTRUM`, `BALANCED_POSITION_SUM`; an entrywise normalised step's
+   `ENTRY_REWEIGHT_ALIGNED` or, over an uncapped flat step only, `ENTRY_MOMENTS_SPREAD`). `decide_sound` holds for the
+   descriptors the parser accepts (`Desc.wf`, `parse_wf`). A certificate's replay reads the
    decided structure for a parameter with an `xf` line whatever its `st` entry, not as decided by the engine. -/
 import TensorEngine.Core.CertData
 import TensorEngine.Proofs.Calculus
@@ -14,7 +16,8 @@ open TensorEngine.Rules
 /-- The structure table (`calculus.Transform.structure`): an orthogonalised step of rank one aligned, of more
     directions flat; SOAP flat two-sided off rank one, aligned unblocked in the gradient's own eigenbases, else
     sign-like; the balanced step aligned at rank one from 2k + 3 normalisations, else flat at rank one, sign-like on
-    more terms. -/
+    more terms; normalised entrywise, a plain gradient sum sign-like and any other step its own structure, a flat one
+    only without a cap. -/
 inductive Spec : Desc → Kind → Prop
   | plain : Spec .plain .aligned
   | elementwise : Spec .elementwise .sign
@@ -33,6 +36,11 @@ inductive Spec : Desc → Kind → Prop
   /-- Under the stated rank-one premise: the step has rank one. -/
   | balancedRank (n : Nat) : (∀ k, n ≠ 2 * k + 3) → balanced_diagonal_step_rank_at_most_gradient_rank →
       Spec (.balanced true n) .flat
+  /-- The entrywise normalised gradient sum: Adam's step at β₁ = 0, sign-like. -/
+  | entrywisePlain : Spec (.entrywise .plain) .sign
+  /-- Under the stated premises (`ENTRY_REWEIGHT_ALIGNED`; `ENTRY_MOMENTS_SPREAD`, of a flat step without a cap only):
+      any other step keeps its structure. -/
+  | entrywise (d : Desc) (k : Kind) : d ≠ .plain → (k = .flat → d.cap = .none) → Spec d k → Spec (.entrywise d) k
 
 theorem signOuter_iff (n : Nat) : signOuter n = true ↔ ∃ k, n = 2 * k + 3 := by
   unfold signOuter signIterations
@@ -43,15 +51,32 @@ theorem signOuter_iff (n : Nat) : signOuter n = true ↔ ∃ k, n = 2 * k + 3 :=
   · rintro ⟨k, rfl⟩
     omega
 
-theorem Desc.decide_sound : ∀ d : Desc, Spec d d.decide
-  | .plain => .plain
-  | .elementwise => .elementwise
-  | .spectral cap => by
+/-- Every descriptor the parser accepts is well formed. -/
+theorem Desc.parse_wf {ts : List String} {d : Desc} (h : Desc.parse ts = .ok d) : d.wf = true := by
+  fun_induction Desc.parse ts generalizing d with
+  | case7 ts ih =>
+    cases hp : Desc.parse ts with
+    | error e => simp [hp, bind, Except.bind] at h
+    | ok e =>
+      cases hc : cappedFlat e <;> simp_all [bind, Except.bind, pure, Except.pure]
+      cases h
+      simp [Desc.wf, ih, hc]
+  | _ =>
+    cases d <;> try rfl
+    revert h
+    simp only [bind, Except.bind, pure, Except.pure, Functor.map, Except.map, throw, throwThe, MonadExceptOf.throw]
+    repeat' split
+    all_goals simp
+
+theorem Desc.decide_sound : ∀ d : Desc, d.wf = true → Spec d d.decide
+  | .plain, _ => .plain
+  | .elementwise, _ => .elementwise
+  | .spectral cap, _ => by
     by_cases h : cap = Cap.one
     · subst h
       simpa [Desc.decide] using Spec.spectralOne
     · simpa [Desc.decide, h] using Spec.spectralFlat cap h
-  | .rotated l r sl sr b cap => by
+  | .rotated l r sl sr b cap, _ => by
     by_cases hf : l = true ∧ r = true ∧ cap ≠ Cap.one
     · obtain ⟨rfl, rfl, hc⟩ := hf
       simpa [Desc.decide, rotatedFlat, hc] using Spec.rotatedFlat sl sr b cap hc
@@ -65,8 +90,8 @@ theorem Desc.decide_sound : ∀ d : Desc, Spec d d.decide
         have h2 : ownEigenbases l r sl sr b = false := by
           cases l <;> cases r <;> cases b <;> simp_all [ownEigenbases]
         simpa [Desc.decide, h1, h2] using Spec.rotatedSign l r sl sr b cap hf ho
-  | .balanced false n => .balancedSign n
-  | .balanced true n => by
+  | .balanced false n, _ => .balancedSign n
+  | .balanced true n, _ => by
     by_cases ho : ∃ k, n = 2 * k + 3
     · obtain ⟨k, rfl⟩ := ho
       simpa [Desc.decide, (signOuter_iff _).2 ⟨k, rfl⟩] using
@@ -77,10 +102,17 @@ theorem Desc.decide_sound : ∀ d : Desc, Spec d d.decide
         · exact absurd ((signOuter_iff n).1 hs) ho
       simpa [Desc.decide, h] using
         Spec.balancedRank n (fun k hk => ho ⟨k, hk⟩) balanced_diagonal_step_rank_at_most_gradient_rank_holds
+  | .entrywise d, hw => by
+    simp only [Desc.wf, Bool.and_eq_true, Bool.not_eq_true'] at hw
+    by_cases h : d = .plain
+    · subst h
+      simpa [Desc.decide] using Spec.entrywisePlain
+    · have hcap (hf : d.decide = .flat) : d.cap = .none := by simpa [cappedFlat, hf] using hw.2
+      simpa [Desc.decide, h] using Spec.entrywise d d.decide h hcap (Desc.decide_sound d hw.1)
 
 /-- `Spec` relates a descriptor to one structure only, `decide`'s. -/
 theorem Spec.deterministic {d : Desc} {k : Kind} (h : Spec d k) : d.decide = k := by
-  cases h with
+  induction h with
   | plain | elementwise | spectralOne | balancedSign => rfl
   | spectralFlat cap hc => simp [Desc.decide, hc]
   | rotatedFlat sl sr b cap hc => simp [Desc.decide, Structure.rotatedFlat, hc]
@@ -95,6 +127,8 @@ theorem Spec.deterministic {d : Desc} {k : Kind} (h : Spec d k) : d.decide = k :
       · obtain ⟨k, hk⟩ := (signOuter_iff n).1 hs
         exact absurd hk (hn k)
     simp [Desc.decide, h]
+  | entrywisePlain => simp [Desc.decide]
+  | entrywise d k hd _ _ ih => simp [Desc.decide, hd, ih]
 
 end TensorEngine.Core.Structure
 

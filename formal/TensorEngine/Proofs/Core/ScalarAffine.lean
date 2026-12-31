@@ -336,4 +336,249 @@ theorem plain_sound {v : Valuation T X A} {p : Program} (h : Laws v p) (ok : (af
       v (p.nodes.length - 1) τ' (x + d) - v (p.nodes.length - 1) τ' x :=
   Degree.reply_plain (result_holds h) ok
 
+/-- Each `sq` node is its operand times itself under some product (the kernel's entrywise square). -/
+def SquareLaw (v : Valuation T X A) (p : Program) : Prop :=
+  ∀ left n right, p.nodes = left ++ n :: right → n.op = .co "sq" →
+    ∃ B : A →+ A →+ A, ∀ τ e,
+      v left.length τ e = B (v (n.args.getD 0 left.length) τ e) (v (n.args.getD 0 left.length) τ e)
+
+/-- A fact about each node at its offset holds at each looked-up node with operands. -/
+private theorem at_node {ns : List Node} {P : Nat → Node → Prop}
+    (h : ∀ left n right, ns = left ++ n :: right → P left.length n) {k : Nat}
+    (ne : (ns.getD k default).args ≠ []) : P k (ns.getD k default) := by
+  by_cases hk : k < ns.length
+  · rw [← List.getElem_eq_getD _]
+    have := h (ns.take k) ns[k] (ns.drop (k + 1)) (by simp)
+    rwa [List.length_take_of_le (Nat.le_of_lt hk)] at this
+  · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)] at ne
+    exact absurd rfl ne
+
+/-- At one τ, what `counts` counting `(c, d)` certifies of a node, `u` being `N`'s value: fixed, a linear image of
+    `N`, a function of an additive image of `N`'s square plus a constant, or the product `additive_sound` states. -/
+private def Shape (u : X → A) : Nat → Nat → (X → A) → Prop
+  | 0, 0, f => IsFixed f
+  | 1, 0, f => ∃ H : A →+ A, ∀ e, f e = H (u e)
+  | 0, 1, f => ∃ (B : A →+ A →+ A) (L : A →+ A) (c : A) (ψ : A → A), ∀ e, f e = ψ (L (B (u e) (u e)) + c)
+  | 1, 1, f => ∃ (G : A → A →+ A) (B : A →+ A →+ A) (L : A →+ A) (c : A) (φ : A → A),
+      ∀ e, f e = G (φ (L (B (u e) (u e)) + c)) (u e)
+  | _, _, _ => True
+
+section Shape
+
+variable {u f g : X → A} {c d c' d' : Nat}
+
+omit [AddCommGroup X] in
+private theorem Shape.congr (h : Shape u c d f) (eq : ∀ e, g e = f e) : Shape u c d g := by
+  have : g = f := funext eq
+  exact this ▸ h
+
+omit [AddCommGroup X] in
+private theorem Shape.comp (h : Shape u c d f) (K : A →+ A) : Shape u c d (fun e => K (f e)) := by
+  match c, d, h with
+  | 0, 0, h => exact fun x y => congrArg K (h x y)
+  | 1, 0, ⟨H, h⟩ => exact ⟨K.comp H, fun e => by simp [h]⟩
+  | 0, 1, ⟨B, L, c, ψ, h⟩ => exact ⟨B, L, c, fun y => K (ψ y), fun e => by simp [h]⟩
+  | 1, 1, ⟨G, B, L, c, φ, h⟩ => exact ⟨fun y => K.comp (G y), B, L, c, φ, fun e => by simp [h]⟩
+  | n + 2, _, _ => trivial
+  | 0, n + 2, _ => trivial
+  | 1, n + 2, _ => trivial
+
+/-- At each value of a node of shape `(0, 1)`, an additive image of a fixed node or of a linear image of `N`. -/
+private theorem Shape.apply (hg : Shape u 0 1 g) (hf : Shape u c 0 f) (D : A → A →+ A) :
+    Shape u c 1 (fun e => D (g e) (f e)) := by
+  obtain ⟨B, L, k, ψ, hg⟩ := hg
+  match c, hf with
+  | 0, hf => exact ⟨B, L, k, fun y => D (ψ y) (f 0), fun e => by simp only [hg, hf e 0]⟩
+  | 1, ⟨H, hf⟩ => exact ⟨fun y => (D y).comp H, B, L, k, ψ, fun e => by simp [hg, hf]⟩
+  | n + 2, _ => trivial
+
+private theorem Shape.product (hf : Shape u c d f) (hg : Shape u c' d' g) (M : A →+ A →+ A) :
+    Shape u (c + c') (d + d') (fun e => M (f e) (g e)) := by
+  rcases c with _ | _ | c <;> rcases d with _ | _ | d <;> rcases c' with _ | _ | c' <;>
+    rcases d' with _ | _ | d'
+  all_goals first
+    | trivial
+    | exact (hg.comp (M (f 0))).congr fun e => by rw [hf e 0]
+    | exact (hf.comp (M.flip (g 0))).congr fun e => by rw [hg e 0]; rfl
+    | exact hf.apply hg fun y => M y
+    | exact (hg.apply hf fun y => M.flip y).congr fun e => rfl
+
+end Shape
+
+section Additive
+
+variable {v : Valuation T X A} {p : Program}
+
+/-- `squares`: an additive image of `N`'s square. -/
+private theorem squares_sound (h : Laws v p) (sq : SquareLaw v p) {q m : Nat} (ok : squares p.nodes q m = true) :
+    ∃ (B : A →+ A →+ A) (L : A →+ A), ∀ τ e, v q τ e = L (B (v m τ e) (v m τ e)) := by
+  have law := at_node h (k := q)
+  unfold squares at ok
+  generalize p.nodes.getD q default = N at law ok
+  rcases N with ⟨op, args⟩
+  split at ok
+  next how _ _ _ _ _ s hop hargs =>
+    simp only at hop hargs
+    subst hop hargs
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at ok
+    obtain ⟨⟨⟨⟨hhow, -⟩, -⟩, -⟩, ok⟩ := ok
+    obtain ⟨L, hL⟩ := (law (by simp)).2 hhow
+    have sql := at_node (P := fun k n => n.op = .co "sq" → ∃ B : A →+ A →+ A, ∀ τ e,
+      v k τ e = B (v (n.args.getD 0 k) τ e) (v (n.args.getD 0 k) τ e)) sq (k := s)
+    generalize p.nodes.getD s default = N at sql ok
+    rcases N with ⟨op, args⟩
+    split at ok
+    next m' hop hargs =>
+      simp only at hop hargs
+      subst hop hargs
+      obtain ⟨B, hB⟩ := sql (by simp) rfl
+      simp only [beq_iff_eq] at ok
+      subst ok
+      exact ⟨B, L, fun τ e => by simp only [hL, List.getD_cons_zero, hB]⟩
+    all_goals simp at ok
+  all_goals simp at ok
+
+/-- A node `degrees` reads as fixed is fixed at each τ. -/
+private theorem fixed_of (h : Laws v p) {a : Nat}
+    (fx : ((degrees p.labels p.nodes)[a]?.getD .other).isFixed = true) : ∀ τ, IsFixed (v a τ) :=
+  (((degrees_valid h).2 a).fixed fx).1
+
+/-- `statistic`: at each τ, an additive image of `N`'s square plus a constant. -/
+private theorem statistic_sound (h : Laws v p) (sq : SquareLaw v p) {s m : Nat}
+    (ok : statistic (degrees p.labels p.nodes) p.nodes s m = true) (τ : T) :
+    ∃ (B : A →+ A →+ A) (L : A →+ A) (c : A), ∀ e, v s τ e = L (B (v m τ e) (v m τ e)) + c := by
+  unfold statistic at ok
+  rw [Bool.or_eq_true] at ok
+  rcases ok with ok | ok
+  · obtain ⟨B, L, hL⟩ := squares_sound h sq ok
+    exact ⟨B, L, 0, fun e => by rw [hL, add_zero]⟩
+  have law := at_node h (k := s)
+  generalize p.nodes.getD s default = N at law ok
+  rcases N with ⟨op, args⟩
+  split at ok
+  next a b hop hargs =>
+    simp only at hop hargs
+    subst hop hargs
+    obtain ⟨L, M, hLM⟩ := (law (by simp)).2.1 (.inl rfl)
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at ok
+    rcases ok with ⟨fa, ok⟩ | ⟨fb, ok⟩
+    · obtain ⟨B, K, hK⟩ := squares_sound h sq ok
+      exact ⟨B, M.comp K, L (v a τ 0), fun e => by simp [hLM, hK, fixed_of h fa τ e 0, add_comm]⟩
+    · obtain ⟨B, K, hK⟩ := squares_sound h sq ok
+      exact ⟨B, L.comp K, M (v b τ 0), fun e => by simp [hLM, hK, fixed_of h fb τ e 0]⟩
+  all_goals simp at ok
+
+/-- `radial`: at each τ, a function of an additive image of `N`'s square plus a constant. -/
+private theorem radial_sound (h : Laws v p) (sq : SquareLaw v p) {inv : Bool} {n m : Nat}
+    (ok : radial (degrees p.labels p.nodes) p.nodes inv n m = true) (τ : T) : Shape (v m τ) 0 1 (v n τ) := by
+  have law := at_node h (k := n)
+  unfold radial at ok
+  generalize p.nodes.getD n default = N at law ok
+  rcases N with ⟨op, args⟩
+  split at ok
+  next s hop hargs =>
+    simp only at hop hargs
+    subst hop hargs
+    obtain ⟨g, hg⟩ := (law (by simp)).1
+    obtain ⟨B, L, c, hs⟩ := statistic_sound h sq ok τ
+    exact ⟨B, L, c, fun y => g [y], fun e => by simp [hg, hs]⟩
+  next q r hop hargs =>
+    simp only at hop hargs
+    subst hop hargs
+    obtain ⟨g, hg⟩ := law (by simp)
+    have law := at_node h (k := r)
+    generalize p.nodes.getD r default = N at law ok
+    rcases N with ⟨op, args⟩
+    split at ok
+    next s hop hargs =>
+      simp only at hop hargs
+      subst hop hargs
+      obtain ⟨g', hg'⟩ := (law (by simp)).1
+      obtain ⟨B, L, c, hs⟩ := statistic_sound h sq ok τ
+      exact ⟨B, L, c, fun y => g [g' [y]], fun e => by simp [hg, hg', hs]⟩
+    all_goals simp at ok
+  all_goals simp at ok
+
+/-- `counts`: at each τ, a node counted `(c, d)` has the `Shape` they name. -/
+private theorem counts_shape (h : Laws v p) (sq : SquareLaw v p) (m : Nat) :
+    ∀ fuel n c d, counts (degrees p.labels p.nodes) p.nodes m fuel n = some (c, d) →
+      ∀ τ, Shape (v m τ) c d (v n τ) := by
+  intro fuel
+  induction fuel with
+  | zero => intro n c d ok; cases ok
+  | succ fuel ih =>
+    intro n c d ok τ
+    unfold counts at ok
+    split at ok
+    next e =>
+      cases ok
+      rw [beq_iff_eq] at e
+      subst e
+      exact ⟨AddMonoidHom.id A, fun _ => rfl⟩
+    split at ok
+    next fx =>
+      cases ok
+      exact fixed_of h fx τ
+    split at ok
+    next r =>
+      cases ok
+      exact radial_sound h sq r τ
+    have law := at_node h (k := n)
+    generalize p.nodes.getD n default = N at law ok
+    rcases N with ⟨op, args⟩
+    split at ok
+    case h_1 a b hop hargs | h_2 a b hop hargs =>
+      simp only at hop hargs
+      subst hop hargs
+      obtain ⟨M, hM⟩ : Product v n a b := by first | exact (law (by simp)).2.2.1 rfl | exact law (by simp)
+      simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at ok
+      obtain ⟨⟨c, d⟩, ha, ⟨c', d'⟩, hb, ok⟩ := ok
+      cases ok
+      exact ((ih a c d ha τ).product (ih b c' d' hb τ) M).congr fun e => by simp [hM]
+    next a _ hop hargs =>
+      simp only at hop hargs
+      subst hop hargs
+      obtain ⟨L, hL⟩ := law (by simp)
+      exact ((ih a c d ok τ).comp L).congr fun e => by simp [hL]
+    next a b hop hargs =>
+      simp only at hop hargs
+      subst hop hargs
+      obtain ⟨D, hD⟩ := (law (by simp)).2.2.2.1 rfl
+      simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at ok
+      obtain ⟨⟨c, d⟩, ha, ok⟩ := ok
+      split at ok
+      next fb =>
+        cases ok
+        exact ((ih a c d ha τ).comp (D (v b τ 0))).congr fun e => by simp [hD, fixed_of h fb τ e 0]
+      split at ok
+      next rb =>
+        cases ok
+        rcases d with _ | d
+        · exact ((radial_sound h sq rb τ).apply (ih a c 0 ha τ) D).congr fun e => by simp [hD]
+        · rcases c with _ | _ | c <;> trivial
+      cases ok
+    all_goals cases ok
+
+/-- `scalar.additive` (`defn.operands.meetings`' sum), in the exact-real model: the output is affine in the inputs, or
+    an affine node `N` mapped additively, at each value of one function of an additive image of `N`'s square plus a
+    constant. The model does not see that image is a reduction (the decider checks it is one over feature axes), so
+    this alone does not fix the output's moments by `N`'s cross moments: that rests on the reduction concentrating. -/
+theorem additive_sound (h : Laws v p) (sq : SquareLaw v p) (ok : additive p = true) :
+    (∀ τ, IsAffine (v (p.nodes.length - 1) τ)) ∨
+    ∃ m, (∀ τ, IsAffine (v m τ)) ∧ ∀ τ, ∃ (G : A → A →+ A) (B : A →+ A →+ A) (L : A →+ A) (c : A) (φ : A → A),
+      ∀ e, v (p.nodes.length - 1) τ e = G (φ (L (B (v m τ e) (v m τ e)) + c)) (v m τ e) := by
+  simp only [additive, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, bne_iff_ne, ne_eq,
+    Bool.not_eq_true', beq_iff_eq] at ok
+  rcases ok with ok | ⟨m, -, ⟨other, fixed⟩, ok⟩
+  · exact .inl (affinity_sound h ok)
+  refine .inr ⟨m, ?_, counts_shape h sq m _ _ 1 1 ok⟩
+  have holds := (degrees_valid h).2 m
+  generalize (degrees p.labels p.nodes)[m]?.getD .other = a at holds other fixed
+  cases a with
+  | fixed => cases fixed
+  | affine => exact holds.1
+  | other => exact (other rfl).elim
+
+end Additive
+
 end TensorEngine.Core.Scalar

@@ -30,8 +30,8 @@ from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn.surface import Surface
 from ..index_maps import IndexMap, Map
-from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
-                   weight_gradient, weight_std, use_positions)
+from .base import (OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, weight_gradient, weight_std,
+                   use_positions)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -129,22 +129,10 @@ class ShortConv(Primitive):
                                 param_activation=X)         # dw[c, j] = g_t[c] x_{t-j}[c] per position
     claims = rule_set.claims()
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # a convolution: bilinear in x and the taps
-
-    def carried(self, op):
-        return op.inputs           # per channel
-
-    def dependence(self, op):
-        # random taps over a window: independent of it by TAP_INDEPENDENCE, whatever the window's dependence
-        return Dependence()
-
     def own_gains(self, op):
         # the current position's tap carries its own component
         return OwnGains(lambda xs, y, a: (a.param(op),), "its other taps mix positions, which hold other tokens' rows")
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
 
     def lipschitz(self, op, xs, weight, ctx):
         # R = max_c sqrt(K) ||w_c||_2 (the taps' rows norm): |y_t[c]| <= ||w_c|| ||x_{t-K+1..t}[c]|| <= R max |x|, and

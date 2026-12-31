@@ -88,6 +88,8 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
                 assert isinstance(weight, bool) if op.param else weight is None
             elif name == "changes":
                 assert isinstance(primitive.changes(op, z, z, z, False, pz), bool)
+            elif name == "carried":
+                assert all(any(x is i for i in op.inputs) for x in primitive.carried(op))
             else:
                 assert name == "run", f"{kind} does not define {name}"
     assert primitive.stream_role in (None, "start", "update")

@@ -39,7 +39,10 @@ from tensor_engine.parametric_verify import atlas_envelope
 from tensor_engine.precision.accumulation import Rounding, _error
 from tensor_engine.primitives.base import Accumulation, UnsupportedFirstStepError
 from tensor_engine.primitives.dependence import copies
+from tensor_engine.primitives.depth_read import KEY_EPS, depth_read
+from tensor_engine.primitives.depth_stack import depth_stack
 from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.primitives.keymask import keymask
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives.stop_gradient import stop_gradient
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, StepContext
@@ -509,11 +512,57 @@ def _traced_scan(fault: str | None = None, layout: str = "BTFF"):
 
 
 def _surface_axes(extra: bool):
-    """`surface._axes` of a shortconv trace's own reads, its output labels one label longer at ``extra``."""
+    """`surface._axes` of a shortconv trace's own reads, its output one label longer at ``extra``, one a leaf reads."""
     from tensor_engine.defn import surface, term
     reads = surface._reads(*calls(surface, "_reads", lambda: _traced("conv"))[0][0])
     labels, _ = reads[0]
-    return surface._axes(labels + ((term.Label("unread", term.FEATURE),) if extra else ()), reads, "conv")
+    out = term.Input(labels + ((term.Label("unread", term.FEATURE),) if extra else ()), 0)
+    return surface._axes(term.Defn(out, None), reads, "conv")
+
+
+class _KeymaskedLinear(torch.nn.Module):
+    """A window keymask over q k^T, or (``on_features``) over a projection whose last axis is features."""
+
+    def __init__(self, width, length, on_features=False, count=2):
+        super().__init__()
+        self.length, self.on_features, self.count = length, on_features, count
+        self.q, self.k = torch.nn.Linear(width, width, bias=False), torch.nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        if self.on_features:
+            return keymask(self.q(x), "window", count=2)
+        return torch.softmax(keymask(self.q(x) @ self.k(x).transpose(-1, -2), "window", count=self.count),
+                             dim=-1) @ self.k(x)
+
+
+def _traced_keymask(on_features: bool, count=2):
+    return trace(lambda **config: _KeymaskedLinear(**config, on_features=on_features, count=count),
+                 lambda m: (torch.randn(2, m.length, m.q.in_features),), widths=None,
+                 axes={"width": (8, 16), "length": (4, 8)}, layouts={"x": "BTF"})
+
+
+def _kept(other: bool):
+    """`surface._kept` of a traced keymask, kept as its scores or (``other``) as its output, which no leaf reads."""
+    from tensor_engine.defn import surface
+    primitive, op, node, value = calls(surface, "_kept", lambda: _traced_keymask(False))[0][0]
+    return surface._kept(primitive, op, node, replace(value, tensor=op.output) if other else value)
+
+
+class _Read(torch.nn.Module):
+    """A depth stack of the input read by a query at softmax ``eps``, then a readout."""
+
+    def __init__(self, width: int, eps: float):
+        super().__init__()
+        self.eps, self.inp, self.out = eps, torch.nn.Linear(width, width), torch.nn.Linear(width, 3)
+        self.q = torch.nn.Parameter(torch.zeros(width))
+
+    def forward(self, x):
+        return self.out(depth_read(depth_stack(self.inp(x)), self.q, eps=self.eps))
+
+
+def _traced_read(eps: float):
+    return trace(lambda w: _Read(w, eps), lambda m: (torch.randn(2, 4, m.q.numel()),), (8, 16), {"x": "BTF"},
+                 check=False)
 
 
 class _Projected(torch.nn.Module):
@@ -559,10 +608,14 @@ TRACES = {
     "tensor_engine.defn.surface:trace": (*guards(_traced, ("conv",), [("conv_buffer",)], FrontendError),
                                          *guards(_traced_scan, (), [("differs",)], FrontendError),
                                          *guards(_trace_projected, (True,), [(False,)], FrontendError),
-                                         *guards(_traced_detached, (False,), [(True,)], FrontendError)),
+                                         *guards(_traced_detached, (False,), [(True,)], FrontendError),
+                                         *guards(_traced_keymask, (False,), [(False, 1.5)], FrontendError),
+                                         *guards(_traced_read, (KEY_EPS,), [(0.5,)], FrontendError)),
     "tensor_engine.defn.surface:_reads": (*guards(_traced, ("conv",), [("conv_layout",), ("conv_tbf",)], FrontendError),
-                                          *guards(_traced_scan, (), [("transposed",), (None, "BTTF")], FrontendError)),
+                                          *guards(_traced_scan, (), [("transposed",), (None, "BTTF")], FrontendError),
+                                          *guards(_traced_keymask, (False,), [(True,)], FrontendError)),
     "tensor_engine.defn.surface:_axes": guards(_surface_axes, (False,), [(True,)], FrontendError),
+    "tensor_engine.defn.surface:_kept": guards(_kept, (False,), [(True,)], FrontendError),
     "tensor_engine.defn.surface:_check_param": guards(_traced, ("conv",), [("conv_split",)], FrontendError),
 }
 

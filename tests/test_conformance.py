@@ -2090,8 +2090,8 @@ def test_an_early_reads_lower_bound_crosses_only_a_rising_slot():
     it, a denominator (degree -1) or a pinned slot (an op without a rescaling rule) stops it."""
     from fractions import Fraction
     from tensor_engine.bounds import _joint_degree
-    from tensor_engine.primitives.base import Rescaling, equal
-    add = Rescaling({0: Fraction(1), 1: Fraction(0)}, equal(0, 1))
+    from tensor_engine.primitives.base import Rescaling
+    add = Rescaling({0: Fraction(1), 1: Fraction(0)}, ({0: Fraction(1), 1: Fraction(-1)},))
     ratio = Rescaling({0: Fraction(1), 1: Fraction(-1)}, ())
     pinned = Rescaling({}, ({0: Fraction(1)},))
     assert [_joint_degree(add, 0), _joint_degree(add, 1)] == [1, 1]

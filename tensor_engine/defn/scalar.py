@@ -470,6 +470,19 @@ def _affine(op, defn):
     return _bits(f"scalar.affine {wire}")
 
 
+@core.verified(lambda op, defn: False)
+def additive(op, defn) -> bool:
+    """The output is affine in the inputs, or an affine node times its own second-moment radial
+    (`Core/ScalarAffine.lean`, `additive`); without the core, no."""
+    return _additive(op, defn)
+
+
+@dependent
+def _additive(op, defn):
+    _, wire, _ = program(op, defn)
+    return core.ask(f"scalar.additive {wire}") == "1"
+
+
 @lru_cache(maxsize=16384)
 def _bits(request):
     affine, plain = core.ask(request)

@@ -325,11 +325,6 @@ def slots(op: Op) -> tuple:
     return tuple(range(len(op.inputs))) + ((PARAM,) if op.param is not None else ())
 
 
-def equal(*group) -> tuple[dict, ...]:
-    """Ties scaling these slots alike."""
-    return tuple({group[0]: Fraction(1), s: Fraction(-1)} for s in group[1:])
-
-
 def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None = None) -> Rescaling:
     """The op's `Rescaling` with these ``degrees`` (a sum's tied summands: one carries the degree, the others 0),
     ``ties`` and ``stated``; every slot without a degree is pinned."""
@@ -337,6 +332,36 @@ def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None 
     pins = tuple({s: Fraction(1)} for s in present if s not in degrees)
     return Rescaling({s: Fraction(a) for s, a in degrees.items() if s in present}, pins + tuple(ties),
                      {s: beside(found) for s, found in (stated or {}).items()})
+
+
+def spanned(op: Op, rays) -> Rescaling:
+    """The op's `Rescaling` along exactly the span of ``rays`` (`core.joint`: weights over the inputs then the
+    parameter, each with its degree): ties are the span's annihilator in reduced echelon form pivoting on its last
+    slots (a slot in no ray: pinned), and the degrees extend the rays' with 0 at those pivots (a sum: the first
+    summand carries it)."""
+    from ..lp import rref, solve_exact
+    present = slots(op)
+    rows = [list(w[:len(present)]) for w, _ in rays]
+    basis, pivots = rref(rows, len(present))
+    free = [c for c in range(len(present)) if c not in pivots]
+    annihilator = [[Fraction(c == f) - sum((row[f] for row, p in zip(basis, pivots) if p == c), Fraction(0))
+                    for c in range(len(present))] for f in free]
+    reduced, last = rref([row[::-1] for row in annihilator], len(present))
+    ties = []
+    for row in reduced[:len(last)]:
+        lcm = math.lcm(*(x.denominator for x in row))
+        scale = Fraction(lcm, math.gcd(*(int(x * lcm) for x in row)))
+        sign = 1 if next(x for x in row[::-1] if x) > 0 else -1
+        ties.append({present[c]: x * scale * sign for c, x in enumerate(row[::-1]) if x})
+    pinned = [s for s in present if {s: 1} in ties]
+    tied = {len(present) - 1 - c for c in last}
+    unknowns = [c for c in range(len(present)) if c not in tied]
+    # Independent rays project one to one onto the unknowns: the solution exists and is unique.
+    found = solve_exact([({c: w[c] for c in unknowns if w[c]}, d) for w, (_, d) in zip(rows, rays)], unknowns)
+    degrees = {s: found.get(c, Fraction(0)) for c, s in enumerate(present) if s not in pinned}
+    return Rescaling(degrees, tuple({s: Fraction(1)} for s in pinned) +
+                     tuple(sorted((t for t in ties if len(t) > 1 or next(iter(t)) not in pinned),
+                                  key=lambda t: present.index(next(reversed(t))))))
 
 
 @dataclass(frozen=True)
@@ -1088,8 +1113,10 @@ class Primitive:
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
         (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
-        Default: every slot pinned, so an op without a rule of its own can hide a gauge but never invent one."""
-        return rescaled(op, {})
+        From the term's joint rays (proved in `Degree.joint_sound`; their span's ties are computed by `spanned`, not
+        in Lean); without the core every slot is pinned, which can hide a gauge but never invent one."""
+        from ..defn import normalise
+        return normalise.rescaling(self, op)
 
     def linear_inputs(self, op: Op) -> tuple:
         """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,
@@ -1402,14 +1429,25 @@ class Primitive:
 
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
-        sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
-        raise NotImplementedError(f"{self.kind}: carried")
+        sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`.
+        Its term's (`defn.operands.carried`); a kind without one declares it."""
+        from ..defn.operands import carried
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: carried")
+        return carried(op, defn, self.normalisation(op))
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
-        those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
-        raise NotImplementedError(f"{self.kind}: dependence")
+        those constants reject. Its term's: the input pairs meeting in one entry, a sum where the verified core
+        certifies it (`defn.scalar.additive`); a kind whose rules read more declares it, as does one without a term."""
+        from ..defn.operands import meetings
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: dependence")
+        pairs, added = meetings(op, defn)
+        return Dependence(pairs, sum=added)
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count

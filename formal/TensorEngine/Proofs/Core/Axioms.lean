@@ -90,6 +90,8 @@ namespace TensorEngine.Core
 #print axioms Degree.exact_sound
 #print axioms Degree.floor_sound
 #print axioms Degree.eval_agrees
+#print axioms Degree.joint_exact
+#print axioms Degree.joint_sound
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads
 #print axioms Premises.scan_sound
@@ -159,6 +161,7 @@ namespace TensorEngine.Core
 #print axioms Slots.Diagram.exchange_sound
 #print axioms Slots.Diagram.keepsSign_sound
 #print axioms Scalar.affinity_sound
+#print axioms Scalar.additive_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes
 #print axioms Scalar.Sample.liveSlots_dead
@@ -658,6 +661,7 @@ end TensorEngine.Core.Lookup
 namespace TensorEngine.Core.Structure
 
 #print axioms signOuter_iff
+#print axioms Desc.parse_wf
 #print axioms Desc.decide_sound
 #print axioms Spec.deterministic
 #print axioms rank_unread
