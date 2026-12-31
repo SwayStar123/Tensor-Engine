@@ -413,12 +413,12 @@ include hSd in
     output is 0 by `twMom1_f0`). -/
 theorem twit_attn_positive (hS2 : 2 ≤ S) (hη : η ≠ 0) (hτ : τ ≠ 0) (hy : ys ⟨S - 1, by omega⟩ ≠ 0) :
     0 < twAttnLimit hdh hS T τ η ys ∧
-    BCvP (trainWit S dh hdh) (fun m W => (∑ j, twAttnStat hS T τ η ys
+    CvP (denseLaw (trainWit S dh hdh)) (fun m W => (∑ j, twAttnStat hS T τ η ys
         (joint (momSeq (trainWit S dh hdh) (4 * S + 1) (momN S T) (trPsi S dh T τ η ys)
           (fun m W => trMom0 S T (twGram S)) 1 m W) (bvars (trainWit S dh hdh) m W (4 * S + 1) j))) / m)
       (twAttnLimit hdh hS T τ η ys) := by
-  have hG : ∀ p p', BCvP (trainWit S dh hdh) (fun (m : ℕ) (W : DIdx (trainWit S dh hdh) m → ℝ) => twGram S p p')
-      (twGram S p p') := fun p p' => bcvp_const _
+  have hG : ∀ p p', CvP (denseLaw (trainWit S dh hdh)) (fun (m : ℕ) (W : DIdx (trainWit S dh hdh) m → ℝ) => twGram S p p')
+      (twGram S p p') := fun p p' => CvP.const _
   refine ⟨?_, train_stat (trainWit S dh hdh) (trainWit_blockPL S dh hdh) (trainWit_momentFree S dh hdh)
     (fun m W => twGram S) (twGram S) hG (plx_twAttnStat hS T τ η ys) 1⟩
   have hpl := pl_fix_moments (plx_twAttnStat (dh := dh) hS T τ η ys) (K := 4 * S + 1) (D := dh)
@@ -452,7 +452,7 @@ include hSd in
 /-- The value-vector witness with the limit loss gradient discharged (`twMom1_f0`): only y*_(S−1) ≠ 0. -/
 theorem twit_value_positive (hη : η ≠ 0) (hy : ys ⟨S - 1, by omega⟩ ≠ 0) :
     0 < twLimit S dh hdh hS T τ η ys ∧
-    BCvP (trainWit S dh hdh) (fun m W => (∑ j, twStat hdh hS T τ η ys
+    CvP (denseLaw (trainWit S dh hdh)) (fun m W => (∑ j, twStat hdh hS T τ η ys
         (joint (momSeq (trainWit S dh hdh) (4 * S + 1) (momN S T) (trPsi S dh T τ η ys)
           (fun m W => trMom0 S T (twGram S)) 1 m W) (bvars (trainWit S dh hdh) m W (4 * S + 1) j))) / m)
       (twLimit S dh hdh hS T τ η ys) := by

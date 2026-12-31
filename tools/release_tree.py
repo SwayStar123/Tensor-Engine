@@ -2,7 +2,8 @@
 squashed release commit, with each reference to a cited file (a paper's source) rewritten into its citation.
 `python tools/release_tree.py <empty dir>` writes it and lists the files neither listed nor excluded. It refuses
 while a shipped file holds a secret-shaped string, a local path, a mention of a dropped file or a private term, and
-while a release model has a known conformance miss (`tests/known_misses.py`).
+while a release model has a known conformance miss (`tests/known_misses.py`) or lacks a passing release gate run on
+this tree (`experiments/release/replica_gate.py`, `unverified`).
 The excluded paths, citations and private terms live beside this file, in its `.private.py` sibling."""
 from __future__ import annotations
 
@@ -203,15 +204,18 @@ def main(out: Path) -> int:
         sys.exit(f"{PRIVATE.name} is missing: the release is exported from the private repository")
     if out.exists() and any(out.iterdir()):
         sys.exit(f"{out} is not empty")
-    from tests.known_misses import release_blockers
+    from experiments.release.replica_gate import tree, unverified
+    from tests.known_misses import RELEASE_MODELS, release_blockers
     head = head_files()
     files = export(head, rules)
     refused = unreviewed(head, rules.EXCLUDE)
     if refused:
         print("\n".join(f"{path}: refused (neither listed nor excluded)" for path in refused))
         print(f"{len(refused)} files refused by default; list ({MANIFEST}) or exclude each")
+    at = tree() or "a work tree off HEAD"
     found = blockers(head, files, rules) + [f"{m.model} {m.group} {m.key!r}: known conformance miss"
-                                            for m in release_blockers()]
+                                            for m in release_blockers()] + [
+        f"{model}: release gate: {why}" for model in RELEASE_MODELS for why in unverified(model, at)]
     if found:
         print("\n".join(found))
         counts = sorted(collections.Counter(line.split(": ")[1] for line in found).items())

@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Readouts.AlignedAsymptotics
 import TensorEngine.Proofs.Readouts.AlignedUpdate
 import Mathlib.Probability.StrongLaw
@@ -33,14 +34,11 @@ private lemma integrable_sq_coord (i : ℕ) : Integrable (fun ω : ℕ → ℝ =
   exact h.comp_measurable (measurable_pi_apply i)
 
 private lemma integral_sq_coord (i : ℕ) : ∫ ω, ω i ^ 2 ∂gaussianSeq = 1 := by
-  have hv := variance_of_integral_eq_zero (μ := gaussianReal 0 1) (X := fun x : ℝ => x) aemeasurable_id'
-    (by simp [integral_id_gaussianReal])
-  rw [variance_fun_id_gaussianReal] at hv
   have h := integral_map (μ := gaussianSeq) (measurable_pi_apply i).aemeasurable
     (by fun_prop : AEStronglyMeasurable (fun x : ℝ => x ^ 2) (gaussianSeq.map fun ω => ω i))
   rw [map_coord] at h
-  rw [← h, ← hv]
-  simp
+  rw [← h]
+  exact integral_sq_std
 
 private lemma measurable_selfAlignment (d : ℕ) : Measurable (selfAlignment d) := by
   unfold selfAlignment Q

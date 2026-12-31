@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
 from ..defn.layout import source_layout
-from .. import provenance, rulelang
+from .. import rulelang
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, count_value
@@ -12,7 +12,7 @@ from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..physical_layout import PhysicalLayout
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import MOVES_COORDINATES, Primitive, Sums, own_first, passes
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -109,15 +109,6 @@ class SpatialTransform(Gather, Primitive):
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
 
-    def rescaling(self, op):
-        return rescaled(op, {} if inserts_constant(op.attrs["transform"]) else {0: 1})   # zeros or a crop: linear
-
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its input's entries rearranged
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
@@ -127,9 +118,6 @@ class SpatialTransform(Gather, Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out)]
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0]) if inserts_constant(op.attrs["transform"]) else xs[0]
 
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis

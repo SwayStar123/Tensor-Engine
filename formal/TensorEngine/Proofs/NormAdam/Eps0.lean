@@ -140,14 +140,14 @@ def Eps0Limit (c : NormAdam.Cfg) (T : ℕ) (δ : ℝ) : Prop :=
         (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ') t ^ 2 ∂(stdPi (K T))) ∧
   Tendsto (fun n => matsLaw (K T + 1) n
     {Ws | ∃ t ≤ T, Ops.meanSquare n (NormAdam.actN c (run c (init c T Ws) t)) < δ}) atTop (𝓝 0) ∧
-  (∀ t ≤ T, ToConst (M := K T + 1) (fun _ Ws => NormAdam.outN c (run c (init c T Ws) t))
+  (∀ t ≤ T, CvP (matsLaw (K T + 1)) (fun _ Ws => NormAdam.outN c (run c (init c T Ws) t))
     (∫ ξ, vv (clip c δ) (uStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)
         (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ) t
       * c.act (h2 (clip c δ) (uStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)
         (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ) t) ∂(stdPi (K T)))) ∧
   (∀ {D : ℕ} (sel : Fin D → Fin 6 × ℕ), (∀ d, (sel d).2 ≤ T) →
     ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, PseudoLipschitz f L 1 →
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
+    CvP (matsLaw (K T + 1)) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ (clip c δ) (sel d).1 (sel d).2
         (uStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)
         (zStar (clip c δ) T (Fstar (clip c δ) T) (Gstar (clip c δ) T) ξ)) ∂(stdPi (K T))))
@@ -185,7 +185,7 @@ theorem norm_adam_pw_eps0_limit {e : NonSmooth.PExpr 1} (hc : AdamMlp.RegA c.ada
   have hreg : RegA p := reg_clip hc hε hδ
   have hkδ := hkf δ hδ (hδm.trans (min_le_right _ _))
   -- the ramp average of ±h1_0 converges to I and bounds every moment μ_t from below
-  have hY : ToConst (M := K T + 1)
+  have hY : CvP (matsLaw (K T + 1))
       (fun n Ws => (∑ i, ramp m (y₀ + R) (s * AsNet.progQ p e T Ws 0 0 i)) / n) I := by
     have h := AsNet.prog_pw_avg_limit hreg hb he hde hkδ (D := 1) (fun _ => (0, 0))
       (fun _ => Nat.zero_le T) (ramp_pl m (y₀ + R) hs)
@@ -230,12 +230,13 @@ theorem norm_adam_pw_eps0_limit {e : NonSmooth.PExpr 1} (hc : AdamMlp.RegA c.ada
   refine ⟨fun t ht ξ => ?_, hbad, fun t ht => ?_, fun sel hsel f L hf => ?_⟩
   · have hz : zStar p T (Fstar p T) (Gstar p T) ξ (5 * t) = mStar p T (Fstar p T) (Gstar p T) (muI t) :=
       idealZ_mu _ _ _ _ t
-    have hle := le_of_toConst hY (AsNet.prog_mu_limit hreg hb he hde hkδ ht) (hge t ht)
+    have hle := CvP.le hY (AsNet.prog_mu_limit hreg hb he hde hkδ ht) (hge t ht)
     rw [hz]
     exact ⟨by linarith, AsNet.mStar_mu hreg hb he hde ht⟩
-  · exact toConst_of_eq_off (AsNet.prog_pw_out_limit hreg hb he hde hkδ ht) hbad
-      fun n Ws hWs => outN_prog hde Ws t (hgood n Ws hWs t ht)
-  · refine toConst_of_eq_off (AsNet.prog_pw_avg_limit hreg hb he hde hkδ sel hsel hf) hbad fun n Ws hWs => ?_
+  · exact Rate.CvI.congr_off Rate.rateClosed_probRate hbad
+      (fun n Ws hWs => outN_prog hde Ws t (hgood n Ws hWs t ht)) (AsNet.prog_pw_out_limit hreg hb he hde hkδ ht)
+  · refine Rate.CvI.congr_off Rate.rateClosed_probRate hbad (fun n Ws hWs => ?_)
+      (AsNet.prog_pw_avg_limit hreg hb he hde hkδ sel hsel hf)
     congr 1
     exact sum_congr rfl fun i _ => congrArg f (funext fun d =>
       netQ_prog hde Ws _ _ i (hgood n Ws hWs _ (hsel d)))

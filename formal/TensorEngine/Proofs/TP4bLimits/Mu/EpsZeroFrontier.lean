@@ -951,7 +951,7 @@ private theorem template_avg (c : AdamMlp.Cfg) (he : c.ε = 0)
   rw [← hmean, tendstoInMeasure_iff_dist]
   simp only [Real.dist_eq]
   refine Rate.lln_envelope Rate.rateClosed_probRate (μ := fun _ => nestedLaw)
-    (F := fun t z => template c s (t,z)) (θ₀ := 0) (D := D) hdom hd (fun _ ω i => ω i) r
+    (F := fun t z => template c s (t,z)) (θ₀ := 0) (D := D) (Filter.Eventually.of_forall hdom) hd (fun _ ω i => ω i) r
     hbase (fun j => ll _ (hDm j) (hDi j)) ?_
   simpa only [Rate.ProbRate, dist_eq_norm] using tendstoInMeasure_iff_dist.mp hr
 

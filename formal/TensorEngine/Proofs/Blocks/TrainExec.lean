@@ -706,15 +706,6 @@ lemma PLx.comp_pl {r n : ℕ} {g : (Fin r → ℝ) → ℝ} (hg : PLx g) {s : Fi
     exact LocPL.of_pl h')
   exact this.pl_at
 
-lemma bcvp_congr_pos {D : ℕ} {Sp : Spec D} {X Y : ∀ m, (DIdx Sp m → ℝ) → ℝ} {c : ℝ}
-    (h : ∀ m, 0 < m → ∀ W, X m W = Y m W) (hY : BCvP Sp Y c) : BCvP Sp X c := by
-  intro ε hε
-  refine (hY ε hε).congr' ?_
-  filter_upwards [eventually_gt_atTop 0] with m hm
-  congr 1
-  ext W
-  simp only [Set.mem_setOf_eq, h m hm W]
-
 /-- The per-head state as one flat vector (queries, keys, values of the S positions, then u). -/
 def tsVec {S dh : ℕ} (st : TState S dh) : Fin (S * dh + S * dh + S * dh + dh) → ℝ :=
   Fin.append (Fin.append (Fin.append (rowsFlat st.q) (rowsFlat st.k)) (rowsFlat st.vv)) st.u
@@ -750,27 +741,27 @@ abbrev tsLim (t : ℕ) : Fin (momN S T) → ℝ :=
     pseudo-Lipschitz statistic of the executed per-head trained state (q, k, v at the stream and W_O,tᵀ r/√n at head j,
     step t ≤ T + 1) converge in probability to the limit recursion. -/
 theorem train_exec_limit :
-    (∀ p p', BCvP (trainSpec S dh hdh) (fun m W => eGram (exX hdh W) p p') (tsGs hdh p p')) ∧
-    (∀ (t : ℕ) (ht : t < T + 1) (p : Fin S), BCvP (trainSpec S dh hdh)
+    (∀ p p', CvP (denseLaw (trainSpec S dh hdh)) (fun m W => eGram (exX hdh W) p p') (tsGs hdh p p')) ∧
+    (∀ (t : ℕ) (ht : t < T + 1) (p : Fin S), CvP (denseLaw (trainSpec S dh hdh))
       (fun m W => eF S dh m τ (exX hdh W) (exRun hdh τ η ys W t) p)
       (tsLim hdh T τ η ys (t + 1) (idxF ⟨t, ht⟩ p))) ∧
     ∀ (g : (Fin (S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), PLx g → ∀ t, t ≤ T + 1 →
-      BCvP (trainSpec S dh hdh) (fun m W => (∑ j, g (tsVec (exState hdh τ η ys W t j))) / m)
+      CvP (denseLaw (trainSpec S dh hdh)) (fun m W => (∑ j, g (tsVec (exState hdh τ η ys W t j))) / m)
         (blockLimit (trainSpec S dh hdh) (4 * S + 1)
           (fun r => g (tsVec (stateAt S dh T τ η ys (joint (tsLim hdh T τ η ys t) r) t)))) := by
   obtain ⟨hmom, hstat⟩ := train_limit (S := S) (T := T) (τ := τ) (η := η) (ys := ys) hdh
   refine ⟨fun p p' => ?_, fun t ht p => ?_, fun g hg t ht => ?_⟩
-  · refine bcvp_congr_pos (Y := fun m W => (∑ j, trGram hdh (bvars (trainSpec S dh hdh) m W (4 * S + 1) j) p p') / m)
-      (fun m hm W => (ts_gram hdh W hm p p').symm) ?_
+  · refine CvP.congr_ev (X := fun m W => (∑ j, trGram hdh (bvars (trainSpec S dh hdh) m W (4 * S + 1) j) p p') / m)
+      ((Filter.eventually_gt_atTop 0).mono fun m hm W => ts_gram hdh W hm p p') ?_
     intro ε hε
     exact block_master_free (trainSpec S dh hdh) (trainSpec_blockPL S dh hdh) (trainSpec_momentFree S dh hdh)
       (4 * S + 1) (fun r => trGram hdh r p p') (pl_trGram hdh p p') ε hε
-  · refine bcvp_congr_pos (fun m hm W => ?_) (hmom (t + 1) (idxF ⟨t, ht⟩ p))
+  · refine CvP.congr_ev ((Filter.eventually_gt_atTop 0).mono fun m hm W => Eq.symm ?_) (hmom (t + 1) (idxF ⟨t, ht⟩ p))
     have := (train_exec hdh T τ η ys W hm (t + 1) (by omega)).2.1 ⟨t, ht⟩ p (Nat.lt_succ_self t)
     exact this.symm
   · have hH : PLx (fun v : JV S dh T => g (tsVec (stateAt S dh T τ η ys v t))) :=
       PLx.comp_pl hg (fun i => plx_tsVec S dh T τ η ys t i)
-    refine bcvp_congr_pos (fun m hm W => ?_) (hstat _ hH t)
+    refine CvP.congr_ev ((Filter.eventually_gt_atTop 0).mono fun m hm W => Eq.symm ?_) (hstat _ hH t)
     congr 1
     refine Finset.sum_congr rfl fun j _ => ?_
     rw [← (train_exec hdh T τ η ys W hm t ht).2.2 j]

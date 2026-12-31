@@ -6,7 +6,7 @@ from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import Dependence, Primitive, Sums, rescaled
+from .base import Primitive, Sums
 
 
 def _expression(x):
@@ -34,17 +34,6 @@ class Zero(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 0})        # zeros whatever x
-
-    def carried(self, op):
-        return ()
-
-    def dependence(self, op):
-        return Dependence()     # an exact zero
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def limit(self, op, model, xs, layer, name):
         from ..tp.series import Scalar

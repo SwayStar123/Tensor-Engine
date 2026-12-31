@@ -27,8 +27,9 @@ from ..lipschitz import scaled
 from ..errors import DerivationError
 from ..rulelang import DX, G, X
 from ..defn import term
+from ..defn.surface import Surface
 from ..index_maps import position_wise
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, Primitive, Sums, own_first
 from .dependence import Gather
 
 
@@ -72,7 +73,6 @@ class DepthStack(Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_excluded = (
         "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
         "with weights and parameters see batch x seq x entries uses")
@@ -106,18 +106,8 @@ class DepthStack(Gather, Primitive):
         forward_homogeneity="forwardPrim_depthStack_homogeneous")
     claims = rule_set.claims()
 
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # the identity
-
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
-
-    # ----- structural zeros: the first entry is x --------------------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
@@ -134,19 +124,7 @@ class DepthStack(Gather, Primitive):
     def limit(self, op, model, xs, layer, name):
         return model.fixed_map(xs[0], model.fn(op), ("B", "P", "N") + tuple(op.output.dims), name)
 
-    # ----- the torch frontend ----------------------------------------------------------------------------------------
-    def traced(self):
-        return (depth_stack,)
-
-    def trace(self, builder, node, args):
-        from ..errors import FrontendError
-        from ..frontend import Axis, Value
-        x = args[0]
-        if [a.role for a in x.axes[:2]] != ["batch", "pos"] or any(a.role != "feat" for a in x.axes[2:]):
-            raise FrontendError(f"{node.name}: depth_stack of a tensor not laid out (batch, positions, *features)")
-        # its depth is set by the stack of blocks that reads it (the frontend's stream adoption)
-        t = builder.g.depth_stack(x.tensor, node.name)
-        return Value(t, x.axes[:2] + [Axis("pos")] + x.axes[2:])
+    surface = Surface("tensor_engine.primitives.depth_stack.depth_stack", tensors=("x",))
 
     def conformance_case(self):
         from .depth_read import attnres_case

@@ -143,14 +143,14 @@ ATTENTION_ADAM_OUTER_CONSISTENT = Claim(
 def _limits(T: str) -> str:
     """The conclusion of the limit theorems after t ≤ T steps."""
     return f"""
-    (∀ p, Programs.InProb.ToConst (M := ({_P}.net c).nMat {T}) (fun _ Ws => Programs.AttnNet.nF
+    (∀ p, Programs.CvP (Programs.matsLaw (({_P}.net c).nMat {T})) (fun _ Ws => Programs.AttnNet.nF
         ({_P}.exec c {T} Ws t).weights ({_P}.Htok c {T} Ws) p) ({_P}.momLim c {T} t (.f p))) ∧
-    (∀ p q, Programs.InProb.ToConst (M := ({_P}.net c).nMat {T}) (fun _ Ws => Programs.AttnNet.nSc
+    (∀ p q, Programs.CvP (Programs.matsLaw (({_P}.net c).nMat {T})) (fun _ Ws => Programs.AttnNet.nSc
         ({_P}.exec c {T} Ws t).weights ({_P}.Htok c {T} Ws) p q) ({_P}.momLim c {T} t (.s p q))) ∧
-    (∀ p q, Programs.InProb.ToConst (M := ({_P}.net c).nMat {T}) (fun _ Ws => Programs.AttnNet.nP
+    (∀ p q, Programs.CvP (Programs.matsLaw (({_P}.net c).nMat {T})) (fun _ Ws => Programs.AttnNet.nP
         ({_P}.exec c {T} Ws t).weights ({_P}.Htok c {T} Ws) p q)
       (Ops.causalSoftmaxRow p (fun k => {_P}.momLim c {T} t (.s p k)) q)) ∧
-    (∀ p q, Programs.InProb.ToConst (M := ({_P}.net c).nMat {T}) (fun _ Ws => Programs.AttnNet.bPm c.dl
+    (∀ p q, Programs.CvP (Programs.matsLaw (({_P}.net c).nMat {T})) (fun _ Ws => Programs.AttnNet.bPm c.dl
         ({_P}.exec c {T} Ws t).weights ({_P}.Htok c {T} Ws) p q) ({_P}.momLim c {T} t (.dp p q)))"""
 
 
@@ -171,9 +171,9 @@ ATTENTION_ADAM_LIMIT = Claim(
                "executed program with the frozen ideal program, whose inputs read the limit moments in place of "
                "its own, so it is moment-free and obeys the master theorem. The ideal program that reads its own "
                "moments is not rank stable: at the frozen-token uses (their inputs repeat at every step, so their "
-               "pivots vanish, `Net.pRow_repeat`, `Net.not_piv_of_comb`) and, beyond duplicates, at "
-               "the step-1 W_O uses for S ≥ 2 (`attention_adam_step1_pivot_vanishes`). This is why the frozen one "
-               "is used."),
+               "pivots vanish, `Net.pRow_repeat`, `GenX.ParamControlled.Spec.not_piv_of_comb`) and, beyond "
+               "duplicates, at the step-1 W_O uses for S ≥ 2 (`attention_adam_step1_pivot_vanishes`). This is why "
+               "the frozen one is used."),
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c →
@@ -198,7 +198,7 @@ ATTENTION_ADAM_AVG_LIMIT = Claim(
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c →
   ∀ {{D : ℕ}} (sel : Fin D → {_P}.Fld × ℕ × Fin S) (hd_step_index : ∀ k, (sel k).2.1 ≤ T),
   ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
-  Programs.InProb.ToConst (M := ({_P}.net c).nMat T)
+  Programs.CvP (Programs.matsLaw (({_P}.net c).nMat T))
     (fun n Ws => (∑ i, f fun k => {_P}.fldW c ({_P}.exec c T Ws (sel k).2.1).weights ({_P}.Htok c T Ws)
       (sel k).1 (sel k).2.2 i) / n)
     ({_P}.fldLim c T sel f)
@@ -237,9 +237,10 @@ ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
     name="attention_adam_step1_pivot_vanishes",
     used_by="statement quality: why `attention_adam_limit` uses the frozen ideal program",
     statement=("For every configuration with `AsNet.Reg`, every T ≥ 1 and any two distinct positions p ≠ p' (so "
-               "S ≥ 2), the limit pivots (`Net.piv`) of the step-1 forward uses of W_O at p and p' are not both "
-               "nonzero. In the net encoding the inputs of the frozen-token uses of W_Q, W_K, W_V repeat at every "
-               "step, so their pivots vanish (`Net.pRow_repeat`, `Net.not_piv_of_comb`; not part of this claim). "
+               "S ≥ 2), the limit pivots (`GenX.ParamControlled.Spec.piv` of `Net.limP`) of the step-1 forward uses "
+               "of W_O at p and p' are not both nonzero. In the net encoding the inputs of the frozen-token uses of "
+               "W_Q, W_K, W_V repeat at every step, so their pivots vanish (`Net.pRow_repeat`, "
+               "`GenX.ParamControlled.Spec.not_piv_of_comb`; not part of this claim). "
                "This claim is about the W_O forward class, which has no duplicates: for S ≥ 2 and T ≥ 1 the "
                "step-1 inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) add at most one direction "
                "to span{A_0q}, so at most one step-1 W_O pivot is nonzero, in any order of the step-1 uses. The step-0 "
@@ -253,7 +254,8 @@ ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ) (hd_step_index : 1 ≤ T), {_P}.Reg c → ∀ p p' : Fin S,
   ∀ (hd_distinct_indices : p ≠ p'),
-  ¬ (({_P}.net c).piv T (({_P}.net c).slot (.Y p) 1) ∧ ({_P}.net c).piv T (({_P}.net c).slot (.Y p') 1))
+  ¬ ((({_P}.net c).limP T).piv (({_P}.net c).slot (.Y p) 1) ∧
+    (({_P}.net c).limP T).piv (({_P}.net c).slot (.Y p') 1))
 """,
 )
 

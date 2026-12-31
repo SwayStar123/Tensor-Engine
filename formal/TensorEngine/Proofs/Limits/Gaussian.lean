@@ -2,6 +2,7 @@
    integrable) under every centred Gaussian, their Gaussian average is continuous in the variance, and a
    matrix with iid standard Gaussian entries maps a fixed vector to iid Gaussians (the executed
    `Ops.linear`). -/
+import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -213,12 +214,7 @@ lemma variance_sq_gaussianReal (v : NNReal) :
     funext x
     simp only [Pi.pow_apply]
     ring
-  have h2 : ∫ x, x ^ 2 ∂(gaussianReal 0 v) = v := by
-    have h := variance_eq_sub (memLp_id_gaussianReal' (μ := 0) (v := v) 2 (by simp))
-    simp only [variance_id_gaussianReal, id, integral_id_gaussianReal] at h
-    have : (∫ z, (id ^ 2 : ℝ → ℝ) z ∂gaussianReal 0 v) = ∫ z, z ^ 2 ∂gaussianReal 0 v := rfl
-    linarith [this]
-  rw [h4, h2]
+  rw [h4, integral_sq_gaussianReal_zero]
   ring
 
 end TensorEngine.Limits

@@ -142,7 +142,7 @@ variable {c T} (ha : Measurable c.act) (hd : Measurable c.dact) (hl : Measurable
 include ha hd hl
 
 /-- An output limit of the run from `init` holds for the run from iid N(0, 1) weights and zero moments. -/
-theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => NormAdam.outN c (run c (init c T Ws) t))
+theorem out_netLaw {t : ℕ} {L : ℝ} (h : CvP (matsLaw (K T + 1)) (fun _ Ws => NormAdam.outN c (run c (init c T Ws) t))
     L) : ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => netLawD 2 n {θ | ε ≤ |NormAdam.outN c (run c (NormAdam.netState c θ) t) - L|}) atTop (𝓝 0) := by
   refine netLaw_tendsto_cols (by unfold K; omega) (matsLaw_readsNet _)
@@ -158,7 +158,7 @@ theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => 
 
 /-- An average limit of the trained quantities of the run from `init` holds for the run from iid N(0, 1) weights. -/
 theorem avg_netLaw {D : ℕ} (sel : Fin D → Fin 6 × ℕ) {f : (Fin D → ℝ) → ℝ} (hf : Continuous f) {L : ℝ}
-    (h : ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n) L) :
+    (h : CvP (matsLaw (K T + 1)) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n) L) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n
       {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (NormAdam.netState c θ) (sel d).2) (sel d).1 i) / n - L|}) atTop
       (𝓝 0) :=

@@ -1,8 +1,8 @@
-/- The ideal AdamNet program is a program with piecewise nonlinearities (`ProgWF`), whatever the kernels of its row
-   expressions: the functionals piecewise at the zero measure form a row class (`pwClass`) in which every kernel site is
-   fine, so every ideal event of Lipschitz outer functions is piecewise (`pw0_idealZ`), hence the rows of the limit
-   program are measurable with polynomial growth (`ProgWF.pb_row`). The induction over the slots (`idealZ_pw`) holds at
-   any point of the limit rows, given the kernel sites of the net there (`SlotSites`). -/
+/- The ideal AdamNet program is a program with piecewise nonlinearities (`ProgWF`) for well-formed kernels of any
+   growth (`Net.RegWith ker`, any `ker`): the functionals piecewise at the zero measure form a row class (`pwClass`)
+   in which every kernel site is fine, so every ideal event of Lipschitz outer functions is piecewise (`pw0_idealZ`),
+   hence the rows of the limit program are measurable with polynomial growth (`ProgWF.pb_row`). The induction over the
+   slots (`idealZ_pw`) holds at any point of the limit rows, given the kernel sites of the net there (`SlotSites`). -/
 import TensorEngine.Proofs.AdamNet.Ideal
 import TensorEngine.Proofs.Programs.Adam.RowPW
 
@@ -15,7 +15,7 @@ namespace TensorEngine.Programs.AdamNet
 open GenX GenX.NonSmooth
 open Limits (PseudoLipschitz)
 
-variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] {net : Net Tag Mat Vec} {a : ℕ}
+variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] {net : Net Tag Mat Vec} {a : ℕ} {ker : PExpr 1 → Prop}
 
 namespace Net
 
@@ -30,7 +30,7 @@ variable {Of : net.OuterFns} {Ω : Type*} [MeasurableSpace Ω]
 
 /-- **Every ideal event up to the slots J is piecewise at a point of the limit rows** (induction over the slots; the
     outer functions are Lipschitz), given the kernel sites of the net there. -/
-theorem idealZ_pw (μ : Measure Ω) (pt : Ω → Fin (a + a) → ℝ) (hreg : net.RegPW) (hO : net.OuterPL Of)
+theorem idealZ_pw (μ : Measure Ω) (pt : Ω → Fin (a + a) → ℝ) (hreg : net.RegWith ker) (hO : net.OuterPL Of)
     {Pa : Tag → Tag → Prop} (hP : ∀ a b c, Pa a b → net.N.rk c < net.N.rk b → Pa a c)
     (hrd : ∀ a, (net.ins a).Reads (Pa a)) {J : ℕ → Prop} (hJ : ∀ i j, i < j → J j → J i)
     (hS : ∀ j a t, J j → net.lab j = some (a, t) → net.SlotSites (NoAtomAt μ pt (net.zLt Of j)) Pa a t) :
@@ -77,24 +77,24 @@ lemma noAtom0 (Ev : (ℕ → ℝ) → (ℕ → ℝ) → ℕ → ℝ) (p : PExpr 
 
 section Zero
 
-variable (Ev : (ℕ → ℝ) → (ℕ → ℝ) → ℕ → ℝ) (hEv : ∀ e, PW0 (a := a) Ev fun _ z => z e) (hreg : net.RegPW)
+variable (Ev : (ℕ → ℝ) → (ℕ → ℝ) → ℕ → ℝ) (hEv : ∀ e, PW0 (a := a) Ev fun _ z => z e) (hreg : net.RegWith ker)
 include hEv hreg
 
 /-- Every regular row expression of the net is piecewise at the zero measure. -/
-lemma pw0_reR (t : ℕ) {e : RE Tag Vec} (he : e.RegPW net.Bdd) : PW0 (a := a) Ev fun u z => net.reR u z t e :=
+lemma pw0_reR (t : ℕ) {e : RE Tag Vec} (he : e.RegWith ker net.Bdd) : PW0 (a := a) Ev fun u z => net.reR u z t e :=
   Net.reR_c1 (pwClass _ _ Ev) hEv hreg t (P := fun _ => True) (fun _ _ _ _ => trivial)
-    (Net.PrevSites.of_reg hreg (fun p _ _ _ => noAtom0 Ev p _) t)
-    (Net.RowSites.of_reg hreg (fun p _ _ _ => noAtom0 Ev p _) t _) he (RE.reads_true e)
-    (RE.RegWith.sites (fun p _ _ _ => noAtom0 Ev p _) e he)
+    (Net.PrevSites.of_reg hreg (fun p _ _ => noAtom0 Ev p _) t)
+    (Net.RowSites.of_reg hreg (fun p _ _ => noAtom0 Ev p _) t _) he (RE.reads_true e)
+    (RE.RegWith.sites (fun p _ _ => noAtom0 Ev p _) e he)
 
-lemma pw0_oRow (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.RegPW net.Bdd) (t : ℕ)
+lemma pw0_oRow (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.RegWith ker net.Bdd) (t : ℕ)
     (c : Fin (t * net.oP k + t * net.oP k + 1)) : PW0 (a := a) Ev fun u z => net.oRow k tr e t u z c :=
-  Net.oRow_c1 (pwClass _ _ Ev) hEv hreg k tr t (Net.PrevSites.of_reg hreg (fun p _ _ _ => noAtom0 Ev p _) t)
+  Net.oRow_c1 (pwClass _ _ Ev) hEv hreg k tr t (Net.PrevSites.of_reg hreg (fun p _ _ => noAtom0 Ev p _) t)
     (pw0_reR Ev hEv hreg t he) c
 
 end Zero
 
-variable {Of : net.OuterFns} (hreg : net.RegPW) (hO : net.OuterPL Of)
+variable {Of : net.OuterFns} (hreg : net.RegWith ker) (hO : net.OuterPL Of)
 include hreg hO
 
 /-- **Every ideal event is piecewise at the zero measure** (the outer functions are Lipschitz). -/
@@ -102,15 +102,15 @@ theorem pw0_idealZ (j : ℕ) :
     PW (0 : Measure Unit) (fun _ => (0 : Fin (a + a) → ℝ)) fun v => net.idealZ Of (rowV v) (momV v) j :=
   Net.idealZ_pw _ _ hreg hO (Pa := fun _ _ => True) (fun _ _ _ _ _ => trivial) (fun a => Ins.reads_true _)
     (J := fun _ => True) (fun _ _ _ _ => trivial)
-    (fun _ a t _ _ => Net.SlotSites.of_reg hreg (fun p _ _ _ => noAtom0 _ p _) a t) j trivial
+    (fun _ a t _ _ => Net.SlotSites.of_reg hreg (fun p _ _ => noAtom0 _ p _) a t) j trivial
 
 /-- **The ideal program is well formed** (`ProgWF`): every input and moment is a piecewise expression. -/
 theorem pw0_prog : ProgWF (net.idealPhi Of) (net.idealPsi Of) where
   phi0 j := Net.phiR_slot (pwClass _ _ (net.idealZ Of)) (fun e => pw0_idealZ (a := j) hreg hO e) hreg
     (Pa := fun _ _ => True) (fun _ _ _ _ _ => trivial) (fun _ => Ins.reads_true _) j
-    fun a t _ => Net.SlotSites.of_reg hreg (fun p _ _ _ => noAtom0 _ p _) a t
+    fun a t _ => Net.SlotSites.of_reg hreg (fun p _ _ => noAtom0 _ p _) a t
   psi0 j := Net.psiR_slot (pwClass _ _ (net.idealZ Of)) (fun e => pw0_idealZ (a := j) hreg hO e) hreg
     (Pa := fun _ _ => True) (fun _ _ _ _ _ => trivial) (fun _ => Ins.reads_true _) j
-    fun a t _ => Net.SlotSites.of_reg hreg (fun p _ _ _ => noAtom0 _ p _) a t
+    fun a t _ => Net.SlotSites.of_reg hreg (fun p _ _ => noAtom0 _ p _) a t
 
 end TensorEngine.Programs.AdamNet

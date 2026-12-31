@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import Enum
 from fractions import Fraction
 
 import numpy as np
@@ -14,7 +15,7 @@ from scipy import special
 
 from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated
 from . import certified
-from .calculus import MomentStatistic, Optimizer
+from .calculus import MomentStatistic, Optimizer, stored_entry
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
 from .formats import Format
@@ -23,6 +24,12 @@ from .onset import gradient_rests
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .sde import B, TrainingScale, Undetermined, entrywise_batch_law, parameter_schedules, step_root_moment
 from .solve import Derivation
+
+
+class Holds(Enum):
+    """A condition no axis moves (`onsets`): met at every size, or at none."""
+    ALWAYS = "always"
+    NEVER = "never"
 
 
 class Execution(Choice):
@@ -272,7 +279,7 @@ def _update(name: str, rule, r, optimizer: Optimizer, gradient: Mono | Undetermi
     if isinstance(gradient, Undetermined):
         return gradient
     transform = optimizer.transform_for(r.param, r.geometry)
-    entry = transform.entry(gradient, r.geometry.read_fan_in, r.param.fan_out)
+    entry = stored_entry(transform, gradient, r.geometry.read_fan_in, r.geometry.fan_in, r.param.fan_out)
     if not transform.output.homogeneous:
         return Undetermined(f"{name}: its step is {transform.output.spread}")
     carried = gain if isinstance(gain, Undetermined) else gain * transform.output.grade.first
@@ -369,8 +376,8 @@ class Base:
 
 
 def onsets(e: GroupExponents, base: Base, sizes: Mapping[str, float], grid: Format,
-           level: float) -> dict[str, dict[str, float | Undetermined | None]]:
-    """Per condition and axis, the size (others at base) where it is met; None where it does not move along the axis.
+           level: float) -> dict[str, dict[str, float | Undetermined | Holds]]:
+    """Per condition and axis, the size (others at base) where it is met; `Holds` where it does not move along the axis.
     The stored-add band (u/2, u] of `rise_band` (decay = gain = 1) sets ``stall``: the update ratio at u, below which
     RMS-size entries at a binade's foot stop moving (all by u/2), and ``quantise``: at 2u, below which they step a full
     spacing (up to 2x their lr; `update_bias`). ``accumulate``: 1/M at u, past which structured micro-batch increments
@@ -454,10 +461,10 @@ def _regularized_gamma(shape: Fraction, x: Fraction, a: certified.Arithmetic) ->
     return a.div(a.mul(head, total), a.sqrt(a.pi))
 
 
-def _onset(atoms, axis: str, size: float) -> float | Undetermined | None:
+def _onset(atoms, axis: str, size: float) -> float | Undetermined | Holds:
     """Where every (exponent, base value^2, threshold^2) of ``atoms`` holds (value below threshold) along ``axis``,
     from ``size`` at the base, decided on the exact squares, each onset rounded into where it fails
-    (`certified.bound`: a float size compares with it exactly); None where that does not move along it."""
+    (`certified.bound`: a float size compares with it exactly); `Holds` where that does not move along it."""
     above, below = [], []      # holds from each onset up (a falling value), or up to it
     for exponent, value, threshold in atoms:
         if isinstance(exponent, Undetermined):
@@ -465,7 +472,7 @@ def _onset(atoms, axis: str, size: float) -> float | Undetermined | None:
         power = exponent.get(axis)     # 0 for an axis the monomial lacks
         if power == 0:
             if value > threshold:      # never holds along the axis
-                return None
+                return Holds.NEVER
             continue
         if value == 0:                 # zero at the base, so at every size
             continue
@@ -473,4 +480,4 @@ def _onset(atoms, axis: str, size: float) -> float | Undetermined | None:
         (below if power > 0 else above).append(certified.bound(terms, power < 0))     # rounded into where it fails
     if above and below:
         return Undetermined(f"holds along {axis} only from {max(above):g} to {min(below):g} (none if reversed)")
-    return max(above) if above else min(below) if below else None
+    return max(above) if above else min(below) if below else Holds.ALWAYS

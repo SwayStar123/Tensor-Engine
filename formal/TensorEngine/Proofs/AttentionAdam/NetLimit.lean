@@ -31,7 +31,7 @@ include hc
 /-- An observable that is an executed moment is measurable and, for t ≤ T, converges to the limit moment. -/
 lemma obs_mom (a : Tg S) {Y : RV ((net c).nMat T)}
     (hY : ∀ n Ws, Y n Ws = (net c).momW ((net c).exRun T Ws t).W ((net c).exRun T Ws t).w a) :
-    (∀ n, Measurable (Y n)) ∧ (t ≤ T → ToConst Y (momLim c T t a)) := by
+    (∀ n, Measurable (Y n)) ∧ (t ≤ T → CvP (matsLaw _) Y (momLim c T t a)) := by
   rw [show Y = fun n Ws => (net c).momW ((net c).exRun T Ws t).W ((net c).exRun T Ws t).w a from
     funext fun n => funext (hY n)]
   exact ⟨fun _ => Net.measurable_exMom (net_reg hc).pw T t a, fun ht =>
@@ -39,7 +39,7 @@ lemma obs_mom (a : Tg S) {Y : RV ((net c).nMat T)}
 
 lemma obs_f (p : Fin S) :
     (∀ n, Measurable fun Ws : Idx ((net c).nMat T) n → ℝ => nF (exec c T Ws t).weights (Htok c T Ws) p) ∧
-      (t ≤ T → ToConst (M := (net c).nMat T) (fun _ Ws => nF (exec c T Ws t).weights (Htok c T Ws) p)
+      (t ≤ T → CvP (matsLaw ((net c).nMat T)) (fun _ Ws => nF (exec c T Ws t).weights (Htok c T Ws) p)
         (momLim c T t (.f p))) :=
   obs_mom hc (.f p) fun _ Ws => by
     rw [runW_weights, Htok, ← runW_tok]
@@ -47,7 +47,7 @@ lemma obs_f (p : Fin S) :
 
 lemma obs_sc (p q : Fin S) :
     (∀ n, Measurable fun Ws : Idx ((net c).nMat T) n → ℝ => nSc (exec c T Ws t).weights (Htok c T Ws) p q) ∧
-      (t ≤ T → ToConst (M := (net c).nMat T) (fun _ Ws => nSc (exec c T Ws t).weights (Htok c T Ws) p q)
+      (t ≤ T → CvP (matsLaw ((net c).nMat T)) (fun _ Ws => nSc (exec c T Ws t).weights (Htok c T Ws) p q)
         (momLim c T t (.s p q))) :=
   obs_mom hc (.s p q) fun _ Ws => by
     rw [runW_weights, Htok, ← runW_tok]
@@ -55,7 +55,7 @@ lemma obs_sc (p q : Fin S) :
 
 lemma obs_dp (p q : Fin S) :
     (∀ n, Measurable fun Ws : Idx ((net c).nMat T) n → ℝ => bPm c.dl (exec c T Ws t).weights (Htok c T Ws) p q) ∧
-      (t ≤ T → ToConst (M := (net c).nMat T) (fun _ Ws => bPm c.dl (exec c T Ws t).weights (Htok c T Ws) p q)
+      (t ≤ T → CvP (matsLaw ((net c).nMat T)) (fun _ Ws => bPm c.dl (exec c T Ws t).weights (Htok c T Ws) p q)
         (momLim c T t (.dp p q))) :=
   obs_mom hc (.dp p q) fun _ Ws => by
     rw [runW_weights, Htok, ← runW_tok]
@@ -64,7 +64,7 @@ lemma obs_dp (p q : Fin S) :
 /-- The attention weights: the causal softmax of the executed scores. -/
 lemma obs_P (p q : Fin S) :
     (∀ n, Measurable fun Ws : Idx ((net c).nMat T) n → ℝ => nP (exec c T Ws t).weights (Htok c T Ws) p q) ∧
-      (t ≤ T → ToConst (M := (net c).nMat T) (fun _ Ws => nP (exec c T Ws t).weights (Htok c T Ws) p q)
+      (t ≤ T → CvP (matsLaw ((net c).nMat T)) (fun _ Ws => nP (exec c T Ws t).weights (Htok c T Ws) p q)
         (causalSoftmaxRow p (fun k => momLim c T t (.s p k)) q)) := by
   have hs := fun j => obs_sc hc (T := T) (t := t) p j
   refine ⟨fun n => ?_, fun ht => GenX.cvp_comp_vec (fun j => (hs j).2 ht)
@@ -78,13 +78,13 @@ lemma obs_P (p q : Fin S) :
     t ≤ T steps converge in probability to the net's limit moments (the weights to the causal softmax of the limit
     scores). -/
 theorem limits (ht : t ≤ T) :
-    (∀ p, ToConst (M := (net c).nMat T) (fun _ Ws => nF (exec c T Ws t).weights (Htok c T Ws) p)
+    (∀ p, CvP (matsLaw ((net c).nMat T)) (fun _ Ws => nF (exec c T Ws t).weights (Htok c T Ws) p)
       (momLim c T t (.f p))) ∧
-    (∀ p q, ToConst (M := (net c).nMat T) (fun _ Ws => nSc (exec c T Ws t).weights (Htok c T Ws) p q)
+    (∀ p q, CvP (matsLaw ((net c).nMat T)) (fun _ Ws => nSc (exec c T Ws t).weights (Htok c T Ws) p q)
       (momLim c T t (.s p q))) ∧
-    (∀ p q, ToConst (M := (net c).nMat T) (fun _ Ws => nP (exec c T Ws t).weights (Htok c T Ws) p q)
+    (∀ p q, CvP (matsLaw ((net c).nMat T)) (fun _ Ws => nP (exec c T Ws t).weights (Htok c T Ws) p q)
       (causalSoftmaxRow p (fun k => momLim c T t (.s p k)) q)) ∧
-    (∀ p q, ToConst (M := (net c).nMat T) (fun _ Ws => bPm c.dl (exec c T Ws t).weights (Htok c T Ws) p q)
+    (∀ p q, CvP (matsLaw ((net c).nMat T)) (fun _ Ws => bPm c.dl (exec c T Ws t).weights (Htok c T Ws) p q)
       (momLim c T t (.dp p q))) :=
   ⟨fun p => (obs_f hc p).2 ht, fun p q => (obs_sc hc p q).2 ht, fun p q => (obs_P hc p q).2 ht,
     fun p q => (obs_dp hc p q).2 ht⟩
@@ -160,10 +160,10 @@ def fldLim (c : Cfg S d) (T : ℕ) {D : ℕ} (sel : Fin D → Fld × ℕ × Fin 
     over the net's limit rows. -/
 theorem avg_limit (hc : Reg c) {D : ℕ} (sel : Fin D → Fld × ℕ × Fin S) (hsel : ∀ k, (sel k).2.1 ≤ T)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := (net c).nMat T)
+    CvP (matsLaw ((net c).nMat T))
       (fun n Ws => (∑ i, f fun k => fldW c (exec c T Ws (sel k).2.1).weights (Htok c T Ws) (sel k).1 (sel k).2.2 i) / n)
       (fldLim c T sel f) :=
-  toConst_congr (fun n _ Ws => congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ =>
+  CvP.congr_pos (fun n _ Ws => congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ =>
       congrArg f (funext fun k => fldW_exec Ws _ _ _ i)))
     (Net.avg_limit (net_reg hc).pw net_wf (Net.NoAtom.of_reg (net_reg hc) T _)
       (sel := fun k => (fldRE (sel k).1 (sel k).2.2, (sel k).2.1)) (fun k => ⟨fldRE_reg _ _, hsel k⟩) hf)

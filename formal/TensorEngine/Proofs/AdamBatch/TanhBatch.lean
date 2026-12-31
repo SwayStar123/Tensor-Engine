@@ -4,7 +4,7 @@
    `tanhCfg`: act = tanh, act' = 1 − tanh², per-sample loss ℓ_b(f) = log(1 + e^(−y_b f)) with ℓ_b' = `ylogistic (y_b)`
    (y_b ≠ 0, e.g. ±1). With 0 < β₂ < 1, ε > 0: `Reg` holds (`reg_tanhCfg`); tanh' is not constant and ℓ_b' < 0 or > 0
    never 0. -/
-import TensorEngine.Proofs.AdamBatch.IdealPL
+import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory Finset

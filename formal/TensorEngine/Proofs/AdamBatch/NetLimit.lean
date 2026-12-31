@@ -61,55 +61,13 @@ lemma reR_sel (he : ∀ x, e.eval ![x] = c.dact x) (u z : ℕ → ℝ) (t : ℕ)
   · exact vparR_rd u z t
   · exact reR_dd u z t he b
 
-section Limit
+section Outer
 
-variable (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF) (hde : ∀ x, e.eval ![x] = c.dact x)
-  (hk : KinkFree c T e (Fstar c T) (Gstar c T))
-include hc hdb hl hde hk
-
-omit hk in
-lemma reg_net : (net c e).RegPW := net_reg hc hdb hl trivial hde
-
-omit hk in
-lemma regSel (k : Fin 5) (b : Fin c.B) : (selRE c e k b).RegPW (net c e).Bdd := by
-  fin_cases k
-  · exact regH1 b
-  · exact ⟨hc.act, regH1 b⟩
-  · trivial
-  · trivial
-  · exact regDD hc hdb hl trivial hde b
-
-omit hc hdb hl in
-lemma noAtom_star : (net c e).NoAtom T ((net c e).Ostar T) := by
-  rw [← ofPair_star hde T]
-  exact noAtom_ab hde T _ _ hk
-
-omit hc hdb hl hk in
-/-- The limit rows of the net are AdamBatch's. -/
-lemma star_ab (ξ : Fin ((net c e).K T) → ℝ) (ξ' : Fin (K c.B d T) → ℝ) (hξ : eg ξ = eg ξ') :
-    (net c e).uStar T ((net c e).Ostar T) ξ = uStar c T (Fstar c T) (Gstar c T) ξ' ∧
-      zs d ((net c e).zStar T ((net c e).Ostar T) ξ) = zStar c T (Fstar c T) (Gstar c T) ξ' := by
-  rw [← ofPair_star hde T]
-  exact ⟨(limit_ab hde T _ _ ξ ξ' hξ).1, zStar_ab hde T _ _ ξ ξ' hξ⟩
-
-omit hc hdb hl hde hk in
-private lemma pl_div {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} (hL : PseudoLipschitz f L 0) {r : ℝ} (hr : 0 < r) :
-    PseudoLipschitz (fun x => f fun i => x i / r) (L / r) 0 := by
-  intro u u'
-  have h := hL (fun i => u i / r) (fun i => u' i / r)
-  have hn : ‖(fun i => u i / r) - fun i => u' i / r‖ = ‖u - u'‖ / r := by
-    rw [show ((fun i => u i / r) - fun i => u' i / r) = r⁻¹ • (u - u') from by
-      ext i
-      simp [div_eq_inv_mul, mul_sub], norm_smul, norm_inv, Real.norm_eq_abs, abs_of_pos hr]
-    ring
-  simp only [pow_zero, mul_one, hn] at h ⊢
-  have h' : L * (‖u - u'‖ / r) = L / r * ‖u - u'‖ := by ring
-  linarith [h]
-
-omit hk in
-/-- **The limit outer functions are Lipschitz.** -/
-theorem outerPL_star : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
-  have hO := AdamNet.Net.outerPL_star T (reg_net hc hdb hl hde)
+/-- **The limit outer functions are Lipschitz**, for act' a well-formed piecewise expression e (act' may be
+    unbounded): `AdamNet.Net.outerPL_star` on the batch net. -/
+theorem outerPL_star (hc : RegA c) (hw : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) :
+    OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
+  have hO := AdamNet.Net.outerPL_star T (net_reg (ker := fun _ => True) hc hw trivial)
   have hB : (0 : ℝ) < c.B := Nat.cast_pos.2 c.Bpos
   refine ⟨fun t b hb => ?_, fun t b hb => ?_⟩
   · obtain ⟨L, hL⟩ := hO (h2T c ⟨b, hb⟩) () t
@@ -127,13 +85,48 @@ theorem outerPL_star : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
       have hx : (fun i => x i / c.B * c.B) = x := funext fun i => div_mul_cancel₀ _ hB.ne'
       rw [hx] at this
       exact this.symm
-    exact ⟨L / c.B, by
+    obtain ⟨L', hL'⟩ := pl_scale hL fun _ => (c.B : ℝ)⁻¹
+    simp only [← div_eq_inv_mul] at hL'
+    exact ⟨L', by
       rw [hG]
-      exact pl_div hL hB⟩
+      exact hL'⟩
+
+end Outer
+
+section Limit
+
+variable (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF) (hde : ∀ x, e.eval ![x] = c.dact x)
+  (hk : KinkFree c T e (Fstar c T) (Gstar c T))
+include hc hdb hl hde hk
+
+omit hk in
+lemma reg_net : (net c e).RegPW := net_reg hc hl.wf (kerPW_of hdb hl hde)
+
+omit hk in
+lemma regSel (k : Fin 5) (b : Fin c.B) : (selRE c e k b).RegPW (net c e).Bdd := by
+  fin_cases k
+  · exact regH1 b
+  · exact ⟨hc.act, regH1 b⟩
+  · trivial
+  · trivial
+  · exact regDD hc hl.wf (kerPW_of hdb hl hde) b
+
+omit hc hdb hl in
+lemma noAtom_star : (net c e).NoAtom T ((net c e).Ostar T) := by
+  rw [← ofPair_star hde T]
+  exact noAtom_ab hde T _ _ hk
+
+omit hc hdb hl hk in
+/-- The limit rows of the net are AdamBatch's. -/
+lemma star_ab (ξ : Fin ((net c e).K T) → ℝ) (ξ' : Fin (K c.B d T) → ℝ) (hξ : eg ξ = eg ξ') :
+    (net c e).uStar T ((net c e).Ostar T) ξ = uStar c T (Fstar c T) (Gstar c T) ξ' ∧
+      zs d ((net c e).zStar T ((net c e).Ostar T) ξ) = zStar c T (Fstar c T) (Gstar c T) ξ' := by
+  rw [← ofPair_star hde T]
+  exact ⟨(limit_ab hde T _ _ ξ ξ' hξ).1, zStar_ab hde T _ _ ξ ξ' hξ⟩
 
 /-- **The executed output on x_b after t ≤ T μP Adam steps converges in probability** to E[v*_t act(h2*_(t,b))]. -/
 theorem adam_pw_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
-    ToConst (M := K c.B d T + 1) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
+    CvP (matsLaw (K c.B d T + 1)) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
         (run c (init c T Ws) t).U (run c (init c T Ws) t).v (c.xs b))
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t b)
@@ -176,7 +169,7 @@ lemma sitesSel {t : ℕ} (ht : t ≤ T) (k : Fin 5) (b : Fin c.B) :
     Adam steps converges in probability to its expectation over the limit rows. -/
 theorem adam_pw_net_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hsel : ∀ e, (sel e).2.1 ≤ T)
     (hselB : ∀ e, (sel e).2.2 < c.B) {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := K c.B d T + 1)
+    CvP (matsLaw (K c.B d T + 1))
       (fun n Ws => (∑ i, f fun e => netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n)
       (∫ ξ, f (fun e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K c.B d T))) := by
@@ -209,7 +202,7 @@ include hd
 
 /-- **A Lipschitz act'**: the executed output converges (act need not be bounded). -/
 theorem adam_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
-    ToConst (M := K c.B d T + 1) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
+    CvP (matsLaw (K c.B d T + 1)) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
         (run c (init c T Ws) t).U (run c (init c T Ws) t).v (c.xs b))
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t b)
@@ -219,7 +212,7 @@ theorem adam_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
 /-- **A Lipschitz act'**: every degree-1 pseudo-Lipschitz average of the network's trained quantities converges. -/
 theorem adam_net_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hsel : ∀ e, (sel e).2.1 ≤ T)
     (hselB : ∀ e, (sel e).2.2 < c.B) {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := K c.B d T + 1)
+    CvP (matsLaw (K c.B d T + 1))
       (fun n Ws => (∑ i, f fun e => netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n)
       (∫ ξ, f (fun e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K c.B d T))) :=
@@ -229,7 +222,7 @@ end Limit
 
 /-- `outerPL_star` for a Lipschitz act' (the step-free expression `fnE act' (var 0)`). -/
 theorem Reg.outerPL_star (hc : Reg c) (T : ℕ) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) :=
-  AdamBatch.outerPL_star (e := NonSmooth.fnE c.dact (.var 0)) hc.regA hc.dactB (AdamMlp.lipWF_fnE hc.dact)
+  AdamBatch.outerPL_star (e := NonSmooth.fnE c.dact (.var 0)) hc.regA (AdamMlp.lipWF_fnE hc.dact).wf
     (fun _ => rfl) (T := T)
 
 end TensorEngine.Programs.AdamBatch

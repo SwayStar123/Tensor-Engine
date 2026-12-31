@@ -327,7 +327,8 @@ class ParamGeometry:
     ``routed``: each use's `Share` of the positions selecting a routed member of a stack (None: not routed,
     `member_share`). ``base_*``: those counts at the trace's base build (None: unknown). ``norm``: its `ParamNorm`
     (None only for a geometry built by hand). ``use_batch``: the batch factor of ``uses`` where `Graph.along` recorded
-    its uses' (`graph.batch_factor`; None: read off ``uses``)."""
+    its uses' (`graph.batch_factor`; None: read off ``uses``). ``stream_side``: a matrix's vectors a per-row sphere
+    normalises (`roles.stream_sides`; None: a vector, or a geometry built by hand)."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"
@@ -345,6 +346,7 @@ class ParamGeometry:
     lookup_side: str | None = None
     class_readout_side: str | None = None
     use_batch: Mono | None = None
+    stream_side: str | None = None
 
     @property
     def class_readout(self) -> bool:
@@ -594,6 +596,8 @@ def _param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         inputs.setdefault(name, []).append(bound)
         drifts[name] = drifts.get(name, False) or (bound is not None and op.inputs[0].name in moving)
         uses.setdefault(name, []).append(stored and lookup)
+    from .roles import stream_sides         # (roles reads this module)
+    sides = stream_sides(graph)
     out = {}
     for name, p in graph.params.items():
         try:
@@ -609,7 +613,8 @@ def _param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                                   _param_norm(p, applications), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
                                   drifts.get(name, False),
-                                  _support(supports.get(name, ())), lookup_side, readout_sides.get(name), batch)
+                                  _support(supports.get(name, ())), lookup_side, readout_sides.get(name), batch,
+                                  sides.get(name))
     return out
 
 

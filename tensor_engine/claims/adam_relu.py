@@ -47,8 +47,8 @@ ADAM_RELU_OUTER_PAIR = Claim(
     used_by=("makes `adam_relu_t_steps_limit_momentum` a statement about a program that exists: the limit outer functions of "
              "the relu Adam program"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz, 0 < β₂ < 1, ε > 0 (no condition on β₁, η, T). Then the pair of limit "
-               "outer functions (Fstar, Gstar) of `adam_outer_consistent` is Lipschitz (`OuterPL`) and CONSISTENT "
-               "(Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t], Gs_t(b) = E[Uf_t(Δ_(<t) ⊙ b) Δ_t] over the limit row): the "
+               "outer functions (Fstar, Gstar) of `adam_outer_consistent` is Lipschitz (`OuterPL`) and CONSISTENT at every "
+               "step t ≤ T (Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t], Gs_t(b) = E[Uf_t(Δ_(<t) ⊙ b) Δ_t] over the limit row): the "
                "instance of `adam_outer_consistent` with act' = relu' = step(var 0). The rows x1_r = relu(h1_r) and "
                "δh2_r = ℓ'(f) v_r relu'(h2_r) are unbounded and discontinuous but piecewise expressions of the limit "
                "row map (no atom condition), square integrable."),
@@ -99,13 +99,13 @@ def _concl(c):
     P = "Programs.AdamMlp"
     U = f"({P}.uStar {c} T ({P}.Fstar {c} T) ({P}.Gstar {c} T) ξ)"
     Z = f"({P}.zStar {c} T ({P}.Fstar {c} T) ({P}.Gstar {c} T) ξ)"
-    return f"""(∀ (t : ℕ) (hd_step_index : t ≤ T), Programs.InProb.ToConst (M := {P}.K T + 1) (fun n Ws => {GX}.netOut {c}.act
+    return f"""(∀ (t : ℕ) (hd_step_index : t ≤ T), Programs.CvP (Programs.matsLaw ({P}.K T + 1)) (fun n Ws => {GX}.netOut {c}.act
       ({P}.run {c} ({P}.init {c} T Ws) t).W ({P}.run {c} ({P}.init {c} T Ws) t).U ({P}.run {c} ({P}.init {c} T Ws) t).v
         {P}.x0)
     (∫ ξ, {P}.vv {c} {U} {Z} t * {c}.act ({P}.h2 {c} {U} {Z} t) ∂(Programs.stdPi ({P}.K T)))) ∧
   (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ) (hd_step_index : (∀ d, (sel d).2 ≤ T)), ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
     Limits.PseudoLipschitz f L 1 →
-    Programs.InProb.ToConst (M := {P}.K T + 1)
+    Programs.CvP (Programs.matsLaw ({P}.K T + 1))
       (fun n Ws => (∑ i, f fun d => {P}.netQ {c} T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => {P}.trainQ {c} (sel d).1 (sel d).2 {U} {Z}) ∂(Programs.stdPi ({P}.K T))))"""
 

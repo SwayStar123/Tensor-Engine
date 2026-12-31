@@ -433,9 +433,6 @@ class DeltaRule(Primitive):
         ties = ({index["k"]: 2, index["beta"]: 1},) if tied else ()
         return rescaled(op, {index[slot]: 1 for slot in free if slot in index}, ties)
 
-    def carried(self, op):
-        return (op.inputs[2],)             # mixes the values' coordinates over positions
-
     def dependence(self, op):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
         # input they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance
@@ -447,6 +444,7 @@ class DeltaRule(Primitive):
                           across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
 
     # ----- parities ------------------------------------------------------------------------------------------------
+    # not the term's rule: its sum is the scores q . k inside the recurrence, not Ein(q, state)
     def init_parity(self, op, xs, sweep):
         s = dict(zip(op.attrs["slots"], xs))
         # odd in q and v (linear) and in k (the state is odd in k: writes are linear in k, the erasure even)

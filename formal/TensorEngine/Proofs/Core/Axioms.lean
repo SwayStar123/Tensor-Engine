@@ -3,9 +3,10 @@
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
-import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
+import TensorEngine.Proofs.Core.Closed
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.ContextReads
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
@@ -15,9 +16,12 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.MomentApi
 import TensorEngine.Proofs.Core.Moments
-import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorGrad
+import TensorEngine.Proofs.Core.NetsorTermPasses
+import TensorEngine.Proofs.Core.NetsorTie
+import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
@@ -25,13 +29,14 @@ import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
+import TensorEngine.Proofs.Core.RowSlope
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
+import TensorEngine.Proofs.Core.ScalarDirection
 import TensorEngine.Proofs.Core.ScalarFlat
-import TensorEngine.Proofs.Core.ScalarSeries
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarRows
-import TensorEngine.Proofs.Core.ScalarDirection
+import TensorEngine.Proofs.Core.ScalarSeries
 import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -39,12 +44,10 @@ import TensorEngine.Proofs.Core.Shift
 import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
-import TensorEngine.Proofs.Core.Step
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramMean
-import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Transport
@@ -60,6 +63,7 @@ namespace TensorEngine.Core
 #print axioms AxisImage.crop_sound
 #print axioms AxisImage.slots_sound
 #print axioms AxisImage.regroup_sound
+#print axioms AxisImage.pick_sound
 #print axioms Transport.analyse_sound
 #print axioms Transport.separate_sound
 #print axioms Transport.fixes_sound
@@ -84,12 +88,20 @@ namespace TensorEngine.Core
 #print axioms InitMoment.budget_sound
 #print axioms Alternating.check_sound
 #print axioms Term.Canonical.equivalent_sound
+#print axioms Closed.literals_sound
+#print axioms Term.RowSlope.same_sound
+#print axioms Term.RowSlope.fixed_sound
 #print axioms Degree.ray_sound
+#print axioms Degree.Row.read_sound
+#print axioms Degree.Row.bound_sound
 #print axioms Degree.exact_sound
 #print axioms Degree.floor_sound
 #print axioms Degree.eval_agrees
+#print axioms Degree.joint_exact
+#print axioms Degree.joint_sound
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads
+#print axioms Premises.singleSupport_sound
 #print axioms Premises.scan_sound
 #print axioms Premises.gate_sound
 #print axioms Premises.fresh_sound
@@ -157,6 +169,7 @@ namespace TensorEngine.Core
 #print axioms Slots.Diagram.exchange_sound
 #print axioms Slots.Diagram.keepsSign_sound
 #print axioms Scalar.affinity_sound
+#print axioms Scalar.additive_sound
 #print axioms Scalar.plain_sound
 #print axioms Scalar.Sample.atInit_passes
 #print axioms Scalar.Sample.liveSlots_dead
@@ -166,9 +179,13 @@ namespace TensorEngine.Core
 #print axioms ScalarMap.scalar_sound
 #print axioms ScalarMap.Series.compute_sound
 #print axioms Chart.compute_sound
+#print axioms Chart.carrier_sound
+#print axioms Chart.joins_sound
 #print axioms Chart.action_sound
+#print axioms ContextReads.run_sound
 #print axioms Chart.profile_sound
 #print axioms Chart.derivative_sound
+#print axioms Chart.reverseSlope_sound
 #print axioms Chart.localSlope_sound
 #print axioms Chart.reflection
 #print axioms ScalarMap.multiple_sound
@@ -259,6 +276,8 @@ namespace TensorEngine.Core.Time
 #print axioms unitShift_fixed
 #print axioms unitShift_horizon
 #print axioms unitShift_mono
+#print axioms ownLe_val
+#print axioms ownLe_exact
 #print axioms Program.rows_iff
 #print axioms Program.eps_least
 #print axioms Program.class_is_pattern
@@ -269,6 +288,7 @@ namespace TensorEngine.Core.Time
 #print axioms Program.schedule_trace
 #print axioms Program.clock_bound_spec
 #print axioms Program.certified_clock_bound
+#print axioms Program.clip_sound
 #print axioms Program.law_of_gaussian
 #print axioms Program.varies_depends
 #print axioms Program.follows_live
@@ -652,6 +672,7 @@ end TensorEngine.Core.Lookup
 namespace TensorEngine.Core.Structure
 
 #print axioms signOuter_iff
+#print axioms Desc.parse_wf
 #print axioms Desc.decide_sound
 #print axioms Spec.deterministic
 #print axioms rank_unread
@@ -790,6 +811,9 @@ namespace TensorEngine.Core.Term
 #print axioms time_upper
 #print axioms time_certain
 #print axioms normalizer_spec
+#print axioms keyReading_lag
+#print axioms keyReading_varies
+#print axioms keyRow_reads
 #print axioms selection_whole
 #print axioms rows_unknown
 #print axioms kept_key
@@ -833,6 +857,15 @@ namespace TensorEngine.Core.Moment
 #print axioms leaky_second
 
 end TensorEngine.Core.Moment
+
+namespace TensorEngine.Core.MomentApi
+
+#print axioms term_encodes
+#print axioms run_complete
+#print axioms run_sound
+#print axioms run_print
+
+end TensorEngine.Core.MomentApi
 
 namespace TensorEngine.Rules
 

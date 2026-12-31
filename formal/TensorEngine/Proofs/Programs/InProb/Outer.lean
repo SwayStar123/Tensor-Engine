@@ -103,15 +103,15 @@ theorem close_outer {D : ℕ} {R R' : (n : ℕ) → (Idx M n → ℝ) → Fin n 
     (hR : ∀ d, Close (fun n Ws i => R n Ws i d) (fun n Ws i => R' n Ws i d))
     (hR' : ∀ d, MsBdd (fun n Ws i => R' n Ws i d)) :
     Close (fun n Ws i => (∑ j, Q (R n Ws i) (R n Ws j)) / n) (fun n Ws i => (∑ j, Q (R' n Ws i) (R' n Ws j)) / n) := by
-  have hNd : ToZero (M := M) fun n Ws => nsq (fun i => R n Ws i - R' n Ws i) := by
-    refine toZero_of_le (fun n Ws => ?_) (toZero_sum_ms (X := fun d n Ws i => R n Ws i d)
-      (X' := fun d n Ws i => R' n Ws i d) hR)
+  have hNd : CvP (matsLaw M) (fun n Ws => nsq (fun i => R n Ws i - R' n Ws i)) 0 := by
+    refine Rate.CvI.zero_of_abs_le_abs Rate.rateClosed_probRate (toZero_sum_ms (X := fun d n Ws i => R n Ws i d)
+      (X' := fun d n Ws i => R' n Ws i d) hR) fun n Ws => ?_
     rw [abs_of_nonneg (nsq_nonneg _)]
     exact (nsq_le _).trans (le_abs_self _)
   have hNR' : BddInProb (M := M) fun n Ws => nsq (R' n Ws) :=
     Tight.mono (.of_forall fun n Ws => nsq_le _) (Tight.sum _ fun d _ => hR' d)
   have hNdB : BddInProb (M := M) fun n Ws => nsq (fun i => R n Ws i - R' n Ws i) :=
-    bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero]) hNd ε hε
+    hNd.bdd
   have hNR : BddInProb (M := M) fun n Ws => nsq (R n Ws) :=
     Tight.mono (.of_forall fun n Ws => nsq_sub_le _ (R' n Ws))
       (Tight.add (Tight.const_mul hNdB (by norm_num)) (Tight.const_mul hNR' (by norm_num)))
@@ -122,7 +122,7 @@ theorem close_outer {D : ℕ} {R R' : (n : ℕ) → (Idx M n → ℝ) → Fin n 
         (Tight.mul hNR hNR' (fun n Ws => nsq_nonneg _)) (sq_nonneg L)))
       (tight_const _)) (by norm_num)
   rw [Close, msToZero_iff]
-  refine toZero_of_le_mul hNd hZ fun n Ws => ?_
+  refine CvP.zero_of_le_mul hNd hZ fun n Ws => ?_
   rw [abs_of_nonneg (ms_nonneg _), abs_of_nonneg (nsq_nonneg _)]
   exact outer_ms_le Q hL hB hQ (R n Ws) (R' n Ws)
 

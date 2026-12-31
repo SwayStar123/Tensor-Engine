@@ -26,9 +26,8 @@ lemma gaussian_facts {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volum
     rw [integral_id_gaussianReal] at this
     exact this.symm
   refine ⟨hL, hmean, ?_⟩
-  rw [← variance_of_integral_eq_zero hm hmean]
-  have := variance_map (μ := volume) (X := fun z : ℝ => z) (by fun_prop) hm
-  rw [h.map_eq, variance_fun_id_gaussianReal] at this
+  have := integral_map (f := fun z : ℝ => z ^ 2) hm (by fun_prop)
+  rw [h.map_eq, integral_sq_gaussianReal_zero] at this
   exact this.symm
 
 /-- Independent standard Gaussians: the product is integrable with mean 0. -/

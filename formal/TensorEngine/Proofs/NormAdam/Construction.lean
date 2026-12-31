@@ -103,6 +103,23 @@ def dA (u z : ℕ → ℝ) (t : ℕ) : ℝ := gm c u z t * dx c u z t * sc c z t
 /-- The gain's gradient row (times n): δx1_t act(h1_t) s(μ_t). -/
 def gG (u z : ℕ → ℝ) (t : ℕ) : ℝ := dx c u z t * aa c u z t * sc c z t
 
+lemma hg_succ (u z : ℕ → ℝ) (t : ℕ) :
+    hg c u z (t + 1) = (h1 c u z t - c.η * adS c (fun r : Fin (t + 1) => c.dact (h1 c u z r) * dA c u z r),
+      gm c u z t - c.ηG * adS c (fun r : Fin (t + 1) => gG c u z r)) := by
+  rw [hg]
+  rfl
+
+lemma h1_zero (u z : ℕ → ℝ) : h1 c u z 0 = u 0 := by unfold h1; rw [hg]
+lemma gm_zero (u z : ℕ → ℝ) : gm c u z 0 = c.γ := by unfold gm; rw [hg]
+
+lemma h1_succ (u z : ℕ → ℝ) (t : ℕ) :
+    h1 c u z (t + 1) = h1 c u z t - c.η * adS c (fun r : Fin (t + 1) => c.dact (h1 c u z r) * dA c u z r) := by
+  rw [h1, hg_succ]
+
+lemma gm_succ (u z : ℕ → ℝ) (t : ℕ) :
+    gm c u z (t + 1) = gm c u z t - c.ηG * adS c (fun r : Fin (t + 1) => gG c u z r) := by
+  rw [gm, hg_succ]
+
 /-- The normalised activation x1_t = g_t act(h1_t) s(μ_t). -/
 def x1 (u z : ℕ → ℝ) (t : ℕ) : ℝ := gm c u z t * aa c u z t * sc c z t
 def h2 (u z : ℕ → ℝ) (t : ℕ) : ℝ := u (fI t) - c.η * z (5 * t + 1)
@@ -140,6 +157,11 @@ def idealZ (u m : ℕ → ℝ) (e : ℕ) : ℝ :=
   evIdeal c Fs Gs u m (fun e' => if _h : e' < e then idealZ u m e' else 0) e
 termination_by e
 decreasing_by exact _h
+
+lemma idealZ_unfold (u m : ℕ → ℝ) (e : ℕ) :
+    idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (fun e' => if e' < e then idealZ c Fs Gs u m e' else 0) e := by
+  rw [idealZ]
+  simp only [dite_eq_ite]
 
 /-- The ideal program's inputs and moments (NETSOR⊤+: moments m, row u). -/
 def idealPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>

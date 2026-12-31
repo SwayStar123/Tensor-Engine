@@ -161,6 +161,7 @@ SETUPS = {"block": (prenorm_attention_block, BASE, {}),
           "stack": (stack, {"in": 16, "d_model": 32, "out": 8}, {"stream": 4}),
           "copies": (copies, {"in": 16, "d": 16, "copies": 32, "out": 8}, {}),
           "lookup": (lookup, {"vocab": 4, "ctx": 256, "d": 128, "out": 64}, {}),
+          "row moment": (PRIMITIVES["moment_ratio"].conformance_case().graph, {"in": 16, "d": 32, "out": 8}, {}),
           "reductions": (reductions, {"in": 16, "width": 32, "one": 1, "out": 8}, {}),
           "pooled": (pooled, {"in": 16, "in_z": 16, "d": 16, "block": 8, "out": 8}, {}),
           "grouped": (grouped, {"in": 16, "d_model": 32, "heads": 4, "head_dim": 8, "merged": 32, "out": 8}, {}),
@@ -481,7 +482,21 @@ def _route_normaliser(model, rec):
     return terms, model.factor(op) * (weights[..., None] * chosen).sum(2), rec["routed"]
 
 
+def _absolute_moment(model, rec):
+    x = rec["lift"]
+    return x.abs(), x / x.abs().mean(-1, keepdim=True), rec["ratio"]
+
+
+def _absolute_pullback(model, rec):
+    x, y = rec["lift"], rec["ratio"]
+    terms = y * y.grad
+    pulled = (y.grad - x.sign() * terms.mean(-1, keepdim=True)) / x.abs().mean(-1, keepdim=True)
+    return terms, pulled, _contribution(y, x)
+
+
 CASES = {
+    ("moment_ratio", "mean"): ("row moment", "ratio", "width", _absolute_moment, ()),
+    ("moment_ratio", "mean gradient"): ("row moment", "ratio", "width", _absolute_pullback, ("ratio",)),
     ("linear", "forward"): ("block", "W_o", "width", _forward, ()),
     ("linear", "input gradient"): ("block", "W_o", "width", _input_gradient, ("W_o", "merge")),
     ("linear", "weight gradient"): ("block", "W_o", "batch", _parameter_gradient(
@@ -540,7 +555,8 @@ CASES = {
 # Declared gains that are trained readings (`TRAINED_GAIN_READING`), which init cannot show. Measured after training:
 # the linear forward's (`test_trained_readout_forward_gain`) and the residual depth's
 # (`test_trained_depth_gain_is_an_upper_bound`); the others are unvalidated.
-TRAINED_GAINS = {("contract", "contraction"), ("contract", "input 0 gradient"), ("contract", "input 1 gradient"),
+TRAINED_GAINS = {("moment_ratio", "mean gradient"),
+                 ("contract", "contraction"), ("contract", "input 0 gradient"), ("contract", "input 1 gradient"),
                  ("attend", "values"), ("attend", "input 1 gradient"), ("attend", "input 0 gradient"),
                  ("softmax", "denominator gradient"), ("norm", "radial gradient"), ("norm", "mean gradient"),
                  ("residual", "depth"), ("residual", "depth gradient"), ("expand", "copies gradient"),
@@ -557,6 +573,48 @@ def declared(setup: str, name: str, what: str) -> Accumulation:
 
 # label -> the offset of a slope off its exponent beyond the seed-set band, measured on held-out seed sets SETS ..
 # 2 SETS - 1 (`_gated(case, SETS)`): `tests/known_misses.py`
+def test_absolute_power_gain_charges_the_summand_dispersion():
+    """One n^(1/6) outlier leaves the sixth moment bounded, but not the eighth."""
+    from tensor_engine.assumptions import MOMENT_SUM_DISPERSION
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    m = t.red("mean", x.labels[2:], t.co("sq", t.co("sq", x)))
+    y = g.define(t.Defn(t.co("div", x, t.co("sqrt", t.co("sqrt", m)))), (h,), "ratio")
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    row, = (s for s in of(y.producer).accumulations(y.producer, derive(g)) if s.forward)
+    assert MOMENT_SUM_DISPERSION in row.assumes
+    values = torch.ones(4096, dtype=torch.float64)
+    values[0] = values.numel() ** (1/6)
+    assert values.pow(6).mean() < 2
+    assert values.pow(8).mean() > 2 * values.pow(4).mean().square()
+
+
+def test_row_moment_accumulations_on_repeated_entries():
+    """The executed sums on a repeated row attain the aligned reading, including the oblique VJP."""
+    g, d, base, _ = _setup("row moment")
+    op = g.tensors["ratio"].producer
+    sums = of(op).accumulations(op, d)
+    original = {}
+    for factor in (1, 2):
+        repeats = factor * base["d"] // 4
+        x = torch.tensor([[[1., -2., 1., -4.]]], dtype=torch.float64).repeat(1, 1, repeats).requires_grad_()
+        y = of(op).run(op, [x], None, None)
+        y.grad = torch.tensor([[[.5, 2., -1., -3.]]], dtype=x.dtype).repeat(1, 1, repeats)
+        for site in sums:
+            _, _, axis, read, _ = CASES[op.kind, site.what]
+            terms, computed, executed = read(None, {"lift": x, "ratio": y})
+            torch.testing.assert_close(computed, executed)
+            magnitude = terms.sum(-1).abs() / terms.square().mean(-1).sqrt()
+            if factor == 1:
+                original[site.what] = (terms.size(-1), magnitude)
+            n, gain = original[site.what]
+            assert n * site.length.value({axis: factor}) == terms.size(-1)
+            torch.testing.assert_close(magnitude, gain * site.gain.value({axis: factor}))
+
+
 def test_every_primitive_states_its_sums():
     """Every primitive states its sums: the ones not declared yet (a str: it raises), ``Sums.NONE`` (the base rule
     returns none), or ``Sums.DECLARED`` (its term's sums or its own `sum_rule`, with numerical conformance cases or
@@ -941,10 +999,11 @@ def _per_sequence_lookups():
 
 def test_incomparable_weight_gradient_counts():
     """A token table read by `copies` broadcast uses per example, its vocab growing: id t's row sums K = B copies /
-    vocab terms (`UNIFORM_GROWTH`), independent in training over batch x P_eff = B (P_eff = 1): K and B are incomparable
-    (copies raise K, vocab lowers it), so the independent count is min(K, B) ray by ray, and the gain
-    max(K - min(K, B) / 2, K / 2) = max(K / 2, K - B / 2) = max(B^1/2 copies^1/2 vocab^-1/2, B^1/2 copies vocab^-1), a
-    trained reading. At init every term is independent: K / 2."""
+    vocab terms (`UNIFORM_GROWTH`), at least the one hit of a read row: max(K, 1). Its terms are independent in training
+    over batch x P_eff = B (P_eff = 1): K and B are incomparable (copies raise K, vocab lowers it), so the independent
+    count is min(K, B) ray by ray, and the gain max(K - min(K, B) / 2, K / 2) = max(K / 2, K - B / 2) = max(B^1/2
+    copies^1/2 vocab^-1/2, B^1/2 copies vocab^-1), a trained reading, at least one term's. At init every term is
+    independent: K / 2, at least 1."""
     g = Graph(uses=Mono.of(copies=1))
     x = g.linear(g.input("tokens", g.dim("vocab", vocab=1)), g.dim("d", width=1), "embed")
     g.loss(g.linear(x, g.dim("out"), "W_out"))
@@ -952,9 +1011,11 @@ def test_incomparable_weight_gradient_counts():
     count = Mono.of(batch=1, copies=1, vocab=-1)
     trained = Mono.of(batch=half, copies=half, vocab=-half).max(Mono.of(batch=half, copies=1, vocab=-1))
     (row,) = of(op).accumulations(op, derive(g))
-    assert (row.length, row.gain, row.assumes) == (count, trained, (TRAINED_GAIN_READING, UNIFORM_GROWTH))
+    assert (row.length, row.gain, row.assumes) == (mono_max([count, ONE]), mono_max([trained, ONE]),
+                                                   (TRAINED_GAIN_READING, UNIFORM_GROWTH))
     (row,) = of(op).accumulations(op, derive_for(g, ADAM, Assumptions(gradient_scale="init")))
-    assert (row.length, row.gain, row.assumes) == (count, count * half, (UNIFORM_GROWTH,))
+    assert (row.length, row.gain, row.assumes) == (mono_max([count, ONE]), mono_max([count * half, ONE]),
+                                                   (UNIFORM_GROWTH,))
 
 
 def test_declared_lengths_and_gains():
@@ -962,7 +1023,7 @@ def test_declared_lengths_and_gains():
 
     - lookup, id t's row: the output gradients at the positions holding t. A token id holds 1 / vocab of the B x uses
       positions: K = B (uses, vocab fixed: any law held fixed, `FIXED_ID_LAW`), B seq (uses seq), B / n (vocab n:
-      `UNIFORM_GROWTH`); terms independent
+      `UNIFORM_GROWTH`; at least the read row's one hit: max(B / n, 1)); terms independent
       over batch x P_eff >= K: gain K / 2. A position index: once per sequence, K = B whatever seq, independent
       examples: B^1/2, nothing stated.
     - position_reduce over the seq positions of a graph input (no change): K = seq, independent at init
@@ -972,8 +1033,8 @@ def test_declared_lengths_and_gains():
     - pool over c slots: the normaliser's positive terms add aligned, c; the values (Theta(1)) times weights c^-1 give
       an output whose change w dv adds aligned (c^-1 c = 1): gain 1 - (-c) - 0 = c, read with `SPREAD_POOLING`; the
       denominator gradient at the training scale: aligned, c. The positional bias's slot j sums the logits' gradients
-      at its slot of the B x T / r blocks (uses fixed): K = B c^-1, independent blocks (P_eff = positions / r = K / B):
-      (B c^-1)^1/2.
+      at its slot of the B x T / r blocks (uses fixed): K = B c^-1, at least one, independent blocks (P_eff = positions
+      / r = K / B): max((B c^-1)^1/2, 1).
     - grouped W_q (broadcast, fan-in n, G members of head_dim fixed): the stacked (G head_dim x n) matrix's crossed
       fans give its init min(G^1/2 n^-1, n^-1/2), its trained output 1 on an O(1) input: forward over n terms, gain
       1 - sigma = max(G^-1/2 n, n^1/2) (n along width alone); the input gradient sums G x head_dim terms, aligned over
@@ -984,9 +1045,9 @@ def test_declared_lengths_and_gains():
       only. expert_up's input gradient sums n x ff terms of which ff = n are nonzero: K = n; the backward rule's
       aligned sum over the active member, (k + N) / 2 + ... = n over the RMS over all members, is n - n/2 over the
       nonzero terms' RMS (N / k)^1/2 larger: n^1/2 (one member's fan-out). The gate's input gradient: one nonzero
-      score, K = gain = 1. A member's weight gradient: the B / n positions selecting it, (B n^-1)^1/2. All rest on the
-      route's balance, every-step selection and spread weights (`BALANCED_EXPOSURE`, `ROUTED_SELECTION`,
-      `SPREAD_ROUTING`).
+      score, K = gain = 1. A member's weight gradient: the B / n positions selecting it, at least one: max((B
+      n^-1)^1/2, 1). All rest on the route's balance, every-step selection and spread weights (`BALANCED_EXPOSURE`,
+      `ROUTED_SELECTION`, `SPREAD_ROUTING`).
     """
     half = Fraction(1, 2)
     n, b, groups, c = Mono.of(width=1), Mono.of(batch=1), Mono.of(groups=1), Mono.of(compression=1)
@@ -1008,16 +1069,22 @@ def test_declared_lengths_and_gains():
     assert sums(None, "embed", per_sequence) == {"row gradient": (b + seq, (b + seq) * half, (FIXED_ID_LAW,))}
     assert sums(None, "pos_embed", per_sequence) == {"row gradient": (b, b * half, ())}
     growing_vocab = derived(lookup_mlp())
-    assert sums(None, "embed", growing_vocab)["row gradient"] == (b - n, (b - n) * half, (UNIFORM_GROWTH,))
+    assert sums(None, "embed", growing_vocab)["row gradient"] == (mono_max([b - n, ONE]), mono_max([(b - n) * half, ONE]),
+                                                                  (UNIFORM_GROWTH,))
+    # its piecewise length has no single swamping power (`_gain_fraction`): stated, not an abort of the lint
+    (row,) = (e for e in accumulation_errors(growing_vocab[1], BF16, "nearest") if e.op == "embed")
+    assert row.rho is None and row.why == "a piecewise length max(1, B n^-1): no single power of K0"
     routed_graph = derived(topk_moe(True))
     assert sums(None, "expert_up", routed_graph)["input gradient"] == (n, n * half, (trained, ALIGNED_MEMBERS) + routed)
     assert sums(None, "gate", routed_graph)["input gradient"] == (Mono(), Mono(), (trained,) + routed)
-    assert sums(None, "expert_up", routed_graph)["weight gradient"] == (b - n, (b - n) * half, routed)
+    assert sums(None, "expert_up", routed_graph)["weight gradient"] == (mono_max([b - n, ONE]),
+                                                                       mono_max([(b - n) * half, ONE]), routed)
     assert sums("reductions", "pooled") == {"reduction": (seq, seq * half, (INDEPENDENT_POSITIONS,))}
     assert sums("reductions", "mean") == {"reduction": (n, n, (ALIGNED_CHANGES, trained))}
     assert sums("pooled", "pooled") == {"denominator": (c, c, ()), "pooled values": (c, c, (SPREAD_POOLING, trained)),
                                         "denominator gradient": (c, c, (trained,)),
-                                        "weight gradient": (b - c, (b - c) * half, ())}
+                                        "weight gradient": (mono_max([b - c, ONE]), mono_max([(b - c) * half, ONE]),
+                                                            ())}
     assert sums("grouped", "W_q") == {"forward": (n, mono_max((n - groups * half, n * half)), (trained,)),
                                       "input gradient": (groups, mono_max((groups * half, groups - n * half)),
                                                          (trained, ALIGNED_MEMBERS)),

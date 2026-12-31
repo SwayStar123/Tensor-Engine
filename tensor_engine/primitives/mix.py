@@ -39,9 +39,9 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, init_under, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
-from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums,
-                   UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, rescaled, weights_logits)
-from .base import coherent_sum
+from .base import (ALL, SCALE, Dependence, OwnGains, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
+                   grown_attr_axes, passes, weights_logits)
+from .base import ZERO, coherent_sum, visible_counts
 
 
 STREAM_MOMENTS = Stated(
@@ -183,7 +183,6 @@ class Mix(Primitive):
     kind = "mix"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (PRODUCT_CHANGE_MOMENTS,)
 
@@ -281,7 +280,12 @@ class Mix(Primitive):
         """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights
         rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with
         weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) the output does not depend on them."""
-        identical = set(range(len(op.attrs["over"]))) <= copies[1]          # the values: (*over, *rest)
+        summed = set(range(len(op.attrs["over"])))
+        # Either operand can be the normalized row in a lowered contraction.
+        for operand, other in zip(op.inputs, reversed(copies), strict=True):
+            if operand.pending_rows & summed & other:
+                raise DerivationError(f"{op.output.name}: need a simplex pull against repeated values")
+        identical = summed <= copies[1]          # the values: (*over, *rest)
         null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs["targets"]))
         return [ALL if null else passes(out), passes(out)]
 
@@ -318,12 +322,6 @@ class Mix(Primitive):
             cen[1][axis] = mono_max(terms) if terms else None
         return grads, cen
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # bilinear in the weights and the values, times a fixed factor
-
-    def carried(self, op):
-        return op.inputs[1:]                # the values' other coordinates
-
     def dependence(self, op):
         # `predict`'s orthogonal terms, each of independent weight and value
         return Dependence(((0, 1),), along=tuple((1, axis) for axis in attr_axes(self, op, 1, "over")))
@@ -334,6 +332,7 @@ class Mix(Primitive):
                         "its weights' sum is not derived")
 
     # ----- parities and coherence --------------------------------------------------------------------------------
+    # not the term's rule: its sum reads sides that share sources only through a norm as independent
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity
         axes = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]     # linked pairwise (`axis_links`)
@@ -494,10 +493,15 @@ class Mix(Primitive):
         w_node, v_node = node.args[0], node.args[1]
         w_shape, v_shape = builder.shapes(w_node)[0], builder.shapes(v_node)[0]
         pairs = [k for k in range(lead) if w_shape[k] == 1 and v_shape[k] > 1]
-        if any(values.axes[k].role == "feat" for k in pairs):
-            raise FrontendError(f"{node.name}: mix weights broadcast over a feature axis of the values")
-        keys = builder.g.counts.seq if pairs else None
+        positions = [k for k in range(lead) if values.axes[k].role == "pos"]
+        if pairs and (len(pairs) > 1 or len(positions) != 2 or pairs[0] != positions[1]):
+            raise FrontendError(f"{node.name}: mix weights broadcast over the values' axes {pairs}; pair values need "
+                                "one query and one key position axis, the weights broadcast over the key axis only")
+        keys = None
         if pairs:
+            # the keys each query's sum reads: the values' visible pairs, else their traced key extent
+            sizes = [builder.sizes(v_node, k) for k in positions]
+            keys = builder.traced_pair_counts(visible_counts(values.tensor, ZERO), *sizes).keys
             kept = [k for k in range(len(weights.axes)) if k not in pairs]
             tensor = builder.g.reshape(weights.tensor, builder.feat_dims([weights.axes[k] for k in kept]),
                                        node.name + "_broadcast_source")

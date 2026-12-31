@@ -4,6 +4,7 @@
 import TensorEngine.Soundness.K1StepBasic
 import TensorEngine.Soundness.NonDegK
 import TensorEngine.Soundness.PairSign
+import TensorEngine.Soundness.RatesBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

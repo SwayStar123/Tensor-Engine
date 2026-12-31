@@ -134,8 +134,8 @@ def test_row_witness_requires_independent_output_slots_and_a_live_draw():
 
 def test_a_premised_share_must_cover_the_same_axis_and_the_entire_prefix():
     from tensor_engine.defn.retention import largest_bound
-    assert core.ask("init.moment spread 0 1 2 share 1 share 2") == "0"
-    assert core.ask("init.moment spread 0 1 2 share 1 share 1") == "1"
+    assert core.ask("init.moment spread 1 2 share 1 share 2") == "0"
+    assert core.ask("init.moment spread 1 2 share 1 share 1") == "1"
     assert largest_bound((lambda _: .5,), 2) is None
     assert largest_bound((lambda h: .5 if h <= 1 else None,), 1) == 1
 

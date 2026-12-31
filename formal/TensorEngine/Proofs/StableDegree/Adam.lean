@@ -57,11 +57,11 @@ theorem adam_net_avg_of_weakTailUI {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hse
       (fun ξ d => AdamMlp.trainQ c (sel d).1 (sel d).2
         (AdamMlp.uStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)
         (AdamMlp.zStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)) := by
-  have H := hc.pwHyp (T := T)
+  have H := hc.outerPL_star T
   have hZ : ∀ d, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => AdamMlp.trainQ c (sel d).1 (sel d).2
       (AdamMlp.uStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)
       (AdamMlp.zStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)) L p := fun d =>
-    limit_row_pl hc T H.hF H.hG _ (genPL_trainQ hc _ _)
+    limit_row_pl hc T H.1 H.2 _ (genPL_trainQ hc _ _)
   exact convDeg_of_weakTailUI hZ (fun f L hf ε hε => hc.adam_net_avg_limit sel hsel hf ε hε) p hUI
 
 /-- **The executed Adam network, degree p.** Under `Reg c`, for
@@ -74,11 +74,11 @@ theorem adam_net_avg_degree {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀
           (AdamMlp.uStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)
           (AdamMlp.zStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ))
       ↔ TailUI (p + 1) (fun n Ws i d => AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i) := by
-  have H := hc.pwHyp (T := T)
+  have H := hc.outerPL_star T
   have hZ : ∀ d, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => AdamMlp.trainQ c (sel d).1 (sel d).2
       (AdamMlp.uStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)
       (AdamMlp.zStar c T (AdamMlp.Fstar c T) (AdamMlp.Gstar c T) ξ)) L p := fun d =>
-    limit_row_pl hc T H.hF H.hG _ (genPL_trainQ hc _ _)
+    limit_row_pl hc T H.1 H.2 _ (genPL_trainQ hc _ _)
   exact ⟨fun h => tailUI_of_convDeg hZ p h,
     fun h => adam_net_avg_of_weakTailUI hc sel hsel p (weakTailUI_of_tailUI h)⟩
 

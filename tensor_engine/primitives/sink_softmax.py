@@ -28,19 +28,18 @@ from dataclasses import replace
 
 import numpy as np
 
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
 from ..exponents import ONE, Mono
 from ..defn import term
+from ..defn.surface import Surface
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (MASKED, Dependence, Primitive, Sums,
-                   UnsupportedFirstStepError, gradient_formed, visible_counts,
-                   weight_gradient, use_positions)
+from .base import Primitive, Sums, UnsupportedFirstStepError, gradient_formed, weight_gradient, use_positions
 from .softmax import MASKS, Mask, RowLaw, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
 
@@ -59,7 +58,7 @@ class SinkSoftmax(Primitive):
 
         def execute(xs, w, ctx):
             scores = xs[0].movedim((1, 2), (-2, -1))
-            return sink_softmax(scores, w, causal=op.attrs["mask"] == "causal").movedim((-2, -1), (1, 2))
+            return sink_softmax(scores, w, op.attrs["mask"]).movedim((-2, -1), (1, 2))
 
         return term.Defn(softmax.row_weights(op, sink), execute)
 
@@ -76,18 +75,18 @@ class SinkSoftmax(Primitive):
     sums = Sums.DECLARED
 
     @staticmethod
-    def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: Mask = "none",
+    def sink_softmax(graph: Graph, scores: Tensor, name: str, sink: str | None = None, mask: Mask = "none",
                      keys: Mono | None = None, queries: Mono | None = None, zero_init: bool = True) -> Tensor:
-        """Softmax of the scores ``x`` over the implicit keys with a learned sink logit per entry of x's feature dims
+        """Softmax of the ``scores`` over the implicit keys with a learned sink logit per entry of their feature dims
         (e.g. per head; parameter ``sink``, default ``{name}_sink``, zero at init by default) in the denominator.
         ``mask``: "causal" or "none" (`Graph.softmax`; "none" for keys restricted upstream, e.g. by a `keymask`).
         ``keys``, ``queries``: as `Graph.softmax`."""
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
-        p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
-        uses = graph._parameter_uses(x, x.dims, name=sink or name)
-        shown = softmax_pairs(graph, x, mask, keys, queries)
-        return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=shown.keys, queries=shown.queries,
+        p = graph._param(sink or f"{name}_sink", scores.dims, zero_init=zero_init)
+        uses = graph._parameter_uses(scores, scores.dims, name=sink or name)
+        shown = softmax_pairs(graph, scores, mask, keys, queries)
+        return graph._op(SinkSoftmax.kind, (scores,), scores.dims, name, param=p, keys=shown.keys, queries=shown.queries,
                          mask=mask, uses=uses)
 
     rule_set = rulelang.RuleSet(
@@ -119,14 +118,6 @@ class SinkSoftmax(Primitive):
         return sums
 
 
-    def carried(self, op):
-        return ()                           # weights over positions, not the scores' coordinates
-
-    def dependence(self, op):
-        return Dependence()     # as softmax
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     def lipschitz(self, op, xs, weight, ctx):
         # softmax over the keys and the sink slot: its weights' l1 change is at most the largest change of a logit
@@ -191,32 +182,8 @@ class SinkSoftmax(Primitive):
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),
                                kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 44)))
 
-    # ----- frontend --------------------------------------------------------------------------------------------------
-    def traced(self):
-        return (sink_softmax,)
-
-    def trace(self, builder, node, args):
-        from ..errors import FrontendError
-        from ..frontend import Value
-        scores = args[0]
-        if [a.role for a in scores.axes[-2:]] != ["pos", "pos"]:
-            raise FrontendError(f"{node.name}: sink_softmax needs (..., queries, keys) position axes last")
-        sink = builder.argument(node, "sink", 1)
-        if sink is None or sink.kind != "param":
-            raise FrontendError(f"{node.name}: the sink must be a parameter used directly")
-        weight = builder.params[0][sink.param]
-        feats = [s for s, a in zip(builder.shapes(node.args[0])[0], scores.axes) if a.role == "feat"]
-        if list(weight.shape) != feats:
-            raise FrontendError(f"{node.name}: sink shape {tuple(weight.shape)} is not the scores' features {feats}")
-        builder.record_param(sink.param, weight)
-        causal = bool(builder.literal(node, 2, "causal", False)[0])
-        shown = builder.traced_pair_counts(visible_counts(scores.tensor, MASKED), builder.sizes(node.args[0], -2),
-                                           builder.sizes(node.args[0], -1))
-        out = builder.g.sink_softmax(scores.tensor, node.name, sink=sink.param, mask="causal" if causal else "none",
-                                     keys=shown.keys, queries=shown.queries, zero_init=builder.is_zero(sink.param))
-        feature_axes = tuple(i for i, axis in enumerate(scores.axes) if axis.role == "feat")
-        out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
-        return Value(out, list(scores.axes))
+    surface = Surface("tensor_engine.primitives.sink_softmax.sink_softmax", tensors=("scores",), param=("sink", "sink"),
+                      pairs="scores", mask="mask", trailing=("pos", "pos"), keeps="scores", spans=(-1,))
 
 
 SINK_ROWS = Stated(
@@ -308,11 +275,13 @@ def conformance_graph() -> Graph:
     return g
 
 
-def sink_softmax(scores, sink, causal: bool = False):
+def sink_softmax(scores, sink, mask: Mask = "none"):
     """Softmax over the last dim of ``scores`` (batch, *dims, queries, keys) with ``sink`` (*dims) as one more logit in
-    the denominator, whose weight is dropped (`SinkSoftmax`); ``causal``: query t sees keys <= t."""
+    the denominator, whose weight is dropped (`SinkSoftmax`); ``mask`` "causal": query t sees keys <= t."""
     import torch
-    if causal:
+    if mask not in MASKS:
+        raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
+    if mask == "causal":
         Tq, Tk = scores.shape[-2:]
         allowed = torch.ones(Tq, Tk, dtype=torch.bool, device=scores.device).tril()
         scores = scores.masked_fill(~allowed, float("-inf"))
