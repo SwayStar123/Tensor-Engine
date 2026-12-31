@@ -317,7 +317,7 @@ def test_rules_hold_on_the_executed_ops(seed):
     recorded 1e-12 the identity is off by eps / moment, up to ~1e-9 here)."""
     ruled = {kind for kind, p in PRIMITIVES.items() if type(p).rescaling is not Primitive.rescaling}
     gen = torch.Generator().manual_seed(seed)
-    checked, executed = set(), set()
+    executed = set()
     for name, (build, kwargs) in sorted(GRAPHS.items()):
         model, inputs = generic_model(build(), seed, **kwargs)
         model.tape = []
@@ -347,7 +347,6 @@ def test_rules_hold_on_the_executed_ops(seed):
                 expected = out * math.prod(factor[s] ** float(a) for s, a in rule.degrees.items())
                 assert torch.allclose(scaled, expected, rtol=1e-10, atol=1e-12 * expected.abs().max().item()), \
                     (name, op.kind, op.output.name)
-                checked.add(op.kind)
     assert ruled <= executed, sorted(ruled - executed)
 
 
