@@ -1397,7 +1397,7 @@ def test_width_limit_does_not_replace_an_explicit_extent_with_a_count(monkeypatc
 
     scaled = _scaled_by(original, copies)
 
-    monkeypatch.setattr(rule, "defn", scaled)
+    monkeypatch.setitem(vars(rule), "defn", scaled)
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check(emitted)
     _limit_refusal(report, "extra")
@@ -1711,7 +1711,7 @@ def test_a_positive_floor_preserves_the_forward_matrix_law_but_not_the_backward_
 @needs_core
 def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_each_refusal_names_one_condition():
     """Both a nonzero constant and a Gaussian column preserve positive support; undrawn has no single value. A
-    readout's fan-in and fan-out disagreements have their own messages."""
+    readout's fan-in and fan-out disagreements each name their size."""
     _, e, report = _feedback_case("rms", True)
 
     with mock.patch.object(core, "available", lambda: False):
@@ -1738,8 +1738,8 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_each_refusal_names_on
         changed = [re.sub(old, new, line) if i == readout else line for i, line in enumerate(lines)]
         return certificate.check([certificate.rebound(e, changed)])[0].limit["forward"][2]
 
-    assert forward(r" pin=\S+", " pin=1").endswith("a readout whose fan-in is not the width")
-    assert forward(r" pout=\S+", f" pout={width}").endswith("a readout whose fan-out grows")
+    assert forward(r" pin=\S+", " pin=1") == "W_out: fan-in grows at rate 0, expected 1"
+    assert forward(r" pout=\S+", f" pout={width}") == "W_out: fan-out grows at rate 1, expected 0"
 
 
 @needs_core
@@ -2170,7 +2170,7 @@ def test_a_shared_input_product_reads_the_monomial_law_and_rebuilds_its_attained
     """The engine reads the factors' monomial law on its stated premises; the core gives `mul_forward`'s independence
     way to them (`Generated.momentAlternatives`), and rebuilds the product's attained change with the gate's change,
     which has no attained part (no `A` variable), read absent (`recipeCall`). Everything certifies; with
-    `monomial scales` unstated at the product its forward row is refused."""
+    `monomial scales` unstated at the product its forward row is refused, the monomial exponent's call first."""
     e = _gated_emitted()
     report, = certificate.check([e])
     names = {line.split(" ", 3)[3] for line in e.text.split("\n") if line.startswith("var ") and " A" in line}
@@ -2178,7 +2178,7 @@ def test_a_shared_input_product_reads_the_monomial_law_and_rebuilds_its_attained
     assert report.verdicts and set(report.verdicts.values()) == {"certified"}, report.verdicts
     assert not any("mul_forward" in why for why in report.rejected.values()), _rejections(report)
     without = _unstated(e, {assumptions.MONOMIAL_SCALES.name}, "glu")
-    assert any(f"mul_forward rests on {assumptions.INDEPENDENT_FACTORS.name}, not stated" in why
+    assert any(f"monomial_exponent rests on {assumptions.MONOMIAL_SCALES.name}, not stated" in why
                for why in without.rejected.values())
     assert without.rows[0] < report.rows[0]
 
