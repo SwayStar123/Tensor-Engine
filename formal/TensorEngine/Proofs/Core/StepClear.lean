@@ -289,9 +289,15 @@ private theorem sweep_clear (h : StepClean c) (ss : Scales) :
     leadFailure, depthBounds_clear h]
   rfl
 
+private theorem paramRow_clear (ss : Scales) (w : Swept) (values : MaxPlus.Values) :
+    paramRow c.offMinima ss w values = paramRow c ss w values := by
+  funext ⟨g, j⟩
+  simp only [paramRow, useRow, backEnv_clear, rowRun_clear]
+  try rfl
+
 theorem grad_clear (h : StepClean c) (ss : Scales) (w : Swept) (p : String) :
     gradOf c.offMinima (replays c) ss w p = gradOf c (replays c) ss w p := by
-  simp only [gradOf, gradRows, useRow, backEnv_clear, rowRun_clear, exacts_clear,
+  simp only [gradOf, gradRows, paramRow_clear, useRow, backEnv_clear, rowRun_clear, exacts_clear,
     premises_clear h, readVars_clear]
   rfl
 
