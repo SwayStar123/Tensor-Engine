@@ -3502,35 +3502,6 @@ def test_the_zoo_binds_every_term_but_the_pinned_ones(model):
     assert found == ZOO_UNBOUND[model]
 
 
-TERM_FAMILIES = {"trusted vt", "trusted prog"}
-
-
-def _term_blocked(emitted: list) -> list[int]:
-    """Per solve, how many coefficients the term bindings leave blocked (`trusted vt`, `trusted prog`), every other
-    trusted and credit family the check names accepted (`DECIDED` too) until none is left."""
-    accept = certificate.DECIDED | plants.CREDIT
-    while True:
-        reports = certificate.check(emitted, accept)
-        named = {f for r in reports for f, _ in (*r.blockers.values(), *r.step_blockers.values())
-                 if f.startswith(("trusted ", "credit "))} - TERM_FAMILIES
-        if named <= accept:
-            return [sum(f in TERM_FAMILIES for f, _ in (*r.blockers.values(), *r.step_blockers.values()))
-                    for r in reports]
-        accept |= named
-
-
-@needs_core
-def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
-    """`Chain.witnessBound`: the term witnesses are emitted once per derivation, in its first solve; a later solve,
-    with the same op lines, binds its terms on them: checked without the first solve, more of its coefficients are
-    blocked on an unbound term."""
-    g = GRAPHS["prenorm_mlp_stack"]() if "prenorm_mlp_stack" in GRAPHS else M.prenorm_mlp_stack()
-    _, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
-    assert len(emitted) > 1 and not any(line.startswith("wit ") for e in emitted[1:] for line in e.text.split("\n"))
-    shared, unwitnessed = sum(_term_blocked(emitted)[1:]), sum(_term_blocked(emitted[1:]))
-    assert shared < unwitnessed, (shared, unwitnessed)
-
-
 @needs_core
 @pytest.mark.parametrize("renders", [True, False], ids=["rendered", "unrendered"])
 def test_an_unrendered_optimizer_group_leaves_its_descriptor_unbound(renders):
@@ -3560,6 +3531,9 @@ def test_a_route_reads_no_ranking_tensor_the_core_does_not_derive():
     verdicts = [v for r in reports for v in r.verdicts.values()]
     assert verdicts and all(v.startswith("uncertified") for v in verdicts)
     assert any("no recipe forward call for routed's regime reads" in v for v in verdicts), verdicts[:3]
+
+
+@needs_core
 def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
     """`TermBind.sharing` (read by `Chain.witnessBound`): the term witnesses are emitted once per derivation, in its
     first solve; a later solve, with the same op lines, binds each term as the first does, and alone binds none."""
