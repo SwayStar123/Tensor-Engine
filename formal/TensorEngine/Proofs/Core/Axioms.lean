@@ -494,7 +494,10 @@ namespace TensorEngine.Core.Cert
 
 #print axioms alternative_eq_some_iff
 #print axioms logitsOf_sound
-#print axioms decideLives_within
+#print axioms decideAttained_within
+#print axioms decideAttained_sends
+#print axioms decideAttained_live
+#print axioms livePath_reaches
 #print axioms readsPast_unlisted
 #print axioms labelSizes_termOf
 #print axioms labelSizes_entry

@@ -40,9 +40,9 @@ from .exponents import Mono, Var, is_envelope
 from .graph import Dim, Op, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
-from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
+from .onset import gradient_reach, zero_at_init, zero_init_params
 from .param_geometry import is_lookup_input, sequence_uses
-from .primitives.base import PARAM, backward_cuts, parameter_law, positions_fields, sign_symmetric_draw
+from .primitives.base import backward_cuts, parameter_law, positions_fields, sign_symmetric_draw
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, opt, param_fields, token, untoken
@@ -361,7 +361,6 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
     rank = {id(op): k for k, op in enumerate(graph.canonical_ops())}
     maps = stream_maps(graph)
     gradients, live_uses = gradient_reach(graph)
-    ignored, cuts = gradient_cuts(graph)
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
         defn = term_for(primitives.of(op), op)
@@ -372,9 +371,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                 **node_fields(graph, op, zeros[op.output.name], enc),
                 "loss": "1" if op.output.name in losses else "0",
                 "seed": enc(objective_seed(graph, op.output)) if op.output.name in losses else "_",
-                **(dict(ign="1" if op.output.name in ignored else "0",
-                        cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
-                   if defn is not None else
+                **({} if defn is not None else
                    dict(sends=";".join("0" if stopped or op.output.name not in gradients else "1"
                                        for stopped in backward_cuts(op)[0]) or "-",
                         live="1" if op.output.name in live_uses else "0")),
@@ -535,8 +532,9 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
 
 
 def _premise_lines(d) -> list[str]:
-    """The `stated` lines: a premise stated at an op (`Derivation.stated_at`) is stated for those ops, one only a
-    parameter's set holds (`Derivation.param_stated`) for that parameter's uses, a premise on the whole model
+    """The `stated` lines: a premise stated at an op (`Derivation.stated_at`) is stated for those ops, one a parameter's
+    set holds (`Derivation.param_stated`) for that parameter's uses, also where it is stated for the whole derivation
+    (a reader of a parameter's premise reads it there: `Cert.premisedAt`), a premise on the whole model
     (`Stated.whole`) and any other for the whole derivation."""
     facts = measurable.analyse(d.graph)
     scopes: dict = {}
@@ -544,14 +542,16 @@ def _premise_lines(d) -> list[str]:
         for s in d.stated_at(op, facts):
             if not s.whole:
                 scopes.setdefault(s, []).append(op.output.name)
+    whole = {s for s in d.stated if s not in scopes}
     for name, held in d.param_stated.items():
         uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
         for s in held:
-            if s not in d.stated and not s.whole:
+            if not s.whole and (s not in d.stated or s in whole):
                 scopes.setdefault(s, []).extend(uses)
     every = dict.fromkeys([*d.stated, *(s for ss in d.param_stated.values() for s in ss)])
-    return list(dict.fromkeys(f"stated {token(s.name)}" + ("" if s not in scopes else f" {token(out)}")
-                              for s in every for out in dict.fromkeys(scopes.get(s, [None]))))
+    return list(dict.fromkeys(line for s in every for line in (
+        *([f"stated {token(s.name)}"] if s in whole or s not in scopes else []),
+        *(f"stated {token(s.name)} {token(out)}" for out in dict.fromkeys(scopes.get(s, []))))))
 
 
 def _rank_source(a: Assumptions) -> None:

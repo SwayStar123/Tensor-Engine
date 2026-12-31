@@ -2,6 +2,7 @@
    checks them): the graph IR's ops and variables, each rule call's fields (`fieldsOf`), the rows' justifications, the
    calls and channels a variable's rows read, and the parser. Free of the rule executor, which only the check replays.
    Lean core only. -/
+import Std.Data.HashSet.Basic
 import TensorEngine.Core.Coherence
 import TensorEngine.Core.Copies
 import TensorEngine.Core.DepthRead
@@ -97,11 +98,8 @@ structure GOp where
   seed : Option Exp := none               -- a loss input's backward seed per entry (`objectives.seed`; trusted)
   sends : List Bool                       -- per input, it may send a gradient there: `GOp.decideLive` (set by `parse`)
   live : Bool                             -- it may pass its parameter a gradient: `GOp.decideLive` (set by `parse`)
-  ignored : Bool                          -- the loss ignores its output (`onset.loss_ignored`; trusted, attainment only)
-  cut : List (Option Nat)                 -- slots (none: the parameter's) whose gradient is zero beyond its term: flat,
-                                          -- detached or the loss invariant to it (`onset.gradient_cuts`; likewise)
-  -- `sends` and `live` less what `ignored` and `cut` zero: what attainment reads; until `decideLive` sets them
-  -- (`parse`), none: fail-closed, nothing attained
+  -- `sends` and `live` where the gradient is nonzero on the stated premise: what attainment reads (`decideAttained`);
+  -- until `parse` sets them, none: fail-closed, nothing attained
   attSends : List Bool := []
   attLive : Bool := false
   trainable : Bool := true                -- its parameter is updated (`Parameter.trainable`; a frozen one has no `mu`)
@@ -466,18 +464,14 @@ def GOp.reached (g : GOp) (later : List GOp) (edges : GOp → List Bool) : Bool 
   g.loss || later.any fun u => (u.ins.zip (edges u)).any fun (t, s) => s && t == g.out
 
 /-- Its `sends` and `live` given the ops after it (`onset.gradient_reach`): where its output may be `reached`, the slots
-    its term's tangent reads (`liveSlots`; its parameter's not where the module detaches it, a graph attribute). Python's
-    `ignored` and `cut` are read only by attainment (`attSends`, `attLive`: also zero what they name, reached through
-    attainment's edges), so neither moves a bound. Without a term: the sent fields for both. -/
+    its term's tangent reads (`liveSlots`; its parameter's not where the module detaches it, a graph attribute). Without
+    a term: the sent fields. -/
 def GOp.decideLive (g : GOp) (later : List GOp) : GOp :=
   match g.liveSlots with
-  | none => { g with attSends := g.sends, attLive := g.live }
+  | none => g
   | some (ins, own) =>
-    let sends := ins.map (g.reached later (·.sends) && ·)
-    let live := g.reached later (·.sends) && own && !Protocol.bool g.fields "detached"
-    let a := !g.ignored && g.reached later (·.attSends)
-    { g with sends, live, attSends := sends.mapIdx fun i b => b && a && !g.cut.contains (some i),
-             attLive := live && a && !g.cut.contains none }
+    { g with sends := ins.map (g.reached later (·.sends) && ·),
+             live := g.reached later (·.sends) && own && !Protocol.bool g.fields "detached" }
 
 /-- Every op's `sends` and `live` (`GOp.decideLive`), from the loss backwards (`decideLives_spec`). -/
 def decideLives (ops : List GOp) : List GOp := ops.foldr (fun g later => g.decideLive later :: later) []
@@ -606,9 +600,64 @@ def Cert.statedFor (c : Cert) (out p : String) : Bool :=
 def Cert.decidedHere (c : Cert) (out p : String) : Bool :=
   c.decidedOps.any fun (q, ops) => q == p && ops.all (·.contains out)
 
+/-- The premises a gradient's not vanishing rests on (`assumptions.DENSE_GRADIENT_SUPPORT`, checked at a seed, and
+    its remainder beyond the sample): no parameter's gradient is identically zero. -/
+def attainPremises : List String := ["dense gradient support", "dense gradient support beyond the sample"]
+
 /-- Premise `p` may be read at op output `out`: stated for it and not decided there by the engine. -/
 def Cert.premised (c : Cert) (out p : String) : Bool :=
   c.statedFor out p && !c.decidedHere out p
+
+/-- `reachesAvoiding`'s step at op `g` (index `j`) given what the later ops reach (`acc`): where `g` reaches, its
+    output and the inputs it sends a gradient to other than `e`. -/
+def avoidStep (e : Option (Nat × Nat)) : GOp × Nat → Std.HashSet String → Std.HashSet String
+  | (g, j), acc =>
+    if g.loss || acc.contains g.out then
+      (acc.insert g.out).insertMany
+        ((g.ins.zip g.sends).zipIdx.filterMap fun ((t, s), i) => if s && e != some (j, i) then some t else none)
+    else acc
+
+/-- The tensors a may-live path (the ops' `sends`) carries to a loss input avoiding edge `e` (op index, input slot):
+    each op's output where it is a loss input or a reaching later op reads it, from the last op backwards
+    (`livePath_reaches`). Linear in the ops and edges. -/
+def reachesAvoiding (ops : List GOp) (e : Option (Nat × Nat)) : Std.HashSet String := ops.zipIdx.foldr (avoidStep e) ∅
+
+/-- Its output is a loss input or among `avoid` (`reachesAvoiding`'s). -/
+def GOp.reaches (g : GOp) (avoid : Std.HashSet String) : Bool := g.loss || avoid.contains g.out
+
+/-- Parameter `p`'s live uses, with their op index. -/
+def Cert.liveUses (c : Cert) (p : String) : List (GOp × Nat) :=
+  c.ops.zipIdx.filter fun (g, _) => g.param == some p && g.live
+
+/-- Premise `p` stated for op output `out` itself (not only for the whole derivation) and not decided there. -/
+def Cert.premisedAt (c : Cert) (out p : String) : Bool :=
+  c.statedAt.contains (p, out) && !c.decidedHere out p
+
+/-- Parameter `p`'s gradient is not identically zero by `attainPremises`, stated for and undecided at each live use: a
+    whole-derivation statement names no parameter. -/
+def Cert.attainCovered (c : Cert) (p : String) : Bool :=
+  (c.liveUses p).all fun (g, _) => attainPremises.all (c.premisedAt g.out ·)
+
+/-- The trained parameters with a live use that `attainCovered` covers. -/
+def Cert.attainParams (c : Cert) : List String :=
+  (c.ops.filterMap fun g => if g.live && g.trainable then g.param else none).eraseDups.filter c.attainCovered
+
+/-- Attainment's reads (`attSends`, `attLive`): the gradient on an edge or a use nonzero on the stated premise, by the
+    chain rule through a cut (argued, not formalised). An `attainParams` parameter's gradient is not identically zero
+    (`attainPremises`); where no may-live path from its live uses reaches a loss input avoiding edge `e`, that gradient
+    factors through `e`'s, which is then not identically zero either; a use is where every other live use of its
+    parameter reaches no loss input, so a tied parameter with two reaching uses attains neither
+    (`decideAttained_sends`, `decideAttained_live`). Paths are the ops' inputs and `sends` (reads carry none). Each
+    edge's set is built once, the parameters' uses once. Nothing else is attained. -/
+def decideAttained (c : Cert) : List GOp :=
+  let table := c.attainParams.map fun p => (p, c.liveUses p)
+  let full := reachesAvoiding c.ops none
+  c.ops.zipIdx.map fun (g, j) =>
+    { g with attSends := g.sends.zipIdx.map fun (s, i) => s &&
+               (let avoid := reachesAvoiding c.ops (some (j, i))
+                table.any fun (_, us) => us.all fun (u, _) => !u.reaches avoid),
+             attLive := g.live && g.param.any fun p =>
+               table.any fun (q, us) => q == p && us.all fun (u, k) => k == j || !u.reaches full }
 
 /-- Premise `p` is stated for the whole derivation, or for some op unless it is a premise on the whole model. -/
 def Cert.statedAny (c : Cert) (p : String) : Bool :=
@@ -1275,9 +1324,6 @@ private def overlapData (f : Protocol.Fields) : Except String Overlap.Data := do
          fixed := (items (Protocol.str f "ovf" "-")).map (· == "1"),
          sizes := ← (items (Protocol.str f "ovs" "-")).mapM Protocol.parseMono }
 
-private def oddSlots (s : String) : Except String (List (Option Nat)) :=
-  (items s).mapM fun i => if i == "p" then pure none else some <$> nat i
-
 /-- Index the initial decision scope and zip the local suffix, operator
     and independent-input facts once. No linked-list search at each edge. -/
 def tokenIndex (ops : List GOp) (indep : List Bool)
@@ -1293,7 +1339,7 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
 /-- An `op` line's tokens: `in=a;b enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 vmap=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- store=<law>|-
     ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
-    loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|-|* ord=<rank>` and its op fields,
+    loss=0|1 sends=0;1|- live=0|1 (without prog) ord=<rank>` and its op fields,
     all free of unknowns and read as `r` reads them (`Trust.read`); its `oname` is its output, its `draw` and `unk` its
     parameter's stored law's (`store`: `primitives.base.sign_symmetric_draw`, `unknown_value`), its `mapped` whether its
     parameter is one of `mapped` (`mappedParams`, by parameter token). -/
@@ -1312,12 +1358,6 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
     | "free" => pure (some Option.none)
     | m => do pure (some (some (← Protocol.parseMono m)))
   let arity := (← names (Protocol.str f "in" "-")).length
-  -- `*`: every slot and the parameter (`Trust`'s safe value: attainment reads no gradient through the op)
-  let cut ← match Protocol.str f "cut" "-" with
-    | "*" => pure ((List.range arity).map some ++ if Protocol.str f "pname" "_" == "_" then [] else [none])
-    | s => oddSlots s
-  if cut.any fun s => s.elim (Protocol.str f "pname" "_" == "_") (arity ≤ ·) then
-    throw "a cut slot the op does not have"
   let param := Protocol.str f "pname" "_" != "_"
   -- a parameter use says whether it is viewed and value-mapped: an absent `vmap` would read as no map
   if param && ["vmap", "pview"].any fun k => (f.lookup k).isNone then throw "a parameter use without its vmap and pview"
@@ -1360,7 +1400,7 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
         | "_" => pure none
         | m => some <$> Protocol.parseMono m,
       sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), live := Protocol.str f "live" "0" == "1",
-      ignored := Protocol.str f "ign" "0" == "1", cut, rank := ← nat (Protocol.str f "ord" "0"),
+      rank := ← nat (Protocol.str f "ord" "0"),
       trainable := Protocol.str f "tr" "1" == "1",
       noise := ← match f.lookup "noise" with
         | some "-" => pure none
@@ -1368,7 +1408,7 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
         | Option.none => pure (some "?"),     -- not said (the `overlap` request's lines): a source to the checker
       fields := ("oname", Protocol.pctEncode out) :: f.filter fun (k, _) => !["in", "enc", "out", "stream",
         "factor", "budget", "unit", "vmap", "zero", "prog", "ov", "ovc", "ovf", "ovs", "grp",
-        "loss", "seed", "sends", "live", "ign", "cut", "ord", "tr", "noise"].contains k }
+        "loss", "seed", "sends", "live", "ord", "tr", "noise"].contains k }
   let (cs, overlap, vt) ← termCarries f g.param.isSome g.mapped g.paramZero g.overlap
   pure ({ g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap,
                  once := arity == 1 && vt.any Selection.once, entries := vt.elim 0 NormStatistic.entries,
@@ -1528,6 +1568,7 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let c ← (text.splitOn "\n").foldlM (line r (mappedParams text)) empty
   let c := { c with ops := decideLives (decideZeros (decideVisibles (withReads (withSizes c.dims c.ops)))) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
+  let c : Cert := { c with ops := decideAttained c }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   if let some why := c.varFault then throw why
   let targets := c.lp.steps.map (·.target)

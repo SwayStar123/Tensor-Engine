@@ -48,6 +48,26 @@ outside the recipe, and in the strict check a copy axis; and on `x*` violating a
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
 engine's LP.
 
+## Attainment's gradient
+
+An attained update reads its gradient at its derived scale: the backward and `param_activation` rules' attained lower
+bounds, chained from the loss seed (`unit loss gradient per entry`) along edges that are themselves attained. What
+those rules do not exclude is a gradient identically zero by structure they do not see (the loss invariant to a tensor,
+paths that cancel, a flat slot). The core reads an edge or use as carrying a gradient (`attSends`, `attLive`: read by
+`Attained.gradNode` and `Witness.live`; AdamCompile has its own participation check) only where `decideAttained` shows
+it nonzero on the stated premise: a trained parameter's `dense gradient support` and its remainder beyond the sample,
+stated for each of its live uses (a whole-derivation statement names no parameter). Proved (`decideAttained_sends`,
+`decideAttained_live`, `livePath_reaches`): no may-live path from those uses reaches a loss input around such an edge,
+and no other live use of such a use's parameter reaches one. Argued, not formalised: the chain-rule step from there to
+the edge's or use's gradient being nonzero, and that an attained edge is its tensor's only may-live reader, so no sum
+along an attained chain cancels and the rules' lower bounds are the whole gradient's (Θ). Assumed: the ops' inputs and
+`sends` carry every gradient route (reads carry none) and output names are unique (a second op of one output is
+refused). A tied parameter with two reaching uses attains neither. Python states the premise for trained parameters
+only (a gradient-free one is frozen, `unstepped_graph`); for one whose gradient the graph zeroes at init (behind a
+zero-init read) the seed check leaves it unmeasured, and it is read at the grown build, as the batch law and range rows
+read it. Not decided: an edge every covered parameter can bypass (a residual skip). A premise-free route evaluates the
+bound terms' network gradient at a point.
+
 ## Credit
 
 A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`; `masked_credited`).

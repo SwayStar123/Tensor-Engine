@@ -344,7 +344,7 @@ structure Assessment where
   roots : List String := []
 
 def fallback (c : Cert) (name : String) (rows : List Entry) (used : List String := []) : Assessment :=
-  let ps := if rows.any (·.toOption.isSome) then used.map fun premise => { premise } else []
+  let ps := if rows.any (·.toOption.isSome) then used.map fun premise => { premise := premise } else []
   if rows.any (·.toOption.isNone) && statedMember c name then
     { rows := rows.filter (·.toOption.isSome), assumed := { premise := name } :: ps }
   else
@@ -518,7 +518,7 @@ def lazyAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (
     let rows := ls.flatMap fun l => (lazyRows c g l).flatMap (lazyChoice c g why)
     let exactPremises := (ls.flatMap (·.exactPremises)).eraseDups
     if why.isNone then
-      { rows, assumed := (exactPremises.map fun premise => { premise }) ++
+      { rows, assumed := (exactPremises.map fun premise => { premise := premise }) ++
           (ls.flatMap fun l => (ownPaths c l).getD []).eraseDups }
     else fallback c (nonLazyPremise g) rows exactPremises
 
@@ -586,7 +586,7 @@ def regimeAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact))
       let valueAt := fun (x : Exp) => (c.valueAt x).getD 0
       let x := xs.foldl (fun m x => if valueAt x > valueAt m then x else m) (xs.headD Exp.one)
       match nondegenerateRow c r x with
-      | some row => { rows := [.ok (what, row)], assumed := ps.map fun premise => { premise } }
+      | some row => { rows := [.ok (what, row)], assumed := ps.map fun premise => { premise := premise } }
       | none => { rows := [.error (.other s!"{what} is not along {c.axis}")] }
     | .ok none =>
       if (regimeScale c ss r t).any (fun q => 0 ≤ q + r.gain) then
@@ -709,7 +709,7 @@ def relaxedRows (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Row �
 def solvePremises (c : Cert) (rs : List Replay) : List Source :=
   let members := assessments c rs
   let ex := exacts c
-  let scaled := (scalePremises c rs ex (members.flatMap (·.roots) ++ ledSums c.leadTable)).map fun premise => ({ premise } : Source)
+  let scaled := (scalePremises c rs ex (members.flatMap (·.roots) ++ ledSums c.leadTable)).map fun premise => ({ premise := premise } : Source)
   (members.flatMap (·.assumed) ++ scaled ++ divisorPremises (lowerCall c) c rs ex).eraseDups
 
 /-- The disjunctions a proof may split on (`splits`); `t` as in `checkRow`. -/

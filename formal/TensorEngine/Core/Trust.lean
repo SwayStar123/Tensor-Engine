@@ -54,9 +54,6 @@ def opKeys : List Entry :=
    trusted "ov" (some "-") "-",                   -- no declared carry: Overlap and ValueRows decide nothing
    trusted "ovf" (some "-") "-",                  -- Overlap.fixedInput: no dense input of fixed size
    trusted "ovs" (some "-") "-",                  -- the carries' sizes: no fixed average, pair volume or norm sizes
-   -- what the loss zeroes beyond the term, read only where a gradient must be attained (GOp.attSends / attLive,
-   -- AdamCompile's refusal): every gradient through the op zero, so nothing is attained through it
-   trusted "ign" (some "1") "0", trusted "cut" (some "*") "-",
    -- structural or two-sided (attainment and the gradient's maximum want opposite values): no safe value
    -- (`sends`, `live` also where read at their absent spelling: `ops`)
    trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0", trusted "member_values" none "0",

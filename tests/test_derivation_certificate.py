@@ -366,7 +366,7 @@ def test_a_decision_withdraws_its_premises_statement_only_at_the_ops_it_names():
                                             certificate._decisions(SimpleNamespace(decided=items, lazy=lambda: ()), [])])
 
     clean = report(e.text.split("\n"))
-    unstated = report([line for line in e.text.split("\n") if line != statement])
+    unstated = report([line for line in e.text.split("\n") if line.split(" ")[:2] != statement.split(" ")])
     assert statement in e.text.split("\n") and clean != unstated
     assert decided(("h0",)) == decided(("W_in", "b_in", "h0")) == clean
     assert decided(()) == decided(tuple(o.output.name for o in _emitted()[0].graph.ops)) == unstated
@@ -1121,7 +1121,8 @@ def test_a_lower_change_replay_keeps_its_attained_terms_only_on_the_noncancellat
     stated, = certificate.check([e], certificate.DECIDED | certificate.TRUSTED)
     assert not _unread(stated) and all(verdict == "certified" for verdict in stated.verdicts.values())
     assert _NONCANCELLING in e.text.replace("%20", " ")
-    lines = [line for line in e.text.split("\n") if line != "stated " + _NONCANCELLING.replace(" ", "%20")]
+    gone = ["stated", _NONCANCELLING.replace(" ", "%20")]
+    lines = [line for line in e.text.split("\n") if line.split(" ")[:2] != gone]
     assert len(lines) < len(e.text.split("\n"))
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)],
@@ -1139,7 +1140,8 @@ def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_pr
     stated, = certificate.check([e], certificate.DECIDED | certificate.TRUSTED)
     assert any("add_bound" in claims for claims, _ in stated.reads.values())
     assert not any("add_bound" in why for why in stated.rejected.values()), _rejections(stated)
-    lines = [line for line in e.text.split("\n") if line != "stated " + _NONCANCELLING.replace(" ", "%20")]
+    gone = ["stated", _NONCANCELLING.replace(" ", "%20")]
+    lines = [line for line in e.text.split("\n") if line.split(" ")[:2] != gone]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)],
                                   certificate.DECIDED | certificate.TRUSTED)
@@ -3885,47 +3887,76 @@ def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
     assert any(ops & bound for ops in _term_named(emitted[1:])), _term_named(emitted[1:])
 
 
-def _lives(lines: list[str], strict: bool = False) -> dict[str, tuple]:
+def _lives(lines: list[str]) -> dict[str, tuple]:
     """The core's gradient flow on ``lines`` (`Cert.livesAnswer`): per op output, its sends, live, attainment's sends
     and attainment's live."""
-    reply = core.ask(("lives-strict" if strict else "lives") + "\n" + "\n".join(lines))
+    reply = core.ask("lives\n" + "\n".join(lines))
     return {out: rest for out, *rest in (row.split(" ") for row in reply.split("\n") if row)}
 
 
-def _planted(lines: list[str], out: str, old: str, new: str) -> list[str]:
-    edited = [line.replace(old, new) if line.startswith("op ") and f" out={out} " in line else line for line in lines]
-    assert edited != lines
-    return edited
+def _edges(lines: list[str]) -> list[tuple[str, str, str, str]]:
+    """Per op input edge of ``lines``: (op output, input tensor, the core's sends bit, attainment's bit)."""
+    ins = {re.search(r" out=(\S+) ", line).group(1): re.search(r" in=(\S+) ", line).group(1).split(";")
+           for line in lines if line.startswith("op ")}
+    return [(out, t, s, a) for out, (sends, _, att, _) in _lives(lines).items() if sends != "-"
+            for t, s, a in zip(ins[out], sends.split(";"), att.split(";"))]
 
 
 @needs_core
-def test_the_bounds_read_no_python_zero_and_attainment_reads_each():
-    """`GOp.decideLive`: Python's `ign` and `cut` move no bound (`sends`, `live` as without them) and zero attainment's
-    (`attSends`, `attLive`); the module's own detach (a graph attribute) zeroes the parameter's `live` for both."""
+def test_attainment_reads_a_gradient_through_a_cut_on_the_stated_premise():
+    """`decideAttained`: on mlp (one path) every may-live edge between ops and every live use is attained; without
+    `dense gradient support` stated at the parameters' uses none is, also with it stated for the whole derivation; the
+    module's own detach (a graph attribute) zeroes a parameter's `live` for both; a planted path around an edge
+    withdraws it (`decideAttained_sends`), the clean certificate keeps it; on a residual stack the skip's edges, which
+    another path bypasses, are not attained, and an attained edge's tensor has no other may-live reader."""
     _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)
     lines = e.text.split("\n")
     clean = _lives(lines)
-    _, live, att_sends, att_live = clean["b_h1"]
-    assert live == att_live == "1" and "1" in att_sends.split(";")
-    ignored = _lives(_planted(lines, "b_h1", " ign=0 ", " ign=1 "))
-    assert ignored["b_h1"][:2] == clean["b_h1"][:2] and ignored["b_h1"][3] == "0"
-    assert set(ignored["b_h1"][2].split(";")) == {"0"}
-    cut = _lives(_planted(lines, "b_h1", " cut=- ", " cut=p "))
-    assert cut["b_h1"][:3] == clean["b_h1"][:3] and cut["b_h1"][3] == "0"
-    detached = _lives(_planted(lines, "W_h1", " detached=0 ", " detached=1 "))
+    assert all(live == att_live for _, live, _, att_live in clean.values()), clean
+    assert all(a == s for _, t, s, a in _edges(lines) if t in clean), clean
+    premised = [line for line in lines if line.startswith("stated dense%20gradient%20support")]
+    for kept in ([], [line for line in premised if len(line.split(" ")) == 2]):
+        unstated = _lives([line for line in lines if line not in premised or line in kept])
+        assert all(att_live == "0" and set(att.split(";")) <= {"0", "-"} for _, _, att, att_live in unstated.values())
+    detached = _lives([line.replace(" detached=0 ", " detached=1 ") if " out=W_h1 " in line else line
+                       for line in lines])
     assert detached["W_h1"][1] == detached["W_h1"][3] == "0" and detached["W_h1"][0] == clean["W_h1"][0]
+    # planted: a second loss input read off b_h1's output (a copy of h1) is a path around h1's edge and W_out's input
+    last = max(i for i, line in enumerate(lines) if line.startswith("op "))
+    h1 = next(line for line in lines if line.startswith("op ") and " out=h1 " in line)
+    copy = re.sub(r"^op \d+ ", f"op {last + 1} ", h1).replace(" out=h1 ", " out=h1b ").replace(" loss=0 ", " loss=1 ")
+    for planted in (True, False):
+        edges = {(out, t): a for out, t, s, a in _edges(lines[:last + 1] + [copy] * planted + lines[last + 1:])
+                 if s == "1"}
+        assert (edges[("h1", "b_h1")], edges[("W_out", "h1")], edges[("W_h1", "h0")]) == (
+            ("0", "0", "1") if planted else ("1", "1", "1"))
+    _, (stack, *_) = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM), ADAM)
+    edges = _edges(stack.text.split("\n"))
+    readers = Counter(t for _, t, s, _ in edges if s == "1")
+    assert {("res", "stream"), ("ln", "stream")} <= {(out, t) for out, t, s, a in edges if s == "1" and a == "0"}
+    assert all(readers[t] == 1 for _, t, _, a in edges if a == "1"), edges
 
 
 @needs_core
-def test_the_strict_reading_attains_nothing_through_pythons_zeros():
-    """`Trust`: the strict check reads `ign=1`, `cut=*` (no gradient attained through the op) where no what-if takes
-    them, and the bounds' liveness as without them."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)
+def test_a_loss_invariant_parameter_attains_nothing():
+    """A key bias the softmax's shift makes gradient-free is frozen (`unstepped_graph`), its parameter holds no
+    dense-support premise and its use attains nothing (`Cert.attainParams`)."""
+    from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("model", width=1)
+    heads, hd = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k, v = (g.linear(h, (heads, hd), name) for name in ("W_q", "W_k", "W_v"))
+    scores = g.contract(q, g.bias(k, "b_k", zero_init=False), over=hd, name="scores", scale=None,
+                        free_axes=("width",))
+    g.loss(g.linear(g.reshape(g.attend(g.softmax(scores, "probs"), v, "att"), (d,), "merge"), vocab, "unembed"))
+    derived, (e,) = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    assert derived.unstepped["b_k"][0] == LOSS_INVARIANT_PARAMETER
     lines = e.text.split("\n")
-    wire, strict = _lives(lines), _lives(lines, strict=True)
-    for out in ("W_h1", "b_h1"):        # terms their witnesses bind, read as sent in both
-        assert wire[out][:2] == strict[out][:2] and wire[out][3] == "1" and strict[out][3] == "0"
-        assert set(strict[out][2].split(";")) == {"0"}
+    use = next(re.search(r" out=(\S+) ", line).group(1) for line in lines
+               if line.startswith("op ") and re.search(r" pname=b(_|%5F)k ", line))
+    assert not any(line.startswith("stated dense%20gradient%20support") and line.endswith(f" {use}") for line in lines)
+    assert _lives(lines)[use][3] == "0"
 
 
 @needs_core

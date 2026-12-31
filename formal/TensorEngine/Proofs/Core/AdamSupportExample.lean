@@ -176,7 +176,7 @@ private def md : Cert.GOp :=
     budget := [], unit := false, mapped := false, zero := false, prog := none, draw := false,
     unknown := false, psum := false, odd := [], carry := [], blocks := [], regroup := [], sums := [], joint := [],
     addends := false, joins := false, overlap := {}, loss := false, sends := [],
-    live := false, ignored := false, cut := [], fields := [] }
+    live := false, fields := [] }
 
 def trainedBlock : Closed := residualBlock md
 

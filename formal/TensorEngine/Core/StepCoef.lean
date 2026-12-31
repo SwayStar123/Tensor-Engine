@@ -98,7 +98,7 @@ def rowRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction :
   if ts.isEmpty then return ([], read, rests.map fun (claim, premise) => { premise, claim := some claim })
   let some ps := witnesses c { g, channel := env.ctx.channel } direction [taken] claims slot
     | throw (Rejection.mk "unattained" s!"a {direction} reading of {g.out} is not shown attained")
-  let sources := (ps.map fun premise => ({ premise } : Source)) ++
+  let sources := (ps.map fun premise => ({ premise := premise } : Source)) ++
     rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)
   pure (ts, read, sources.eraseDups.map fun s => { s with site := some (j, pass) })
 
@@ -245,7 +245,7 @@ def sweep (c : Cert) (ss : Scales) (rs := replays c) (ex := exacts c) : Swept :=
   let table := c.leadTable
   let roots := ledSums table
   let reads := leadReads table
-  let rests := if roots.isEmpty then [] else (scalePremises c rs ex roots).map fun premise => ({ premise } : Source)
+  let rests := if roots.isEmpty then [] else (scalePremises c rs ex roots).map fun premise => ({ premise := premise } : Source)
   ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names), leadFailure c rs table ss, momentChecks c,
     readVars c rs ex roots reads, rests, reads.filter (·.1.isSome)⟩
 
@@ -295,7 +295,7 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
   if !w.covers p sources then
     throw ⟨"unstated premise", s!"{Generated.sumTermMoments} not stated for every live use of {p}"⟩
   let ex := exacts c
-  let scaled := (scalePremises c rs ex above).map fun premise => ({ premise } : Source)
+  let scaled := (scalePremises c rs ex above).map fun premise => ({ premise := premise } : Source)
   pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (sources ++ scaled).eraseDups ++ w.leadPremises,
          vars := readUnion c (readVars c rs ex above w.leadReads) w.leadSupport, ops := above }
 
