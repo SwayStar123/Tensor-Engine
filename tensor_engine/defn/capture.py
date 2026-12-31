@@ -49,6 +49,9 @@ class _Fold:
                 return self.laws[i], {i}
             case term.Stop(arg=x):
                 return self.law(x)
+            case term.Fold(step=step, stream=stream) if not any(n is stream for n in term.walk(step)):
+                law, inputs = self._sum(t)      # a step replacing the carried start still rests on its premises
+                return law, inputs | self.law(stream)[1]
             case term.Co(fn="add" | "sub") | term.Fold():
                 return self._sum(t)
             case term.Co(fn="mul"):
@@ -173,14 +176,16 @@ class _Fold:
             return Law.UNKNOWN, set()
         value, = values
         places = any(lab.sort in _PLACES for lab in over) or bool(_windows(value) & over)
+        if places and any(id(a) in self.varying for a in operands):    # a sum over a coordinate-dependent range
+            return Law.UNKNOWN, set()
         selects = any(isinstance(n, term.Sel) for a in data if a is not value for n in term.walk(a))
         keyed = any(lab.sort == term.KEY for lab in value.labels)       # values read at other positions
         law, inputs = (_Fold(self.op, self.laws, self.scales, self.out, True) if places else self).law(value)
         if places or selects or keyed:
             return averaged(law), inputs
-        # a fixed projection of the features can annihilate a mean; a drawn parameter's generically does not
+        # a fixed projection of the features is not derived (it can annihilate a mean); a drawn parameter's passes
         fixed = len(data) == 1 and not any(isinstance(n, term.Param) for a in operands for n in term.walk(a))
-        return (Law.UNKNOWN if fixed and over and law is Law.MEAN else law), inputs
+        return (Law.UNKNOWN if fixed and over else law), inputs
 
     def _cat(self, t):
         """Parts joined by their energy share: size times squared scale."""
@@ -190,11 +195,7 @@ class _Fold:
             if None in exponents:
                 return Law.UNKNOWN, set()
             found = [found[i] for i in leading_indices(exponents)]
-        laws = [law for law, _ in found]
-        # parts on disjoint coordinates: their means cannot cancel
-        law = Law.UNKNOWN if Law.UNKNOWN in laws else Law.FRAME if set(laws) == {Law.FRAME} else \
-            Law.MEAN if {Law.FRAME, Law.MEAN} & set(laws) else Law.DIFFUSE
-        return law, set().union(*(inputs for _, inputs in found))
+        return join(*(law for law, _ in found)), set().union(*(inputs for _, inputs in found))
 
 
 def product(laws, counts, scales) -> Law:

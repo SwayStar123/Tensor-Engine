@@ -11,6 +11,7 @@ import weakref
 
 from .. import provenance, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES, Coherence
+from ..capture import join, join_scaled, renormalized
 from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -143,6 +144,16 @@ class Residual(Primitive):
                          normalized=normalized is not None)
 
 
+    # normalised (nGPT): the walk folds the stream's two occurrences in x + a (y - x) into one atom, whose coefficient
+    # 1 - a can cancel; the difference y - x joins both laws whatever the scales
+    def capture_law(self, op, laws, scales):
+        if not _normalized(op):
+            return super().capture_law(op, laws, scales)
+        write = self.capture_write_scale(op, scales)
+        return renormalized(join_scaled([laws[0], join(laws[1], laws[0])], [scales[op.inputs[0].name], write]))
+
+    def capture_inputs(self, op, laws, scales):
+        return (0, 1) if _normalized(op) else super().capture_inputs(op, laws, scales)
 
     def rescaling(self, op):
         # stream + factor * branch; a normalised one (nGPT) pinned

@@ -599,8 +599,8 @@ def test_primitive_laws_on_a_lookup_stream():
 
 
 def test_primitive_capture_laws_by_branch():
-    """The term fold's branches (`defn.capture`) on built ops: passes, shifts, sums and energy-weighted joins, products,
-    averaging contractions, position moves."""
+    """Shipped capture laws on built ops: the term fold's branches (`defn.capture`: passes, shifts, sums and
+    energy-weighted joins, products, averaging contractions, position moves) and the kept overrides."""
     from tensor_engine.capture import CaptureScales
     from tensor_engine.exponents import mono_max
     from tensor_engine.primitives import of
@@ -613,7 +613,8 @@ def test_primitive_capture_laws_by_branch():
     def law(t, laws, scales=None, assumptions=Assumptions(), inputs=False):
         op = t.producer
         values = CaptureScales(scales or {s.name: Mono() for s in op.inputs})
-        values.assumptions, values.factors, values.params = assumptions, None, None
+        values.assumptions, values.factors = assumptions, None
+        values.params = None if op.param is None else {op.param.name: Mono()}
         return (of(op).capture_inputs if inputs else of(op).capture_law)(op, laws, values)
 
     every = (F, M, D, U)
@@ -624,13 +625,32 @@ def test_primitive_capture_laws_by_branch():
         assert [law(t, [a]) for a in every] == [F, M, U, U]
     dropped = g.dropout(x, name="drop")
     assert [law(dropped, [a]) for a in every] == [M, M, D, U]
+    for t in (g.position_reduce(x, "average"), g.shortconv(x, g.dim("kernel", kernel=1), "conv")):
+        assert [law(t, [a]) for a in every] == [M, M, D, U]
     assert law(g.slice(x, (d,), "first", position_index=(1, 0)), [F]) is U
+    prefix = g.scan(x, "prefix", "sum", 1)          # a sum over a row-dependent range of positions: not an average
+    assert [law(prefix, [a]) for a in every] == [U, U, U, U]
+    pair = g.input("pair", (heads, d), encoding="dense")
+    averaged = g.feature_reduce(pair, heads, d, "heads_mean", "mean", (-2,), False)    # a fixed projection: not derived
+    assert [law(averaged, [a]) for a in every] == [U, U, U, U]
     rotated = g.rope(g.input("q", (heads, head_dim), encoding="dense"), "rope", over=head_dim)
     assert [law(rotated, [a]) for a in (D, F, M, U)] == [D, U, U, U]
 
     added = g.add(x, y, "sum")
     assert law(added, [F, D]) is M and law(added, [D, U]) is U
     assert law(added, [D, M], {"x": Mono(), "y": Mono.of(width=-1)}) is D
+    stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1))
+    streamed = g.stream(x, "streamed", depth=Mono.of(depth=1))
+    pushed = g.depth_push(stack, y, "push")
+    # replaces the stream: its start's premises stay with the fold
+    mapped = g.stream_map(streamed, g.norm(streamed, "renorm", gain=False), "mapped")
+    assert law(mapped, [U, M]) is M and law(mapped, [U, M], inputs=True) == (0, 1)
+    read = g.depth_read(stack, "read", partial=y, zero_init=False)
+    for t in (g.lerp(x, y, "lerp", "w"), g.residual(streamed, y, "res", scale=Mono()), pushed, read):
+        assert law(t, [F, D]) is M and law(t, [D, U]) is U
+    for t in (pushed, read):
+        # the sources are samples of one population: their means can cancel
+        assert [law(t, laws) for laws in ([M, M], [F, M], [M, F])] == [U, U, U]
 
     product = g.mul(x, y, "product")
     for laws, expected in (([U, F], U), ([F, F], F), ([F, M], M), ([D, D], U), ([D, F], U)):
@@ -649,13 +669,31 @@ def test_primitive_capture_laws_by_branch():
     big, small = Mono(), Mono.of(width=-1)
     cat = g.concat([x, y], (g.dim("d2", width=1),), "cat")
     assert law(cat, [D, M], {"x": big, "y": big}) is M
-    assert law(cat, [M, M], {"x": big, "y": big}) is M     # disjoint coordinates: the means cannot cancel
+    assert law(cat, [M, M], {"x": big, "y": big}) is U
+    assert law(g.concat([x, y], (d,), "cat_positions", along="positions"), [M, M]) is U
     assert law(cat, [D, M], {"x": big, "y": small}) is D
     assert law(cat, [M, D], {"x": big, "y": small}) is M
     envelope = mono_max([Mono.of(width=1), Mono.of(depth=1)])           # piecewise: no single power law
     assert law(cat, [D, M], {"x": envelope, "y": small}) is D
     # the energy squares the envelope scale: 2*max(w, d) leads 2*w, while the raw max(w, d) would cross 2*w
     assert law(cat, [D, M], {"x": envelope, "y": Mono.of(width=1)}, inputs=True) == (0,)
+
+    for kind, kept in (("layer", [F, U, D, U]), ("rms", list(every)), ("l2", list(every))):
+        normed = g.norm(x, kind, kind=kind)
+        assert [law(normed, [a]) for a in every] == kept and law(normed, [M], inputs=True) == (0,)
+    clamped = g.norm(x, "clamped", kind="l2", clamp=True, eps=1e-5)     # a clamp the term fold does not read
+    assert law(clamped, [M]) is M and law(clamped, [M], inputs=True) == (0,)
+    rows = g.dim("rows")
+    balanced = g.sinkhorn(g.input("logits", (rows, rows), encoding="dense"), rows, rows, "balanced")
+    assert [law(balanced, [a]) for a in every] == [M, M, M, M]
+    copies = g.dim("copies")
+    state = g.stream(g.expand(x, (copies, d), "copies", new=(0,)), "hs", Mono.of(depth=1))
+    mixing = g.sinkhorn(g.input("mixing_logits", (copies, copies), encoding="dense"), copies, copies, "mixing")
+    hyper = g.hyper_residual(state, mixing, g.input("weight", copies, encoding="dense"), y, "hyper", scale=Mono())
+    assert law(hyper, [D, M, M, D]) is D
+    normalized = g.residual(streamed, y, "normalized", scale=Mono(), normalized="step")
+    dominated = {"streamed": Mono.of(width=-1), "y": Mono()}     # the difference y - x still joins the stream's law
+    assert law(normalized, [D, F], dominated) is U and law(normalized, [D, F], dominated, inputs=True) == (0, 1)
 
 
 def test_delta_rule_capture_requires_joint_score_value_independence():

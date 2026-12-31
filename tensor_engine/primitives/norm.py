@@ -375,6 +375,9 @@ class Norm(Primitive):
             return Law.UNKNOWN
         return laws[0]
 
+    def capture_inputs(self, op, laws, scales):
+        return (0,)                         # the law above reads its operand
+
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where
         # `exactly_scale_free`: under a floor `SCALE` is the reading `rescaling` states (`onset.invariances` and
