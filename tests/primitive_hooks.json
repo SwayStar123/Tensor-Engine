@@ -60,8 +60,8 @@
     "spread_heads": [],
     "stated": [],
     "sum_rule": ["delta_rule", "depth_read", "grouped", "hyper_residual", "linear", "norm", "pool", "residual", "route", "score_bias", "shortconv", "sink_softmax"],
-    "trace": ["depth_push", "depth_read", "depth_stack", "dropout", "grouped", "keymask", "mix", "pool", "rope", "route", "sink_softmax"],
-    "traced": ["depth_push", "depth_read", "depth_stack", "dropout", "grouped", "keymask", "mix", "pool", "rope", "route", "sink_softmax"],
+    "trace": ["dropout", "grouped", "mix", "pool", "rope", "route"],
+    "traced": ["dropout", "grouped", "mix", "pool", "rope", "route"],
     "vanishing_order": ["delta_rule", "rope", "shortconv"],
     "visible_key_extent": [],
     "visible_keys": []

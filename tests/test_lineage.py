@@ -19,7 +19,8 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, derive_for, lineage, parameterize, provenance
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
-from tensor_engine.primitives.keymask import keymask, objective
+from tensor_engine.primitives.keymask import keymask
+from tensor_engine.frontend import objective
 from tensor_engine.provenance import (DILUTED_READS, GIVEN_INPUT, INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES,
                                       FINITE_PRODUCT_MOMENTS, UNCORRELATED_COORDINATES, correlated_operands,
                                       noncancelling)

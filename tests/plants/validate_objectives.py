@@ -21,7 +21,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.primitives.keymask import objective
+from tensor_engine.frontend import objective
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import compare, expected_quantities, gate, measured, module_conformance
 from tests.plants import Plant, guards

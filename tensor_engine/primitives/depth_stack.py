@@ -27,6 +27,7 @@ from ..lipschitz import scaled
 from ..errors import DerivationError
 from ..rulelang import DX, G, X
 from ..defn import term
+from ..defn.surface import Surface
 from ..index_maps import position_wise
 from .base import MOVES_COORDINATES, Primitive, Sums, own_first
 from .dependence import Gather
@@ -123,19 +124,7 @@ class DepthStack(Gather, Primitive):
     def limit(self, op, model, xs, layer, name):
         return model.fixed_map(xs[0], model.fn(op), ("B", "P", "N") + tuple(op.output.dims), name)
 
-    # ----- the torch frontend ----------------------------------------------------------------------------------------
-    def traced(self):
-        return (depth_stack,)
-
-    def trace(self, builder, node, args):
-        from ..errors import FrontendError
-        from ..frontend import Axis, Value
-        x = args[0]
-        if [a.role for a in x.axes[:2]] != ["batch", "pos"] or any(a.role != "feat" for a in x.axes[2:]):
-            raise FrontendError(f"{node.name}: depth_stack of a tensor not laid out (batch, positions, *features)")
-        # its depth is set by the stack of blocks that reads it (the frontend's stream adoption)
-        t = builder.g.depth_stack(x.tensor, node.name)
-        return Value(t, x.axes[:2] + [Axis("pos")] + x.axes[2:])
+    surface = Surface("tensor_engine.primitives.depth_stack.depth_stack", tensors=("x",))
 
     def conformance_case(self):
         from .depth_read import attnres_case

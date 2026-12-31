@@ -1125,7 +1125,7 @@ class LimitModel:
         ``loss_grads`` (fixed cotangents per loss input, the same at every step, unscaled) replace the law's seed;
         otherwise a loss input's objective law (`objectives.law`) seeds it: a cross-entropy over its classes against
         ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise (batch, queries,
-        keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), over its visible
+        keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `frontend.objective`), over its visible
         keys against a uniformly random visible key per row; a squared error against real ``targets`` in its physical
         layout; its value; or a supplied cotangent law. Each is times its objective's seed (`objectives.seed`); the loss
         is their sum divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as

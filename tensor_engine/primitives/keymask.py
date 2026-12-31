@@ -38,9 +38,10 @@ from .. import provenance, rules, rulelang
 from ..assumptions import BALANCED_EXPOSURE, TYPICAL_MASK_COUNTS, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..defn import term
+from ..defn.surface import Surface
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Op, Tensor, exact_count
-from ..objectives import CROSS_ENTROPY, Objective
+from ..objectives import CROSS_ENTROPY
 from ..lipschitz import no_rule, scaled
 from ..overlap import Role, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
@@ -310,36 +311,8 @@ class Keymask(Primitive):
                                kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 64),
                                        ("gradient_scale", "init")))
 
-    # ----- frontend ----------------------------------------------------------------------------------------------------
-    def traced(self):
-        return (keymask, objective)
-
-    def trace(self, builder, node, args):
-        from ..errors import FrontendError
-        from ..frontend import Value
-        if node.target is objective:
-            x = args[0]
-            # a cross-entropy over the keys per query row (`validate._objective`), O(1) per entry
-            builder.g.loss(x.tensor, Objective("cross_entropy", "sum" if x.tensor.dims else None, "mean", "mean"))
-            builder.traced.objective_tensors[node.name] = x.tensor.name
-            if (roles := x.loss_roles()) is not None:
-                builder.traced.loss_roles[node.name] = roles
-            return x
-        scores = args[0]
-        if [a.role for a in scores.axes[-2:]] != ["pos", "pos"]:
-            raise FrontendError(f"{node.name}: keymask needs (..., queries, keys) position axes last")
-        mode = builder.literal(node, 1, "mode")[0]
-        counts = builder.literal(node, 2, "count")
-        blocks = builder.literal(node, 3, "block")
-        for values in (counts, blocks):
-            if not all(v is None for v in values) and not all(type(v) is int and v > 0 for v in values):
-                raise FrontendError(f"{node.name}: keymask counts and block sizes must be positive integers")
-        count = counts[0] if len(set(counts)) == 1 else builder.dim(*counts)
-        block = None if blocks[0] is None else builder.dim(*blocks)
-        selector = builder.argument(node, "selector", 4)
-        out = builder.g.keymask(scores.tensor, node.name, mode, selector=None if selector is None else selector.tensor,
-                                count=count, block=block)
-        return Value(out, list(scores.axes))
+    surface = Surface("tensor_engine.primitives.keymask.keymask", tensors=("scores", "selector"),
+                      counts=("count",), sizes=("block",), trailing=("pos", "pos"), keeps="scores")
 
 
 def _behind(op: Op) -> tuple[Op, tuple[Op, ...]] | None:
@@ -552,13 +525,6 @@ def keymask(scores, mode: str, count: int | None = None, block: int | None = Non
         selector = selector.reshape(selector.shape[:-2] + (1,) * extra + selector.shape[-2:])
     mask = visible(mode, scores.shape[-2], scores.shape[-1], count, block, selector, scores.device)
     return scores.masked_fill(~mask, float("-inf"))
-
-
-def objective(x):
-    """Mark ``x`` as feeding an auxiliary objective with O(1) sensitivity per entry (the identity; the frontend adds it
-    to the graph's loss inputs, `Graph.loss`), e.g. a top-k selector's own training signal (DeepSeek-V3.2's indexer
-    KL loss), which the language-model loss cannot give it through the selection."""
-    return x
 
 
 # ----- init-time visibility read by the softmax and attend primitives -----------------------------------------------
