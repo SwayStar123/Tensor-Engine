@@ -81,6 +81,7 @@ structure GOp where
   ignored : Bool                          -- the loss ignores its output (`onset.loss_ignored`; trusted)
   cut : List (Option Nat)                 -- slots (none: the parameter's) whose gradient is zero beyond its term: flat,
                                           -- detached or the loss invariant to it (`onset.gradient_cuts`; trusted)
+  feedback : Bool := false                -- the next layer reads this write (may-reach only, never attainment)
   trainable : Bool := true                -- its parameter is updated (`Parameter.trainable`; a frozen one has no `mu`)
   rank : Nat := 0                         -- its place in the lex order's op order (`Graph.canonical_ops`; trusted
                                           -- within one depth: `Cert.ranked` checks it against the core's depths)
@@ -355,9 +356,9 @@ def GOp.liveSlots (g : GOp) : Option (List Bool × Bool) :=
     (slots.take p.arity, g.param.isSome && slots.getD p.arity false)
 
 /-- Whether a loss gradient reaches its output, given the ops after it (`later`, decided): it is a loss input or a later
-    op sends one to it, and the loss does not ignore it (`ignored`). -/
+    op sends one to it, including a trusted next-layer state read, and the loss does not ignore it (`ignored`). -/
 def GOp.reached (g : GOp) (later : List GOp) : Bool :=
-  !g.ignored && (g.loss || later.any fun u => (u.ins.zip u.sends).any fun (t, s) => s && t == g.out)
+  !g.ignored && (g.loss || g.feedback || later.any fun u => (u.ins.zip u.sends).any fun (t, s) => s && t == g.out)
 
 /-- Its `sends` and `live` given the ops after it (`onset.gradient_reach`): where its output is `reached`, the slots its
     term's tangent reads (`liveSlots`) and no `cut` names. Without a term: the sent fields. -/
@@ -1025,7 +1026,7 @@ def gop (tokens : List String) : Except String GOp := do
         | "?" => none
         | "-" => some []
         | m => some (m.splitOn ";"),
-      loss := Protocol.str f "loss" "0" == "1",
+      loss := Protocol.str f "loss" "0" == "1", feedback := Protocol.str f "feedback" "0" == "1",
       sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
       osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
       ignored := Protocol.str f "ign" "0" == "1", cut, rank := ← nat (Protocol.str f "ord" "0"),
@@ -1036,7 +1037,7 @@ def gop (tokens : List String) : Except String GOp := do
         | Option.none => pure (some "?"),     -- not said (the `overlap` request's lines): a source to the checker
       fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
         "split", "zero", "prog", "draw", "unk", "psum", "ov", "ovc", "ovf", "ovs", "grp", "mv",
-        "loss", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise", "selects"].contains k }
+        "loss", "feedback", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise", "selects"].contains k }
   let cs ← sliceCarries f g.param.isSome g.paramZero
   pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint }
 

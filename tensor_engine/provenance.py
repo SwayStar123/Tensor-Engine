@@ -967,7 +967,8 @@ class Correlated:
     law_mean: bool = False
     overlap: Mono | None = None
     along: tuple[int, str] | None = None
-    cancels: bool = False     # its output is identically zero (`affine_lineage.identically_zero`): NONCANCELLING fails
+    cancels: bool = False     # its output is identically zero: NONCANCELLING fails
+    incomplete: bool = False  # nominal cancellation or budget overflow, not a proof of zero
 
     @property
     def premised(self) -> bool:
@@ -1009,12 +1010,16 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     from . import affine_lineage, measurable        # cycle: both read provenance
     from .primitives import of
     graph = graph.executed()                # a stream start read after its block is its final stream
+    from .defn.signed_reads import zero_values
+    zeros = zero_values(graph)
     prov = init_provenance(graph, init)
     facts = measurable.analyse(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
     found, stated, given, rotated, gram = [], [], [], [], []
+    pending = {}
     for op in graph.canonical_ops():
+        first = len(found)
         dependence = of(op).dependence(op)
         coherent = {i for c in prov.contractions if c.coherent and not c.clt and c.op == op.output.name
                     for i in c.operands}
@@ -1052,7 +1057,9 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                                                   without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
                 record(f"reads {a.name} and {b.name} as independent at init, but {but}",
                        sorted(set(met or coupled) | set(unknown)), uncorrelated=odd,
-                       cancels=affine_lineage.identically_zero(op.output))
+                       cancels=op.output.name in zeros)
+                if core.available() and op.output.name not in zeros:
+                    pending[len(found) - 1] = op.output
                 met_pairs[i, j] = len(found) - 1
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
@@ -1095,7 +1102,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        across=True, overlap=core_overlaps(graph, init).get(op.output.name, (None, None))[0], **across)
             gram.append((op.output.name, None))
         means = tuple(op.inputs[i] for i in dependence.means)
-        read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
+        read_coherent = any(c.growing for c in found[first:])   # one coherent record per average
         if (growing and means and not read_coherent and op.output.name not in prov.zeros     # 0 shares no mean
                 and (mean := position_mean(means, prov))[0] != ZERO):
             shares = (f"they share a mean or mix of the sign-symmetric data {_names(mean[1])}" if mean[0] == SHARED
@@ -1140,6 +1147,13 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if repeated:
                 record(f"reads the entries of {t.name} over its stream's layers as independent at init, but every "
                        f"layer writes {_names(repeated)}", repeated)
+    if pending:
+        # Outside the verified fragment the nominal check can only withhold
+        # a coefficient: e.g. unit gains may break an unscaled equality.
+        unresolved = affine_lineage.fixed_refusals(graph, set(pending.values()))
+        for i, t in pending.items():
+            if t in unresolved:
+                found[i] = replace(found[i], incomplete=True)
     found += [Correlated(c.op, c.kind, ("reads its sum as a CLT sum, but it is coherent at init" if not c.clt else
                                         f"reads its sum as coherent at init along {_dim_names(c.coherent)} of CLT sums "
                                         f"along {_dim_names(c.clt)}") + f" ({c.reason})", derived=True)

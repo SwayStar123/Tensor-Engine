@@ -50,6 +50,16 @@ def test_a_sampled_coupled_rule_is_stated_on_its_rule():
             rules[name])[0]
     assert all(_sampled_statements(rules[name]) == [] for name in ("ln_f", "unembed"))
 
+    # The returned coupled evaluation replaces the product's attainment evidence along
+    # with its gradients. Seed stale metadata, without changing any returned rule.
+    from tensor_engine import solve
+    returned = replace(d, adjusted_consumers=None, unattained_grads=(frozenset(d.params), frozenset(d.graph.tensors)),
+                       unattained_cuts=frozenset((op.output.name, i) for op in d.graph.ops for i in range(len(op.inputs))))
+    solve._evaluate_returned(d.graph, returned, refuse=True)
+    assert returned.adjusted_consumers == d.adjusted_consumers is not None
+    assert returned.unattained_grads == d.unattained_grads
+    assert returned.unattained_cuts == d.unattained_cuts
+
 
 def test_a_sampled_rule_whose_product_point_cannot_be_evaluated_rests_every_rule_on_it(monkeypatch):
     """Finding a sampled rule's readers re-evaluates the derivation with that rule at its per-axis product: where that

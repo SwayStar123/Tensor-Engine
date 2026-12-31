@@ -979,8 +979,8 @@ ASSUMPTION_DISPOSITIONS = {
                                         "to at least zero, so its CLT term is attained "
                                         "(`positivity.sum_term_readings`)"),
     "consumer-sum noncancellation": ("conditional modelling assumption — a gradient summed over several consumers "
-                                     "is read at the largest contribution where no witness (one consumer, strict "
-                                     "dominance, fresh weights at init) shows the sum attained "
+                                     "is read at the largest contribution where strict dominance is not witnessed "
+                                     "at every reading; a proved zero is unread "
                                      "(`solve._state_consumer_sums`)"),
     "attained score scale": ("conditional modelling assumption — attention's overlap read (attend_mean_plus_noise, "
                              "attention_score_scale_moment) attains its upper bound: the softmax remainder stays "

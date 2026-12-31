@@ -33,27 +33,51 @@ def terms(t: Tensor, zero, *, stop: Tensor | None = None) -> dict[Term, Fraction
     return _Lineage(zero, stop).read(t)
 
 
-def identically_zero(t: Tensor) -> Fired:
-    """Whether ``t`` is a sum of fixed multiples of tensors whose coefficients cancel exactly (equal monomials,
-    constants summing to 0): zero at every step and size, read through ops without a parameter only."""
-    return not _Lineage(lambda u: False, None, fixed=True).read(t)
+def identically_zero(t: Tensor, fixed=None) -> Fired:
+    """Refuse an exact nominal cancellation (no parameter op expanded); no cut follows."""
+    return not (fixed or _Lineage(lambda _: False, None, fixed=True)).read(t)
+
+
+def _source(t):
+    return {Term(t, coordinates=coordinates.source(t.name, t.dims)): Fraction(1)}
+
+
+def fixed_refusals(graph, wanted):
+    """Share the nominal refusal check for monomial multiples outside SignedReads.
+    An oversized expansion becomes an opaque source. A surviving reference to
+    it must withhold the coefficient: neither equality nor inequality follows."""
+    fixed = _Lineage(lambda _: False, None, fixed=True)
+    needed = set(graph.upstream_ops(tuple(wanted)))
+    for op in graph.ops:
+        if op in needed:
+            fixed.read(op.output)
+    return {t for t in wanted if identically_zero(t, fixed)
+            or any(k.source in fixed.overflow for k in fixed.read(t))}
 
 
 class _Lineage:
     def __init__(self, zero, stop, *, fixed=False):
         self.zero, self.stop, self.fixed = zero, stop, fixed     # fixed: a parameter's op is a leaf (it trains)
         self.memo = {}
+        self.overflow = set()
 
     def read(self, t):
         if t not in self.memo:
-            self.memo[t] = self.expand(t)
+            wide = self.fixed and t.producer is not None and len(t.producer.inputs) > 32
+            parts = {} if wide else self.expand(t)
+            if self.fixed and (wide or len(parts) > 32 or any(
+                    max(c.numerator.bit_length(), c.denominator.bit_length()) > 4096
+                    or len(k.power.axes) > 32 for k, c in parts.items())):
+                self.overflow.add(t)
+                parts = _source(t)
+            self.memo[t] = parts
         return self.memo[t]
 
     def expand(self, t):
         from .entrywise_cones import scalar_cone_op
         from .primitives import of
         op = t.producer
-        leaf = {Term(t, coordinates=coordinates.source(t.name, t.dims)): Fraction(1)}
+        leaf = _source(t)
         if self.zero(t):
             return {}
         if t is self.stop or op is None or self.fixed and op.param is not None:

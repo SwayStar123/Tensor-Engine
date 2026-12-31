@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Consumer
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
@@ -36,6 +37,7 @@ import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
+import TensorEngine.Proofs.Core.SignedReads
 import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
@@ -54,6 +56,11 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms Consumer.dominates_sound
+#print axioms SignedReads.cancelled_sound
+#print axioms SignedReads.value_sound
+#print axioms SignedReads.accepts_sound
+#print axioms SignedReads.Binding.direct_sound
 #print axioms Projection.place_sound
 #print axioms Projection.paired_sound
 #print axioms AxisImage.coverage

@@ -40,7 +40,7 @@ from .exponents import ONE, Mono, Scale, exact_key, is_envelope, is_mono, mono_m
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
+from .primitives.base import (ALL, ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
@@ -134,11 +134,8 @@ def _linearized_log_increment(left_learning_rate: float, right_learning_rate: fl
 
 def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
     """The ops updating each stream (by the stream-start tensor's name)."""
-    out: dict[str, list[Op]] = {}
-    for op in graph.ops:
-        if op.stream_role == "update":
-            out.setdefault(Graph.stream_of(op.output).name, []).append(op)
-    return out
+    from .roles import stream_chains
+    return {t.name: ops for t, ops in stream_chains(graph).items()}
 
 
 def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> dict[str, bool]:
@@ -262,8 +259,8 @@ def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = No
                      zero: Iterable[str] = (), finite: bool = False, every: bool = False,
                      exact: bool = False) -> frozenset[str]:
     """Parameters whose gradient is identically zero (in exact arithmetic: `assumptions.LOSS_INVARIANT_PARAMETER`): a
-    reverse sweep of the ops' invariances (`Primitive.operand_invariances`), a parameter being invariant (`ANY`) if every
-    use of it is. ``copies``: the axes (positions) along which each tensor's slices are identical (one block's, `_blocks`), at which
+    reverse sweep of the ops' invariances (`Primitive.operand_invariances`), a parameter being invariant if every use
+    is (`ANY`) or the signed total at its storage vanishes. ``copies``: the axes (positions) along which each tensor's slices are identical (one block's, `_blocks`), at which
     some invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias on
     a softmax's keys). ``zero``: as `onset`'s, for `eps_dominated`. ``finite``: only those the loss ignores at
     every sign-keeping value, exactly (none of their uses only locally invariant, `LOCAL`, nor through a premised one,
@@ -318,8 +315,12 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
 
 def _invariances(graph: Graph, copies: dict[str, frozenset[int]], dominated: Collection[str], finite: bool,
                  every: bool, exact: bool) -> Invariances:
+    from .defn.signed_reads import cancelled
+    independent, ignored_uses, shared = cancelled(graph)
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
+    for t in feedback_outputs(graph):
+        uses[t.name].append(frozenset())  # no invariance assumed for the next layer's state read
     for t in graph.loss_inputs:
         seed = loss_invariance(t)
         uses[t.name].append(seed)
@@ -330,7 +331,7 @@ def _invariances(graph: Graph, copies: dict[str, frozenset[int]], dominated: Col
     null_uses: set[str] = set()
     reliance: dict[str, dict[Stated, None]] = {}
     for op in reversed(graph.ops):
-        out = _joined(uses[op.output.name])
+        out = ALL if op.output in independent else _joined(uses[op.output.name])
         kinds_of[op.output.name] = out
         operands, own = (
             [of(op).operand_invariances(op, o, [copies.get(t.name, frozenset()) for t in op.inputs])
@@ -354,13 +355,15 @@ def _invariances(graph: Graph, copies: dict[str, frozenset[int]], dominated: Col
             uses[t.name].append(kinds)
             relies[t.name] |= read
         if op.param is not None:
-            invariant = ANY in operands[len(op.inputs)] and not ((finite or every) and LOCAL in operands[len(op.inputs)])
+            invariant = op in ignored_uses or (ANY in operands[len(op.inputs)] and not (
+                (finite or every) and LOCAL in operands[len(op.inputs)]))
             null[op.param.name] = null.get(op.param.name, True) and invariant
             reliance.setdefault(op.param.name, {}).update(reads[-1])
             if invariant:
                 null_uses.add(op.output.name)
+    null.update(dict.fromkeys(shared, True))
     for name, kinds in uses.items():
-        kinds_of.setdefault(name, _joined(kinds))
+        kinds_of.setdefault(name, ALL if graph.tensors[name] in independent else _joined(kinds))
     return Invariances(kinds_of, null, frozenset(null_uses), reliance, relies)
 
 
@@ -385,13 +388,37 @@ def loss_scale_invariant(graph: Graph) -> frozenset[str]:
         t for t, kinds in invariances(graph, dominated=eps_dominated(graph)).kinds.items() if kinds & {SCALE, ANY}))
 
 
+def _pull_live(graph, operands, ignored=()):
+    """Least loss reach under explicit reads and the executor's implicit state edges."""
+    from .roles import feedback
+    previous = feedback(graph)
+    pending, reached = list(graph.loss_inputs), set()
+    while pending:
+        t = pending.pop()
+        if t in reached or t.name in ignored:
+            continue
+        reached.add(t)
+        if t in previous:
+            pending.append(previous[t])
+        if t.producer is not None:
+            pending.extend(operands(t.producer))
+    return reached
+
+
 def loss_upstream(graph: Graph) -> frozenset[str]:
-    """Tensors some forward path carries to the loss."""
-    upstream = {t.name for t in graph.loss_inputs}
-    for op in reversed(graph.ops):
-        if op.output.name in upstream:
-            upstream.update(t.name for t in op.inputs)
-    return frozenset(upstream)
+    """Tensors some forward path carries to the loss, including earlier block writes."""
+    return rule_memo.once(("fold reach", graph), graph, lambda: frozenset(
+        t.name for t in _pull_live(graph, lambda op: op.inputs)))
+
+
+def feedback_outputs(graph):
+    """State writes read through a reached start. Not independent loss seeds."""
+    from .roles import feedback
+    previous = feedback(graph)
+    if not previous:
+        return ()
+    reached = loss_upstream(graph)
+    return tuple(y for s, y in previous.items() if s.name in reached)
 
 
 def loss_read(graph: Graph) -> frozenset[str]:
@@ -407,7 +434,7 @@ def gradient_free(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     zero = tuple(sorted(zero))
 
     def compute():
-        null = invariances(graph, dominated=eps_dominated(graph, zero)).null_uses
+        null = invariances(graph, dominated=eps_dominated(graph, zero))
         reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False), null,
                                      loss_ignored(graph, zero))
         return loss_read(graph) - reached
@@ -628,32 +655,27 @@ def _alone_streams(graph: Graph) -> list[tuple[frozenset[str], frozenset[str]]]:
     return out
 
 
-def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: frozenset[str] = frozenset(),
+def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], cuts: Invariances | None = None,
                     ignored: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
-    """Parameters whose loss gradient is not identically zero (a shared parameter: any use but a ``null`` one, a use
-    the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
+    """Parameters whose loss gradient is not identically zero (a live use and no cut on the shared total,
+    `Invariances.null_uses` and `Invariances.null`), and the zero flags of every tensor's loss
     gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
     (`_values`; None: not known one), read by `Primitive.backward_zero` (as zero flags) and `Primitive.flat_at`."""
     z = _zero_flags(values)
-    gzero = {t: True for t in graph.tensors}
-    for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
-        gzero[t.name] = False
     live = set()
-    for op in reversed(graph.ops):
-        if op.output.name in ignored:
-            gzero[op.output.name] = True
-        if gzero[op.output.name]:
-            continue
+
+    def operands(op):
         flags, param_zero = of(op).backward_zero(op, [z[t.name] for t in op.inputs],
                                                  pzero[op.param.name] if op.param else None)
         flats, param_flat = of(op).flat_at(op, [values[t.name] for t in op.inputs], graph)
-        flags = [f or flat for f, flat in zip(flags, flats)]
         param_zero = param_zero or (param_flat if param_zero is not None else None)
-        for t, flag in zip(op.inputs, flags):
-            gzero[t.name] = gzero[t.name] and flag
-        if gets_gradient(op, param_zero) and op.output.name not in null:
+        if gets_gradient(op, param_zero) and (cuts is None or
+                not cuts.null[op.param.name] and op.output.name not in cuts.null_uses):
             live.add(op.param.name)
-    return live, gzero
+        return [t for t, blocked, flat in zip(op.inputs, flags, flats) if not blocked and not flat]
+
+    reached = _pull_live(graph, operands, ignored)
+    return live, {t.name: t not in reached for t in graph.tensors.values()}
 
 
 @dataclass
@@ -743,7 +765,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
-    null, ignored = invariances(graph, dominated=eps_dominated(graph, zero)).null_uses, loss_ignored(graph, zero)
+    null, ignored = invariances(graph, dominated=eps_dominated(graph, zero)), loss_ignored(graph, zero)
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
     j = 0
     while True:
@@ -846,6 +868,8 @@ class Orders:
     upper: list[dict[str, frozenset[str]]] = field(default_factory=list)
     # each trained parameter's step as the core's `round` reads it (`_time_step`), with its onsets
     time: dict[str, core.TimeParam] = field(default_factory=dict)
+    # Consumer joins whose strict dominance was checked again at every gradient state in this bracket.
+    uniform_consumers: set[str] = field(default_factory=set)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -1514,7 +1538,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
             if fell is not None:
                 fell.clear()        # this state's falls only, read against its own step's change
             try:
-                found = state(derivation, at_scales, a, forward, low=low, fell=fell, **kwargs)
+                found = state(derivation, at_scales, a, forward, low=low, fell=fell,
+                              uniform=out.uniform_consumers, **kwargs)
                 states[key] = token, found, {t: set(boxed) for t, boxed in (fell or {}).items()}
                 break
             except BoxDiverges as error:
@@ -1553,7 +1578,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     time = {p: core.TimeParam(_time_step(optimizer, graph.params[p], geometry[p], scales[p].mu, sized[p], eps_at[p]),
                               on.update[p], p in stepping, on.moved[p] if p in stepping else None)
             for p in trained}
-    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *shares), time=time)
+    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *shares), time=time,
+                 uniform_consumers=set(derivation.strict_consumers))
     if aligned and (kinks := _singular_kinks(graph)):
         out.interval_inputs.update((t, (INIT_KINK_DENSITY,)) for t in kinks)
         out.stated = (*out.stated, INIT_KINK_DENSITY)
@@ -1607,6 +1633,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         _, tensor_grad, grads, layers = boxed_state(now, before, forward, at_early, earliest=now_early)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
+        if prev.inflated:
+            out.uniform_consumers.clear()
         upper = _upper_reads(graph, {p for p, _ in prev.inflated}, trained)
         try:
             after = core.time_round(time, k, _copy_readings(grads, layers), upper["grad"], prev)

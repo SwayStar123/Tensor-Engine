@@ -434,6 +434,10 @@ def _run(op, xs, ctx):
     if "position_index" in op.attrs:
         axis, index = position_pick(op.attrs)
         kept = [slice(None)] * value.ndim
+        # Tensor slicing rejects negative strides. Materialize the same
+        # addressed range as the Gat interpreter for this case.
+        if isinstance(index, slice) and index.step is not None and index.step < 0:
+            index = list(range(value.shape[axis])[index])
         kept[axis] = index
         value = value[tuple(kept)]
     if "position_index" in op.attrs or select:
@@ -575,11 +579,30 @@ class Reshape(Gather, Primitive):
                     and isinstance(position_index[0], int)):
                 raise ValueError(f"{name}: position_index must be (axis, index), got {position_index!r}")
             index = position_index[1]
-            if not isinstance(index, slice) and (np.asarray(index).dtype == bool or isinstance(index, (list, tuple))
-                                                 and any(isinstance(k, (bool, np.bool_)) for k in index)):
-                raise ValueError(f"{name}: a boolean position index; a mask enters as the table of the positions it "
-                                 "keeps, checked against the axis extent (`frontend._mask_positions`)")
-            attrs["position_index"] = position_index
+            if isinstance(index, Integral) and not isinstance(index, (bool, np.bool_)):
+                index = int(index)  # a scalar pick, even for an unsigned byte
+            elif isinstance(index, slice):
+                # Only a full reversal has a supported negative-stride position map.
+                if index.step is not None and index.step < 0 and index != slice(None, None, -1):
+                    raise ValueError(f"{name}: negative stride requires a full position reversal [::-1]")
+            elif index is not None:
+                array = np.asarray(index)
+                seq = isinstance(index, (list, tuple))
+                if array.dtype in (bool, np.uint8) or seq and any(isinstance(k, (bool, np.bool_)) for k in index):
+                    raise ValueError(f"{name}: a boolean or byte position index; a mask enters as the table of the "
+                                     "positions it keeps, checked against the axis extent (`frontend._mask_positions`)")
+                # Validate before tolist() can lose rank or dtype. NumPy integer
+                # arrays are position lists; tensor indices require int32 or int64.
+                if seq:
+                    valid = term.index_vector(index)
+                elif isinstance(index, np.ndarray):
+                    valid = np.issubdtype(array.dtype, np.integer)
+                else:
+                    valid = array.dtype in (np.int32, np.int64)
+                if array.ndim != 1 or not valid:
+                    raise ValueError(f"{name}: gather needs a one-dimensional integer table")
+                index = index[:] if seq else array.tolist()
+            attrs["position_index"] = position_index[0], index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: a bijection of the entries (`reshape`), or a selection (`slice`) ------------------------------------

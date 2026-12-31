@@ -206,6 +206,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
     gradients, live_uses = gradient_reach(graph)
     ignored, cuts = gradient_cuts(graph)
     inputs, own = solve.copy_cut_sites(graph, a)
+    from .onset import feedback_outputs
+    feedback = {t for t in feedback_outputs(graph) if t.name in gradients}
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
@@ -217,6 +219,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
                 **node_fields(graph, op, zeros[op.output.name], enc),
                 "loss": "1" if op.output.name in losses else "0",
+                **({"feedback": "1"} if op.output in feedback else {}),
                 **(dict(ign="1" if op.output.name in ignored else "0",
                         cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
                    if term_for(primitives.of(op), op) is not None else
