@@ -225,6 +225,9 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
     ("per_token_step0_backward", "product scale coefficient"): "'assumed' is the coefficient and delocalisation read "
                                                                "on a certified whole-vector scale, outside this band",
     ("adam_clock_bound", "moving-beta step bound"): "'not derived' is a step outside this corrected EMA over an EMA",
+    ("delta_rule_shared_projection", "a shared input's Gram across positions"): "'not derived' is the score-value "
+                                                                                "read's common-part law B, outside "
+                                                                                "this proved rank bound",
     ("projected_form", "Gaussian gate seeds"): "a deterministic identity for the statistic the Stated names; the "
                                                "Gaussian law is its consequences' hypothesis (two_cone_level, ...)",
 }
