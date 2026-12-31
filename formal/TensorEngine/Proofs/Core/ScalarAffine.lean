@@ -417,11 +417,11 @@ private theorem squares_sound (h : Laws v p) (sq : SquareLaw v p) {q m : Nat} (o
   generalize p.nodes.getD q default = N at law ok
   rcases N with ⟨op, args⟩
   split at ok
-  next how _ _ _ _ ne s hop hargs =>
+  next how _ _ _ _ _ s hop hargs =>
     simp only at hop hargs
     subst hop hargs
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at ok
-    obtain ⟨hhow, ok⟩ := ok
+    obtain ⟨⟨⟨⟨hhow, -⟩, -⟩, -⟩, ok⟩ := ok
     obtain ⟨L, hL⟩ := (law (by simp)).2 hhow
     have sql := at_node (P := fun k n => n.op = .co "sq" → ∃ B : A →+ A →+ A, ∀ τ e,
       v k τ e = B (v (n.args.getD 0 k) τ e) (v (n.args.getD 0 k) τ e)) sq (k := s)
@@ -559,9 +559,10 @@ private theorem counts_shape (h : Laws v p) (sq : SquareLaw v p) (m : Nat) :
       cases ok
     all_goals cases ok
 
-/-- `scalar.additive` (`defn.operands.meetings`' sum): the output is affine in the inputs, or an affine node `N` mapped
-    additively, at each value of one function of an additive image of `N`'s square (plus a constant), so its input pairs
-    meet only through cross terms of `N`. -/
+/-- `scalar.additive` (`defn.operands.meetings`' sum), in the exact-real model: the output is affine in the inputs, or
+    an affine node `N` mapped additively, at each value of one function of an additive image of `N`'s square plus a
+    constant. The model does not see that image is a reduction (the decider checks it is one over feature axes), so
+    this alone does not fix the output's moments by `N`'s cross moments: that rests on the reduction concentrating. -/
 theorem additive_sound (h : Laws v p) (sq : SquareLaw v p) (ok : additive p = true) :
     (∀ τ, IsAffine (v (p.nodes.length - 1) τ)) ∨
     ∃ m, (∀ τ, IsAffine (v m τ)) ∧ ∀ τ, ∃ (G : A → A →+ A) (B : A →+ A →+ A) (L : A →+ A) (c : A) (φ : A → A),

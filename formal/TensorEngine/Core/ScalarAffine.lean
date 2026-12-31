@@ -1,7 +1,9 @@
 /- Whether the scalar projection's output is affine in the op's inputs at a fixed parameter (`Primitive.affine`), and
    whether its input Jacobian then reads no labelled constant (a table, buffer or index predicate), only the parameter
-   and unlabelled constants (`Primitive.parameter_jacobian`). `additive`: the output is affine, or an affine node `N`
-   once times nodes fixed in the inputs times one second-moment radial of `N` (`defn.operands.meetings`' sum). -/
+   and unlabelled constants (`Primitive.parameter_jacobian`). `additive` (`defn.operands.meetings`' sum): the output
+   is affine, or a product (through folds, and divisions by fixed nodes) of an affine node `N` once, nodes fixed in
+   the inputs and one radial of `N`: the root of a reduction of `sq(N)` over feature axes plus a fixed addend. That
+   such a reduction concentrates is the engine's stated reading, not proved here. -/
 import TensorEngine.Core.ScalarTerm
 
 namespace TensorEngine.Core.Scalar
@@ -88,10 +90,11 @@ def Degree.reply (d : Degree) : Bool × Bool := (d != .other, d.lin)
 def affinity (p : Program) : Bool × Bool :=
   (((degrees p.labels p.nodes).back?).getD .other).reply
 
-/-- `q` is an unmasked sum, or a nonempty mean, of `sq(N)`. -/
+/-- `q` is an unmasked sum, or a nonempty mean, of `sq(N)` over feature axes, not one entry per group. -/
 def squares (ns : List Node) (q m : Nat) : Bool :=
   match (ns.getD q default).op, (ns.getD q default).args with
-  | .red how _ _ _ _ nonempty, [s] => (how == "sum" || how == "mean" && nonempty) &&
+  | .red how axes feature single _ nonempty, [s] =>
+      (how == "sum" || how == "mean" && nonempty) && !axes.isEmpty && feature && !single &&
       match (ns.getD s default).op, (ns.getD s default).args with
       | .co "sq", [m'] => m' == m
       | _, _ => false

@@ -128,6 +128,7 @@ def _radial(s):
 S = t.co("add", X, Y)
 PART, WHOLE = t.Label("part", t.KEY), t.Label("whole", t.KEY)
 x, y = (t.Input((t.B, t.P, PART), i) for i in (0, 1))
+ONE = t.co("add", *(t.Input((t.B, t.P, t.Label("one", t.FEATURE, extent=1)), i) for i in (0, 1)))
 CAT = t.move((t.B, t.P, WHOLE), t.Cat(WHOLE, (PART, PART)), t.co("relu", x), y)
 
 
@@ -143,7 +144,9 @@ def test_the_core_certifies_an_affine_form_or_one_times_its_own_radial(out):
     t.co("add", t.co("relu", X), Y), t.co("add", t.co("sq", X), Y), t.co("add", t.co("mul", X, X), Y),
     t.red("sum", (WHOLE,), CAT), t.co("mul", S, _sum(S)), t.co("div", S, t.red("mean", LABELS[2:], t.co("abs", S))),
     t.co("mul", S, _sum(t.co("sq", t.co("sq", S)))), t.co("mul", S, _sum(t.co("sq", S))),
-    t.co("mul", t.co("neg", S), _radial(S))])      # a radial of another node than the one it scales
+    t.co("mul", S, t.co("rsqrt", t.co("add", t.red("sum", (), t.co("sq", S)), t.Const((), 1e-6)))),   # entrywise
+    t.co("mul", ONE, t.co("rsqrt", t.red("sum", ONE.labels[2:], t.co("sq", ONE)))),     # one entry
+    t.co("mul", t.co("neg", S), _radial(S))])      # a radial of another node than the scaled one (`counts`)
 def test_a_nonlinearity_below_the_meeting_or_any_other_statistic_is_not_a_sum(out):
     assert meetings(OP, t.Defn(out)) == (((0, 1),), False)
 
