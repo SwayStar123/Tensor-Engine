@@ -16,8 +16,8 @@ from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
-               OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
-               StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
+               OnCopies, OnTestedInput, Or, Param, PropagationGain, Prune, PULLBACK, Ref, Regime, Require, RuleSet, Saturate,
+               Scale, Str, StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, ITEMS, STRS, VARS, attr, current_item, fixes_sums, slot_index
 
 _recording: list[set] = []
@@ -56,6 +56,7 @@ class _Env:
     bound: dict = field(default_factory=dict)
     held: dict = field(default_factory=dict)        # the regimes and claims each bound value read (`_eval_Let`)
     item: int | None = None     # the input an `Each` is at
+    params: dict = field(default_factory=dict)      # a helper's strings (`Param`)
 
     @property
     def a(self):
@@ -79,6 +80,8 @@ def _opt(terms: list, what: str):
 
 
 def _str(s, env) -> str | None:
+    if isinstance(s, Param):
+        return env.params[s.name]
     return STRS[s.name](env) if isinstance(s, Str) else s
 
 
@@ -114,9 +117,6 @@ def _components(e: Expr, env) -> list[tuple[int, list]]:
     if isinstance(e, Cat):
         return [(i, evaluate(part, env)) for i, part in enumerate(e.parts)]
     c, combos = _claim_combinations(e, env)
-    if c.counts:
-        raise ValueError(f"claim {c.name}: an Acting reads each term as a single-term claim, which would drop its "
-                         "crossovers (it declares counts)")
     return [(i, rules._present_terms(c, (i,), **combo)) for combo in combos for i in range(len(c.terms))]
 
 
@@ -367,7 +367,8 @@ class _InputNames:
 
 
 def _eval_Fail(node, env) -> list:
-    named = {name: _one(evaluate(e, env), f"fail argument {name}") for name, e in node.args}
+    with unrecorded():
+        named = {name: _one(evaluate(e, env), f"fail argument {name}") for name, e in node.args}
     raise DerivationError(node.what.format(kind=env.op.kind, name=env.op.output.name, inputs=_InputNames(env.op),
                                            **named))
 
@@ -416,7 +417,7 @@ def _eval_Do(node, env) -> list:
 
 @contextlib.contextmanager
 def unrecorded():
-    """Evaluation of what Lean does not read (`walk(lean=True)`): its branches are not the model's."""
+    """An evaluation outside the model's (`walk(lean=True)`, or a re-read of a rule): its branches are not recorded."""
     saved = _recording[:]
     _recording.clear()
     try:
@@ -430,8 +431,7 @@ def _eval_Under(node, env) -> list:
         return evaluate(node.e, env)
     count = None
     if node.over is not None:
-        with unrecorded():
-            count = _one(evaluate(node.over, env), "summed count")
+        count = _one(evaluate(node.over, env), "summed count")
     read_under(*node.stated, over=count)
     return evaluate(node.e, env)
 
@@ -449,9 +449,8 @@ def _eval_UpdateGains(node, env) -> list:
 def _eval_OnTestedInput(node, env) -> list:
     tied = env.ctx is not None and env.ctx.channel == rules.Channel.DEVIATION and env.ctx.tied   # set on copy runs only
     if node.fan_in is not None:
-        with unrecorded():
-            fan_in = _one(evaluate(node.fan_in, env), "fan_in")
-            positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
+        fan_in = _one(evaluate(node.fan_in, env), "fan_in")
+        positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
         routed = node.routed is not None and holds(node.routed, env)
         read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed, tied))
         return evaluate(node.e, env)
@@ -537,6 +536,13 @@ def condition(c: Cond, op) -> bool:
     return holds(c, _op_env(op))
 
 
+def helper(e: Expr, params: dict, **args) -> list:
+    """The terms of a shared helper (`rulelang.helpers`) at these strings and arguments (None: absent)."""
+    env = _op_env(None)
+    env.params, env.bound = params, {name: _terms(value) for name, value in args.items()}
+    return evaluate(e, env)
+
+
 class _Recorder:
     """A context that only records the regime reads of a rule's effects (its other effects are discarded)."""
 
@@ -619,6 +625,17 @@ def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     for i in _items(0, env) if each else range(len(rs.backward)):
         with gradient_of(i):        # the readings of input i's gradient
             out.append(_max(evaluate(rs.backward.body if each else rs.backward[i], env)))
+    return out
+
+
+def pullback(op, gradients: list, a) -> list:
+    """Each input's gradient (None: none) summed over the copies its input is broadcast along (`rulelang.PULLBACK`)."""
+    env = _Env(PULLBACK, "backward", op, [], [], None, None, None, lambda: a, lambda: None)
+    out = []
+    for i, g in enumerate(gradients):
+        env.g, env.item = g, i
+        with gradient_of(i):
+            out.append(None if g is None else _max(evaluate(PULLBACK.backward[0], env)))
     return out
 
 
