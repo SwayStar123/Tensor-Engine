@@ -29,11 +29,6 @@ def Jet.bilinear (x y : Jet) : Jet :=
 def Jet.covers (x y : Jet) : Bool :=
   (!x.now || y.now) && (!x.later || y.later) && (!x.same || y.same) && y.live.all x.live.contains
 
-def preservesZero : String → Bool
-  | "relu" | "relu6" | "hardswish" | "identity" | "leaky_relu" | "sin" | "tanh"
-  | "gelu" | "gelu_tanh" | "silu" | "abs" | "sq" | "sqrt" | "sqrt0" | "neg" => true
-  | _ => false
-
 /-- A step leaf (`Core/Step.lean`): piecewise constant up to its slope part, executed with a zero tangent. -/
 def detached (fn : String) : Bool := (Step.leaf fn).isSome
 

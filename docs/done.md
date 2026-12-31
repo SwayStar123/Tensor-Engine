@@ -1,4 +1,9 @@
 # Done
+- **Precision lint fixes (2026-12-31).** Weights are range-checked in the format autocast reads them in
+  (`Primitive.casts_param`, checked against torch), eps against the optimizer state format (`Precision.eps`, `state`,
+  replacing the dead `moments`), init loss-scale windows no longer mix trained backward rows (`at_regime`), core-free
+  rounding and batch laws report unchecked instead of raising, and `compounding.onsets` says `Holds.ALWAYS` /
+  `NEVER` for conditions no axis moves.
 - **Train flakes: derivation determinism (2026-12-29).** The replica derivations match their goldens across hash
   seeds 1-5, torch threads 1-3, a parallel Lean build's load and prior derivations in the process; no budget in a
   derivation reads wall time or load. Fixed: the Lean dump tests ran `lake env lean` on `PrimCheck.Parse` (and the other
@@ -3325,6 +3330,23 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   under any outer functions are `GenX.ParamControlled.Spec.{pRow,pMom,pInp,piv,mvRow}` (`Resampling/SpecPiv.lean`);
   AdamBatch, NormAdam, `Programs/Adam` and `AdamNet.Net` are `limP … Fs Gs` instances, and their `pTh` / `pPiv` /
   `piv_gram_one` / `piv_row_update_*` copies are deleted (net −75 Lean lines, −16 declarations).
+- **Traces from `Surface` (2026-12-31, calculus inventory task 3).** depth_push, depth_stack, depth_read, keymask and
+  sink_softmax declare a `Surface`; their hand `trace` / `traced` go (10 of 22 allowlisted overrides). `Surface` gains
+  `held` (arguments fixed at their default), `sizes` / `counts` (ints read as dims), `pairs` (keys and queries from a
+  pairwise tensor), `trailing` roles, `keeps` (an entrywise op keeps its tensor's traced axes), fresh axes for out
+  labels the op creates, and the traced base use count for every parameter use. `objective` is a frontend marker
+  beside `multiplier`; `sink_softmax` takes `mask` as `Graph.sink_softmax` does. Left: dropout (library drop-path
+  tables), grouped (reused / tied weights, op named by its parameter), mix (broadcast weights), pool (zero-logit
+  tables, block position lineage), rope (frequency tables), route (selection-bias buffer, configurations).
+- **Core boundary fixes (2026-12-30).** A wrapper's structure descriptor is its inner's only for a positive-scalar
+  multiple (`Wrapper.scalar_multiple`); `PostSecondMoment` per entry sends `entrywise <inner>`, which the core decides
+  sign for a plain gradient sum (RMSprop: Adam's lr, measured first step sign(G) / sqrt(1 - alpha)) and the inner's
+  structure otherwise (`Spec.entrywise*`; a flat one reads no cap, `RankSpec.entrywise`), stating Adam's coherence
+  premise where sign-like. Step leaves raise their flats and kinks as hazards
+  (h 1[h > 0] states relu's premises). Without the core `Balanced` claims no sign outer product. The unused
+  `core.scale_max` / `scale_add` and the core's `max` op are gone.
+- **Bounds items (2026-12-30).** `bounds.scaled` answers None, not an empty truthy `Scaled()`, where its table has no
+  statistics. `positive_floor`'s "always" says it holds in every executed dtype.
 - **Duration conformance (2026-12-31).** `training_conformance` (was `batch_conformance`) runs along tokens at a fixed
   batch as well as along batch over fixed data: each parameter's displacement orthogonal to its init against Delta, and
   each decayed init's lost share against ISO_HORIZON's fixed decay horizon, neither read from the schedule under

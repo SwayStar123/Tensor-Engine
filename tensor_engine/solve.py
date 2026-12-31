@@ -101,7 +101,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           SMOOTH_ZDOT_INPUT, TERM_READ_FIELDS, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT,
                           UNREACHED_PARAMETER, USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION,
-                          ZDOT_OWN_TERM, ZERO_PRODUCTS, Beta,
+                          ZDOT_OWN_TERM, ZERO_GRADIENT_FULL_STEP, ZERO_PRODUCTS, ZERO_SLICES_TRACKED, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
@@ -4619,6 +4619,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     by_param = {name: optimizer.assumptions_for(p, geometry[name])
                 + ((EXACT_CANCELLATION,) if name in cancels and not optimizer.gradient_linear(p, geometry[name]) else ())
                 + ((ZERO_PRODUCTS,) if updates[name] is not None and updates[name] > 1 else ())
+                + ((ZERO_GRADIENT_FULL_STEP,) if optimizer.steps_at_zero_gradient(p, geometry[name]) else ())
                 for name, p in graph.params.items() if p.trainable}
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
@@ -9647,7 +9648,18 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(EXTENTS_AT_LEAST_ONE)
     if rests_on_terms(graph):
         stated.append(TERM_READ_FIELDS)
+    if unset := _eps_unset(graph):
+        stated.append(replace(ZERO_SLICES_TRACKED, at=unset))
     return tuple(dict.fromkeys(stated))
+
+
+def _eps_unset(graph: Graph) -> tuple[str, ...]:
+    """`onset.eps_unset` at the enclosing derive's zero set."""
+    from .onset import eps_unset            # cycle: onset imports solve
+    from .provenance import memoized_state
+    state = memoized_state()
+    init = {} if state is None else state["init"]
+    return eps_unset(graph, [name for name, value in init.items() if value == "zero" and name in graph.params])
 
 
 def _growing_updates(graph: Graph) -> list[Op]:

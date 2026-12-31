@@ -67,16 +67,12 @@ def _scales():
 
 @pytest.mark.parametrize("x, y", list(product(_scales(), repeat=2)), ids=lambda s: str(s))
 def test_answers_agree_with_exponents(x, y):
-    """`le` as `exponents` decides it; a witness ray exactly where it fails, on which x exceeds y; max and sum equal to
-    `exponents`' by meaning."""
+    """`le` as `exponents` decides it; a witness ray exactly where it fails, on which x exceeds y."""
     assert core.le(x, y) == x.le(y)
     ray = core.witness(x, y)
     assert (ray is None) == x.le(y)
     if ray is not None:
         assert all(rate >= 0 for rate in ray.values()) and x.at(ray) > y.at(ray)
-    assert core.scale_max(x, y) == x.max(y) or core.scale_max(x, y).le(x.max(y)) and x.max(y).le(core.scale_max(x, y))
-    total = core.scale_add(x, y)
-    assert total.le(x + y) and (x + y).le(total)
 
 
 def test_product_comparisons_at_large_exact_endpoints():
@@ -114,6 +110,16 @@ def test_malformed_requests_are_refused():
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
                                                           "balanced 1 -1", "spectral width", "sign")):
         assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
+
+
+@pytest.mark.parametrize("inner", ["spectral width:1", "rotated 1 1 0 0 0 width:1", "balanced 1 4",
+                                   "entrywise spectral width:1"])
+def test_an_entrywise_normalised_capped_flat_step_is_refused(inner):
+    """`Desc.wf`: no reading of an entrywise division of a flat step below full rank; uncapped, it stays flat."""
+    for op in ("structure", "rank"):
+        assert core.request(f"{op} entrywise {inner}").startswith("error "), (op, inner)
+    assert core.structure(inner.removeprefix("entrywise ")) is Structure.FLAT      # the step itself parses
+    assert core.structure("entrywise spectral _") is Structure.FLAT
 
 
 HEAP_PROBE = """
@@ -203,7 +209,6 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     for x, y in product(scales[:4], scales[6:8]):
         core.le(x, y)
         core.witness(y, x)
-        core.scale_max(x, y)
     core.unit_shift(Mono.of(batch=1), scales[1])
     # Sparse power, large exact coefficient: the chart round trip must not depend on decimal digit limits.
     power = co("pow", Input((), 0), Const((), 2 ** 24))
@@ -233,20 +238,19 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
-    set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
-    `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine, no step
-    leaf has a range and no mixing-read closure is replied."""
+    a box's lower corner its init order, read operations make no new certainty claims, a zero set is undecided, a
+    parity unknown, no use is token-separable, an update structure is the largest-gain `ALIGNED`, which reads no rank
+    and no caller takes for a sign outer product, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine
+    or additive, no step leaf has a range and no mixing-read closure is replied."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
+        "le", "witness", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
-        "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile", "degrees", "ray", "step_leaf",
-        "context_reads",
+        "normalizers", "scalar", "covers_members", "affine", "additive", "chart", "chart_profile", "degrees", "joint",
+        "ray", "step_leaf", "context_reads",
     }
     pairs = list(product(_scales()[4:], repeat=2))
-    built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     separated, derived = transformer(), transformer()      # attention's key views need the core to build
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
@@ -260,6 +264,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert core.filter_report((Mono(), Mono()), None, None) == core.UNAVAILABLE.name
     assert core.step_bound((0.9, 0.99), None, None) == core.StepBound("unavailable")
     assert core.step_leaf("floor") is None
+    assert Balanced(rank="one", iterations=3, tau=0).one_use_direction is None
     assert core.context_reads([], []) is None        # no closure: every trained parameter limited (context_count)
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         check_betas(Elementwise(), (0.9, 0.99), "W")
@@ -274,10 +279,6 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         assert core.box_corner(True, x, y) is x
         with pytest.raises(TypeError):
             bool(core.le(x, y))
-    for (x, y), answers in zip(pairs, built):
-        fell = core.scale_max(x, y), core.scale_add(x, y)
-        assert fell[0].le(x.max(y)) and x.max(y).le(fell[0]) and fell[1].le(x + y) and (x + y).le(fell[1])
-        assert all(a.le(b) and b.le(a) for a, b in zip(answers, fell))
 
     im = index_maps
     inputs = [im.Input(im.Map(), 1, im._Bound(1), ())]
@@ -316,6 +317,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
     add = g.add(op.output, op.inputs[0], "z").producer
     assert defn_scalar.affine(add, of(add).defn(add)) == (False, False)
+    assert defn_scalar.additive(add, of(add).defn(add)) is False
     term_reads = defn_reads.reads(op, of(op).defn(op))
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
     assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None

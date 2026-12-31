@@ -19,7 +19,8 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, derive_for, lineage, parameterize, provenance
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
-from tensor_engine.primitives.keymask import keymask, objective
+from tensor_engine.primitives.keymask import keymask
+from tensor_engine.frontend import objective
 from tensor_engine.provenance import (DILUTED_READS, GIVEN_INPUT, INDEPENDENT_DATA, NONCANCELLING, PRETRAINED_SOURCES,
                                       FINITE_PRODUCT_MOMENTS, UNCORRELATED_COORDINATES, correlated_operands,
                                       noncancelling)
@@ -1188,11 +1189,10 @@ def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_r
     _agrees(errors)
 
 
-def test_every_primitive_declares_what_its_rules_read_as_independent():
-    """No default: a primitive whose rules read operands or entries as independent cannot go unchecked by omission."""
-    from tensor_engine.primitives import PRIMITIVES
+def test_a_primitive_without_a_term_declares_what_its_rules_read_as_independent():
+    """No default without a term: a primitive whose rules read operands or entries as independent cannot go unchecked
+    by omission."""
     from tensor_engine.primitives.base import Primitive
-    assert [kind for kind, p in PRIMITIVES.items() if type(p).dependence is Primitive.dependence] == []
     with pytest.raises(NotImplementedError, match="^custom: dependence$"):
         type("Custom", (Primitive,), {"kind": "custom"})().dependence(None)
 

@@ -16,8 +16,8 @@ open Stab
 variable {M : ℕ}
 
 /-- |Y| ≤ s |W| + Z / s for every s > 0, with W → 0 and Z bounded in probability: Y → 0. -/
-lemma toZero_of_trunc {Y W Z : RV M} (hW : ToZero W) (hZ : BddInProb Z)
-    (h : ∀ n Ws, ∀ s : ℝ, 0 < s → |Y n Ws| ≤ s * |W n Ws| + Z n Ws / s) : ToZero Y := by
+lemma toZero_of_trunc {Y W Z : RV M} (hW : CvP (matsLaw _) W 0) (hZ : BddInProb Z)
+    (h : ∀ n Ws, ∀ s : ℝ, 0 < s → |Y n Ws| ≤ s * |W n Ws| + Z n Ws / s) : CvP (matsLaw _) Y 0 := by
   intro ε hε
   rw [ENNReal.tendsto_nhds_zero]
   intro δ hδ
@@ -27,12 +27,13 @@ lemma toZero_of_trunc {Y W Z : RV M} (hW : ToZero W) (hZ : BddInProb Z)
   have hs0 : 0 < s := by positivity
   filter_upwards [hB, ENNReal.tendsto_nhds_zero.1 (hW (ε / (2 * s)) (by positivity)) (δ / 2)
     (ENNReal.half_pos hδ.ne')] with n h1 h2
-  refine (measure_mono (t := {Ws | B < Z n Ws} ∪ {Ws | ε / (2 * s) ≤ |W n Ws|}) ?_).trans
+  refine (measure_mono (t := {Ws | B < Z n Ws} ∪ {Ws | ε / (2 * s) ≤ |W n Ws - 0|}) ?_).trans
     ((measure_union_le _ _).trans ((add_le_add h1 h2).trans (ENNReal.add_halves δ).le))
   intro Ws hw
-  have hw' : ε ≤ |Y n Ws| := hw
+  have hw' : ε ≤ |Y n Ws - 0| := hw
+  rw [sub_zero] at hw'
   by_contra hc
-  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, not_le] at hc
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_lt, not_le, sub_zero] at hc
   obtain ⟨hZB, hWs⟩ := hc
   have h3 := h n Ws s hs0
   have h4 : Z n Ws / s ≤ ε / 2 := by
@@ -120,7 +121,8 @@ lemma close_lip_bdd_mul {t : ℕ} {X X' Y Y' : Fin t → RVec M} (hX : ∀ r, Cl
     (W := fun n Ws => 2 * L ^ 2 * ∑ r, (ms (fun i => X r n Ws i - X' r n Ws i)
       + ms (fun i => Y r n Ws i - Y' r n Ws i)))
     (Z := fun n Ws => 4 * B ^ 2 * ∑ r, (ms (Y r n Ws) + ms (X' r n Ws)))
-    (toZero_const_mul (toZero_sum univ fun r _ => toZero_add (msToZero_iff.1 (hX r)) (msToZero_iff.1 (hY r))) _)
+    (((CvP.const _).mul (CvP.finset_sum univ fun r _ =>
+      (msToZero_iff.1 (hX r)).add (msToZero_iff.1 (hY r)))).congr_lim (by simp))
     (Tight.const_mul (Tight.sum univ fun r _ => Tight.add (hYb r) (hX' r)) (by positivity))
     fun n Ws s hs => ?_
   rw [abs_of_nonneg (ms_nonneg _),

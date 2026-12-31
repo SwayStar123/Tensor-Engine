@@ -38,8 +38,8 @@ theorem good_of_same_limit {k j : ℕ} {G : (n : ℕ) → (Idx M n → ℝ) → 
       CvP (fun n => matsLaw M n) (fun n Ws => (∑ i, f (G n Ws i)) / n) (r f)) : GenX.Good G Z P := by
   refine ⟨hG.1, fun f L p hf => ?_⟩
   have h : ∫ ξ, f (Z ξ) ∂(stdPi j) = r f :=
-    le_antisymm (InProb.le_of_toConst (hG.2 f L p hf) (hM f L p hf) fun _ _ => le_rfl)
-      (InProb.le_of_toConst (hM f L p hf) (hG.2 f L p hf) fun _ _ => le_rfl)
+    le_antisymm (CvP.le (hG.2 f L p hf) (hM f L p hf) fun _ _ => le_rfl)
+      (CvP.le (hM f L p hf) (hG.2 f L p hf) fun _ _ => le_rfl)
   rw [h]
   exact hP f L p hf
 

@@ -20,13 +20,13 @@ from ..defn.matrix import (
     DELTA, DENSE_POSITIONS as DENSE_POSITIONS, FAN_IN, FAN_OUT, FORWARD, GAINS as GAINS, OWN_GAINS as OWN_GAINS,
     PARAM_ACTIVATION, POSITIONS as POSITIONS, PREFIX as PREFIX, READS_M as READS_M, SPLIT_DELTA as SPLIT_DELTA,
     _USED_FAN_IN as _USED_FAN_IN)
-from .base import (MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Dependence,
-                   Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   gradient_formed, linked_slots, normalised_over, param_along, passes, rescaled,
-                   sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
+from .base import (MAPS, POSITION, SUBGAUSSIAN, Accumulation, Primitive, Sums, Tail, UnsupportedFirstStepError,
+                   declared_positions, derived_factor, gradient_formed, linked_slots, normalised_over, param_along,
+                   passes, sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
 from .base import forward_accumulation
 from .route import support_stated
-from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
+from ..errors import (DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes,
+                      UnsupportedMeasurementError)
 
 
 def read_fans(op) -> tuple:
@@ -133,6 +133,9 @@ class MatrixUse(Primitive):
 
     own_stated = matrix.stated
 
+    def casts_param(self, op):
+        return not is_lookup_input(op.inputs[0])     # a lookup of ids is an index read (`nn.Embedding`)
+
     def defn(self, op):
         """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
         position's window; a routed member's group label counts its selected members."""
@@ -206,16 +209,6 @@ class MatrixUse(Primitive):
         return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if summed else None
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
-
-    def carried(self, op):
-        return ()                           # a new coordinate space
-
-    def dependence(self, op):
-        # a random matrix on its input, its rows independent of it (a moment of its input: `defn.parity`)
-        return Dependence()
-
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):
         # W (x + c) = W x + W c: a position-wide shift stays one, except where a convolution's zero padding drops taps
@@ -485,6 +478,10 @@ def _product(op, model, x, layer: int, name: str, factor):
     axes = model.act_axes(op.output)
     w = model.param(op, layer)
     if model.is_grown(w):
+        kernel = op.attrs.get("kernel")
+        if kernel is not None and ("spatial" in op.attrs or model.layout.vsize(kernel) > 1):
+            raise LimitRefusal(f"{op.output.name}: a convolution by a weight whose two sides grow: its Gaussian matrix "
+                               "acts on shifted windows of the input, which is not modelled")
         return model.grown(w, x, transpose, op.output.dims, axes, name, op.attrs.get("batched"))
     if model.is_lookup(x):
         return model.lookup(op, w, x, transpose, axes, name)

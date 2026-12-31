@@ -103,7 +103,7 @@ lemma stdAttnD_ι {n : ℕ} (Ws : Idx ((net c).nMat T) n → ℝ) :
 /-- **Transport to the iid attention law**: a limit of a measurable observable of the weights read from the net's
     arrays holds under `attnLawD`. -/
 lemma netLaw_obs {Φ : ∀ n, AttnW d n → ℝ} (hΦ : ∀ n, Measurable (Φ n)) {L : ℝ}
-    (h : ToConst (M := (net c).nMat T) (fun n Ws => Φ n (attnOf Ws)) L) :
+    (h : CvP (matsLaw ((net c).nMat T)) (fun n Ws => Φ n (attnOf Ws)) L) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => attnLawD d n {θ | ε ≤ |Φ n θ - L|}) atTop (𝓝 0) := by
   refine attnLawD_tendsto (M := d + 5) (by omega) Φ hΦ ?_
   have hX := toConst_reindex (ι := ι c T) (ι_injective c T) (X₁ := fun n Ws => Φ n (stdAttnD (by omega) Ws))

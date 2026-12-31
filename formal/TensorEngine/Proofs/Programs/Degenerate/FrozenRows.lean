@@ -3,7 +3,6 @@
    are the stored limit moments (`eg_momStar`); and the LLN for row functionals of the rows of a frozen program whose
    events are pseudo-Lipschitz functions of the row (`frozen_rows_lln`). -/
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
-import TensorEngine.Proofs.Programs.InProb.Prob
 
 open MeasureTheory Finset
 
@@ -123,7 +122,7 @@ theorem frozen_rows_lln (hφ : JointPL φ) (hψ : JointPL ψ) {K D : ℕ} (Z : (
     (hZ : ∀ U : (Fin K → ℝ) → ℕ → ℝ, (∀ b, Plx fun v => U v b) → ∀ e, Plx fun v => Z (U v) e)
     (q : Fin D → (ℕ → ℝ) → (ℕ → ℝ) → ℝ) (hq : ∀ e, GenPL (q e))
     (f : (Fin D → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ} (hf : PseudoLipschitz f Lf pf) :
-    InProb.ToConst (M := M) (fun n Ws => (∑ i, f fun e =>
+    CvP (matsLaw M) (fun n Ws => (∑ i, f fun e =>
         q e (eg (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i))
           (Z (eg (gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n K Ws i)))) / n)
       (∫ ξ, f (fun e => q e (eg (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ))

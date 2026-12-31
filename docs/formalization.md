@@ -2943,8 +2943,8 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   `NormAdam` ported to the net; `Programs/Adam`'s limit claims and limit outer functions routed through `AdamBatch` at
   B = d = 1 (`Adam/Limit`, `Adam/NetBridge`, `AdamNet/Horizon`); its Pivots / Exec / Eps0 chain stays, read by claims
   outside the limits); still forked: the relu/pivot layer (the stage / slope / row lemmas are shared,
-  `GenX/PivotRow`) of AdamBatch, NormAdam and `Programs/Adam`: RowPW `KinksBelow` / `PairHyp` (the ideal events' PW is
-  the net's `pw0_idealZ`), `kinkFree_step_iff` / `NullTop`, `piv_all`) and the `InProb` `ToZero` / `ToConst` / `SCl`
+  `GenX/PivotRow`) of AdamBatch, NormAdam and `Programs/Adam` (`Programs/Adam`'s RowPW `KinksBelow`, while AdamBatch's
+  and NormAdam's rows are the net's `pw0_reR`; `kinkFree_step_iff` / `NullTop`; `piv_all`), and the `InProb` `SCl`
   against the `CvP` algebra. Pre-existing forks; the relu work added `RowPW` to each.
 - **Universality beyond Gaussian init** (done: "L4 — universality"). Open, each with its first missing lemma there:
   relu² outside layered programs; arbitrary rectangular ratios and Stiefel; Lipschitz φ under finite moments; relu SGD;

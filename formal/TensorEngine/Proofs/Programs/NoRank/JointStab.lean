@@ -109,7 +109,8 @@ theorem cvp_avg_jointPL {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {L : �
     (hG : StableDeg.WeakTailUI (2 * p + 2) G) (hG' : StableDeg.WeakTailUI (2 * p + 2) G') :
     CvP (fun n => matsLaw M n)
       (fun n Ws => (∑ i, h (m n Ws) (G' n Ws i)) / n - (∑ i, h m0 (G n Ws i)) / n) 0 := by
-  refine InProb.toZero_of_sq_le (InProb.msToZero_iff.mp (msToZero_jointPL hh hd hm hG hG')) fun n W => ?_
+  refine Rate.CvI.zero_of_sq_le Rate.rateClosed_probRate (InProb.msToZero_iff.mp (msToZero_jointPL hh hd hm hG hG'))
+    fun n W => ?_
   simp only [sub_zero, ← sub_div, ← sum_sub_distrib]
   exact InProb.avg_sq_le _
 

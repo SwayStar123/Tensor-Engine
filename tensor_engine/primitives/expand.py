@@ -13,7 +13,7 @@ from ..defn.extents import check_repeat
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import ANY, FEATURES, MOVES_COORDINATES, SHIFTS, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import ANY, FEATURES, SHIFTS, Primitive, Sums, passes
 from .dependence import Gather
 
 
@@ -58,17 +58,6 @@ class Expand(Gather, Primitive):
         single = FEATURES in out and all(d.extent == 1 for d in op.inputs[0].dims)
         return [passes(out, SHIFTS | {FEATURES}) | ({ANY} if single else set())]
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # copies
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its input's entries copied
-
-    def own_gains(self, op):
-        return own_first(MOVES_COORDINATES)
 
     def lipschitz(self, op, xs, weight, ctx):
         # every feature copied equally often: a slot's RMS, largest entry and key sums are kept, its l1 norm multiplied

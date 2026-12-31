@@ -1010,13 +1010,20 @@ class Wrapper(Transform):
     separate_damping = _inner("separate_damping")
     shifted_quantities = _inner("shifted_quantities")
     centred_response = _inner("centred_response")
-    descriptor = _inner("descriptor")
     cap = _inner("cap")
     clip_premise = _inner("clip_premise")
     step_size_fixed = _inner("step_size_fixed")
     unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
+
+    @property
+    def descriptor(self):
+        """The inner's where the step is a positive scalar times it (`scalar_multiple`); any other wrapper declares
+        the descriptor of its composed step."""
+        if not self.scalar_multiple:
+            raise NotImplementedError(f"transform {self.name}: descriptor of its composed step not declared")
+        return self.inner.descriptor
 
     @property
     def uncorrected_damped_moment(self):
@@ -1110,7 +1117,8 @@ class Wrapper(Transform):
 SHARED_DAMPING = Stated(
     "shared damping tracks the smallest quantity",
     "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
-    "sqrt(V) and its inner's) tracks the smallest of them on every ray, so it exceeds none and the larger quantities' "
+    "sqrt(V) and its inner's) tracks the smallest of them on every ray where the own batch and K = D/B are at least "
+    "one, so it exceeds none and the larger quantities' "
     "damping vanishes against them. The rules hold for the base constant at which the damping is a guard (a damped "
     "Newton-Schulz is linear, not orthogonalising).")
 

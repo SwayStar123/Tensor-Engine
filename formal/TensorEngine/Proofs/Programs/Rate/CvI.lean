@@ -171,6 +171,26 @@ lemma CvI.zero_of_abs_le (hI : RateClosed I) {X Y : ∀ n, Ω n → ℝ} (hY : C
     CvI I μ X 0 :=
   CvI.of_dom hI (B := fun _ => ∅) (hI.of_eq_zero fun _ => measure_empty) hY fun n ω _ => h n ω
 
+/-- X² ≤ W with W tending to 0 with rate I: X does too. -/
+lemma CvI.zero_of_sq_le (hI : RateClosed I) {X W : ∀ n, Ω n → ℝ} (hW : CvI I μ W 0)
+    (h : ∀ n ω, X n ω ^ 2 ≤ W n ω) : CvI I μ X 0 := by
+  intro ε hε
+  refine hI.mono (fun n => measure_mono fun ω (hω : ε ≤ |X n ω - 0|) => ?_) (hW (ε ^ 2) (by positivity))
+  show ε ^ 2 ≤ |W n ω - 0|
+  rw [sub_zero] at hω ⊢
+  have := pow_le_pow_left₀ hε.le hω 2
+  rw [sq_abs] at this
+  exact this.trans ((h n ω).trans (le_abs_self _))
+
+/-- X − Y tending to 0 and Y to c with rate I: X tends to c. -/
+lemma CvI.of_sub (hI : RateClosed I) {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (hY : CvI I μ Y c)
+    (hd : CvI I μ (fun n ω => X n ω - Y n ω) 0) : CvI I μ X c :=
+  ((hd.add hI hY).congr fun n ω => sub_add_cancel _ _).congr_lim (zero_add c)
+
+lemma CvI.zero_of_abs_le_abs (hI : RateClosed I) {X Y : ∀ n, Ω n → ℝ} (hY : CvI I μ Y 0)
+    (h : ∀ n ω, |X n ω| ≤ |Y n ω|) : CvI I μ X 0 :=
+  CvI.zero_of_abs_le hI hY.abs_sub fun n ω => (h n ω).trans_eq (by rw [sub_zero])
+
 /-- Coordinatewise convergence gives convergence in sup norm. -/
 lemma CvI.norm_pi (hI : RateClosed I) {κ : Type*} [Fintype κ] {Z : κ → ∀ n, Ω n → ℝ} {z : κ → ℝ}
     (h : ∀ c, CvI I μ (Z c) (z c)) : CvI I μ (fun n ω => ‖(fun c => Z c n ω) - z‖) 0 :=

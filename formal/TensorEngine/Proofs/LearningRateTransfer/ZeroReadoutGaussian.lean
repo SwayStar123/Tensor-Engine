@@ -62,7 +62,7 @@ theorem limitMoment_pos : 0 < limitMoment := by
   simpa only [limitMoment, sq, Pi.mul_apply] using h
 
 /-- Gaussian initialization supplies the feature-moment LLN, with no loss-error hypothesis. -/
-theorem gaussianMoment_limit : ToConst gaussianMoment limitMoment := by
+theorem gaussianMoment_limit : CvP (matsLaw _) gaussianMoment limitMoment := by
   obtain ⟨L, p, hpl⟩ := ((plx_coord (3 : Fin 7)).comp lip_tanh).pl
   have hm := (mlp_step_limit 1 0 1 lip_tanh lip_dtanh (squared_loss_hyps 1 one_ne_zero).2.1
     tanh_ne_zero_somewhere dtanh_ne_zero_somewhere (squared_loss_hyps 1 one_ne_zero).2.2).2.1
@@ -103,7 +103,7 @@ lemma inv_bad_subset {q ε x : ℝ} (hq : 0 < q) (hε : 0 < ε)
   nlinarith
 
 /-- The optimal base learning rate converges to a strictly positive finite constant. -/
-theorem gaussianOptimal_limit : ToConst gaussianOptimal limitMoment⁻¹ := by
+theorem gaussianOptimal_limit : CvP (matsLaw _) gaussianOptimal limitMoment⁻¹ := by
   intro ε hε
   refine Programs.Stab.tendsto_measure_zero_of_subset' (fun n Ws hw => ?_)
     (gaussianMoment_limit (min (limitMoment / 2) (ε * limitMoment ^ 2 / 2)) (by
@@ -124,10 +124,10 @@ lemma gaussian_argmin_eq (rateU rateW : ℕ → ℝ → ℝ) (n : ℕ) (Ws : Idx
 /-- Every global argmin of the first-step loss converges to 1/q. No convergence hypothesis is assumed. -/
 theorem gaussian_any_argmin_limit (rateU rateW : ℕ → ℝ → ℝ) (η : RV 5)
     (harg : ∀ n Ws a, gaussianLoss rateU rateW n Ws (η n Ws) ≤ gaussianLoss rateU rateW n Ws a) :
-    ToConst η limitMoment⁻¹ := by
-  apply toConst_of_eq_off gaussianOptimal_limit
-    (gaussianMoment_limit (limitMoment / 2) (by positivity [limitMoment_pos]))
-  intro n Ws hgood
+    CvP (matsLaw _) η limitMoment⁻¹ := by
+  refine Rate.CvI.congr_off Rate.rateClosed_probRate
+    (gaussianMoment_limit (limitMoment / 2) (by positivity [limitMoment_pos])) (fun n Ws hgood => ?_)
+    gaussianOptimal_limit
   have hs : |gaussianMoment n Ws - limitMoment| < limitMoment / 2 := lt_of_not_ge hgood
   have hq : 0 < gaussianMoment n Ws := by linarith [(abs_lt.mp hs).1, limitMoment_pos]
   exact gaussian_argmin_eq rateU rateW n Ws (η n Ws) hq (harg n Ws)
@@ -144,7 +144,7 @@ lemma gaussianMoment_le_one (n : ℕ) (Ws : Idx 5 n → ℝ) : gaussianMoment n 
     _ = 1 * (n : ℝ) := by simp
 
 lemma limitMoment_le_one : limitMoment ≤ 1 :=
-  le_of_toConst gaussianMoment_limit (toConst_const 1) gaussianMoment_le_one
+  CvP.le gaussianMoment_limit (CvP.const 1) gaussianMoment_le_one
 
 /-- Explicit uniform bound for the executed loss on any bounded LR set. -/
 theorem gaussianLoss_error_bound (rateU rateW : ℕ → ℝ → ℝ) (n : ℕ) (Ws : Idx 5 n → ℝ)

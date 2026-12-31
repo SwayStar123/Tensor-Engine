@@ -82,7 +82,7 @@ def ClockNames (i : Input) (ps : List Premise) : Prop :=
   (if i.mean == i.stepNoise then Premise.sameOrders else .dominance) ∈ ps ∧
   .memory ∈ ps ∧ (i.change → .forgetting ∈ ps) ∧ (i.delta ≠ [] → .displacement ∈ ps) ∧
   (i.seen i.clocks.first ≠ [] ∨ i.seen i.clocks.second ≠ [] → .kept ∈ ps) ∧
-  (i.gaps.any (·.batch != 0) → .ownBatch ∈ ps) ∧
+  (i.gaps.any (·.batch != 0) ∨ i.exposure ≠ [] → .ownBatch ∈ ps) ∧
   (i.sized → i.seen i.clocks.second ≠ [] → .moving ∈ ps ∨
     .representable ∈ ps ∧ .clock ∈ ps)
 
@@ -287,8 +287,8 @@ theorem schedule_class {m : Memory} (hm : valid m i.clocks) (ho : AnyOK (schedul
 
 theorem schedule_guards {l} (hl : (schedule i).lr = .ok l) :
     ∃ r x, Emitted i (schedule i) r x ∧ Guards i r.b ∧
-      (i.relative → i.delta.le []) ∧ (i.boundedClip = some false →
-        ∃ u, (schedule i).update = .ok u ∧ (u - l).le []) ∧ (i.unit.isSome ∨ i.declared) := by
+      (i.relative → ownLe i.exposure i.delta [] = true) ∧ (i.boundedClip = some false →
+        ∃ u, (schedule i).update = .ok u ∧ ownLe i.exposure (u - l) [] = true) ∧ (i.unit.isSome ∨ i.declared) := by
   obtain ⟨r,x,h,_⟩ := schedule_lr hl
   obtain ⟨_,_,_,_,_,hp⟩ := h.spec
   refine ⟨r,x,h,hp.guards,h.relative,h.clip _ hl,?_⟩

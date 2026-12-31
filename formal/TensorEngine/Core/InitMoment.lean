@@ -131,8 +131,8 @@ def retain (w : Write) (exact bounded nonnegative : Bool) : Kept :=
   else if bounded && nonnegative then .share
   else .unknown
 
-def spread (copies : Bool) (axis : Nat) (steps : List (Kept × Nat)) : Bool :=
-  copies || (!steps.isEmpty && steps.all (fun s => decide (s.1 = .share) && s.2 == axis))
+def spread (axis : Nat) (steps : List (Kept × Nat)) : Bool :=
+  !steps.isEmpty && steps.all (fun s => decide (s.1 = .share) && s.2 == axis)
 
 /-- The retention functions supply lower bounds (STREAM_MEAN_RETENTION).
     Compare their product to 1/2 without rounding it up. -/
@@ -190,9 +190,8 @@ def run : Parser String := do
     | "sum" => do pure (addWrite (← write) (← write)).code
     | "pass" => do pure (pass (← ids) (← nat) (← write)).code
     | "spread" => do
-      let copies ← flag
       let axis ← nat
-      pure (bit (spread copies axis (← repeatP (Prod.mk <$> kept <*> nat) (← nat))))
+      pure (bit (spread axis (← repeatP (Prod.mk <$> kept <*> nat) (← nat))))
     | "budget" => do pure (bit (budget (← nat) (← repeatP rat (← nat))))
     | "write" => do
       pure <| match retain (← write) (← flag) (← flag) (← flag) with
