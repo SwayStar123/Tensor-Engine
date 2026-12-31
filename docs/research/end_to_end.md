@@ -60,7 +60,7 @@ What a reader must accept for the statement to mean what it says:
 - `Core/CertData.lean:753` `parse`, and the op fields the compiler trusts: `vt`, `law`, `vd`, `lossLaw`, `lossDim`
   (`Core/NetsorTermCompile.lean` header).
 - The op line's `kind`: the link from a forward rule's shape (`add_forward` of an input and the parameter's scale, `GOp.passes`) to the value `x + b`.
-- The op-line analyses `reads`, `budget`, `unit`, `zero`, `law`, `mapped`, `split`; `Expr.dropOver`, `dropRoles`
+- The op-line analyses `reads`, `budget`, `unit`, `zero`, `law`, `split`; `Expr.dropOver`, `dropRoles`
   (`Core/Cert.lean`, `Proofs/Core/Cert.lean` headers).
 - `Programs/Defs.lean:22` `matsLaw` (what "at init" means); `Programs/Rate/CvI.lean:13` `CvI`, `RateIdeal` (the
   convergence).
