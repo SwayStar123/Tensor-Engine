@@ -2687,23 +2687,18 @@ def _q_norm_grad(edit=lambda line: line) -> tuple:
     return report.step_blockers.get(("grad", "W_q"), ("certified",))
 
 
-def _q_norm(**fields):
-    return lambda line: _with_fields([line], "q_norm", **fields)[0]
-
-
 @needs_core
 @pytest.mark.parametrize("edit, room", [
     (lambda line: line, True),
     (lambda line: None if line == "stated fixed%20norm%20group%20entries" else line, False),
-    (_q_norm(grpu=0), False),
-    (_q_norm(grpu=0, grpn=2), True),
-    (_q_norm(grpn=1), False),
-], ids=["undeclared stated", "undeclared unstated", "unknown", "two entries", "one declared entry stated"])
-def test_a_fixed_norm_group_has_room_on_its_entries_or_its_stated_premise(edit, room):
-    """`Core/NormGroup.lean`: deep_transformer's q_norm runs over a fixed head dim of undeclared extent; its backward
-    is attained on the stated `fixed norm group entries`, or on two declared entries (an rms norm's), never on one, which
-    the premise does not override."""
+], ids=["undeclared stated", "undeclared unstated"])
+def test_a_fixed_norm_group_has_room_on_its_stated_premise(edit, room):
+    """`Core/NormGroup.lean`: deep_transformer's q_norm runs over a fixed head dim without a traced size, which the core
+    reads off its bound term (`Core/NormStatistic.lean`); its backward is attained on the stated `fixed norm group
+    entries` only. A sent group size is refused (the core decides it)."""
     assert (_q_norm_grad(edit)[0] != "unattained") == room
+    with pytest.raises(core.CoreError, match="a sent grpn field"):
+        _q_norm_grad(lambda line: line + " grpn=2" if line.startswith("op ") and " out=q_norm " in line else line)
 
 
 def _trainer(build, objective=CROSS_ENTROPY):

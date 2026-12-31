@@ -1,35 +1,46 @@
 /- Soundness of the core's `injective selection` decision (`Core/Selection.lean`): a term it decides only moves its one
-   input's entries, each move one edge of an injective action, and so composes to an injective position map; a slice's
-   read is injective in its coordinate (`slice_index_injective`). -/
+   input's entries by one-edge moves, each reading distinct operand positions at distinct coordinates where its index
+   map is a slice or a crop (`slice_index_injective`, `crop_index_injective`; a pick reads none of its coordinates,
+   digits are the row-major bijection), and moves of injective maps compose to an injective map (`once_injective`). -/
 import TensorEngine.Core.Selection
-import TensorEngine.Core.TermEval
 
 namespace TensorEngine.Core.Selection
 
 open Term
 
-/-- A term `once` decides only moves its input 0's entries, by one-edge moves of injective actions. -/
-theorem once_sound {t : Term.Term} (h : once t = true) :
-    ∀ n ∈ t.nodes.toList, (∃ ls, n = .input 0 ls) ∨
+/-- A term `once` decides only moves its input 0's entries, by one-edge moves of injective actions or crops. -/
+theorem once_sound {t : Valued} (h : once t = true) {j : Nat} {n : Node} (hn : t.term.nodes.toList[j]? = some n) :
+    (∃ ls, n = .input 0 ls) ∨
+      (∃ ls a w lo hi dil b, n = .move ls [(a, b, .affine w none [⟨lo, hi, .lit 1, dil, .lit 1⟩])] ∧
+        ∃ r, t.vals[j]? = some (.flip r)) ∨
       ∃ ls a b c, n = .move ls [(a, b, c)] ∧ injectiveAction c = true := by
-  intro n hn
-  have hm := List.all_eq_true.mp h n hn
+  have hm := List.all_eq_true.mp h (n, j) (List.mem_zipIdx_iff_getElem?.mpr hn)
+  simp only at hm
   unfold movesOnce at hm
   split at hm
   · exact .inl ⟨_, rfl⟩
-  · exact .inr ⟨_, _, _, _, rfl, hm⟩
+  · rename_i ls a b w f
+    simp only [Bool.and_eq_true, beq_iff_eq] at hm
+    obtain ⟨⟨hv, hs⟩, hk⟩ := hm
+    obtain ⟨lo, hi, st, dil, k⟩ := f
+    simp only at hs hk
+    subst hs hk
+    refine .inr (.inl ⟨ls, a, w, lo, hi, dil, b, rfl, ?_⟩)
+    revert hv
+    cases t.vals[j]? with
+    | none => simp
+    | some v => cases v <;> simp
+  · exact .inr (.inr ⟨_, _, _, _, rfl, hm⟩)
   · simp at hm
 
-/-- Applying the position maps `f a` of a term's moves one after another is injective where every move's is: what
-    `once` decides, for any denotation of the actions that sends an injective action to an injective map. -/
+/-- Applying the position maps `f a` of a term's moves one after another is injective where every move's is. -/
 theorem once_injective {α : Type} (f : Action → α → α) (as : List Action)
-    (hf : ∀ a, injectiveAction a = true → Function.Injective (f a)) (h : as.all injectiveAction = true) :
+    (hf : ∀ a ∈ as, Function.Injective (f a)) :
     Function.Injective (as.foldr (fun a g => f a ∘ g) id) := by
   induction as with
   | nil => exact Function.injective_id
   | cons a as ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    exact (hf a h.1).comp (ih h.2)
+    exact (hf a (List.mem_cons_self ..)).comp (ih fun b hb => hf b (List.mem_cons_of_mem _ hb))
 
 private theorem natOf?_inj {a b : Int} {i : Nat} (ha : natOf? a = some i) (hb : natOf? b = some i) : a = b := by
   unfold natOf? at ha hb
@@ -52,5 +63,17 @@ theorem slice_index_injective {ext : Nat → Nat} {flip : Bool} {axes : List Nat
     have := natOf?_inj hi hj
     omega
   exact_mod_cast Int.eq_of_mul_eq_mul_right hs hxy
+
+/-- A crop (a unit-stride, one-tap affine move) reads distinct operand positions at distinct coordinates. -/
+theorem crop_index_injective {ext : Nat → Nat} {flip : Bool} {axes : List Nat} {w : Nat} {lo hi dil : Size}
+    {x y : Nat} {r : List Nat}
+    (hx : Action.index ext flip axes (.affine w none [⟨lo, hi, .lit 1, dil, .lit 1⟩]) [x] = some r)
+    (hy : Action.index ext flip axes (.affine w none [⟨lo, hi, .lit 1, dil, .lit 1⟩]) [y] = some r) : x = y := by
+  simp only [Action.index, List.headD_cons, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hx hy
+  obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.mp hx
+  obtain ⟨j, hj, e⟩ := Option.map_eq_some_iff.mp hy
+  obtain rfl : j = i := by simpa using e
+  have := natOf?_inj hi hj
+  cases flip <;> simp [Size.eval] at this <;> omega
 
 end TensorEngine.Core.Selection

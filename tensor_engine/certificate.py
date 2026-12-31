@@ -167,7 +167,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
                dict(zero="1" if zero else "0")),
             "store": "-" if op.param is None else parameter_law(op),
             "vt": "-" if (valued := term_witness.valued(op)) is None else token(valued[0]),
-            "grp": group(op), **normalise.room_fields(op, graph), **overlap.fields(op, enc)}
+            "grp": group(op), **overlap.fields(op, enc)}
 
 
 def stream_lines(graph) -> list[str]:

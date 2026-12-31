@@ -16,6 +16,7 @@ import TensorEngine.Core.ScalarApi
 import TensorEngine.Core.ScalarParity
 import TensorEngine.Core.ScalarInit
 import TensorEngine.Core.Selection
+import TensorEngine.Core.NormStatistic
 import TensorEngine.Core.Sums
 import TensorEngine.Core.SliceParity
 import TensorEngine.Core.TermEvalApi
@@ -81,6 +82,9 @@ structure GOp where
   group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
   once : Bool := false                    -- its one input's entries each read at most once: its valued term's
                                           -- (`Selection.once`, set by `gop`)
+  entries : Nat := 0                      -- entries per statistic of its fixed norm group (0: not decided) and
+  undeclared : Bool := false              -- whether its only unknown is a fixed dim without a traced size: its valued
+                                          -- term's (`NormStatistic`, set by `gop`)
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   seed : Option Exp := none               -- a loss input's backward seed per entry (`objectives.seed`; trusted)
@@ -1138,11 +1142,11 @@ def withSizes (dims : List (String × String)) (ops : List GOp) : List GOp :=
     | none => g
 
 /-- Its additive Fold slots and slice carries from its valued term (`vt`: `Term.Valued.carries`,
-    `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`), and whether it reads its one
-    input's entries each at most once (`Selection.once`); without a term, none. -/
-private def termCarries (f : Protocol.Fields) (param pz : Bool) (ov : Overlap.Data) (arity : Nat) :
-    Except String (Term.Valued.Carries × Overlap.Data × Bool) := do
-  if Protocol.str f "vt" "-" == "-" then return (⟨[], [], [], []⟩, ov, false)
+    `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`), and the term; without a term,
+    none. -/
+private def termCarries (f : Protocol.Fields) (param pz : Bool) (ov : Overlap.Data) :
+    Except String (Term.Valued.Carries × Overlap.Data × Option Term.Valued) := do
+  if Protocol.str f "vt" "-" == "-" then return (⟨[], [], [], []⟩, ov, none)
   match Protocol.tokens (← Protocol.pctDecode (Protocol.str f "vt")) with
   | "term" :: ts => match Term.Valued.parseDims.run ts with
     | .ok ((t, xs, y), []) =>
@@ -1153,8 +1157,7 @@ private def termCarries (f : Protocol.Fields) (param pz : Bool) (ov : Overlap.Da
       let view := !param && ov.roles == [none] && rowAxis.any (ValueRows.view t)
       let column := param && f.lookup "mapped" == some "0" && rowAxis == some 1 && ValueRows.column t
       let tableRank := if column then (t.labelsOf t.term.root).length - 1 else 0
-      pure (t.carries xs y param pz, { ov with fold := Overlap.additive t, rowAxis, view, column, tableRank },
-        arity == 1 && Selection.once t.term)
+      pure (t.carries xs y param pz, { ov with fold := Overlap.additive t, rowAxis, view, column, tableRank }, some t)
     | _ => throw "a malformed valued term"
   | _ => throw "a malformed valued term"
 
@@ -1203,7 +1206,7 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
 
 /-- An `op` line's tokens: `in=a;b enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- store=<law>|-
-    ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> [grpn=_|<n> grpu=0|1]
+    ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
     loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1 ord=<rank>` and its op fields,
     all free of unknowns and read as `r` reads them (`Trust.read`); its `oname` is its output, its `draw` and `unk` its
     parameter's stored law's (`store`: `primitives.base.sign_symmetric_draw`, `unknown_value`). -/
@@ -1274,9 +1277,10 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
       fields := ("oname", Protocol.pctEncode out) :: f.filter fun (k, _) => !["in", "enc", "out", "stream",
         "factor", "budget", "unit", "mapped", "split", "zero", "prog", "ov", "ovc", "ovf", "ovs", "grp",
         "loss", "seed", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise"].contains k }
-  let (cs, overlap, once) ← termCarries f g.param.isSome g.paramZero g.overlap arity
-  pure ({ g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap, once },
-    notes)
+  let (cs, overlap, vt) ← termCarries f g.param.isSome g.paramZero g.overlap
+  pure ({ g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap,
+                 once := arity == 1 && vt.any Selection.once, entries := vt.elim 0 NormStatistic.entries,
+                 undeclared := vt.any NormStatistic.undeclared }, notes)
 
 /-- The certificate with a line's reading notes at `scope` (`Trust.read`). -/
 def Cert.noted (c : Cert) (scope : String) (n : Trust.Notes) : Cert :=

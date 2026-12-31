@@ -57,8 +57,6 @@ def opKeys : List Entry :=
    trusted "csum" (some "1") "0", trusted "osum" (some "1") "0",
    trusted "ov" (some "-") "-",                   -- no declared carry: Overlap and ValueRows decide nothing
    trusted "ovf" (some "-") "-",                  -- Overlap.fixedInput: no dense input of fixed size
-   trusted "grpn" (some "_") "_",                 -- NormGroup.room: no fixed entries
-   trusted "grpu" (some "0") "0",                 -- NormGroup.room: nothing assumed
    trusted "weightRead" (some "_") "",            -- Spectral.eligible and tokenEligible need `0`
    -- its parameter read through a value-changing map (`Graph.fixed_inits`): GOp.paramZero, rawTable, Spectral and the
    -- column carry need `0`, Cert.required adds its step bound, the compilers refuse
@@ -88,11 +86,12 @@ def opKeys : List Entry :=
    declared "peff" "_", declared "action_positions" "_", declared "backward_action_positions" "_",
    -- the graph's P_eff (`Graph.positions`): ONE unless the graph sets it, a modelling default, so always stated
    { declared "pgraph" "_" with quiet := fun _ => false },
-   -- decided by the core: GOp.decideSums (`sums`, `psum`) / decideOdd / termCarries (`mv`: Selection.once),
-   -- Lookup.selects, the output, the stored law, the reads past the inputs (CertData.withReads)
+   -- decided by the core: GOp.decideSums (`sums`, `psum`) / decideOdd / termCarries, off the bound term (`mv`:
+   -- Selection.once; `grpn`, `grpu`: NormStatistic), Lookup.selects, the output, the stored law, the reads past the
+   -- inputs (CertData.withReads)
    derived "reads", derived "sums", derived "psum", derived "odd", derived "carry", derived "blocks",
    derived "regroup", derived "joint", derived "mv", derived "addends", derived "selects", derived "oname",
-   derived "draw", derived "unk",
+   derived "draw", derived "unk", derived "grpn", derived "grpu",
    derived "vd",                                  -- its term labels' sizes, each its dim's (CertData.withSizes)
    -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
    -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same
