@@ -1406,14 +1406,25 @@ class Primitive:
 
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
-        sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
-        raise NotImplementedError(f"{self.kind}: carried")
+        sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`.
+        Its term's (`defn.operands.carried`); a kind without one declares it."""
+        from ..defn.operands import carried
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: carried")
+        return carried(op, defn, self.normalisation(op))
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
-        those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
-        raise NotImplementedError(f"{self.kind}: dependence")
+        those constants reject. Its term's: the input pairs meeting in one entry, a sum where every meeting adds them
+        (`defn.operands.meetings`); a kind whose rules read more declares it, as does a kind without a term."""
+        from ..defn.operands import meetings
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: dependence")
+        pairs, added = meetings(defn)
+        return Dependence(pairs, sum=added)
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count

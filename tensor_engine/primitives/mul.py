@@ -10,7 +10,7 @@ from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
-from .base import (Dependence, Primitive, Sums, heavier,
+from .base import (Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian)
 
 
@@ -72,12 +72,6 @@ class Mul(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])

@@ -28,7 +28,7 @@ from ..errors import DerivationError
 from ..rulelang import DX, G, X
 from ..defn import term
 from ..index_maps import position_wise
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, Primitive, Sums, own_first
 from .dependence import Gather
 
 
@@ -104,12 +104,6 @@ class DepthStack(Gather, Primitive):
         backward=(G,),                      # the first entry's gradient: the stack's
         forward_homogeneity="forwardPrim_depthStack_homogeneous")
     claims = rule_set.claims()
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # the identity
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)

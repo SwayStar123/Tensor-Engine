@@ -13,7 +13,7 @@ from ..defn.extents import check_repeat
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import ANY, FEATURES, SHIFTS, Dependence, Primitive, Sums, passes, rescaled
+from .base import ANY, FEATURES, SHIFTS, Primitive, Sums, passes, rescaled
 from .dependence import Gather
 
 
@@ -60,12 +60,6 @@ class Expand(Gather, Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # copies
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its input's entries copied
 
     def init_parity(self, op, xs, sweep):
         return xs[0]

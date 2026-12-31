@@ -27,7 +27,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, masked, probability
 from ..defn import pointwise, term
-from .base import Dependence, Primitive, Sums, rescaled
+from .base import Primitive, Sums, rescaled
 
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
@@ -89,12 +89,6 @@ class Dropout(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})  # m x / q
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # a mask drawn independently of every source
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # odd in x; the mask is independent of every source

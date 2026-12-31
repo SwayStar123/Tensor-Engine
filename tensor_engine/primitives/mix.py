@@ -320,9 +320,6 @@ class Mix(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear in the weights and the values, times a fixed factor
 
-    def carried(self, op):
-        return op.inputs[1:]                # the values' other coordinates
-
     def dependence(self, op):
         # `predict`'s orthogonal terms, each of independent weight and value
         return Dependence(((0, 1),), along=tuple((1, axis) for axis in attr_axes(self, op, 1, "over")))

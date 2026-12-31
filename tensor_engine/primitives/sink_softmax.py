@@ -38,7 +38,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (MASKED, Dependence, Primitive, Sums,
+from .base import (MASKED, Primitive, Sums,
                    UnsupportedFirstStepError, gradient_formed, visible_counts,
                    weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, row_visibility, softmax_pairs, softmax_sums
@@ -118,12 +118,6 @@ class SinkSoftmax(Primitive):
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
-
-    def carried(self, op):
-        return ()                           # weights over positions, not the scores' coordinates
-
-    def dependence(self, op):
-        return Dependence()     # as softmax
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])

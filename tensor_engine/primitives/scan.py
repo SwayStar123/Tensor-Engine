@@ -11,7 +11,7 @@ from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..index_maps import IndexMap, Map
 from ..defn import term
-from .base import (NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
+from .base import (NORMALISED, Primitive, Sums, bounded, coupled_examples,
                    own_first, passes, rescaled, restricted)
 from ..errors import DerivationError, FirstStepRefused
 
@@ -98,12 +98,6 @@ class Scan(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1} if op.attrs["fn"] == "sum" else {})       # a sum is linear, a product is not
-
-    def carried(self, op):
-        return op.inputs if op.attrs["over"] is None else ()
-
-    def dependence(self, op):
-        return Dependence()     # its moments are not predicted (`predict` raises)
 
     def own_gains(self, op):
         return own_first("it mixes the entries along its axis, which hold other rows")

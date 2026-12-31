@@ -10,7 +10,7 @@ from ..defn import pointwise, rules, term
 from ..steps import STEPS
 from .. import core, provenance
 from ..errors import DerivationError
-from .base import Dependence, Primitive, Sums
+from .base import Primitive, Sums
 
 
 class Step(Primitive):
@@ -38,12 +38,6 @@ class Step(Primitive):
                       else f"the core's slope {leaf[0]} is not the rule's {STEPS[fn].slope}")
             raise DerivationError(f"{name or fn}: step leaf {fn} needs its range from the verified core ({reason})")
         return graph._op(Step.kind, (x,), x.dims, name or f"{fn}({x.name})", fn=fn)
-
-    def carried(self, op):
-        return ()
-
-    def dependence(self, op):
-        return Dependence()     # a function of its one input at each coordinate
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])

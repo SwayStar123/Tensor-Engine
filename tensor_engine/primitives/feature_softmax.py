@@ -154,9 +154,6 @@ class FeatureSoftmax(Primitive):
         backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=OVER),))
     claims = rule_set.claims()
 
-    def carried(self, op):
-        return ()                           # weights over the entries, not the logits' coordinates
-
     def dependence(self, op):
         # `predict` reads the N logits along ``over`` as i.i.d. (`mean_sum_p2`, `correlation_map`)
         if "groups" in op.attrs:

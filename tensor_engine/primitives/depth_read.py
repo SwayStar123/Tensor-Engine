@@ -275,9 +275,6 @@ class DepthRead(Primitive):
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
 
-    def carried(self, op):
-        return op.inputs                    # mixes the sources' coordinates
-
     def dependence(self, op):
         # `predict` sums the partial's and the stack's second moments: given E[stack . partial] = 0 at a zero query only
         return Dependence(((0, 1),), sum=provenance.zero_at_init(op.param)) if _partial(op) else Dependence()

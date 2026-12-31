@@ -133,9 +133,6 @@ class Contract(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
 
-    def carried(self, op):
-        return ()                           # a new space (scores over pairs of positions)
-
     def dependence(self, op):
         # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a
         # growing dim is its own record, `init_parity`), given the block's input as claims.CONTRACT_INIT_FORWARD reads

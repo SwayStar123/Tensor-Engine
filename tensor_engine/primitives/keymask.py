@@ -45,7 +45,7 @@ from ..lipschitz import no_rule, scaled
 from ..overlap import Role, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from ..index_maps import FREE, IndexMap, Map, RowSupport, entry, extents, mask_lag
-from .base import (first_order, MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
+from .base import (first_order, MASKED, PairCounts, Primitive, Sums, contracted_pairs,
                    key_position_count, own_first, own_position, visible_counts, visible_keys)
 from ..errors import DerivationError
 
@@ -229,13 +229,6 @@ class Keymask(Primitive):
         delta=present("KEYMASK_RESTRICTION", x=DX), backward=(claim("KEYMASK_RESTRICTION", x=G),))
     claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS",       # its builder reads
                                   "ROUTED_EFFECTIVE_POSITIONS")                               # the counts
-
-    def carried(self, op):
-        return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
-
-    def dependence(self, op):
-        # `predict` keeps the scores' moments on the selected keys: a top-k selection independent of the scores
-        return Dependence(((0, 1),) if op.attrs["mode"] == "topk" else ())
 
     def own_gains(self, op):
         return own_first("it replaces the masked entries")

@@ -119,9 +119,6 @@ class Attend(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
 
-    def carried(self, op):
-        return op.inputs[1:]                # mixes the values' coordinates over positions
-
     def dependence(self, op):
         # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
         # share), averaged over the keys. Weights and values of one input meet across the keys through its Gram:

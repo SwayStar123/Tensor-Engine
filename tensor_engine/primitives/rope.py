@@ -14,7 +14,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
 from ..index_maps import IndexMap, Map
-from .base import MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled
+from .base import MAPS, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -117,12 +117,6 @@ class Rope(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})  # a rotation
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # an orthogonal map of its one input at each position
 
     def own_gains(self, op):
         return own_first("a rotation mixes its coordinate pairs")

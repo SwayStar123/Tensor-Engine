@@ -253,9 +253,6 @@ class HyperResidual(Primitive):
         # mixing x stream + factor * write x branch: bilinear terms, the two scaled alike
         return rescaled(op, {0: 1, 1: 1, 2: 0, 3: 0}, ({0: 1, 1: 1, 2: -1, 3: -1},))
 
-    def carried(self, op):
-        return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
-
     def dependence(self, op):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and
         # the writes across blocks, not a branch reading this block's stream through no fresh weight)

@@ -132,9 +132,6 @@ class FeatureReduce(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean
 
-    def carried(self, op):
-        return ()
-
     def dependence(self, op):
         slots = self._layout_slots(op)
         axes = [slots.get(a) for a in op.attrs["reduce_axes"]]

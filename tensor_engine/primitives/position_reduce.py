@@ -14,7 +14,7 @@ from ..defn import term
 from ..defn.bounds import NominalCount
 from ..lipschitz import OpBound, const, no_rule
 from ..index_maps import IndexMap, Map
-from .base import POSITION, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import POSITION, Primitive, Sums, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
 from .feature_reduce import per_count
 from .offset import runtime_leaf
@@ -100,12 +100,6 @@ class PositionReduce(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other tokens' rows")

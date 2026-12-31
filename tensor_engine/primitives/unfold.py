@@ -9,7 +9,7 @@ from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout
 from ..index_maps import IndexMap, Map, keys_of
-from .base import Dependence, Primitive, Sums, passes, rescaled
+from .base import Primitive, Sums, passes, rescaled
 from .dependence import Gather
 from .spatial_pool import _pair, covers
 
@@ -30,9 +30,6 @@ class Unfold(Gather, Primitive):
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
-    def carried(self, op):
-        return op.inputs                    # its channel coordinates, regrouped with the taps
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})
 
@@ -50,10 +47,6 @@ class Unfold(Gather, Primitive):
         config, layout = op.attrs["unfold"], op.inputs[0].physical_layout
         spatial = config["kind"] == "spatial" and layout is not None and len(layout) == 4
         return IndexMap((Map(("window", spatial and covers(config, layout[2:])), keys_of(op), moves=True),), None)
-
-    def dependence(self, op):
-        # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
-        return Dependence()
 
     def invariance(self, op, out, copies):
         return [passes(out)]

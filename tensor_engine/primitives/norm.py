@@ -21,7 +21,7 @@ from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, pointwise, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, POSITION, SCALE,
-                   Dependence, Primitive, Sums, Tail,
+                   Primitive, Sums, Tail,
                    UnsupportedFirstStepError, couples_slots, floor_bound, init_value, passes, refuse_unknown_gain, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
 
@@ -421,15 +421,6 @@ class Norm(Primitive):
 
     def rescaling(self, op):
         return radial.rescaling(self, op)
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        # the gain's RMS by construction, eps's attenuation reading the centred moment as of uncorrelated entries; a
-        # layer norm passes its input's cross-position correlation, which centring changes
-        # (LAYER_NORM_UNCORRELATED, stated)
-        return Dependence()
 
     def entry_tail(self, op, tails):
         # a per-position statistic over feature dims with a constant gain g bounds each group's mean square by g^2

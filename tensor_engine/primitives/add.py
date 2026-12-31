@@ -7,7 +7,7 @@ from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from ..graph import Graph, Tensor
-from .base import (FEATURES, SHIFTS, Dependence, Primitive,
+from .base import (FEATURES, SHIFTS, Primitive,
                    Sums, equal, heavier, passes, rescaled, scaled_tail)
 
 
@@ -47,13 +47,6 @@ class Add(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 0}, equal(0, 1))
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
-        return Dependence(((0, 1),), sum=True)
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS | {FEATURES})] * len(op.inputs)     # a summand's shift is the sum's

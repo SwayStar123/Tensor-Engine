@@ -30,7 +30,7 @@ from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn.surface import Surface
 from ..index_maps import IndexMap, Map
-from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
+from .base import (PARAM, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
                    weight_gradient, weight_std, use_positions)
 
 TAP_INDEPENDENCE = Stated(
@@ -131,13 +131,6 @@ class ShortConv(Primitive):
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # a convolution: bilinear in x and the taps
-
-    def carried(self, op):
-        return op.inputs           # per channel
-
-    def dependence(self, op):
-        # random taps over a window: independent of it by TAP_INDEPENDENCE, whatever the window's dependence
-        return Dependence()
 
     def own_gains(self, op):
         # the current position's tap carries its own component
