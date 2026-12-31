@@ -1090,14 +1090,18 @@ def test_an_op_line_cannot_send_lookup_input():
 
 
 @needs_core
-@pytest.mark.parametrize("sent,refusal", [
-    (" mapped=0", "a sent mapped field"), (" weightRead=0", "a sent weightRead field"),
-    (" familyAxes=width", "a sent familyAxes field"), (" vmap=1", "a value map on a use without a parameter view")])
-def test_the_core_derives_maps_weight_reads_and_token_families(sent, refusal):
+@pytest.mark.parametrize("old,new,refusal", [
+    (" vmap=0 ", " vmap=0 mapped=0 ", "a sent mapped field"),
+    (" vmap=0 ", " vmap=0 weightRead=0 ", "a sent weightRead field"),
+    (" vmap=0 ", " vmap=0 familyAxes=width ", "a sent familyAxes field"),
+    (" vmap=0 ", " vmap=1 ", "a value map on a use without a parameter view")])
+def test_the_core_derives_maps_weight_reads_and_token_families(old, new, refusal):
     """`Core/Trust.lean`'s derived `mapped` (its uses' `vmap`), `weightRead` (`Optim.readsWeight`) and `familyAxes`
     (`Spectral.familyAxes`): a parameter use sending one is refused, as is a value map on a use with no parameter view."""
     e = plants._emitted()
-    lines = [line + sent if line.startswith("op ") and " out=W_in " in line else line for line in e.text.split("\n")]
+    lines = [line.replace(old, new) if line.startswith("op ") and " out=W_in " in line else line
+             for line in e.text.split("\n")]
+    assert lines != e.text.split("\n")
     with pytest.raises(core.CoreError, match=refusal):
         certificate.check([certificate.rebound(e, lines)], certificate.DECIDED | certificate.TRUSTED)
 
