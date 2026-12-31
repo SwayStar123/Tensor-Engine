@@ -773,7 +773,7 @@ GAUSSIAN_INIT_DRAWS = Stated(
     "each deterministic gain, has a nonzero base constant κ. Zero-law biases start at zero by a separate "
     "mask, not by setting κ to zero. These conditions apply to the whole program (including the projected "
     "input column and readout), not just the marked rows. The square-program limit concerns complete feature rows at "
-    "multiples of the checked common base, with one example and one position; on any number of positions, only "
+    "multiples of the checked common base, with one example and one position; on any number of positions of one position axis, only "
     "a forward row of a closed slice (every produced input in its cone a row) read at one position is proved the "
     "one-position program's on that position's inputs (`Stream.forwardT_row`), not output gradients or the "
     "readout, and not jointly over positions. It does not cover unequal "
