@@ -1417,7 +1417,7 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let a := (Protocol.assumptions c.assume).toOption
   let split := Split.decide (c.ops.map (·.node c)) c.streams (DepthTie.decide (c.ops.map (·.node c)) c.streams)
     fun out => a.all (initCoherent { kind := "", outputName := out })
-  let c : Cert := { c with ops := (c.ops.zip split).map fun (g, s) => { g.decideCopies c.streams a with split := s } }
+  let c : Cert := { c with ops := List.zipWith (fun g s => { g.decideCopies c.streams a with split := s }) c.ops split }
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let made := Overlap.members (c.ops.map (·.out))
