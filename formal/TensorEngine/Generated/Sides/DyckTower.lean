@@ -10,10 +10,55 @@ open scoped ENNReal
 namespace TensorEngine
 
 
+/-- `vardim_borel_tower_identity` with the quantity its reading is about marked. -/
+def vardim_borel_tower_identity_sides : Prop :=
+  open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs VardimReal VardimReal.Forward VardimRate in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M 0}
+    (W : Witness U k r) {R δ : ℝ}, 0 ≤ R → 0 < δ →
+    ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
+      bounded n R W.tree.derive →
+      2 * W.qStar n * (1+δ) * Real.log^[(W.widths n).length] ((W.widths n).getLastD 0 : ℝ) ≤
+        (W.tree.monomial U n)^2 →
+      W.program.pivot (W.scales n) k = W.qStar n ∧
+      W.program.realLimit (W.scales n) (U.skeleton.outputClass k) W.linearTest = W.tree.monomial U n ∧
+      W.program.realLimit (W.scales n) W.out W.nonzeroTest = 1 ∧
+      c ≤ Pinned.read (matsLaw M (Width n) (W.bad n))
+
+/-- `vardim_borel_slice_identity` with the quantity its reading is about marked. -/
+def vardim_borel_slice_identity_sides : Prop :=
+  open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs in
+  ∃ c : ℝ≥0∞, 0 < c ∧ ∀ᶠ j : ℕ in atTop,
+    sliceWitness.program.pivot (sliceWitness.scales (sliceProfile j)) 1 = sliceWitness.qStar (sliceProfile j) ∧
+    sliceWitness.tree.monomial slice (sliceProfile j) ^ 2 = 3 * ((Nat.log 2 (j+1) : ℝ) + 1) ∧
+    sliceWitness.program.realLimit (sliceWitness.scales (sliceProfile j))
+      (slice.skeleton.outputClass 1) sliceWitness.linearTest = sliceWitness.tree.monomial slice (sliceProfile j) ∧
+    sliceWitness.program.realLimit (sliceWitness.scales (sliceProfile j)) sliceWitness.out
+      sliceWitness.nonzeroTest = 1 ∧
+    c ≤ Pinned.read (matsLaw 2 (Width (sliceProfile j)) (sliceWitness.bad (sliceProfile j)))
+
+/-- `vardim_tower_window_identity` with the quantity its reading is about marked. -/
+def vardim_tower_window_identity_sides : Prop :=
+  open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs VardimReal VardimReal.Forward VardimRate in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M 0}
+    (W : Witness U k r) {R t : ℝ}, 0 ≤ R → 1 < t →
+    ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
+      bounded n R W.tree.derive → 2 < W.tree.monomial U n →
+      rare (W.widths n) (Real.exp (-(W.tree.monomial U n-2)^2 / (2*(W.qStar n*t)))) →
+      c ≤ Pinned.read (matsLaw M (Width n) (W.bad n))
+
 /-- `vardim_shifted_variance_identity` with the quantity its reading is about marked. -/
 def vardim_shifted_variance_identity_sides : Prop :=
   open Polynomial in
   ∀ {m : ℕ}, 0 < m → ∀ p : ℝ[X], p.natDegree ≤ m → ∀ b q : ℝ, 0 < q →
-    (p.coeff m)^2 * m.factorial * q^m ≤ Pinned.read (variance (fun x => p.eval (b + √q * x)) (gaussianReal 0 1))
+    ∀ (hd_nonzero_input : 0 < (p.coeff m)^2), (p.coeff m)^2 * m.factorial * q^m ≤ Pinned.read (variance (fun x => p.eval (b + √q * x)) (gaussianReal 0 1))
+
+/-- `vardim_polynomial_pivot_floor_identity` with the quantity its reading is about marked. -/
+def vardim_polynomial_pivot_floor_identity_sides : Prop :=
+  open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs Programs.Measurable in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (P : Program C M 0),
+    Once P.mat P.tr K → (∀ i, Measurable fun u => P.gate i u 0) →
+    (∀ i, PolyBounded fun u => P.gate i u 0) →
+    (∀ j < K, Leading (fun u => P.gate j u 0)) →
+    ∃ c : ℝ, 0 < c ∧ ∀ γ j, j < K → c ≤ Pinned.read (P.pivot ⟨1, γ⟩ j)
 
 end TensorEngine

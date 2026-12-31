@@ -195,7 +195,7 @@ theorem deltaHyp_act_exp_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.
     simp only [chq_CQ, hf, actFn, actOp, Option.getD_some]
     exact EQ_le_one _ (DX c) (hDX c) (Real.exp R ^ 2) N (fun ω => by
       simpa only [Ops.exp_real] using
-        (act_exp_lipschitz_identity_holds (n N) R (X N ω) (DX c N ω) (fun i => hR c N hN ω i)).2))
+        (act_exp_lipschitz_identity_holds R (n N) (X N ω) (DX c N ω) (fun i => hR c N hN ω i)).2))
 
 /-- sqrt, from claims.ACT_SQRT_LIPSCHITZ: its change in each channel, given every input entry and its changed value at
     least m > 0 at every N ≥ 1 (`hm`: assumptions.positive_input_floor, as the engine states). -/

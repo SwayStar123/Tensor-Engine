@@ -39,7 +39,7 @@ VARDIM_BOREL_TOWER = Claim(
     W.program.pivot (W.scales n) k = W.qStar n ∧
     W.program.realLimit (W.scales n) (U.skeleton.outputClass k) W.linearTest = W.tree.monomial U n ∧
     W.program.realLimit (W.scales n) W.out W.nonzeroTest = 1 ∧
-    c ≤ matsLaw M (Width n) (W.bad n)
+    c ≤ ⟪matsLaw M (Width n) (W.bad n)⟫
 """,
 )
 
@@ -59,7 +59,7 @@ open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs in
     (slice.skeleton.outputClass 1) sliceWitness.linearTest = sliceWitness.tree.monomial slice (sliceProfile j) ∧
   sliceWitness.program.realLimit (sliceWitness.scales (sliceProfile j)) sliceWitness.out
     sliceWitness.nonzeroTest = 1 ∧
-  c ≤ matsLaw 2 (Width (sliceProfile j)) (sliceWitness.bad (sliceProfile j))
+  c ≤ ⟪matsLaw 2 (Width (sliceProfile j)) (sliceWitness.bad (sliceProfile j))⟫
 """,
 )
 
@@ -74,7 +74,7 @@ VARDIM_TOWER_WINDOW = Claim(
   ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
     bounded n R W.tree.derive → 2 < W.tree.monomial U n →
     rare (W.widths n) (Real.exp (-(W.tree.monomial U n-2)^2 / (2*(W.qStar n*t)))) →
-    c ≤ matsLaw M (Width n) (W.bad n)
+    c ≤ ⟪matsLaw M (Width n) (W.bad n)⟫
 """,
 )
 
@@ -87,7 +87,7 @@ VARDIM_SHIFTED_VARIANCE = Claim(
     lean_identity="""
 open Polynomial in
 ∀ {m : ℕ}, 0 < m → ∀ p : ℝ[X], p.natDegree ≤ m → ∀ b q : ℝ, 0 < q →
-  (p.coeff m)^2 * m.factorial * q^m ≤ ⟪variance (fun x => p.eval (b + √q * x)) (gaussianReal 0 1)⟫
+  ∀ (hd_nonzero_input : 0 < (p.coeff m)^2), (p.coeff m)^2 * m.factorial * q^m ≤ ⟪variance (fun x => p.eval (b + √q * x)) (gaussianReal 0 1)⟫
 """,
 )
 
@@ -99,7 +99,7 @@ VARDIM_POLYNOMIAL_PIVOT_FLOOR = Claim(
     terms=(),
     lean_identity=_PROGRAM + """
   (∀ j < K, Leading (fun u => P.gate j u 0)) →
-  ∃ c : ℝ, 0 < c ∧ ∀ γ j, j < K → c ≤ P.pivot ⟨1, γ⟩ j
+  ∃ c : ℝ, 0 < c ∧ ∀ γ j, j < K → c ≤ ⟪P.pivot ⟨1, γ⟩ j⟫
 """,
 )
 

@@ -158,6 +158,7 @@ import TensorEngine.Generated.Sides.Capture
 import TensorEngine.Generated.Sides.AdamSdeLimit
 import TensorEngine.Generated.Sides.HyperDepth
 import TensorEngine.Generated.Sides.GrownMap
+import TensorEngine.Generated.Sides.VardimStretched
 import TensorEngine.Generated.Sides.DyckConverse
 import TensorEngine.Generated.Sides.DyckTower
 import TensorEngine.Generated.Sides.Chart

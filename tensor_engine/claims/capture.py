@@ -19,12 +19,13 @@ CAPTURE_FRAME = Claim(
     terms=(),
     constants=(("lower", F(17, 25)), ("upper", F(121, 100))),
     lean_identity="""
-∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps),
+∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps)
+  (hd_nonzero_input : 0 < ∑ i, ∑ l, g i l ^ 2),
   (∀ u : Fin n → ℝ,
     {k_lower} ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
         ≤ ⟪∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2⟫ ∧
       ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ≤ {k_upper} ^ 2 * ∑ l, u l ^ 2) ∧
-  (∀ (hp_own_frame_gap : ∀ i, γ * ∑ l, g i l ^ 2 ≤ ∑ j, (∑ l, g i l * x j l) ^ 2),
+  (∀ (hp_own_frame_gap : 0 < γ) (hp_own_frame_gap : ∀ i, γ * ∑ l, g i l ^ 2 ≤ ∑ j, (∑ l, g i l * x j l) ^ 2),
     {k_lower} ^ 2 * γ * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
       ≤ ⟪∑ j, ∑ i, (∑ l, Ops.orthogonalise k eps g i l * x j l) ^ 2⟫)
 """,
@@ -73,7 +74,8 @@ CAPTURE_DESCENT = Claim(
     terms=(),
     constants=(("lower", F(17, 25)),),
     lean_identity="""
-∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps),
+∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps)
+  (hd_nonzero_input : 0 < ∑ i, ∑ l, g i l ^ 2),
   {k_lower} * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)
     ≤ ⟪∑ i, ∑ l, g i l * Ops.orthogonalise k eps g i l⟫
 """,

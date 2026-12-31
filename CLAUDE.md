@@ -246,7 +246,8 @@ paper's rule from memory.
   Checklist: `docs/formalization.md`. Toolchain: `ELAN_HOME='D:\Lean\elan'`, PATH `/d/Lean/locked` then
   `/d/Lean/elan/bin`. Always go through `/d/Lean/locked/lake` (max 2 concurrent builds, `LEAN_NUM_THREADS=6`); never
   call `/d/Lean/elan/bin/lake` directly (parallel builds froze the PC on 2026-10-03).
-- Generators (tests check staleness): `python -m tensor_engine.claims --write`,
+- Generators (tests check staleness): `python -m tensor_engine.claims --write`, then (after building the
+  `Generated/Sides` modules) `python -m tools.claim_kinds` and `python -m tensor_engine.claims --write` again,
   `python -m tensor_engine.claims.tp4_fixture --write`, `python -m tensor_engine.claims.coefficient_certificates
   --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`,
   `python -m tools.formalization_map --credit` (the claims' Lean credit, `Rule.verification`); behaviour goldens:

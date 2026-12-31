@@ -11,8 +11,8 @@ namespace TensorEngine
 /-- `chart_transfer_identity` with the quantity its reading is about marked. -/
 def chart_transfer_identity_sides : Prop :=
   ∀ (code : List Code) (s : Rat) (r : Reply), compute code s = some r →
-    ∃ f, eval reals code = some f ∧ r.value = s * r.witness.degree ∧
-    ∀ ε A M p : ℝ, 0 < ε → 0 < A → 0 < M → 0 < p →
+    (∃ f, eval reals code = some f) ∧ r.value = s * r.witness.degree ∧
+    ∀ f, eval reals code = some f → ∀ ε A M p : ℝ, 0 < ε → 0 < A → 0 < M → 0 < p →
     ∃ T l u : ℝ, 0 < T ∧ 0 < l ∧ 0 < u ∧
     ∀ (t : ℝ), 0 < t → (if 0 < s then T ≤ t else t ≤ T) →
     ∀ (μ : Measure ℝ) [IsFiniteMeasure μ] (E : Set ℝ), MeasurableSet E → p ≤ μ.real E →

@@ -114,7 +114,7 @@ theorem block_softmax_weights_identity_holds : block_softmax_weights_identity :=
     have hn : (0 : ℝ) < n := by exact_mod_cast k.pos
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     field_simp
-  · intro n z M h k
+  · intro M n z h k
     have hn : (0 : ℝ) < n := by exact_mod_cast k.pos
     have hS := sum_exp_pos z k
     have hup : ∑ j, Real.exp (z j) ≤ (n : ℝ) * Real.exp (z k + 2 * M) :=
@@ -251,7 +251,7 @@ theorem convex_mean_plus_noise_scaling_holds : convex_mean_plus_noise_scaling :=
 /-! ### pooled_base_lower -/
 
 theorem pooled_base_lower_identity_holds : pooled_base_lower_identity := by
-  intro n z k
+  intro n z k _
   have hn : (0 : ℝ) < n := by exact_mod_cast Nat.pos_of_ne_zero (by rintro rfl; exact k.elim0)
   set Z := ∑ i, Real.exp (z i) with hZ
   have hZpos : 0 < Z := Finset.sum_pos (fun i _ => Real.exp_pos _) ⟨k, Finset.mem_univ k⟩
@@ -326,7 +326,7 @@ theorem sink_softmax_normalisation_identity_holds : sink_softmax_normalisation_i
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     have := Real.exp_pos c
     field_simp
-  · intro n s b M h hb k
+  · intro M n s b h hb k
     have hn1 : (0 : ℝ) < (n : ℝ) + 1 := by positivity
     have hS := hD s b
     have hup : ∑ j, Real.exp (s j) + Real.exp b ≤ ((n : ℝ) + 1) * Real.exp (s k + 2 * M) := by

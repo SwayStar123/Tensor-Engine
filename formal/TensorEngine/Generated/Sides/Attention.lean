@@ -66,7 +66,8 @@ def contract_self_diagonal_identity_sides : Prop :=
       ∀ (hr_integrable : ∀ c, Integrable (fun ω => a q' c ω * b k c ω) volume),
       (∀ c, ∫ ω, a q' c ω * b k c ω = ρ) →
       ∫ ω, Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k = factor * ((d : ℝ) * ρ) ∧
-      (∀ (hr_memlp_two : MemLp (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) 2 volume),
+      (∀ (hr_memlp_two : MemLp (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) 2 volume)
+        (hd_nonzero_input : 0 < (factor * ((d : ℝ) * ρ)) ^ 2),
         (factor * ((d : ℝ) * ρ)) ^ 2 ≤ Pinned.read (∫ ω, (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) ^ 2))) ∧
     (∀ κ : ℝ, ∀ (hr_integrable : ∀ c c', Integrable (fun ω => x q c ω ^ 2 * x q c' ω ^ 2) volume),
       (∀ c, ∫ ω, x q c ω ^ 4 = κ * s ^ 4) →
@@ -85,7 +86,7 @@ def softmax_uniform_init_identity_sides : Prop :=
       Ops.causalSoftmaxRow q (fun _ => c) k = if k ≤ q then 1 / (((q : ℕ) : ℝ) + 1) else 0) ∧
     (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (k : Fin T),
       0 ≤ Ops.causalSoftmaxRow q s k ∧ Pinned.read (Ops.causalSoftmaxRow q s k) ≤ 1) ∧
-    ∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (M : ℝ),
+    ∀ (M : ℝ) (T : ℕ) (q : Fin T) (s : Fin T → ℝ),
       ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M),
       ∀ k, ∀ (hd_visible_index : k ≤ q),
         Real.exp (-(2 * M)) / (((q : ℕ) : ℝ) + 1) ≤ Pinned.read (Ops.causalSoftmaxRow q s k) ∧

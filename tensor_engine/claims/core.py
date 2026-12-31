@@ -576,6 +576,8 @@ class Claim:
             raise ValueError(f"claim {self.name}: a {self.terms_kind!r} terms_kind is read as a bound: credit it")
         if self.lower is not None and sides.OPEN not in self.lower.lean:
             raise ValueError(f"claim {self.name}: its lower statement marks no quantity, so Lean derives no lower side")
+        if self.terms_kind == "lower" and sides.OPEN not in self.lean_identity:
+            raise ValueError(f"claim {self.name}: a 'lower' terms_kind needs a marked statement: an unmarked one is upper")
         if circular := sorted(set(self.discharges) & self.premises):
             raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
 
@@ -594,8 +596,13 @@ class Claim:
 
     @property
     def bounds(self) -> Bounds | None:
-        """The side Lean derives from the marked statement (`kinds.KINDS`); None for a claim not credited."""
-        return Bounds(KINDS.get(f"{self.name}_identity", "upper")) if self.credit else None
+        """The side Lean derives from the marked statement (`kinds.KINDS`; an unmarked one is upper); None for a claim
+        not credited."""
+        if not self.credit:
+            return None
+        if (side := KINDS.get(f"{self.name}_identity", "upper")) == "none":
+            raise ValueError(f"claim {self.name}: credited, but its marked statement pins no side")
+        return Bounds(side)
 
     @property
     def one_sided(self) -> bool:

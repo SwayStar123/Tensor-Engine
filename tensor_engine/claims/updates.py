@@ -29,7 +29,7 @@ ALIGNED_UPDATE_ACTION = Claim(
     terms=((("update", F(1)), ("fan_in", F(1)), ("x", F(1))),),
     lean_identity="""
 ∀ (m n : ℕ) (k : ℝ) (a : Fin m → ℝ) (x : Fin n → ℝ) (i : Fin m),
-  Ops.linear k (fun i' j => a i' * x j) x i = k * (a i * ∑ j, x j ^ 2)
+  ⟪Ops.linear k (fun i' j => a i' * x j) x i⟫ = k * (a i * ∑ j, x j ^ 2)
 """,
     lean_scaling="""
 ∀ (N f α ξ : ℝ), 0 < N →
@@ -176,7 +176,7 @@ FLAT_UPDATE_ACTION = Claim(
       = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ i, Q i j * ∑ j', Q i j' * x j') ^ 2) ∧
     ∑ i, ∑ j, Q i j ^ 2 = m) ∧
   (∀ (hd_partial_isometry : ∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0),
-    ∑ i, (Ops.linear k Q x i) ^ 2 = k ^ 2 * ∑ j, x j ^ 2 ∧
+    ⟪∑ i, (Ops.linear k Q x i) ^ 2⟫ = k ^ 2 * ∑ j, x j ^ 2 ∧
     ∑ i, ∑ j, Q i j ^ 2 = n) ∧
   (∀ (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ),
     ∀ (hd_partial_isometry : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),

@@ -53,8 +53,8 @@ proof (`Subtype`, a project structure with a `Prop` field, a library type outsid
 on a term), or an index binder (`i : Fin n`, `i : ι`) the conclusions never use (it only assumes an index exists). An equation of predicates or sets, or an equivalence
 with a side that is not itself total, is no exact conclusion. The one allowed hypothesis is, in the scaling theorem, a
 closed lower bound (`0 < N`) on the scale (the first binder of its first telescope) when the conclusions use it only
-as the base of real powers: the engine never supplies it and every large width satisfies it. A total claim is credited
-with the side its marked statement concludes (`claims/sides.py`). An exact claim qualifies only when every attainment premise linked through
+as the base of real powers: the engine never supplies it and every large width satisfies it. A total claim is
+uncredited (it has no bounds). An exact claim qualifies only when every attainment premise linked through
 ``rests`` or its own conditions (`lean_credit.own_conditions`) is discharged.
 
 A claim's bridge is its own category (who reads it, upgraded to ``rule model`` by its statement), or, credited *via
@@ -1794,6 +1794,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
     "norm_ball": "the matrix lies in the specified operator, line, entry or joint use ball",
     "norm_cutoff": "the norm bound is indexed by a fractional loss δ in (0, 1), with cutoff proportional to (1 − δ)/δ",
+    "nonzero_input": "a lower bound by a term is about a term of definite scale: zero has no exponent",
     "norm_envelope": "names a finite collection's norm or mean-square bound, with no prescribed scale",
     "norm_scale": "a scaled norm has positive scale, the reciprocal of the use radius",
     "normal_pairing": "a normal direction is orthogonal to each tangent competitor",

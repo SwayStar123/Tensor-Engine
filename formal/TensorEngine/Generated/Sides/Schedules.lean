@@ -14,6 +14,10 @@ def sde_steps_identity_sides : Prop :=
   ∀ (B D : ℝ), ∀ (hr_at_least_one_term : 0 < B),
     ∀ (hp_at_least_one_full_step : B ≤ D), D / B ≤ Pinned.read ((⌈D / B⌉ : ℝ)) ∧ Pinned.read ((⌈D / B⌉ : ℝ)) ≤ 2 * (D / B)
 
+/-- `sde_moment_candidate_identity` with the quantity its reading is about marked. -/
+def sde_moment_candidate_identity_sides : Prop :=
+  ∀ (s n : ℝ), Pinned.read (Real.sqrt (s ^ 2 / n)) = |s| / Real.sqrt n
+
 /-- `weight_decay_equilibrium_identity` with the quantity its reading is about marked. -/
 def weight_decay_equilibrium_identity_sides : Prop :=
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (η wd U : ℝ) (W u : ℕ → E),

@@ -69,7 +69,7 @@ SDE_MOMENT_CANDIDATE = Claim(
                "both the duration-averaged first moment and batch-averaged root second moment."),
     terms=((("source", F(1)), ("axis", F(-1, 2))),),
     lean_identity="""
-∀ (s n : ℝ), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n
+∀ (s n : ℝ), ⟪Real.sqrt (s ^ 2 / n)⟫ = |s| / Real.sqrt n
 """,
     lean_scaling="""
 ∀ (N s n : ℝ), 0 < N → N ^ s / Real.sqrt (N ^ n) = N ^ ({c0_source} * s + {c0_axis} * n)

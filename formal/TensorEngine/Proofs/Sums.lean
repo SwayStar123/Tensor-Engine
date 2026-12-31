@@ -105,6 +105,7 @@ theorem equicorrelated_sum_identity_holds : equicorrelated_sum_identity := by
       nlinarith [mul_nonneg (mul_nonneg hK (sub_nonneg.mpr h1)) (sub_nonneg.mpr (le_max_left c 0)),
         mul_nonneg hK (le_max_right c 0)]
   · rw [htot]
+    refine ⟨?_, by nlinarith [mul_nonneg hK hc0]⟩
     rcases Nat.eq_zero_or_pos K with h0 | hpos
     · subst h0; simp
     · have h1 : (1 : ℝ) ≤ K := by exact_mod_cast hpos

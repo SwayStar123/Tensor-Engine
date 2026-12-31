@@ -113,7 +113,7 @@ open RoutingProofs
 /-! ### route_normalizer -/
 
 theorem route_normalizer_identity_holds : route_normalizer_identity := by
-  intro k a b c s hk ⟨ha, hs⟩
+  intro a b c k s hk ⟨ha, hs⟩
   have hlo : (k : ℝ) * a ≤ ∑ j, s j := by
     have := Finset.card_nsmul_le_sum Finset.univ s a (fun j _ => (hs j).1)
     simpa [nsmul_eq_mul] using this
@@ -734,6 +734,7 @@ theorem routed_effective_positions_identity_holds : routed_effective_positions_i
       have := pow_nonneg ha0 (n + 1)
       nlinarith
   · simp only [one_mul, mul_one]
+    refine le_trans ?_ (by linarith : 1 + (n : ℝ) * q ≤ 1 + ((n : ℝ) + 1) * q)
     rw [div_le_iff₀ hden, pow_succ]
     nlinarith [mul_le_mul_of_nonneg_right hup ha0]
   · rcases le_total 1 (((n : ℝ) + 1) * q) with h | h
@@ -787,7 +788,7 @@ theorem act_softplus_forward_identity_holds : act_softplus_forward_identity := b
   refine ⟨fun z => ⟨Ops.softplus_pos z, (exec_softplus_bounds z).1, (exec_softplus_bounds z).2, exec_softplus_le z⟩,
     fun n x => ⟨?_, ?_⟩, ?_, ?_⟩
   rotate_left 3
-  · intro n M x hn hM
+  · intro M n x hn hM
     set s := Real.sqrt (2 * M + 1)
     have hlow : ∀ z : ℝ, z ^ 2 ≤ 2 * M + 1 → Real.log (1 + Real.exp (-s)) ≤ Ops.softplus z := fun z hz =>
       (softplus_mono (neg_le_neg (Real.abs_le_sqrt hz))).trans (exec_softplus_bounds z).1
@@ -805,7 +806,7 @@ theorem act_softplus_forward_identity_holds : act_softplus_forward_identity := b
       fun i => ?_).trans_eq (by ring)
     rw [Ops.sqrtSoftplus_real, Real.sq_sqrt (Ops.softplus_pos (x i)).le]
     nlinarith [exec_softplus_le (x i), sq_nonneg (|x i| - 1), sq_abs (x i)]
-  intro n R x hn hx
+  intro R n x hn hx
   have hb : ∀ i, Real.log (1 + Real.exp (-R)) ≤ Ops.softplus (x i) ∧
       Ops.softplus (x i) ≤ Real.log (1 + Real.exp R) := fun i =>
     ⟨(softplus_mono (neg_le_neg (hx i))).trans (exec_softplus_bounds (x i)).1,

@@ -142,7 +142,8 @@ def act_gelu_backward_lower_scaling : Prop :=
 /-- The executed leaky ReLU backward (`Ops.leakyReluVjp s`: dy where x > 0, dy s else) at a slope s in [0, 1] has |vjp| >= s |dy| entrywise, so ms(vjp(dy, x)) >= s^2 ms(dy) for every dy and x. Deterministic, no input law. Exponent reading: at the registry's slopes s in (0, 1], with ms(dy) = N^(2 gamma), ms(vjp) >= s^2 N^(2 gamma): the rule's [g] is attained with constant s^2.
     Used by: ATTAINS (act backward, leaky_relu: the [g] term of `act_backward` is attained). -/
 def act_leaky_relu_backward_lower_identity : Prop :=
-  ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (dy x : Fin n → ℝ),
+  ∀ (s : ℝ) (hf_leaky_slope : 0 < s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (dy x : Fin n → ℝ)
+    (hd_nonzero_input : 0 < Ops.meanSquare n dy),
     s ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))
 
 /-- Exponent reading of `act_leaky_relu_backward_lower_identity` (coefficients generated from the engine). -/
@@ -151,10 +152,11 @@ def act_leaky_relu_backward_lower_scaling : Prop :=
     (hd_mean_square_scale : Ops.meanSquare n dy = (N ^ γ) ^ 2),
     s ^ 2 * (N ^ ((1 : ℝ) * γ)) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))
 
-/-- Leaky ReLU as executed (`Ops.leakyRelu s`: x where x > 0, x s else) at a slope s in [0, 1] is monotone with slopes in [s, 1], so |leakyRelu(x + d) - leakyRelu(x)| >= s |d| entrywise and ms(leakyRelu(x + d) - leakyRelu(x)) >= s^2 ms(d) for every x and d (the matching upper bound is `act_lipschitz`). Deterministic, no input law, no assumption on the size of d. Exponent reading: at the registry's slopes s in (0, 1], with ms(d) = N^(2 delta), the change's mean square is >= s^2 N^(2 delta): the rule's [dx] is attained with constant s^2.
+/-- Leaky ReLU as executed (`Ops.leakyRelu s`: x where x > 0, x s else) at a slope s in (0, 1] is monotone with slopes in [s, 1], so |leakyRelu(x + d) - leakyRelu(x)| >= s |d| entrywise and ms(leakyRelu(x + d) - leakyRelu(x)) >= s^2 ms(d) for every x and d (the matching upper bound is `act_lipschitz`). Deterministic, no input law, no assumption on the size of d. Exponent reading: at the registry's slopes s in (0, 1], with ms(d) = N^(2 delta), the change's mean square is >= s^2 N^(2 delta): the rule's [dx] is attained with constant s^2.
     Used by: ATTAINS (act delta, leaky_relu: the [dx] term of `act_lipschitz` is attained). -/
 def act_leaky_relu_change_lower_identity : Prop :=
-  ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (x d : Fin n → ℝ),
+  ∀ (s : ℝ) (hf_leaky_slope : 0 < s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (x d : Fin n → ℝ)
+    (hd_nonzero_input : 0 < Ops.meanSquare n d),
     s ^ 2 * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
 
 /-- Exponent reading of `act_leaky_relu_change_lower_identity` (coefficients generated from the engine). -/
@@ -171,7 +173,8 @@ def act_bounded_decay_backward_lower_identity : Prop :=
       (hr_measurable : Measurable G) (hr_measurable : Measurable X)
       (hp_attained_gate_gradient : IndepFun G X volume),
       ∫ ω, (Ops.boundedDecayVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2) ∧
-    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
+    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume)
+      (hd_nonzero_input : 0 < 25 * Real.exp (-10) / 121 * (1 - (∫ ω, (X ω) ^ 2) / 4)),
       25 * Real.exp (-10) / 121 * (1 - (∫ ω, (X ω) ^ 2) / 4) ≤ ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 
 /-- Exponent reading of `act_bounded_decay_backward_lower_identity` (coefficients generated from the engine). -/

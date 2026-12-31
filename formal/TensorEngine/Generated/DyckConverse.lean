@@ -19,7 +19,8 @@ def vardim_stein_inner_variance_identity : Prop :=
       (T : Refocusing U k r)
       (_ : ∀ j ∈ T.derive.chain.tail, U.skeleton.mat j ≠ U.skeleton.mat r)
       (u : ℕ), u ∈ T.derive.chain →
-      ∀ n : PosProfile C, 2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u) ≤
+      ∀ n : PosProfile C, ∀ (hd_nonzero_input : 0 < 2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u)),
+        2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u) ≤
         Var[chainMean U T.chain k n; matsLaw M (Width n)]
 
 /-- P479 2b: M ≥ n^δ: admissible downstream power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.

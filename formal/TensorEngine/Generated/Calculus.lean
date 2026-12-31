@@ -351,7 +351,7 @@ def kronecker_singular_map_scaling : Prop :=
   ∀ (N s ℓ e : ℝ), 0 < N →
     N ^ s * (N ^ ℓ) ^ (-e) = N ^ ((1 : ℝ) * s + (-1 : ℝ) * (e * ℓ))
 
-/-- The executed Adam step u_t = (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) with zero-initialised EMAs m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2 (0 <= b1 < 1, 0 <= b2 < 1, 0 < b2 or b1 = 0, eps >= 0) (the executed step at eps = 0 is 0 / 0 = nan where a slot's state is zero, Lean's total division 0) satisfies, for t = n + 1 updates, |u_t| <= (1 - b1)/(1 - b1^t) * sqrt((1 - b2^t)/(1 - b2)) * sum_{k<t} (b1/sqrt(b2))^k, a number depending on (b1, b2, t) only, not on the gradients (equality 1 at t = 1; tends to (1 - b1)/sqrt(1 - b2) / (1 - b1/sqrt b2) as t grows if b1 < sqrt(b2)). So the entry is O(1) whatever the gradient's scale, and it is homogeneous of degree 0: scaling every gradient by c = N^gamma and eps by c leaves the step unchanged (scaling reading, entry exponent 0). The bound is an upper bound: it shows the entries are at most O(1), not that they are of order 1 (a sign-like gradient makes them order 1; the coherence of Adam's update is a separate matter, see the update-coherence item). It is about the per-entry recursion; Adafactor's factored second moment is not covered by the bound (only by the degree-0 homogeneity of the damped ratio). Round 3, explicit constants and the two-sided regime: (a) if b1^2 < b2 the bound is at most its t -> infinity value (1 - b1) / ((1 - b1/sqrt(b2)) sqrt(1 - b2)) for EVERY t (about 31.8 at (0.9, 0.999)); (b) a constant gradient g gives u_t = g / (|g| + eps) exactly at every step (|u| = 1 at eps = 0: the O(1) reading is attained); (c) gradients of one sign with 0 < g_min <= g_t <= g_max for all steps give g_min / (g_max + eps) <= u_t <= g_max / (g_min + eps) (two-sided, constants set by the ratio g_max / g_min and eps / g_min). So the entry exponent 0 is two-sided for a persistent gradient sign with bounded magnitude ratio. Not covered: zero-mean sign-flipping gradients, where the bias-corrected first moment averages over ~1/(1 - b1) steps and the step is about sqrt((1 - b1)/(1 + b1)) for i.i.d. noise (a heuristic, not a Lean statement): O(1) for fixed b1, but not if the duration rules scale 1 - b1 with the axes.
+/-- The executed Adam step u_t = (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) with zero-initialised EMAs m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2 (0 <= b1 < 1, 0 <= b2 < 1, 0 < b2 or b1 = 0, eps >= 0) (the executed step at eps = 0 is 0 / 0 = nan where a slot's state is zero, Lean's total division 0) satisfies, for t = n + 1 updates, |u_t| <= (1 - b1)/(1 - b1^t) * sqrt((1 - b2^t)/(1 - b2)) * sum_{k<t} (b1/sqrt(b2))^k, a number depending on (b1, b2, t) only, not on the gradients (equality 1 at t = 1; tends to (1 - b1)/sqrt(1 - b2) / (1 - b1/sqrt b2) as t grows if b1 < sqrt(b2)). So the entry is O(1) whatever the gradient's scale, and it is homogeneous of degree 0: scaling every gradient by c = N^gamma and eps by c leaves the step unchanged (scaling reading, entry exponent 0). The bound is an upper bound: it shows the entries are at most O(1), not that they are of order 1 (a sign-like gradient makes them order 1; the coherence of Adam's update is a separate matter, see the update-coherence item). It is about the per-entry recursion; Adafactor's factored second moment is not covered by the bound (only by the degree-0 homogeneity of the damped ratio). Round 3, explicit constants and the two-sided regime: (a) if b1^2 < b2 the bound is at most its t -> infinity value (1 - b1) / ((1 - b1/sqrt(b2)) sqrt(1 - b2)) for EVERY t (about 31.8 at (0.9, 0.999)); (b) a constant gradient g gives u_t = g / (|g| + eps) exactly at every step (|u| = 1 at eps = 0: the O(1) reading is attained); (c) gradients of one sign with 0 < g_min <= g_t <= g_max for all steps give g_min / (g_max + eps) <= u_t <= g_max / (g_min + eps), so 1 / (2K) <= u_t <= K when g_max and eps are at most K g_min (`attained step magnitude`). So the entry exponent 0 is two-sided for a persistent gradient sign with bounded magnitude ratio. Not covered: zero-mean sign-flipping gradients, where the bias-corrected first moment averages over ~1/(1 - b1) steps and the step is about sqrt((1 - b1)/(1 + b1)) for i.i.d. noise (a heuristic, not a Lean statement): O(1) for fixed b1, but not if the duration rules scale 1 - b1 with the axes.
     Used by: calculus.Elementwise.entry (the damped Adam family, any second-moment estimator: entries O(1), exponent 0) and calculus.Elementwise.also_reads (the step a wrapper scales without reading its entry).
     Read by (generated): calculus.Elementwise.entry.
     Mentioned, not read, by (generated): calculus.Elementwise.also_reads. -/
@@ -381,17 +381,18 @@ def adam_step_bound_identity : Prop :=
       (hd_moment_update : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * (fun _ => g) t)
       (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * (fun _ => g) t ^ 2),
       ∀ n : ℕ, m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) = g / (|g| + ε)) ∧
-  ∀ (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1)
+  ∀ (K : ℝ) (hp_attained_step_magnitude : 0 < K) (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1)
     (hf_optimizer_betas : b1 < 1)
     (hf_optimizer_betas : 0 ≤ b2)
     (hf_optimizer_betas : b2 < 1)
-    (hf_optimizer_betas : (0 < b2 ∨ b1 = 0)) (hf_nonnegative_eps : 0 ≤ ε),
-    ∀ (g m v : ℕ → ℝ) (hd_zero_state : m 0 = 0) (hd_zero_state : v 0 = 0)
+    (hf_optimizer_betas : (0 < b2 ∨ b1 = 0))
+    (hf_nonnegative_eps : 0 ≤ ε), ∀ (g m v : ℕ → ℝ) (hd_zero_state : m 0 = 0) (hd_zero_state : v 0 = 0)
       (hd_moment_update : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * g t)
       (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2),
-      ∀ (gmin gmax : ℝ), 0 < gmin → ∀ (hd_entry_envelope : gmin ≤ gmax), (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
-        gmin / (gmax + ε) ≤ m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ∧
-          m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ≤ gmax / (gmin + ε)
+      ∀ (gmin gmax : ℝ) (hp_attained_step_magnitude : 0 < gmin) (hp_attained_step_magnitude : gmax ≤ K * gmin)
+        (hp_attained_step_magnitude : ε ≤ K * gmin), (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
+        1 / (2 * K) ≤ m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ∧
+          m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ≤ K
 
 /-- Exponent reading of `adam_step_bound_identity` (coefficients generated from the engine). -/
 def adam_step_bound_scaling : Prop :=
@@ -453,7 +454,7 @@ def sgd_momentum_scaling : Prop :=
       (hd_moment_update : ∀ t, m' (t + 1) = b * m' t + N ^ γ * g t),
       ∀ t : ℕ, m' t = N ^ ((1 : ℝ) * γ) * m t
 
-/-- The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised second-moment EMA v_t = b2 v + (1 - b2) g^2, is homogeneous of degree 1 in the gradient sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent = the gradient's). The bias-corrected second moment under the root, v_t/(1 - b2^t), is homogeneous of degree 2 (exact, the identity), and so are the other executed estimators when eps1 scales as g^2: Adafactor's V = R C^T / sum R (R, C the EMAs of the row and column sums of g^2 + eps1; any c, V = 0 while R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. So eps must be of the same order as the gradient for the damped ratio to be scale-free (`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, which `Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c (so the step's magnitude, the read quantity, is the update's at eps / c), scaling lr and eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the gradient makes Adam momentum SGD with lr / eps.
+/-- The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised second-moment EMA v_t = b2 v + (1 - b2) g^2, is homogeneous of degree 1 in the gradient sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent = the gradient's). The bias-corrected second moment under the root, v_t/(1 - b2^t), is homogeneous of degree 2 (exact, the identity), and so are the other executed estimators when eps1 scales as g^2: Adafactor's V = R C^T / sum R (R, C the EMAs of the row and column sums of g^2 + eps1; any c, V = 0 while R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. So eps must be of the same order as the gradient for the damped ratio to be scale-free (`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, which `Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c, scaling lr and eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the gradient makes Adam momentum SGD with lr / eps.
     Used by: calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: eps1 added to g^2, twice that).
     Read by (generated): calculus.Elementwise.eps. -/
 def adam_damping_identity : Prop :=
@@ -481,8 +482,6 @@ def adam_damping_identity : Prop :=
         (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t)))) ∧
     (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
       Ops.adamUpdate b1 b2 eps (fun k => c * a k) t = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
-    (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
-      |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t| = |Ops.adamUpdate b1 b2 (eps / c) a t|) ∧
     (∀ (b1 b2 epsBar etaBar c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
       (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
         c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧

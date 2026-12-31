@@ -43,8 +43,37 @@ theorem sinkhorn_row_defect_identity_holds : sinkhorn_row_defect_identity := by
       have hcap : Real.exp d * ∑ i, r i ≤ Real.exp d * n := mul_le_mul_of_nonneg_left hhi hexp.le
       nlinarith
 
+/-- One block's retention and spread step (`stream_mean_retention`'s second part, at any `ρ * a`). -/
+theorem stream_mean_retention_step (n K τ e δ φ θ ρ a s a' s' W : ℝ) (hn : 1 ≤ n) (hφ0 : 0 < φ) (hφ1 : φ ≤ 1)
+    (hθ : 0 < θ) (ha : 0 ≤ a) (hW : 0 ≤ W) (hK : n * (n - 1) ≤ K) (hsK : s ≤ K * a)
+    (hρ : ρ = (1 - φ) * (1 - δ) ^ 2 - (1 / φ - 1) * (δ ^ 2 * K / n))
+    (ha' : (1 - φ) * (1 - δ) ^ 2 * a - (1 / φ - 1) * (δ ^ 2 / n) * s ≤ a')
+    (hs' : s' ≤ (1 + 1 / θ) * n * e ^ 2 * a + (1 + θ) * τ ^ 2 * s)
+    (hcond : (1 + θ) * τ ^ 2 * K + (1 + 1 / θ) * n * e ^ 2 ≤ K * ρ) :
+    ρ * a ≤ a' + W ∧ s' + n * (n - 1) * W ≤ K * (a' + W) := by
+  have hK0 : 0 ≤ K := le_trans (by nlinarith) hK
+  have hinv : 1 ≤ 1 / φ := by rw [le_div_iff₀ hφ0]; linarith
+  have hc : 0 ≤ (1 / φ - 1) * (δ ^ 2 / n) :=
+    mul_nonneg (by linarith) (div_nonneg (by positivity) (by linarith))
+  have hρa : ρ * a ≤ a' := by
+    have h1 : (1 / φ - 1) * (δ ^ 2 / n) * s ≤ (1 / φ - 1) * (δ ^ 2 / n) * (K * a) :=
+      mul_le_mul_of_nonneg_left hsK hc
+    have h2 : ρ * a = (1 - φ) * (1 - δ) ^ 2 * a - (1 / φ - 1) * (δ ^ 2 / n) * (K * a) := by
+      rw [hρ]
+      ring
+    linarith
+  have h3 : (1 + θ) * τ ^ 2 * s ≤ (1 + θ) * τ ^ 2 * (K * a) :=
+    mul_le_mul_of_nonneg_left hsK (mul_nonneg (by linarith) (sq_nonneg τ))
+  have h4 : ((1 + θ) * τ ^ 2 * K + (1 + 1 / θ) * n * e ^ 2) * a ≤ K * ρ * a := mul_le_mul_of_nonneg_right hcond ha
+  have h5 : K * (ρ * a) ≤ K * a' := mul_le_mul_of_nonneg_left hρa hK0
+  have h6 : n * (n - 1) * W ≤ K * W := mul_le_mul_of_nonneg_right hK hW
+  constructor
+  · linarith
+  · nlinarith
+
 theorem stream_mean_retention_identity_holds : stream_mean_retention_identity := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, fun n K τ e δ φ θ ρ a s a' s' W hn hφ0 hφ1 hθ ha hW hK hsK hρ ha' hs' hcond _ =>
+    stream_mean_retention_step n K τ e δ φ θ ρ a s a' s' W hn hφ0 hφ1 hθ ha hW hK hsK hρ ha' hs' hcond, ?_⟩
   · intro a b φ y ha hb hφ0 hφ1 hy hy0
     rcases le_or_gt b a with h | h
     · have hy2 : (a - b) ^ 2 ≤ y ^ 2 := by nlinarith
@@ -52,26 +81,6 @@ theorem stream_mean_retention_identity_holds : stream_mean_retention_identity :=
     · have hab : a ^ 2 ≤ b ^ 2 := by nlinarith
       have hφa : φ * a ^ 2 ≤ a ^ 2 := by nlinarith [sq_nonneg a]
       nlinarith [mul_nonneg (sub_nonneg.2 hφ1) (sub_nonneg.2 (hφa.trans hab)), mul_nonneg hφ0.le (sq_nonneg y)]
-  · intro n K τ e δ φ θ ρ a s a' s' W hn hφ0 hφ1 hθ ha hW hK hsK hρ ha' hs' hcond
-    have hK0 : 0 ≤ K := le_trans (by nlinarith) hK
-    have hinv : 1 ≤ 1 / φ := by rw [le_div_iff₀ hφ0]; linarith
-    have hc : 0 ≤ (1 / φ - 1) * (δ ^ 2 / n) :=
-      mul_nonneg (by linarith) (div_nonneg (by positivity) (by linarith))
-    have hρa : ρ * a ≤ a' := by
-      have h1 : (1 / φ - 1) * (δ ^ 2 / n) * s ≤ (1 / φ - 1) * (δ ^ 2 / n) * (K * a) :=
-        mul_le_mul_of_nonneg_left hsK hc
-      have h2 : ρ * a = (1 - φ) * (1 - δ) ^ 2 * a - (1 / φ - 1) * (δ ^ 2 / n) * (K * a) := by
-        rw [hρ]
-        ring
-      linarith
-    have h3 : (1 + θ) * τ ^ 2 * s ≤ (1 + θ) * τ ^ 2 * (K * a) :=
-      mul_le_mul_of_nonneg_left hsK (mul_nonneg (by linarith) (sq_nonneg τ))
-    have h4 : ((1 + θ) * τ ^ 2 * K + (1 + 1 / θ) * n * e ^ 2) * a ≤ K * ρ * a := mul_le_mul_of_nonneg_right hcond ha
-    have h5 : K * (ρ * a) ≤ K * a' := mul_le_mul_of_nonneg_left hρa hK0
-    have h6 : n * (n - 1) * W ≤ K * W := mul_le_mul_of_nonneg_right hK hW
-    constructor
-    · linarith
-    · nlinarith
   · intro n δ e τ x φ θ hn hδ he hτ hx hr hcond hφ hθ
     have hδx : 0 < δ * x := mul_pos hδ hx
     have h1δ : 0 < 1 - δ := by linarith

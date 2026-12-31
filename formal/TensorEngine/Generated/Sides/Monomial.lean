@@ -22,7 +22,8 @@ def monomial_lower_identity_sides : Prop :=
       (∫ ω, A ω ^ (2 / d)) ^ d ≤ ∫ ω, mixed X k ω ^ 2 ∧
       ∀ (a : Fin n → ℝ) (π : ℝ) (hp_monomial_small_ball : ∀ i, 0 < k i → 0 < a i)
         (hp_monomial_small_ball : 0 < π)
-        (hp_monomial_small_ball : π ≤ volume.real {ω | ∀ i, 0 < k i → a i ≤ unit (X i) ω}),
+        (hp_monomial_small_ball : π ≤ volume.real {ω | ∀ i, 0 < k i → a i ≤ unit (X i) ω})
+        (hd_nonzero_input : 0 < scale X k * (π ^ (d / 2) * numerator k a)),
         scale X k * (π ^ (d / 2) * numerator k a) ≤ Pinned.read (lpNorm (raw X k) 2 volume)
 
 /-- `monomial_exponent_identity` with the quantity its reading is about marked. -/

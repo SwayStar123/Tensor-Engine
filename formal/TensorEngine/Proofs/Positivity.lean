@@ -30,7 +30,7 @@ open Ops
 /-! ### Generic non-cancellation -/
 
 theorem noncancel_correlated_identity_holds : noncancel_correlated_identity := by
-  intro Ω _ _ X Y ρ hX hY hρ hcorr
+  intro Ω _ _ X Y ρ hX hY hρ hcorr _
   have h := Positivity.correlated_lower X Y ρ hX hY hρ hcorr
   have ha : 0 ≤ ∫ ω, (X ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
   have hb : 0 ≤ ∫ ω, (Y ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
@@ -298,11 +298,11 @@ theorem contract_self_lower_scaling_holds : contract_self_lower_scaling := by
 /-! ### Elementwise -/
 
 theorem lerp_lower_identity_holds : lerp_lower_identity := by
-  intro Ω _ _ X Y w hX hY horth
+  intro Ω _ _ X Y w hX hY horth _
   exact Positivity.lerp_lower' X Y w hX hY horth
 
 theorem offset_lower_identity_holds : offset_lower_identity := by
-  intro Ω _ _ X c hX
+  intro Ω _ _ X c hX _
   exact Positivity.offset_lower' X c hX
 
 theorem offset_lower_scaling_holds : offset_lower_scaling := by

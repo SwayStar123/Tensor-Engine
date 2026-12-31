@@ -11,7 +11,7 @@ namespace TensorEngine
     Used by: the route primitive (normalize=True): the normaliser S = sum of the selected scores, whose scale the rules read as top + score, and the weights w_e = s_e / S, read as score - S = -top.
     Read by (generated): defn.selection.upstream, primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta, primitives.route.Route.rule_set.backward. -/
 def route_normalizer_identity : Prop :=
-  ∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), ∀ (hr_at_least_one_term : 0 < k),
+  ∀ (a b c : ℝ) (k : ℕ) (s : Fin k → ℝ), ∀ (hr_at_least_one_term : 0 < k),
     ∀ (hp_spread_routing_weights : 0 < a ∧ ∀ j, a ≤ s j ∧ s j ≤ b),
     ((k : ℝ) * a ≤ ∑ j, s j ∧ ∑ j, s j ≤ (k : ℝ) * b ∧
       ∑ j, c * (s j / ∑ i, s i) = c ∧
@@ -140,7 +140,7 @@ def sparse_aligned_sum_scaling : Prop :=
   ∀ (N κ ν ξ : ℝ), 0 < N →
     N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * ν + (1 : ℝ) * ξ)) ^ 2
 
-/-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure, a stated assumption): the count is M = 1 + Binomial(n, q). The sign update's coherence c^2 / (c^2 + v) averages 1 / M over it (Gaussian positions of bounded weight ratios; stated as routed sign coherence by the gains that read P_eff where M grows), so P_eff = 1 / E[1 / M], the harmonic count, not E M = 1 + n q. Exactly E[1 / M] = (1 - (1 - q)^(n + 1)) / ((n + 1) q) (a binomial sum), and max(1, (n + 1) q) <= P_eff <= 1 + n q <= 2 max(1, (n + 1) q) for q in (0, 1] (Bernoulli's inequality; the upper end is Jensen's). E M exceeds P_eff by at most a factor of 1.30 (at (n + 1) q near 1.8; numerical, not proved in Lean). Lean proves the binomial sum and the bounds; the binomial law is balanced exposure's. Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members); its terms' constants are 1 (P_eff tends to 1 and to P q).
+/-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure, a stated assumption): the count is M = 1 + Binomial(n, q). The sign update's coherence c^2 / (c^2 + v) averages 1 / M over it (Gaussian positions of bounded weight ratios; stated as routed sign coherence by the gains that read P_eff where M grows), so P_eff = 1 / E[1 / M], the harmonic count, not E M = 1 + n q. Exactly E[1 / M] = (1 - (1 - q)^(n + 1)) / ((n + 1) q) (a binomial sum), and max(1, (n + 1) q) <= P_eff <= 1 + n q <= 2 max(1, (n + 1) q) for q in (0, 1] (Bernoulli's inequality; the upper end is Jensen's). E M exceeds P_eff by at most a factor of 1.30 (at (n + 1) q near 1.8; numerical, not proved in Lean). Lean proves the binomial sum, the lower bound and P_eff <= 1 + (n + 1) q; the binomial law is balanced exposure's. Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members); its terms' constants are 1 (P_eff tends to 1 and to P q).
     Used by: the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key mask's queries per selected key (`Graph.keymask`).
     Read by (generated): primitives.keymask.Keymask.keymask, primitives.route.coherence_offset, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward.
     Mentioned, not read, by (generated): primitives.route.coherence_crossovers, primitives.route.coherence_bands. -/
@@ -150,7 +150,7 @@ def routed_effective_positions_identity : Prop :=
       = (1 - (1 - q) ^ (n + 1)) / (((n : ℝ) + 1) * q)) ∧
   (∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
     max ((1 : ℝ) * 1) ((1 : ℝ) * (((n : ℝ) + 1) * q)) ≤ ((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1)) ∧
-    ((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1)) ≤ (1 : ℝ) * 1 + (1 : ℝ) * (n * q) ∧
+    ((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1)) ≤ (1 : ℝ) * 1 + (1 : ℝ) * (((n : ℝ) + 1) * q) ∧
     1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
 
 /-- Exponent reading of `routed_effective_positions_identity` (coefficients generated from the engine). -/
@@ -169,12 +169,12 @@ def act_softplus_forward_identity : Prop :=
     (∀ (n : ℕ) (x : Fin n → ℝ),
       Ops.meanSquare n (fun i => Ops.softplus (x i)) ≤ 2 * Real.log 2 ^ 2 + 2 * Ops.meanSquare n x ∧
       Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i)) ≤ Real.log 2 + (1 + Ops.meanSquare n x) / 2) ∧
-    (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_entry_envelope : ∀ i, |x i| ≤ R),
+    (∀ (R : ℝ) (n : ℕ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_entry_envelope : ∀ i, |x i| ≤ R),
       Real.log (1 + Real.exp (-R)) ^ 2 ≤ (∑ i, Ops.softplus (x i) ^ 2) / n ∧
       (∑ i, Ops.softplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R) ^ 2 ∧
       Real.log (1 + Real.exp (-R)) ≤ (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ∧
       (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R)) ∧
-    ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_norm_envelope : Ops.meanSquare n x ≤ M),
+    ∀ (M : ℝ) (n : ℕ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_norm_envelope : Ops.meanSquare n x ≤ M),
       Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.softplus (x i)) ∧
       Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) / 2 ≤ Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i))
 

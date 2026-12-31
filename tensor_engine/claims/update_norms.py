@@ -58,7 +58,7 @@ UNIT_RMS_RESCALE = Claim(
     terms=((("gamma", F(1)), ("ratio", F(1))),),
     lean_identity="""
 ∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ),
-  Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = |c| * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
+  ⟪Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n))⟫ = |c| * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
   Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n))
     = if ∑ i, ∑ j, Q i j ^ 2 = 0 then 0 else |γ|
 """,

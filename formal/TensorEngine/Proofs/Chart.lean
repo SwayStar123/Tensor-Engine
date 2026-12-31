@@ -90,8 +90,9 @@ private lemma chartEnvelope {s : Rat} {k : Result} {f : Fn} (w : Witness f s k)
 theorem chart_transfer_identity_holds : chart_transfer_identity := by
   intro code s r h
   obtain ⟨f,hf,_,w,hv,_⟩ := compute_sound h
-  refine ⟨f,hf,hv,?_⟩
-  intro ε A M p he ha hM hp
+  refine ⟨⟨f,hf⟩,hv,?_⟩
+  intro f' hf' ε A M p he ha hM hp
+  obtain rfl : f = f' := Option.some_injective _ (hf.symm.trans hf')
   obtain ⟨T,c,K,hT,hc,hK,H⟩ := chartEnvelope w he ha
   refine ⟨T, p*c^2, K^2*M, hT, by positivity, by positivity, ?_⟩
   intro t ht ht' μ _ E hE hm mass hi hu hmeas

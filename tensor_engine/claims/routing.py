@@ -44,7 +44,7 @@ ROUTE_NORMALIZER = Claim(
                "scale top + score, so each weight has scale score - (top + score) = -top."),
     terms=((("top", F(1)), ("score", F(1))),),
     lean_identity="""
-∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), ∀ (hr_at_least_one_term : 0 < k),
+∀ (a b c : ℝ) (k : ℕ) (s : Fin k → ℝ), ∀ (hr_at_least_one_term : 0 < k),
   ∀ (hp_spread_routing_weights : 0 < a ∧ ∀ j, a ≤ s j ∧ s j ≤ b),
   ((k : ℝ) * a ≤ ⟪∑ j, s j⟫ ∧ ⟪∑ j, s j⟫ ≤ (k : ℝ) * b ∧
     ∑ j, c * (s j / ∑ i, s i) = c ∧
@@ -285,21 +285,22 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
                "and max(1, (n + 1) q) <= P_eff <= 1 + n q <= 2 max(1, (n + 1) q) for q in (0, 1] (Bernoulli's "
                "inequality; the upper end is Jensen's). E M exceeds P_eff by at most a factor of 1.30 (at (n + 1) q near "
                "1.8; numerical, not proved in Lean). "
-               "Lean proves the binomial sum and the bounds; the binomial law is balanced exposure's. Exponent "
+               "Lean proves the binomial sum, the lower bound and P_eff <= 1 + (n + 1) q; the binomial law is balanced "
+               "exposure's. Exponent "
                "reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + "
                "top - members); its terms' constants are 1 (P_eff tends to 1 and to P q)."),
     terms=((), (("positions", F(1)), ("top", F(1)), ("members", F(-1)))),
     counts=("positions", "top", "members"),
     terms_kind="identity",
     power=1,                            # P_eff, a count: its terms add linearly
-    term_constants=(F(1), F(1)),          # max(1, P q) <= P_eff <= 1 + n q
+    term_constants=(F(1), F(1)),          # max(1, P q) <= P_eff <= 1 + P q
     lean_identity="""
 (∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
   ∑ m ∈ Finset.range (n + 1), (n.choose m : ℝ) * q ^ m * (1 - q) ^ (n - m) / ((m : ℝ) + 1)
     = (1 - (1 - q) ^ (n + 1)) / (((n : ℝ) + 1) * q)) ∧
 (∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
   max ({t0} * 1) ({t1} * (((n : ℝ) + 1) * q)) ≤ ⟪((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1))⟫ ∧
-  ⟪((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1))⟫ ≤ {t0} * 1 + {t1} * (n * q) ∧
+  ⟪((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1))⟫ ≤ {t0} * 1 + {t1} * (((n : ℝ) + 1) * q) ∧
   1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
 """,
     lean_scaling="""
@@ -336,12 +337,12 @@ ACT_SOFTPLUS_FORWARD = Claim(
   (∀ (n : ℕ) (x : Fin n → ℝ),
     ⟪Ops.meanSquare n (fun i => Ops.softplus (x i))⟫ ≤ 2 * Real.log 2 ^ 2 + 2 * Ops.meanSquare n x ∧
     ⟪Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i))⟫ ≤ Real.log 2 + (1 + Ops.meanSquare n x) / 2) ∧
-  (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_entry_envelope : ∀ i, |x i| ≤ R),
+  (∀ (R : ℝ) (n : ℕ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_entry_envelope : ∀ i, |x i| ≤ R),
     Real.log (1 + Real.exp (-R)) ^ 2 ≤ ⟪(∑ i, Ops.softplus (x i) ^ 2) / n⟫ ∧
     ⟪(∑ i, Ops.softplus (x i) ^ 2) / n⟫ ≤ Real.log (1 + Real.exp R) ^ 2 ∧
     Real.log (1 + Real.exp (-R)) ≤ ⟪(∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n⟫ ∧
     ⟪(∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n⟫ ≤ Real.log (1 + Real.exp R)) ∧
-  ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_norm_envelope : Ops.meanSquare n x ≤ M),
+  ∀ (M : ℝ) (n : ℕ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_norm_envelope : Ops.meanSquare n x ≤ M),
     Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) ^ 2 / 2 ≤ ⟪Ops.meanSquare n (fun i => Ops.softplus (x i))⟫ ∧
     Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) / 2 ≤ ⟪Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i))⟫
 """,

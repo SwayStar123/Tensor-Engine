@@ -298,7 +298,7 @@ theorem retain_sound {w : Write} {exact bounded nn : Bool} (ok : retain w exact 
   · simp_all
   split at ok
   · have ht := estimates (by grind) (by grind) (by grind)
-    have both := TensorEngine.stream_mean_retention_identity_holds.2.1
+    have both := TensorEngine.stream_mean_retention_step
       ht.n K ht.τ ht.e ht.δ ht.φ ht.θ ρ a s (a' - ht.W) (s' - ht.n*(ht.n-1)*ht.W) ht.W
       ht.size ht.phi ht.phi' ht.theta ha ht.write ht.k hs ht.rate ht.mean ht.dev ht.bound
     simp at both

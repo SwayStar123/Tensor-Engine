@@ -55,7 +55,7 @@ def vardim_tower_window_identity : Prop :=
 def vardim_shifted_variance_identity : Prop :=
   open Polynomial in
   ∀ {m : ℕ}, 0 < m → ∀ p : ℝ[X], p.natDegree ≤ m → ∀ b q : ℝ, 0 < q →
-    (p.coeff m)^2 * m.factorial * q^m ≤ variance (fun x => p.eval (b + √q * x)) (gaussianReal 0 1)
+    ∀ (hd_nonzero_input : 0 < (p.coeff m)^2), (p.coeff m)^2 * m.factorial * q^m ≤ variance (fun x => p.eval (b + √q * x)) (gaussianReal 0 1)
 
 /-- Polynomial gates before K, all nonzero (no zero pivots, which P479 Lemma 2(2′)(a) allows), on a simple graph have a common pivot floor at all ratios.
     Used by: Limits of the TP calculator’s moving-centre prediction for transposes, not a shipped rule. -/

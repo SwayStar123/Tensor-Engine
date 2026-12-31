@@ -67,17 +67,18 @@ def adam_step_bound_identity_sides : Prop :=
       (hd_moment_update : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * (fun _ => g) t)
       (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * (fun _ => g) t ^ 2),
       ∀ n : ℕ, m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) = g / (|g| + ε)) ∧
-  ∀ (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1)
+  ∀ (K : ℝ) (hp_attained_step_magnitude : 0 < K) (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1)
     (hf_optimizer_betas : b1 < 1)
     (hf_optimizer_betas : 0 ≤ b2)
     (hf_optimizer_betas : b2 < 1)
-    (hf_optimizer_betas : (0 < b2 ∨ b1 = 0)) (hf_nonnegative_eps : 0 ≤ ε),
-    ∀ (g m v : ℕ → ℝ) (hd_zero_state : m 0 = 0) (hd_zero_state : v 0 = 0)
+    (hf_optimizer_betas : (0 < b2 ∨ b1 = 0))
+    (hf_nonnegative_eps : 0 ≤ ε), ∀ (g m v : ℕ → ℝ) (hd_zero_state : m 0 = 0) (hd_zero_state : v 0 = 0)
       (hd_moment_update : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * g t)
       (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2),
-      ∀ (gmin gmax : ℝ), 0 < gmin → ∀ (hd_entry_envelope : gmin ≤ gmax), (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
-        gmin / (gmax + ε) ≤ Pinned.read (m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)) ∧
-          Pinned.read (m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)) ≤ gmax / (gmin + ε)
+      ∀ (gmin gmax : ℝ) (hp_attained_step_magnitude : 0 < gmin) (hp_attained_step_magnitude : gmax ≤ K * gmin)
+        (hp_attained_step_magnitude : ε ≤ K * gmin), (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
+        1 / (2 * K) ≤ Pinned.read (m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)) ∧
+          Pinned.read (m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)) ≤ K
 
 /-- `sign_step_identity` with the quantity its reading is about marked. -/
 def sign_step_identity_sides : Prop :=
@@ -109,9 +110,7 @@ def adam_damping_identity_sides : Prop :=
       ∀ t : ℕ, (∀ i, v' t i / (1 - b2 ^ t) = c ^ 2 * (v t i / (1 - b2 ^ t))) ∧
         (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t)))) ∧
     (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
-      Ops.adamUpdate b1 b2 eps (fun k => c * a k) t = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
-    (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
-      Pinned.read (|Ops.adamUpdate b1 b2 eps (fun k => c * a k) t|) = |Ops.adamUpdate b1 b2 (eps / c) a t|) ∧
+      Pinned.read (Ops.adamUpdate b1 b2 eps (fun k => c * a k) t) = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
     (∀ (b1 b2 epsBar etaBar c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
       (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
         c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧

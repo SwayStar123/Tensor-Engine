@@ -57,7 +57,7 @@ BLOCK_SOFTMAX_WEIGHTS = Claim(
 (∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n), 0 < {_P} ∧ ⟪{_P}⟫ ≤ 1) ∧
   (∀ (n : ℕ) (z : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∑ k, {_P} = 1) ∧
   (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / ∑ _j : Fin n, Real.exp c = 1 / (n : ℝ)) ∧
-  ∀ (n : ℕ) (z : Fin n → ℝ) (M : ℝ), (∀ j k, z j - z k ≤ 2 * M) → ∀ k,
+  ∀ (M : ℝ) (n : ℕ) (z : Fin n → ℝ), (∀ j k, z j - z k ≤ 2 * M) → ∀ k,
     Real.exp (-(2 * M)) / (n : ℝ) ≤ ⟪{_P}⟫ ∧ ⟪{_P}⟫ ≤ Real.exp (2 * M) / (n : ℝ)
 """,
     lean_scaling="""
@@ -175,7 +175,7 @@ SINK_SOFTMAX_NORMALISATION = Claim(
         / (∑ i, Real.exp (s i + if i = k then t else 0) + Real.exp b) * v j)
       (Real.exp (s k) / {_S} * (v k - ∑ j, Real.exp (s j) / {_S} * v j)) 0) ∧
   (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / (∑ _j : Fin n, Real.exp c + Real.exp c) = 1 / ((n : ℝ) + 1)) ∧
-  ∀ (n : ℕ) (s : Fin n → ℝ) (b M : ℝ), ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, s j - s k ≤ 2 * M),
+  ∀ (M : ℝ) (n : ℕ) (s : Fin n → ℝ) (b : ℝ), ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, s j - s k ≤ 2 * M),
     ∀ (hp_spread_attention_beyond_the_sample : ∀ k, s k - b ≤ 2 * M ∧ b - s k ≤ 2 * M),
     ∀ k, Real.exp (-(2 * M)) / ((n : ℝ) + 1) ≤ ⟪Real.exp (s k) / {_S}⟫ ∧
       ⟪Real.exp (s k) / {_S}⟫ ≤ Real.exp (2 * M) / ((n : ℝ) + 1)
@@ -261,7 +261,7 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
     ∀ q k : Fin T, ids q ≠ ids k →
       let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
       (∀ t, ∫ ω, {_SCORE} t t = factor * m ^ 2 * ((d : ℝ) * σ ^ 2)) ∧
-        ∫ ω, ({_SCORE} q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)) ∧
+        ⟪∫ ω, ({_SCORE} q k) ^ 2⟫ = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)) ∧
   {PROBABILITY}
     (T n d : ℕ) (factor m σ μ4 : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
     iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → ∀ (hr_measurable : ∀ c i, Measurable (W c i)),
@@ -347,7 +347,7 @@ POOLED_BASE_LOWER = Claim(
                "base value reads it as E S_+ >= E (z_k - log n)_+."),
     terms=(),
     lean_identity="""
-∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n),
+∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n) (hd_nonzero_input : 0 < z k - Real.log n),
   z k - Real.log n ≤ ⟪∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * z j⟫
 """,
 )

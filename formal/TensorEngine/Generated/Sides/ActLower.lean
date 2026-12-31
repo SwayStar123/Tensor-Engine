@@ -20,12 +20,24 @@ def act_silu_lower_identity_sides : Prop :=
 
 /-- `act_leaky_relu_backward_lower_identity` with the quantity its reading is about marked. -/
 def act_leaky_relu_backward_lower_identity_sides : Prop :=
-  ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (dy x : Fin n → ℝ),
+  ∀ (s : ℝ) (hf_leaky_slope : 0 < s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (dy x : Fin n → ℝ)
+    (hd_nonzero_input : 0 < Ops.meanSquare n dy),
     s ^ 2 * Ops.meanSquare n dy ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i)))
 
 /-- `act_leaky_relu_change_lower_identity` with the quantity its reading is about marked. -/
 def act_leaky_relu_change_lower_identity_sides : Prop :=
-  ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (x d : Fin n → ℝ),
+  ∀ (s : ℝ) (hf_leaky_slope : 0 < s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (x d : Fin n → ℝ)
+    (hd_nonzero_input : 0 < Ops.meanSquare n d),
     s ^ 2 * Ops.meanSquare n d ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i)))
+
+/-- `act_bounded_decay_backward_lower_identity` with the quantity its reading is about marked. -/
+def act_bounded_decay_backward_lower_identity_sides : Prop :=
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ)
+      (hr_measurable : Measurable G) (hr_measurable : Measurable X)
+      (hp_attained_gate_gradient : IndepFun G X volume),
+      ∫ ω, (Ops.boundedDecayVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2) ∧
+    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume)
+      (hd_nonzero_input : 0 < 25 * Real.exp (-10) / 121 * (1 - (∫ ω, (X ω) ^ 2) / 4)),
+      25 * Real.exp (-10) / 121 * (1 - (∫ ω, (X ω) ^ 2) / 4) ≤ Pinned.read (∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2)
 
 end TensorEngine

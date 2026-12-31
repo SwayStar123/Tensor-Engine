@@ -20,7 +20,62 @@ def vardim_stein_inner_variance_identity_sides : Prop :=
       (T : Refocusing U k r)
       (_ : ∀ j ∈ T.derive.chain.tail, U.skeleton.mat j ≠ U.skeleton.mat r)
       (u : ℕ), u ∈ T.derive.chain →
-      ∀ n : PosProfile C, 2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u) ≤
+      ∀ n : PosProfile C, ∀ (hd_nonzero_input : 0 < 2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u)),
+        2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u) ≤
         Pinned.read (Var[chainMean U T.chain k n; matsLaw M (Width n)])
+
+/-- `vardim_stein_downstream_converse_identity` with the quantity its reading is about marked. -/
+def vardim_stein_downstream_converse_identity_sides : Prop :=
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
+      (T : Refocusing U k r)
+      (t : List ℕ) (a : ℕ), (k :: (t ++ [a])).IsChain (fun i j => i ∈ U.reads j) →
+      ChainAdmissible U ((T.chain ++ t) ++ [a]) a ∧
+      (∀ p : ℕ, 0 < p → ∀ (n : PosProfile C) (L : ℝ),
+        ENNReal.ofReal ((3/4)^2 / 9^(((T.chain ++ t) ++ [a]).length * p)) ≤
+          Pinned.read (matsLaw M (Width n) {W | √(((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass a)) / 2 ≤ |chainPower U ((T.chain ++ t) ++ [a]) a p n W - L|})) ∧
+      ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
+      (∀ n : PosProfile C, (n.1 (U.skeleton.outputClass a) : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
+        ENNReal.ofReal ((3/4)^2 / 9^(((T.chain ++ t) ++ [a]).length * p)) ≤
+          Pinned.read (matsLaw M (Width n) {W | 1/2 ≤ |chainPower U ((T.chain ++ t) ++ [a]) a p n W - L|})) ∧
+      ∀ n : ℕ → PosProfile C, (∃ᶠ j in atTop,
+        ((n j).1 (U.skeleton.outputClass a) : ℝ)^δ ≤ T.monomial U (n j)) → ∀ L : ℕ → ℝ,
+        ¬ Tendsto (fun j => matsLaw M (Width (n j))
+          {W | 1/2 ≤ |chainPower U ((T.chain ++ t) ++ [a]) a p (n j) W - L j|}) atTop (𝓝 0)
+
+/-- `vardim_stein_moving_centre_converse_identity` with the quantity its reading is about marked. -/
+def vardim_stein_moving_centre_converse_identity_sides : Prop :=
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
+      (T : Refocusing U k r),
+      ChainAdmissible U T.chain k ∧
+      (∀ p : ℕ, ∀ (n : PosProfile C) (L : ℝ),
+        ENNReal.ofReal ((3/4)^2 / 9^(T.chain.length * (p+1))) ≤
+          Pinned.read (matsLaw M (Width n) {W | √(((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass k)) / 2 ≤ |chainPower U T.chain k (p+1) n W - L|})) ∧
+      ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
+      (∀ n : PosProfile C, (n.1 (U.skeleton.outputClass k) : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
+        ENNReal.ofReal ((3/4)^2 / 9^(T.chain.length * (p+1))) ≤
+          Pinned.read (matsLaw M (Width n) {W | 1/2 ≤ |chainPower U T.chain k (p+1) n W - L|})) ∧
+      ∀ n : ℕ → PosProfile C, (∃ᶠ j in atTop,
+        ((n j).1 (U.skeleton.outputClass k) : ℝ)^δ ≤ T.monomial U (n j)) → ∀ L : ℕ → ℝ,
+        ¬ Tendsto (fun j => matsLaw M (Width (n j))
+          {W | 1/2 ≤ |chainPower U T.chain k (p+1) (n j) W - L j|}) atTop (𝓝 0)
+
+/-- `vardim_stein_inner_converse_identity` with the quantity its reading is about marked. -/
+def vardim_stein_inner_converse_identity_sides : Prop :=
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M 0) {k r : ℕ}
+      (T : Refocusing U k r)
+      (_ : ∀ j ∈ T.derive.chain.tail, U.skeleton.mat j ≠ U.skeleton.mat r)
+      (u : ℕ), u ∈ T.derive.chain →
+      ChainAdmissible U T.chain k ∧
+      (∀ p : ℕ, 0 < p → ∀ (n : PosProfile C) (L : ℝ),
+        ENNReal.ofReal ((3/4)^2 / 9^(T.chain.length * p)) ≤
+          Pinned.read (matsLaw M (Width n) {W | √(2 * ((T.monomial U n)^p)^2 / n.1 (U.skeleton.outputClass u)) / 2 ≤ |chainPower U T.chain k p n W - L|})) ∧
+      ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
+      (∀ n : PosProfile C, (n.1 (U.skeleton.outputClass u) : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
+        ENNReal.ofReal ((3/4)^2 / 9^(T.chain.length * p)) ≤
+          Pinned.read (matsLaw M (Width n) {W | 1/2 ≤ |chainPower U T.chain k p n W - L|})) ∧
+      ∀ n : ℕ → PosProfile C, (∃ᶠ j in atTop,
+        ((n j).1 (U.skeleton.outputClass u) : ℝ)^δ ≤ T.monomial U (n j)) → ∀ L : ℕ → ℝ,
+        ¬ Tendsto (fun j => matsLaw M (Width (n j))
+          {W | 1/2 ≤ |chainPower U T.chain k p (n j) W - L j|}) atTop (𝓝 0)
 
 end TensorEngine

@@ -11,7 +11,7 @@ namespace TensorEngine
 open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward
 
 theorem vardim_stein_inner_variance_identity_holds : vardim_stein_inner_variance_identity := by
-  intro C _ _ _ M U k r T hr u hu n
+  intro C _ _ _ M U k r T hr u hu n _
   show _ ≤ Var[chainPower U T.chain k 1 n; matsLaw M (Width n)]
   rw [show chainPower U T.chain k 1 n = Dyck.moment n (U.skeleton.outputClass k) (Dyck.output U n T.chain) 1
     from Dyck.power_eq U n T.derive.chain k 1 (refocusing_chain_order U T).2.2]

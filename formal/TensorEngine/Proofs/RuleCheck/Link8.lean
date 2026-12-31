@@ -260,7 +260,7 @@ theorem bwdHyp_act_exp_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn
     BwdHyp A r op xs p f a (EQ Ω n Gy) [EQ Ω n fun N ω i => Ops.expVjp (Gy N ω i) (X N ω i)] :=
   BwdHyp.passthrough (Or.inr (Or.inl hk)) (EQ_nonneg n Gy) (Real.exp R ^ 2) (fun N hN =>
     EQ_le_one _ Gy hGy _ N (fun ω =>
-      (act_exp_backward_identity_holds.2.2 (n N) R (Gy N ω) (X N ω) (hR N hN ω)).2))
+      (act_exp_backward_identity_holds.2.2 R (n N) (Gy N ω) (X N ω) (hR N hN ω)).2))
 
 /-- sqrt, from claims.ACT_SQRT_BACKWARD: the input gradient is its executed backward map (`Ops.sqrtVjp`), given
     every input entry at least m > 0 at every N ≥ 1 (`hm`: assumptions.positive_input_floor, as the engine states). -/

@@ -143,15 +143,44 @@ def test_the_kinds_table_lists_exactly_the_marked_statements():
     assert set(KINDS) == marked
 
 
+def test_every_credited_claim_derives_its_credited_sides():
+    """`claim_kinds.refused`: no credited claim pins no side, contradicts its one-sided `terms_kind`, or has a lower
+    statement that does not derive lower (the generator refuses to write such a table)."""
+    from tools.claim_kinds import refused
+    assert refused(KINDS) == []
+
+
 _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) -> the side `#print_sides` derives
-    "x ^ 2 + y ^ 2 = Pinned.read (x ^ 2 + y ^ 2)": "exact",                  # equal to a posynomial
-    "x ^ 2 ≤ Pinned.read (x ^ 2 + y ^ 2) ∧ Pinned.read (x ^ 2 + y ^ 2) ≤ 2 * (x ^ 2 + y ^ 2)": "exact",
-    "Pinned.read (x * y) = x * y - 0 * y": "upper",          # planted: a signed split pins nothing
-    "0 ≤ Pinned.read (x ^ 2)": "upper",                      # planted: bounded below by zero
-    "(∀ z : ℝ, z ^ 2 ≤ Pinned.read (z ^ 2 + 1)) ∧ ∀ z : ℝ, Pinned.read (z ^ 2 + 1) ≤ 2 * z ^ 2 + 2": "lower",  # planted:
-    # sides under separate binders do not pair
-    "∃ z : ℝ, Pinned.read (z ^ 2) ≤ x ^ 2": "upper",         # planted: a witness bounds nothing above
-    "∀ (hy : 0 < y), y ≤ Pinned.read (x ^ 2 + y)": "lower",
+    "x ^ 2 + y ^ 2 = Pinned.read ((x + y) ^ 2 - 2 * x * y)": "exact",        # equal to a posynomial
+    "∀ (h : 0 < x ^ 2 + y ^ 2), x ^ 2 + y ^ 2 ≤ Pinned.read (3 * x ^ 2 + y ^ 2) ∧ "
+    "Pinned.read (3 * x ^ 2 + y ^ 2) ≤ 3 * (x ^ 2 + y ^ 2)": "exact",        # both sides, one order, one context
+    "∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ (h : 0 < x ^ 2), "
+    "l * x ^ 2 ≤ Pinned.read (2 * x ^ 2) ∧ Pinned.read (2 * x ^ 2) ≤ u * x ^ 2": "exact",  # witness constants
+    "∀ (f : ℕ → ℝ) (h : ∀ k, 0 < f k), f 1 ≤ Pinned.read (f 1 + x ^ 2)": "lower",   # a quantified hypothesis
+    "∀ (M : ℝ) (h : 0 < M) (z : ℝ), M * z ^ 2 ≤ Pinned.read (2 * z ^ 2) ∧ "
+    "Pinned.read (2 * z ^ 2) ≤ (M + 1) * z ^ 2": "exact",    # a positive parameter bound before the quantity
+    "∀ (h : 0 < y), y ≤ Pinned.read (x ^ 2 + y)": "lower",
+    "Pinned.read (x * y + 0 * y) = x * y - 0 * y": "upper",  # planted: a signed split bounds above only
+    "Pinned.read |x - y| = |y - x|": "upper",                # planted: an atom of a difference is no posynomial
+    "max 1 (x ^ 2) ≤ Pinned.read (x ^ 2 + y ^ 2 + 1) ∧ Pinned.read (x ^ 2 + y ^ 2 + 1) ≤ 1 + x ^ 2": "exact",  # planted
+    "1 + x ^ 2 ≤ Pinned.read (x ^ 2 + y ^ 2 + 1) ∧ Pinned.read (x ^ 2 + y ^ 2 + 1) ≤ max 1 (x ^ 2)": "upper",  # planted
+    "∀ (h : 0 ≤ x), Pinned.read (x * y + x - x) = x * y + x": "upper",  # planted: a sum of signed monomials
+    "∀ (M : ℝ) (h : 0 < M), M * x ^ 2 ≤ Pinned.read (2 * x ^ 2) ∧ "
+    "Pinned.read (2 * x ^ 2) ≤ (M + 1) * x ^ 2": "upper",    # planted: a parameter bound after the quantity's variables
+    "∀ (h : 0 < y), y ≤ Pinned.read (y + x ^ 2) ∧ Pinned.read (y + x ^ 2) ≤ x": "upper",  # planted: orders differ
+    "∀ (N : ℕ) (h : 0 < y), y ≤ Pinned.read ((N : ℝ) * y + y) ∧ Pinned.read ((N : ℝ) * y + y) ≤ (N + 1) * y": "upper",
+    "(∀ z : ℝ, z ≤ 0 → 1 ≤ Pinned.read (y ^ 2 + 1)) ∧ ∀ z : ℝ, 0 < z → Pinned.read (y ^ 2 + 1) ≤ 2": "upper",  # planted:
+    # bounds under different hypotheses do not pair
+    "∃ u : ℝ, Pinned.read (x ^ 2) ≤ u": "upper",             # an upper bound under an ∃ on a quantity free of it
+    "0 ≤ Pinned.read (x ^ 2)": "none",                       # planted: bounded below by zero
+    "∀ (h : 0 < y), 0 * y ≤ Pinned.read (y + y)": "none",    # planted: a product with zero
+    "min y 0 ≤ Pinned.read (y ^ 2)": "none",                 # planted: a minimum
+    "∀ (h : 0 ≤ y), y ≤ Pinned.read (y + x ^ 2)": "none",    # planted: only nonnegative
+    "Pinned.read |x| = |x|": "none",                         # planted: bounded by itself
+    "∃ z : ℝ, Pinned.read (z ^ 2) ≤ x ^ 2": "none",          # planted: a witness bounds nothing above
+    "∃ n : ℕ, 1 ≤ Pinned.read ((n : ℝ) + x ^ 2)": "none",    # planted: nor below
+    "∃ l : ℝ, 0 ≤ l ∧ ∀ (h : 0 < x ^ 2), l * x ^ 2 ≤ Pinned.read (2 * x ^ 2)": "none",  # planted: a witness may be zero
+    "∀ (f : ℕ → ℝ) (h : ∀ k, k ≠ 1 → 0 < f k), f 1 ≤ Pinned.read (f 1 + x ^ 2)": "none",  # planted: a premise
 }
 
 

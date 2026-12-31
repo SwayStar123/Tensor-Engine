@@ -151,7 +151,7 @@ theorem act_gelu_backward_lower_scaling_holds : act_gelu_backward_lower_scaling 
 
 theorem act_bounded_decay_backward_lower_identity_holds : act_bounded_decay_backward_lower_identity :=
   ⟨fun G X hG hX hGX => ActLower.boundedDecayVjp_sq_indep G X hG hX hGX,
-    fun X hX => ActLower.boundedDecayVjp_sq_lower_moments (μ := volume) X hX⟩
+    fun X hX _ => ActLower.boundedDecayVjp_sq_lower_moments (μ := volume) X hX⟩
 
 theorem act_bounded_decay_backward_lower_scaling_holds : act_bounded_decay_backward_lower_scaling := by
   intro N γ ξ hN hξ Ω _ _ X hX hm
@@ -166,16 +166,16 @@ theorem act_bounded_decay_backward_lower_scaling_holds : act_bounded_decay_backw
 /-! ### act_leaky_relu_backward_lower, act_leaky_relu_change_lower -/
 
 theorem act_leaky_relu_backward_lower_identity_holds : act_leaky_relu_backward_lower_identity :=
-  fun s h0 h1 _ dy x => mul_meanSquare_le _ dy _ fun i => by
+  fun s h0 h1 _ dy x _ => mul_meanSquare_le _ dy _ fun i => by
     rw [leakyReluVjp_real]
     split_ifs
-    · exact mul_le_of_le_one_left (sq_nonneg _) (pow_le_one₀ h0 h1)
+    · exact mul_le_of_le_one_left (sq_nonneg _) (pow_le_one₀ h0.le h1)
     · exact le_of_eq (by ring)
 
 theorem act_leaky_relu_backward_lower_scaling_holds : act_leaky_relu_backward_lower_scaling := by
   intro N γ s _ hs0 hs1 n dy x h
   rw [one_mul, ← h]
-  exact act_leaky_relu_backward_lower_identity_holds s hs0.le hs1 n dy x
+  exact act_leaky_relu_backward_lower_identity_holds s hs0 hs1 n dy x (by rw [h]; positivity)
 
 /-- A change d moves leaky ReLU at a slope s in [0, 1] by at least s |d|. -/
 private lemma leakyRelu_change_ge {s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) (x d : ℝ) :
@@ -194,12 +194,12 @@ private lemma leakyRelu_change_ge {s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) (x d :
     nlinarith
 
 theorem act_leaky_relu_change_lower_identity_holds : act_leaky_relu_change_lower_identity :=
-  fun _ h0 h1 _ x d => mul_meanSquare_le _ d _ fun i => leakyRelu_change_ge h0 h1 (x i) (d i)
+  fun _ h0 h1 _ x d _ => mul_meanSquare_le _ d _ fun i => leakyRelu_change_ge h0.le h1 (x i) (d i)
 
 theorem act_leaky_relu_change_lower_scaling_holds : act_leaky_relu_change_lower_scaling := by
   intro N δ s _ hs0 hs1 n x d h
   rw [one_mul, ← h]
-  exact act_leaky_relu_change_lower_identity_holds s hs0.le hs1 n x d
+  exact act_leaky_relu_change_lower_identity_holds s hs0 hs1 n x d (by rw [h]; positivity)
 
 /-! ### act_relu6_lower, act_gelu_tanh_lower, act_hardswish_lower, act_sin_lower (`Proofs/ActLower/Moments.lean`) -/
 

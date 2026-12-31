@@ -21,7 +21,8 @@ NORMALIZED_UPDATE_OPERATOR = Claim(
              "the floor is refuted as its operator scale"),
     statement=("Deterministic, every m x n matrix U with m, n > 0 and sum U_ij^2 = m n: (a) ||U u||^2 <= m n ||u||^2 for "
                "every u (RMS operator <= n); (b) some unit u has ||U u||^2 >= m (a column carries the average: RMS "
-               ">= sqrt(n)); (c) some unit u has ||U u||^2 >= n (a row carries the average: RMS >= n / sqrt(m)); (d) "
+               ">= sqrt(n)); (c) some unit u has ||U u||^2 >= n (a row carries the average: RMS >= n / sqrt(m)), so "
+               "every bound on ||U u||^2 over unit u is at least m and n (the read lower side); (d) "
                "a unit u attains m n iff U = a b^T (rank at most one), and such U exist at every m, n. (A flat rank-r "
                "spectrum: claims.FLAT_UPDATE_ACTION.) Exponent reading (n = N^f, m = N^o): the RMS operator is at least N^max(f/2, f - o/2). "
                "Not covered: the random-matrix asymptotics of independent or sign updates (Bai-Yin, sign "
@@ -32,13 +33,14 @@ NORMALIZED_UPDATE_OPERATOR = Claim(
     lean_identity="""
 (∀ (m n : ℕ) (U : Fin m → Fin n → ℝ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < n)
     (hd_unit_rms_update : ∑ i, ∑ j, U i j ^ 2 = (m : ℝ) * n),
-  (∀ u : Fin n → ℝ, ⟪∑ i, (∑ j, U i j * u j) ^ 2⟫ ≤ ((m : ℝ) * n) * ∑ j, u j ^ 2) ∧
-  (∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ (m : ℝ) ≤ ⟪∑ i, (∑ j, U i j * u j) ^ 2⟫) ∧
-  (∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ (n : ℝ) ≤ ⟪∑ i, (∑ j, U i j * u j) ^ 2⟫) ∧
-  ((∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ ⟪∑ i, (∑ j, U i j * u j) ^ 2⟫ = (m : ℝ) * n) ↔
+  (∀ u : Fin n → ℝ, ∑ i, (∑ j, U i j * u j) ^ 2 ≤ ((m : ℝ) * n) * ∑ j, u j ^ 2) ∧
+  (∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ (m : ℝ) ≤ ∑ i, (∑ j, U i j * u j) ^ 2) ∧
+  (∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ (n : ℝ) ≤ ∑ i, (∑ j, U i j * u j) ^ 2) ∧
+  (∀ B : ℝ, (∀ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 → ∑ i, (∑ j, U i j * u j) ^ 2 ≤ B) → (m : ℝ) ≤ ⟪B⟫ ∧ (n : ℝ) ≤ ⟪B⟫) ∧
+  ((∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ ∑ i, (∑ j, U i j * u j) ^ 2 = (m : ℝ) * n) ↔
     ∃ (a : Fin m → ℝ) (b : Fin n → ℝ), ∀ i j, U i j = a i * b j)) ∧
 ∀ (m n : ℕ) (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < n), ∃ U : Fin m → Fin n → ℝ, ∑ i, ∑ j, U i j ^ 2 = (m : ℝ) * n ∧
-  ∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ ⟪∑ i, (∑ j, U i j * u j) ^ 2⟫ = (m : ℝ) * n
+  ∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ ∑ i, (∑ j, U i j * u j) ^ 2 = (m : ℝ) * n
 """,
     lean_scaling="""
 ∀ (N f o : ℝ), 0 < N →

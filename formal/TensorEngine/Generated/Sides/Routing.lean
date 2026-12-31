@@ -10,7 +10,7 @@ namespace TensorEngine
 
 /-- `route_normalizer_identity` with the quantity its reading is about marked. -/
 def route_normalizer_identity_sides : Prop :=
-  ∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), ∀ (hr_at_least_one_term : 0 < k),
+  ∀ (a b c : ℝ) (k : ℕ) (s : Fin k → ℝ), ∀ (hr_at_least_one_term : 0 < k),
     ∀ (hp_spread_routing_weights : 0 < a ∧ ∀ j, a ≤ s j ∧ s j ≤ b),
     ((k : ℝ) * a ≤ Pinned.read (∑ j, s j) ∧ Pinned.read (∑ j, s j) ≤ (k : ℝ) * b ∧
       ∑ j, c * (s j / ∑ i, s i) = c ∧
@@ -71,7 +71,7 @@ def routed_effective_positions_identity_sides : Prop :=
       = (1 - (1 - q) ^ (n + 1)) / (((n : ℝ) + 1) * q)) ∧
   (∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
     max ((1 : ℝ) * 1) ((1 : ℝ) * (((n : ℝ) + 1) * q)) ≤ Pinned.read (((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1))) ∧
-    Pinned.read (((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1))) ≤ (1 : ℝ) * 1 + (1 : ℝ) * (n * q) ∧
+    Pinned.read (((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1))) ≤ (1 : ℝ) * 1 + (1 : ℝ) * (((n : ℝ) + 1) * q) ∧
     1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
 
 /-- `act_softplus_forward_identity` with the quantity its reading is about marked. -/
@@ -82,12 +82,12 @@ def act_softplus_forward_identity_sides : Prop :=
     (∀ (n : ℕ) (x : Fin n → ℝ),
       Pinned.read (Ops.meanSquare n (fun i => Ops.softplus (x i))) ≤ 2 * Real.log 2 ^ 2 + 2 * Ops.meanSquare n x ∧
       Pinned.read (Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i))) ≤ Real.log 2 + (1 + Ops.meanSquare n x) / 2) ∧
-    (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_entry_envelope : ∀ i, |x i| ≤ R),
+    (∀ (R : ℝ) (n : ℕ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_entry_envelope : ∀ i, |x i| ≤ R),
       Real.log (1 + Real.exp (-R)) ^ 2 ≤ Pinned.read ((∑ i, Ops.softplus (x i) ^ 2) / n) ∧
       Pinned.read ((∑ i, Ops.softplus (x i) ^ 2) / n) ≤ Real.log (1 + Real.exp R) ^ 2 ∧
       Real.log (1 + Real.exp (-R)) ≤ Pinned.read ((∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n) ∧
       Pinned.read ((∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n) ≤ Real.log (1 + Real.exp R)) ∧
-    ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_norm_envelope : Ops.meanSquare n x ≤ M),
+    ∀ (M : ℝ) (n : ℕ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_norm_envelope : Ops.meanSquare n x ≤ M),
       Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) ^ 2 / 2 ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.softplus (x i))) ∧
       Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) / 2 ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i)))
 

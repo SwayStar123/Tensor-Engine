@@ -36,7 +36,8 @@ def monomial_lower_identity : Prop :=
       (∫ ω, A ω ^ (2 / d)) ^ d ≤ ∫ ω, mixed X k ω ^ 2 ∧
       ∀ (a : Fin n → ℝ) (π : ℝ) (hp_monomial_small_ball : ∀ i, 0 < k i → 0 < a i)
         (hp_monomial_small_ball : 0 < π)
-        (hp_monomial_small_ball : π ≤ volume.real {ω | ∀ i, 0 < k i → a i ≤ unit (X i) ω}),
+        (hp_monomial_small_ball : π ≤ volume.real {ω | ∀ i, 0 < k i → a i ≤ unit (X i) ω})
+        (hd_nonzero_input : 0 < scale X k * (π ^ (d / 2) * numerator k a)),
         scale X k * (π ^ (d / 2) * numerator k a) ≤ lpNorm (raw X k) 2 volume
 
 /-- For any coupling, s_i = ‖X_i‖₂ positive and finite, U_i = |X_i|/s_i, real powers k_i (X_i nonzero a.s. for k_i < 0), M = Π |X_i|^k_i, S = Π s_i^k_i and Z = Π U_i^k_i. ‖M‖₂ = S ‖Z‖₂. At every N > 0 with l_i N^α_i ≤ s_i ≤ u_i N^α_i, l_i > 0, H_i bounding the norms of monomial_upper and the joint event of monomial_lower, ‖M‖₂ lies between N^(Σ k_i α_i) times Π min(l_i^k_i,u_i^k_i) times the event multiplier and that power times Π max(l_i^k_i,u_i^k_i) Π H_i. Fixed arity, powers and uniform constants give the exponent; the scaling identity adds the powered exponents k_i α_i to an initial partial sum β (start at zero).

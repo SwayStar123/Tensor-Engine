@@ -39,7 +39,8 @@ def equicorrelated_sum_identity : Prop :=
     (K : ℝ) * ((K : ℝ) - 1) * c ≤ (K : ℝ) * ((K : ℝ) - 1) * v ∧
     Serves.upper (∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ≤ (K : ℝ) * v + (K : ℝ) ^ 2 * max c 0) ∧
     Serves.lower (∀ (hp_summed_terms_not_anticorrelated : 0 ≤ c) (hf_correlation_at_most_second_moment : c ≤ v),
-      ((K : ℝ) * v + (K : ℝ) ^ 2 * c) / 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2) ∧
+      ((K : ℝ) * v + (K : ℝ) ^ 2 * c) / 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ∧
+        ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ≤ (K : ℝ) * v + (K : ℝ) ^ 2 * c) ∧
     (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * (K : ℝ) ^ (-(0 : ℝ)) = (K : ℝ) ^ 2 ∧
     ∀ (hr_at_least_one_term : 1 ≤ K),
       ((K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-(1 : ℝ))) / 2 ≤ (K : ℝ) ∧

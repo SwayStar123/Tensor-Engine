@@ -143,7 +143,7 @@ ACT_SIGMOID_FORWARD = Claim(
     terms=((),),
     lean_identity="""
 (∀ z : ℝ, 0 < Ops.sigmoid z ∧ Ops.sigmoid z < 1 ∧ 1 / (1 + Real.exp |z|) ≤ Ops.sigmoid z) ∧
-  (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
+  (∀ (R : ℝ) (n : ℕ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
     1 / (1 + Real.exp R) ^ 2 ≤ ⟪Ops.meanSquare n (fun i => Ops.sigmoid (x i))⟫ ∧
     ⟪Ops.meanSquare n (fun i => Ops.sigmoid (x i))⟫ ≤ 1) ∧
   ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), Ops.meanSquare n x ≤ M →
@@ -208,14 +208,14 @@ ACT_LEAKY_RELU_FORWARD = Claim(
              "(activations.Parameter)"),
     statement=("Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). "
                "For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for "
-               "c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) for 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= "
+               "c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) for 0 < s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= "
                "ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when "
                "s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law). Its Gaussian "
                "second moment is decided by the verified core (`Core/Moment.lean`)."),
     terms=((("x", F(1)),),),
     lean_identity="""
 (∀ s : ℝ, ∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
-  ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s)
+  ∀ (s : ℝ) (hf_leaky_slope : 0 < s)
     (hf_leaky_slope : s ≤ 1), ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ ⟪Ops.leakyRelu s z ^ 2⟫ ∧ ⟪Ops.leakyRelu s z ^ 2⟫ ≤ z ^ 2
 """,
     lean_scaling="""
@@ -235,7 +235,7 @@ ACT_EXP_FORWARD = Claim(
     terms=((),),
     lean_identity="""
 Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
-  ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
+  ∀ (R : ℝ) (n : ℕ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
     Real.exp (-R) ^ 2 ≤ ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))⟫ ∧
     ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))⟫ ≤ Real.exp R ^ 2
 """,
@@ -255,7 +255,7 @@ ACT_EXP_LIPSCHITZ = Claim(
                "rests on the range (`assumptions.bounded_input_range`)."),
     terms=((("dx", F(1)),),),
     lean_identity="""
-∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
+∀ (R : ℝ) (n : ℕ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
   Real.exp (-R) ^ 2 * Ops.meanSquare n d
       ≤ ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i))⟫ ∧
     ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i))⟫
@@ -277,7 +277,7 @@ ACT_EXP_BACKWARD = Claim(
     terms=((("g", F(1)),),),
     lean_identity="""
 (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧ (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
-  ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
+  ∀ (R : ℝ) (n : ℕ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
     Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ ⟪Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i))⟫ ∧
       ⟪Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i))⟫ ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
 """,
@@ -297,17 +297,17 @@ ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
     used_by="rules.forward (act, exp on a sub-Gaussian input: exponent zero)",
     statement=("exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) and "
                "E e^(-2x) <= e^(2v) (the sub-Gaussian MGF bound at lambda = 2 and -2, proxy v) and E|x| finite: "
-               "-v <= E x and e^(2 E x) <= E[exp(x)^2] <= e^(2v). Upper: exp(x)^2 = e^(2x). Lower: Jensen "
+               "-v <= E x and e^(-2v) <= e^(2 E x) <= E[exp(x)^2] <= e^(2v). Upper: exp(x)^2 = e^(2x). Lower: Jensen "
                "(e^y >= e^m (1 + y - m) at m = 2 E x); the mean bound is Jensen at -2. So an entry's expected square "
                "is Theta(1) (exponent 0, at least e^(-2v)) for v = O(1), centred or not (a bias moves the mean; the "
                "bound at -2 keeps it at least -v). In expectation per entry; typical entries reach it only past a "
                "width crossover set by v (`assumptions.subgaussian_input`)."),
     terms=((),),
-    lean_identity=_PER_ENTRY_LAW + """ (x : Ω → ℝ) (v : ℝ)
+    lean_identity="∀ (v : ℝ), " + _PER_ENTRY_LAW + """ (x : Ω → ℝ)
   (hr_integrable : Integrable x P) (hr_integrable : Integrable (fun ω => Real.exp (2 * x ω)) P)
   (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P),
   mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
-    -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (2 * ∫ ω, x ω ∂P) ≤ ⟪∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P⟫ ∧
+    -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (-(2 * v)) ≤ ⟪∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P⟫ ∧
       ⟪∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P⟫ ≤ Real.exp (2 * v)
 """,
     lean_scaling="""
@@ -357,19 +357,19 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
     statement=("exp's executed backward `Ops.expVjp` (dy exp x) on a square-integrable output gradient g "
                "independent of the input x, "
                "with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the MGF bound at lambda = 2 and -2) and E|x| "
-               "finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(2 E x) E g^2 <= E[expVjp(g, x)^2] <= "
+               "finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(-2v) E g^2 <= E[expVjp(g, x)^2] <= "
                "e^(2v) E g^2 (Jensen and the MGF bound, as act_exp_subgaussian_forward), with -v <= E x (Jensen at "
                "-2): the gradient's exponent, attained (at least e^(-2v) E g^2) for v = O(1), centred or not. The "
                "independence is the premise act_backward_lower also reads. In expectation per entry."),
     terms=((("g", F(1)),),),
-    lean_identity=_PER_ENTRY_LAW + """ (g x : Ω → ℝ) (v : ℝ)
+    lean_identity="∀ (v : ℝ), " + _PER_ENTRY_LAW + """ (g x : Ω → ℝ)
   (hp_activation_gradient_independence : IndepFun g x P) (hr_memlp_two : MemLp g 2 P) (hr_integrable : Integrable x P)
   (hr_integrable : Integrable (fun ω => Real.exp (2 * x ω)) P)
   (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P),
   mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
     ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫ = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
     -v ≤ ∫ ω, x ω ∂P ∧
-    Real.exp (2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫ ∧
+    Real.exp (-(2 * v)) * ∫ ω, g ω ^ 2 ∂P ≤ ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫ ∧
     ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫ ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P
 """,
     lean_scaling="""
@@ -392,7 +392,7 @@ ACT_EXP_NONPOSITIVE_FORWARD = Claim(
     terms=((),),
     lean_identity="""
 (∀ (z : ℝ) (hf_nonpositive_input : z ≤ 0), 0 < Ops.Scalar.exp z ∧ Ops.Scalar.exp z ≤ 1) ∧
-  ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n)
+  ∀ (M : ℝ) (n : ℕ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n)
     (hf_nonpositive_input : ∀ i, x i ≤ 0), Ops.meanSquare n x ≤ M →
     Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 ≤ ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))⟫ ∧
     ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))⟫ ≤ 1
@@ -438,12 +438,13 @@ ACT_EXP_NONPOSITIVE_BACKWARD = Claim(
 (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
   (∀ (n : ℕ) (dy x : Fin n → ℝ) (hf_nonpositive_input : ∀ i, x i ≤ 0),
     ⟪Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i))⟫ ≤ Ops.meanSquare n dy) ∧
-  """ + _PER_ENTRY_LAW + """ (g x : Ω → ℝ) (M : ℝ)
+  ∀ (M : ℝ), """ + _PER_ENTRY_LAW + """ (g x : Ω → ℝ)
     (hp_activation_gradient_independence : IndepFun g x P) (hr_memlp_two : MemLp g 2 P)
     (hr_measurable : AEMeasurable x P) (hf_nonpositive_input : ∀ ω, x ω ≤ 0)
     (hr_integrable : Integrable (fun ω => x ω ^ 2) P), ∫ ω, x ω ^ 2 ∂P ≤ M →
       ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫ = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
-      Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 * ∫ ω, g ω ^ 2 ∂P ≤ ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫
+      Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 * ∫ ω, g ω ^ 2 ∂P ≤ ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫ ∧
+      ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫ ≤ ∫ ω, g ω ^ 2 ∂P
 """),
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
@@ -932,25 +933,31 @@ MUL_DELTA = Claim(
   (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (a i) (db i))
   (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (da i) (db i))
   (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (a i) (db i) * Ops.mulElem (da i) (db i)),
-  (Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
-      ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫ ∧
-    Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
-      ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫ ∧
-    Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
-      ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫) ∧
+  ((∀ (hd_nonzero_input : 0 < Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))),
+      Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
+        ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫) ∧
+    (∀ (hd_nonzero_input : 0 < Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))),
+      Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
+        ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫) ∧
+    ∀ (hd_nonzero_input : 0 < Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))),
+      Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
+        ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫) ∧
   (∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
     (hp_product_change_moments : κ * Ops.meanSquare n da * Ops.meanSquare n b
-      ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))),
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i)))
+    (hd_nonzero_input : 0 < Ops.meanSquare n da) (hd_nonzero_input : 0 < Ops.meanSquare n b),
     κ * Ops.meanSquare n da * Ops.meanSquare n b
       ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫) ∧
   (∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
     (hp_product_change_moments : κ * Ops.meanSquare n a * Ops.meanSquare n db
-      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))),
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i)))
+    (hd_nonzero_input : 0 < Ops.meanSquare n a) (hd_nonzero_input : 0 < Ops.meanSquare n db),
     κ * Ops.meanSquare n a * Ops.meanSquare n db
       ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫) ∧
   ∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
     (hp_product_change_moments : κ * Ops.meanSquare n da * Ops.meanSquare n db
-      ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))),
+      ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i)))
+    (hd_nonzero_input : 0 < Ops.meanSquare n da) (hd_nonzero_input : 0 < Ops.meanSquare n db),
     κ * Ops.meanSquare n da * Ops.meanSquare n db
       ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫
 """,
@@ -1019,7 +1026,9 @@ ADD_BOUND = Claim(
         conditions=(NONCANCELLING_CHANGE_TERMS.name,),
         lean="""
 ∀ (n : ℕ) (x y : Fin n → ℝ) (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, x i * y i),
-  Ops.meanSquare n x ≤ ⟪Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))⟫ ∧
+  (∀ (hd_nonzero_input : 0 < Ops.meanSquare n x),
+    Ops.meanSquare n x ≤ ⟪Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))⟫) ∧
+  ∀ (hd_nonzero_input : 0 < Ops.meanSquare n y),
     Ops.meanSquare n y ≤ ⟪Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))⟫
 """,
     ),
@@ -1361,7 +1370,7 @@ LERP_BACKWARD = Claim(
       (∑ i, Ops.lerpVjpB (dy i) (w i) * v i) 0 ∧
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.lerpMix (a i) (b i) (w i + t * u i))
       (∑ i, Ops.lerpVjpW (dy i) (a i) (b i) * u i) 0 ∧
-    Ops.meanSquare n (fun i => Ops.lerpVjpB (dy i) (w i)) = (∑ i, dy i ^ 2 * w i ^ 2) / n ∧
+    ⟪Ops.meanSquare n (fun i => Ops.lerpVjpB (dy i) (w i))⟫ = (∑ i, dy i ^ 2 * w i ^ 2) / n ∧
     Ops.meanSquare n (fun i => Ops.lerpVjpA (dy i) (w i))
       ≤ 2 * (Ops.meanSquare n dy + Ops.meanSquare n (fun i => Ops.lerpVjpB (dy i) (w i)))
 """,

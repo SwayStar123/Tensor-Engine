@@ -6,6 +6,13 @@ import TensorEngine.Pinned
 namespace TensorEngine
 
 
+/-- `unit_rms_rescale_identity` with the quantity its reading is about marked. -/
+def unit_rms_rescale_identity_sides : Prop :=
+  ∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ),
+    Pinned.read (Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n))) = |c| * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
+    Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n))
+      = if ∑ i, ∑ j, Q i j ^ 2 = 0 then 0 else |γ|
+
 /-- `orthogonal_full_rank_rms_identity` with the quantity its reading is about marked. -/
 def orthogonal_full_rank_rms_identity_sides : Prop :=
   ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ),

@@ -25,11 +25,11 @@ def _failure(chain: str, end: str, cut: str, power: str, floor: str, guard: str 
     ChainAdmissible U {chain} {end} ∧
     (∀ p : ℕ, {guard}∀ (n : PosProfile C) (L : ℝ),
       ENNReal.ofReal ((3/4)^2 / 9^({chain}.length * {power})) ≤
-        matsLaw M (Width n) {{W | √({floor}) / 2 ≤ |chainPower U {chain} {end} {power} n W - L|}}) ∧
+        ⟪matsLaw M (Width n) {{W | √({floor}) / 2 ≤ |chainPower U {chain} {end} {power} n W - L|}}⟫) ∧
     ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
     (∀ n : PosProfile C, (n.1 (U.skeleton.outputClass {cut}) : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
       ENNReal.ofReal ((3/4)^2 / 9^({chain}.length * {power})) ≤
-        matsLaw M (Width n) {{W | 1/2 ≤ |chainPower U {chain} {end} {power} n W - L|}}) ∧
+        ⟪matsLaw M (Width n) {{W | 1/2 ≤ |chainPower U {chain} {end} {power} n W - L|}}⟫) ∧
     ∀ n : ℕ → PosProfile C, (∃ᶠ j in atTop,
       ((n j).1 (U.skeleton.outputClass {cut}) : ℝ)^δ ≤ T.monomial U (n j)) → ∀ L : ℕ → ℝ,
       ¬ Tendsto (fun j => matsLaw M (Width (n j))
@@ -44,7 +44,8 @@ VARDIM_STEIN_INNER_VARIANCE = Claim(
     statement="P479 Lemma 2c: Var(chain mean) ≥ 2M²/n for cut output width n if the root matrix is unused inside.",
     terms=(),
     lean_identity=_TREE + _CUT + """
-    ∀ n : PosProfile C, 2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u) ≤
+    ∀ n : PosProfile C, ∀ (hd_nonzero_input : 0 < 2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u)),
+      2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u) ≤
       ⟪Var[chainMean U T.chain k n; matsLaw M (Width n)]⟫
 """,
 )

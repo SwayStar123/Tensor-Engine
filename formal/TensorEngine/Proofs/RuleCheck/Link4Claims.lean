@@ -55,7 +55,7 @@ theorem softmax_row_ms_le {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (M c : ℝ)
     exact_mod_cast this
   set Q : ℝ := ((q : ℕ) : ℝ) + 1 with hQ
   have hQpos : 0 < Q := by positivity
-  have hbound := (softmax_uniform_init_identity_holds).2.2 T q s M hM
+  have hbound := (softmax_uniform_init_identity_holds).2.2 M T q s hM
   have hent : ∀ k, Ops.causalSoftmaxRow q s k ^ 2 ≤ if k ≤ q then Real.exp (2 * M) ^ 2 / Q ^ 2 else 0 := by
     intro k
     split_ifs with hkq

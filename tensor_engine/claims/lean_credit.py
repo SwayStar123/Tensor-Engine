@@ -35,9 +35,13 @@ def entries() -> list:
 
 
 def rows(claim) -> list[tuple[str, tuple[str, ...], list[tuple[str, str]]]]:
-    """The claim's credit rows (side, conditions, theorems): its own, and its `Claim.lower` as a lower row."""
+    """The claim's credit rows (side, conditions, theorems): its own, and its `Claim.lower` as a lower row (refused
+    when its statement does not conclude one)."""
     out = [(side(claim), own_conditions(claim), statements(claim))]
-    if claim.lower is not None and KINDS.get(f"{claim.name}_lower") in ("lower", "exact"):
+    if claim.lower is not None:
+        if KINDS.get(f"{claim.name}_lower") not in ("lower", "exact"):
+            raise ValueError(f"claim {claim.name}: its lower statement concludes no lower side "
+                             f"({KINDS.get(f'{claim.name}_lower')})")
         out.append(("lower", claim.lower.conditions,
                     [(f"TensorEngine.{claim.name}_lower_holds", f"TensorEngine.{claim.name}_lower")]))
     return out

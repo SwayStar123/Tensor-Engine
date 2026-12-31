@@ -17,7 +17,7 @@ theorem vardim_tower_window_identity_holds : vardim_tower_window_identity := by
   exact W.window_failure
 
 theorem vardim_shifted_variance_identity_holds : vardim_shifted_variance_identity :=
-  @shifted_variance
+  fun hm p hp b q hq _ => shifted_variance hm p hp b q hq
 
 theorem vardim_polynomial_pivot_floor_identity_holds : vardim_polynomial_pivot_floor_identity := by
   intro C _ _ _ M K P

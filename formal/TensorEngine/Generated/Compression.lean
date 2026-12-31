@@ -16,7 +16,7 @@ def block_softmax_weights_identity : Prop :=
   (∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n), 0 < Real.exp (z k) / (∑ i, Real.exp (z i)) ∧ Real.exp (z k) / (∑ i, Real.exp (z i)) ≤ 1) ∧
     (∀ (n : ℕ) (z : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∑ k, Real.exp (z k) / (∑ i, Real.exp (z i)) = 1) ∧
     (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / ∑ _j : Fin n, Real.exp c = 1 / (n : ℝ)) ∧
-    ∀ (n : ℕ) (z : Fin n → ℝ) (M : ℝ), (∀ j k, z j - z k ≤ 2 * M) → ∀ k,
+    ∀ (M : ℝ) (n : ℕ) (z : Fin n → ℝ), (∀ j k, z j - z k ≤ 2 * M) → ∀ k,
       Real.exp (-(2 * M)) / (n : ℝ) ≤ Real.exp (z k) / (∑ i, Real.exp (z i)) ∧ Real.exp (z k) / (∑ i, Real.exp (z i)) ≤ Real.exp (2 * M) / (n : ℝ)
 
 /-- Exponent reading of `block_softmax_weights_identity` (coefficients generated from the engine). -/
@@ -74,7 +74,7 @@ def convex_mean_plus_noise_scaling : Prop :=
 /-- Gibbs: for softmax weights w = softmax(z) over n slots, S = sum_j w_j z_j >= z_k - log n for every slot k (Jensen for exp: exp(sum_j w_j (z_k - z_j)) <= sum_j w_j exp(z_k - z_j) <= n); the pool's lower base value reads it as E S_+ >= E (z_k - log n)_+.
     Used by: the pool primitive's base value (`Pool.base_value`): a lower bound on its output's RMS at init. -/
 def pooled_base_lower_identity : Prop :=
-  ∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n),
+  ∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n) (hd_nonzero_input : 0 < z k - Real.log n),
     z k - Real.log n ≤ ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * z j
 
 /-- A softmax over n keys with a learned sink logit b in the denominator, p_k = exp(s_k) / (sum_j exp(s_j) + exp(b)), p_sink = exp(b) / (sum_j exp(s_j) + exp(b)): the key weights sum to 1 - p_sink with p_sink in (0, 1] (so an attention output sum_k p_k v_k is at most (1 - p_sink) max |v_k|: it can shrink to 0); the derivative of p_k in b is -p_k p_sink; the derivative in the scores is p_k (v_k - sum_j p_j v_j) for the weighted sum of any v (the block softmax derivative over the n keys and the sink slot, whose weight is discarded); at constant scores and b equal to them every weight is 1/(n + 1); scores and sink within a range 2M of each other give every key weight in [e^{-2M}/(n+1), e^{2M}/(n+1)]. Exponent reading with n = N^keys and a bounded sink logit: each weight (and p_sink) is N^-keys (spread attention; a dominant sink, p_sink -> 1, is the regime the rule does not cover).
@@ -93,7 +93,7 @@ def sink_softmax_normalisation_identity : Prop :=
           / (∑ i, Real.exp (s i + if i = k then t else 0) + Real.exp b) * v j)
         (Real.exp (s k) / (∑ j, Real.exp (s j) + Real.exp b) * (v k - ∑ j, Real.exp (s j) / (∑ j, Real.exp (s j) + Real.exp b) * v j)) 0) ∧
     (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / (∑ _j : Fin n, Real.exp c + Real.exp c) = 1 / ((n : ℝ) + 1)) ∧
-    ∀ (n : ℕ) (s : Fin n → ℝ) (b M : ℝ), ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, s j - s k ≤ 2 * M),
+    ∀ (M : ℝ) (n : ℕ) (s : Fin n → ℝ) (b : ℝ), ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, s j - s k ≤ 2 * M),
       ∀ (hp_spread_attention_beyond_the_sample : ∀ k, s k - b ≤ 2 * M ∧ b - s k ≤ 2 * M),
       ∀ k, Real.exp (-(2 * M)) / ((n : ℝ) + 1) ≤ Real.exp (s k) / (∑ j, Real.exp (s j) + Real.exp b) ∧
         Real.exp (s k) / (∑ j, Real.exp (s j) + Real.exp b) ≤ Real.exp (2 * M) / ((n : ℝ) + 1)

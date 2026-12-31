@@ -266,8 +266,8 @@ theorem linear_mean_decomposition_identity_holds : linear_mean_decomposition_ide
   Capture.linear_mean_decomposition_identity_holds
 
 theorem capture_frame_identity_holds : capture_frame_identity := by
-  intro m n N k eps γ g x heps
-  refine ⟨fun u => ⟨by simpa using Capture.orthogonalise_quad_ge k eps heps g u, ?_⟩, fun hrow => ?_⟩
+  intro m n N k eps γ g x heps _
+  refine ⟨fun u => ⟨by simpa using Capture.orthogonalise_quad_ge k eps heps g u, ?_⟩, fun _ hrow => ?_⟩
   · simpa using Rules.Actions.orthogonalise_opBound k eps heps g u
   · set c : ℝ := (17 / 25) ^ 2 / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2 with hc
     have hc0 : 0 ≤ c := by positivity
@@ -358,7 +358,7 @@ private theorem sum_Ico_mul_geometric_le {ρ : ℝ} (h0 : 0 ≤ ρ) (h1 : ρ < 1
     _ = ρ ^ L * (L * (1 - ρ) + ρ) / (1 - ρ) ^ 2 := by field_simp
 
 theorem capture_descent_identity_holds : capture_descent_identity := by
-  intro m n k eps g heps
+  intro m n k eps g heps _
   simpa using Capture.orthogonalise_descent k eps heps g
 
 /-- The ledger: a taps-plus-tails filter from a zero state leaks at most its closed form times max q max d. -/

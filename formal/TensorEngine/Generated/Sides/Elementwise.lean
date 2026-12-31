@@ -11,7 +11,7 @@ namespace TensorEngine
 /-- `act_sigmoid_forward_identity` with the quantity its reading is about marked. -/
 def act_sigmoid_forward_identity_sides : Prop :=
   (∀ z : ℝ, 0 < Ops.sigmoid z ∧ Ops.sigmoid z < 1 ∧ 1 / (1 + Real.exp |z|) ≤ Ops.sigmoid z) ∧
-    (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
+    (∀ (R : ℝ) (n : ℕ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
       1 / (1 + Real.exp R) ^ 2 ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.sigmoid (x i))) ∧
       Pinned.read (Ops.meanSquare n (fun i => Ops.sigmoid (x i))) ≤ 1) ∧
     ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), Ops.meanSquare n x ≤ M →
@@ -33,19 +33,19 @@ def act_abs_forward_identity_sides : Prop :=
 /-- `act_leaky_relu_forward_identity` with the quantity its reading is about marked. -/
 def act_leaky_relu_forward_identity_sides : Prop :=
   (∀ s : ℝ, ∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
-    ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s)
+    ∀ (s : ℝ) (hf_leaky_slope : 0 < s)
       (hf_leaky_slope : s ≤ 1), ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ Pinned.read (Ops.leakyRelu s z ^ 2) ∧ Pinned.read (Ops.leakyRelu s z ^ 2) ≤ z ^ 2
 
 /-- `act_exp_forward_identity` with the quantity its reading is about marked. -/
 def act_exp_forward_identity_sides : Prop :=
   Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
-    ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
+    ∀ (R : ℝ) (n : ℕ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
       Real.exp (-R) ^ 2 ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))) ∧
       Pinned.read (Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))) ≤ Real.exp R ^ 2
 
 /-- `act_exp_lipschitz_identity` with the quantity its reading is about marked. -/
 def act_exp_lipschitz_identity_sides : Prop :=
-  ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
+  ∀ (R : ℝ) (n : ℕ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
     Real.exp (-R) ^ 2 * Ops.meanSquare n d
         ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i))) ∧
       Pinned.read (Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i)))
@@ -54,17 +54,17 @@ def act_exp_lipschitz_identity_sides : Prop :=
 /-- `act_exp_backward_identity` with the quantity its reading is about marked. -/
 def act_exp_backward_identity_sides : Prop :=
   (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧ (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
-    ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
+    ∀ (R : ℝ) (n : ℕ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
       Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i))) ∧
         Pinned.read (Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i))) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
 
 /-- `act_exp_subgaussian_forward_identity` with the quantity its reading is about marked. -/
 def act_exp_subgaussian_forward_identity_sides : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (x : Ω → ℝ) (v : ℝ)
+  ∀ (v : ℝ), ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (x : Ω → ℝ)
     (hr_integrable : Integrable x P) (hr_integrable : Integrable (fun ω => Real.exp (2 * x ω)) P)
     (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P),
     mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
-      -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (2 * ∫ ω, x ω ∂P) ≤ Pinned.read (∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P) ∧
+      -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (-(2 * v)) ≤ Pinned.read (∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P) ∧
         Pinned.read (∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P) ≤ Real.exp (2 * v)
 
 /-- `act_exp_subgaussian_change_identity` with the quantity its reading is about marked. -/
@@ -86,20 +86,20 @@ def act_exp_subgaussian_change_identity_sides : Prop :=
 
 /-- `act_exp_subgaussian_backward_identity` with the quantity its reading is about marked. -/
 def act_exp_subgaussian_backward_identity_sides : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (g x : Ω → ℝ) (v : ℝ)
+  ∀ (v : ℝ), ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (g x : Ω → ℝ)
     (hp_activation_gradient_independence : IndepFun g x P) (hr_memlp_two : MemLp g 2 P) (hr_integrable : Integrable x P)
     (hr_integrable : Integrable (fun ω => Real.exp (2 * x ω)) P)
     (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P),
     mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
       Pinned.read (∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P) = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
       -v ≤ ∫ ω, x ω ∂P ∧
-      Real.exp (2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ Pinned.read (∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P) ∧
+      Real.exp (-(2 * v)) * ∫ ω, g ω ^ 2 ∂P ≤ Pinned.read (∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P) ∧
       Pinned.read (∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P) ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P
 
 /-- `act_exp_nonpositive_forward_identity` with the quantity its reading is about marked. -/
 def act_exp_nonpositive_forward_identity_sides : Prop :=
   (∀ (z : ℝ) (hf_nonpositive_input : z ≤ 0), 0 < Ops.Scalar.exp z ∧ Ops.Scalar.exp z ≤ 1) ∧
-    ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n)
+    ∀ (M : ℝ) (n : ℕ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n)
       (hf_nonpositive_input : ∀ i, x i ≤ 0), Ops.meanSquare n x ≤ M →
       Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))) ∧
       Pinned.read (Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))) ≤ 1
@@ -109,12 +109,13 @@ def act_exp_nonpositive_backward_identity_sides : Prop :=
   (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
     (∀ (n : ℕ) (dy x : Fin n → ℝ) (hf_nonpositive_input : ∀ i, x i ≤ 0),
       Pinned.read (Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i))) ≤ Ops.meanSquare n dy) ∧
-    ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (g x : Ω → ℝ) (M : ℝ)
+    ∀ (M : ℝ), ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (g x : Ω → ℝ)
       (hp_activation_gradient_independence : IndepFun g x P) (hr_memlp_two : MemLp g 2 P)
       (hr_measurable : AEMeasurable x P) (hf_nonpositive_input : ∀ ω, x ω ≤ 0)
       (hr_integrable : Integrable (fun ω => x ω ^ 2) P), ∫ ω, x ω ^ 2 ∂P ≤ M →
         Pinned.read (∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P) = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
-        Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 * ∫ ω, g ω ^ 2 ∂P ≤ Pinned.read (∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P)
+        Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 * ∫ ω, g ω ^ 2 ∂P ≤ Pinned.read (∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P) ∧
+        Pinned.read (∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P) ≤ ∫ ω, g ω ^ 2 ∂P
 
 /-- `act_relu_change_identity` with the quantity its reading is about marked. -/
 def act_relu_change_identity_sides : Prop :=
@@ -173,25 +174,31 @@ def mul_delta_lower_sides : Prop :=
     (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (a i) (db i))
     (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (da i) (db i))
     (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (a i) (db i) * Ops.mulElem (da i) (db i)),
-    (Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
-        ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
-      Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
-        ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
-      Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
-        ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)))) ∧
+    ((∀ (hd_nonzero_input : 0 < Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))),
+        Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
+          ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)))) ∧
+      (∀ (hd_nonzero_input : 0 < Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))),
+        Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
+          ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)))) ∧
+      ∀ (hd_nonzero_input : 0 < Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))),
+        Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
+          ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)))) ∧
     (∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
       (hp_product_change_moments : κ * Ops.meanSquare n da * Ops.meanSquare n b
-        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))),
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i)))
+      (hd_nonzero_input : 0 < Ops.meanSquare n da) (hd_nonzero_input : 0 < Ops.meanSquare n b),
       κ * Ops.meanSquare n da * Ops.meanSquare n b
         ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)))) ∧
     (∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
       (hp_product_change_moments : κ * Ops.meanSquare n a * Ops.meanSquare n db
-        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))),
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i)))
+      (hd_nonzero_input : 0 < Ops.meanSquare n a) (hd_nonzero_input : 0 < Ops.meanSquare n db),
       κ * Ops.meanSquare n a * Ops.meanSquare n db
         ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)))) ∧
     ∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
       (hp_product_change_moments : κ * Ops.meanSquare n da * Ops.meanSquare n db
-        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))),
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i)))
+      (hd_nonzero_input : 0 < Ops.meanSquare n da) (hd_nonzero_input : 0 < Ops.meanSquare n db),
       κ * Ops.meanSquare n da * Ops.meanSquare n db
         ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)))
 
@@ -208,7 +215,9 @@ def add_forward_identity_sides : Prop :=
 /-- `add_bound_lower` with the quantity its reading is about marked. -/
 def add_bound_lower_sides : Prop :=
   ∀ (n : ℕ) (x y : Fin n → ℝ) (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, x i * y i),
-    Ops.meanSquare n x ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))) ∧
+    (∀ (hd_nonzero_input : 0 < Ops.meanSquare n x),
+      Ops.meanSquare n x ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i)))) ∧
+    ∀ (hd_nonzero_input : 0 < Ops.meanSquare n y),
       Ops.meanSquare n y ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i)))
 
 /-- `gain_forward_identity` with the quantity its reading is about marked. -/
@@ -259,6 +268,19 @@ def residual_backward_identity_sides : Prop :=
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.residualAdd (x i) (br i + t * w i) a)
         (∑ i, Ops.scaleBy (dy i) a * w i) 0 ∧
       Pinned.read (Ops.meanSquare n (fun i => Ops.scaleBy (dy i) a)) = a ^ 2 * Ops.meanSquare n dy
+
+/-- `lerp_backward_identity` with the quantity its reading is about marked. -/
+def lerp_backward_identity_sides : Prop :=
+  ∀ (n : ℕ) (dy a b w v u : Fin n → ℝ),
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.lerpMix (a i + t * v i) (b i) (w i))
+        (∑ i, Ops.lerpVjpA (dy i) (w i) * v i) 0 ∧
+      HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.lerpMix (a i) (b i + t * v i) (w i))
+        (∑ i, Ops.lerpVjpB (dy i) (w i) * v i) 0 ∧
+      HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.lerpMix (a i) (b i) (w i + t * u i))
+        (∑ i, Ops.lerpVjpW (dy i) (a i) (b i) * u i) 0 ∧
+      Pinned.read (Ops.meanSquare n (fun i => Ops.lerpVjpB (dy i) (w i))) = (∑ i, dy i ^ 2 * w i ^ 2) / n ∧
+      Ops.meanSquare n (fun i => Ops.lerpVjpA (dy i) (w i))
+        ≤ 2 * (Ops.meanSquare n dy + Ops.meanSquare n (fun i => Ops.lerpVjpB (dy i) (w i)))
 
 /-- `reshape_forward_identity` with the quantity its reading is about marked. -/
 def reshape_forward_identity_sides : Prop :=

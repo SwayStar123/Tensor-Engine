@@ -13,7 +13,7 @@ def block_softmax_weights_identity_sides : Prop :=
   (∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n), 0 < Real.exp (z k) / (∑ i, Real.exp (z i)) ∧ Pinned.read (Real.exp (z k) / (∑ i, Real.exp (z i))) ≤ 1) ∧
     (∀ (n : ℕ) (z : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∑ k, Real.exp (z k) / (∑ i, Real.exp (z i)) = 1) ∧
     (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / ∑ _j : Fin n, Real.exp c = 1 / (n : ℝ)) ∧
-    ∀ (n : ℕ) (z : Fin n → ℝ) (M : ℝ), (∀ j k, z j - z k ≤ 2 * M) → ∀ k,
+    ∀ (M : ℝ) (n : ℕ) (z : Fin n → ℝ), (∀ j k, z j - z k ≤ 2 * M) → ∀ k,
       Real.exp (-(2 * M)) / (n : ℝ) ≤ Pinned.read (Real.exp (z k) / (∑ i, Real.exp (z i))) ∧ Pinned.read (Real.exp (z k) / (∑ i, Real.exp (z i))) ≤ Real.exp (2 * M) / (n : ℝ)
 
 /-- `convex_mean_plus_noise_identity` with the quantity its reading is about marked. -/
@@ -34,7 +34,7 @@ def convex_mean_plus_noise_identity_sides : Prop :=
 
 /-- `pooled_base_lower_identity` with the quantity its reading is about marked. -/
 def pooled_base_lower_identity_sides : Prop :=
-  ∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n),
+  ∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n) (hd_nonzero_input : 0 < z k - Real.log n),
     z k - Real.log n ≤ Pinned.read (∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * z j)
 
 /-- `sink_softmax_normalisation_identity` with the quantity its reading is about marked. -/
@@ -51,10 +51,39 @@ def sink_softmax_normalisation_identity_sides : Prop :=
           / (∑ i, Real.exp (s i + if i = k then t else 0) + Real.exp b) * v j)
         (Real.exp (s k) / (∑ j, Real.exp (s j) + Real.exp b) * (v k - ∑ j, Real.exp (s j) / (∑ j, Real.exp (s j) + Real.exp b) * v j)) 0) ∧
     (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / (∑ _j : Fin n, Real.exp c + Real.exp c) = 1 / ((n : ℝ) + 1)) ∧
-    ∀ (n : ℕ) (s : Fin n → ℝ) (b M : ℝ), ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, s j - s k ≤ 2 * M),
+    ∀ (M : ℝ) (n : ℕ) (s : Fin n → ℝ) (b : ℝ), ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, s j - s k ≤ 2 * M),
       ∀ (hp_spread_attention_beyond_the_sample : ∀ k, s k - b ≤ 2 * M ∧ b - s k ≤ 2 * M),
       ∀ k, Real.exp (-(2 * M)) / ((n : ℝ) + 1) ≤ Pinned.read (Real.exp (s k) / (∑ j, Real.exp (s j) + Real.exp b)) ∧
         Pinned.read (Real.exp (s k) / (∑ j, Real.exp (s j) + Real.exp b)) ≤ Real.exp (2 * M) / ((n : ℝ) + 1)
+
+/-- `keymask_hidden_diagonal_identity` with the quantity its reading is about marked. -/
+def keymask_hidden_diagonal_identity_sides : Prop :=
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+      (T n d : ℕ) (factor m σ : ℝ) (x : Fin T → Fin n → ℝ) (W : Fin d → Fin n → Ω → ℝ),
+      ∀ (hr_integrable : ∀ c c' i j, Integrable (fun ω => W c i ω * W c' j ω) volume),
+      (∀ c c' i j, ∫ ω, W c i ω * W c' j ω = if c = c' ∧ i = j then σ ^ 2 else 0) →
+      ∀ q k : Fin T,
+        ∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k = factor * ((d : ℝ) * (m ^ 2 * σ ^ 2 * ∑ i, x q i * x k i)) ∧
+        (∀ (hr_memlp_two : MemLp (fun ω => Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) 2 volume),
+          (∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q q) * (∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) k k) * (∑ i, x q i * x k i) ^ 2
+            ≤ (∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2) * ((∑ i, x q i ^ 2) * ∑ i, x k i ^ 2))) ∧
+    (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+      (T n d : ℕ) (factor m σ : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
+      iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → ∀ (hr_measurable : ∀ c i, Measurable (W c i)),
+      ∀ (hr_memlp_two : ∀ c i, MemLp (W c i) 2 volume),
+      (∀ c i, ∫ ω, W c i ω = 0) → (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) →
+      ∀ q k : Fin T, ids q ≠ ids k →
+        let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
+        (∀ t, ∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) t t = factor * m ^ 2 * ((d : ℝ) * σ ^ 2)) ∧
+          Pinned.read (∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2) = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)) ∧
+    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+      (T n d : ℕ) (factor m σ μ4 : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
+      iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → ∀ (hr_measurable : ∀ c i, Measurable (W c i)),
+      ∀ (hr_memlp_four : ∀ c i, MemLp (W c i) 4 volume),
+      (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) → (∀ c i, ∫ ω, W c i ω ^ 4 = μ4) →
+      ∀ q k : Fin T, ids q = ids k →
+        let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
+        ∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * μ4 + (d : ℝ) * ((d : ℝ) - 1) * σ ^ 4)
 
 /-- `keymask_visible_counts_identity` with the quantity its reading is about marked. -/
 def keymask_visible_counts_identity_sides : Prop :=

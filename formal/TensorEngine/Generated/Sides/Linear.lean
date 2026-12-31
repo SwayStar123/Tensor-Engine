@@ -78,6 +78,12 @@ def linear_backward_random_identity_sides : Prop :=
     Pinned.read (∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2)
       = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
 
+/-- `linear_backward_aligned_identity` with the quantity its reading is about marked. -/
+def linear_backward_aligned_identity_sides : Prop :=
+  ∀ (m n : ℕ) (k : ℝ) (a g : Fin m → ℝ) (x : Fin n → ℝ) (c : ℝ) (j : Fin n),
+    Ops.linearT k (fun i j' => a i * x j') g j = k * (x j * ∑ i, a i * g i) ∧
+    Pinned.read (Ops.linearT k (fun i j' => c * g i * x j') g j) = k * (c * x j * ∑ i, g i ^ 2)
+
 /-- `grouped_member_sum_identity` with the quantity its reading is about marked. -/
 def grouped_member_sum_identity_sides : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]

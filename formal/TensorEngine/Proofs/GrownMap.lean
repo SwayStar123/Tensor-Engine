@@ -10,13 +10,19 @@ namespace TensorEngine
 theorem normalized_update_operator_identity_holds : normalized_update_operator_identity := by
   refine ⟨fun m n U hm hn hF => ?_, fun m n hm hn => ?_⟩
   · have hF0 : 0 < ∑ i, ∑ j, U i j ^ 2 := by rw [hF]; positivity
-    refine ⟨fun u => hF ▸ GrownMap.action_le U u, ?_, ?_, ?_⟩
-    · obtain ⟨u, hu, h⟩ := GrownMap.exists_column U hn
+    have hcol : ∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ (m : ℝ) ≤ ∑ i, (∑ j, U i j * u j) ^ 2 := by
+      obtain ⟨u, hu, h⟩ := GrownMap.exists_column U hn
       refine ⟨u, hu, le_of_eq_of_le ?_ h⟩
       rw [hF]; field_simp
-    · obtain ⟨u, hu, h⟩ := GrownMap.exists_row U hm hF0
+    have hrow : ∃ u : Fin n → ℝ, ∑ j, u j ^ 2 = 1 ∧ (n : ℝ) ≤ ∑ i, (∑ j, U i j * u j) ^ 2 := by
+      obtain ⟨u, hu, h⟩ := GrownMap.exists_row U hm hF0
       refine ⟨u, hu, le_of_eq_of_le ?_ h⟩
       rw [hF]; field_simp
+    refine ⟨fun u => hF ▸ GrownMap.action_le U u, hcol, hrow, fun B hB => ⟨?_, ?_⟩, ?_⟩
+    · obtain ⟨u, hu, h⟩ := hcol
+      exact h.trans (hB u hu)
+    · obtain ⟨u, hu, h⟩ := hrow
+      exact h.trans (hB u hu)
     · rw [← hF]; exact GrownMap.attains_iff_outer U hn
   · refine ⟨fun _ _ => 1, by simp, ?_⟩
     have := (GrownMap.attains_iff_outer (fun (_ : Fin m) (_ : Fin n) => (1 : ℝ)) hn).2 ⟨fun _ => 1, fun _ => 1,

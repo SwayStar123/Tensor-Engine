@@ -150,7 +150,7 @@ theorem genFwdHyp_act_sigmoid_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabi
     ⟨1, fun N _ => EQ_le_const _ 1 N (fun ω => by
     rcases Nat.eq_zero_or_pos (n N) with h0 | h0
     · rw [Ops.meanSquare_eq]; simp [h0]
-    · exact (act_sigmoid_forward_identity_holds.2.1 (n N) _ (X N ω) h0 (abs_le_sum_abs (X N ω))).2)⟩
+    · exact (act_sigmoid_forward_identity_holds.2.1 _ (n N) (X N ω) h0 (abs_le_sum_abs (X N ω))).2)⟩
 
 /-- An RMS norm with a uniform gain g (any input), from claims.RMS_NORM_OUTPUT: ms ≤ g². -/
 theorem fwdHyp_normRms_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
@@ -474,7 +474,7 @@ theorem genFwdHyp_act_exp_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbability
     exact EQ_le_const (fun N ω i => Ops.Scalar.exp (X N ω i)) (Real.exp R ^ 2) N (fun ω => by
       rcases Nat.eq_zero_or_pos (n N) with h0 | h0
       · simpa [Ops.meanSquare_eq, h0] using sq_nonneg (Real.exp R)
-      · exact (act_exp_forward_identity_holds.2.2 (n N) R (X N ω) h0 (hR N hN ω)).2))
+      · exact (act_exp_forward_identity_holds.2.2 R (n N) (X N ω) h0 (hR N hN ω)).2))
 
 /-- sqrt, from claims.ACT_SQRT_FORWARD: ms(sqrt x)² ≤ ms x, so ms(sqrt x) ≤ ms x + 1, given every input entry at least
     m > 0 at every N ≥ 1 (`hm`: assumptions.positive_input_floor, as the engine states; an empty vector has mean

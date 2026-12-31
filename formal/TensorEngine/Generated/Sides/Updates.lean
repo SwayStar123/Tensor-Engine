@@ -8,6 +8,11 @@ open ProbabilityTheory
 namespace TensorEngine
 
 
+/-- `aligned_update_action_identity` with the quantity its reading is about marked. -/
+def aligned_update_action_identity_sides : Prop :=
+  ∀ (m n : ℕ) (k : ℝ) (a : Fin m → ℝ) (x : Fin n → ℝ) (i : Fin m),
+    Pinned.read (Ops.linear k (fun i' j => a i' * x j) x i) = k * (a i * ∑ j, x j ^ 2)
+
 /-- `independent_update_action_identity` with the quantity its reading is about marked. -/
 def independent_update_action_identity_sides : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
@@ -51,6 +56,23 @@ def sign_update_coherence_identity_sides : Prop :=
           = Real.sign G * (mα t / (1 - b1 ^ t) / Real.sqrt (vα t / (1 - b2 ^ t)))) ∧
   ∀ (m n : ℕ) (k ρ : ℝ) (G : Fin m → Fin n → ℝ) (x : Fin n → ℝ) (i : Fin m),
     Ops.linear k (fun i' j => ρ * Real.sign (G i' j)) x i = ρ * Ops.linear k (fun i' j => Real.sign (G i' j)) x i
+
+/-- `flat_update_action_identity` with the quantity its reading is about marked. -/
+def flat_update_action_identity_sides : Prop :=
+  ∀ (m n : ℕ) (k : ℝ) (Q : Fin m → Fin n → ℝ) (x : Fin n → ℝ),
+    (∀ (hd_partial_isometry : ∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0),
+      ∑ i, (Ops.linear k Q x i) ^ 2
+        = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ i, Q i j * ∑ j', Q i j' * x j') ^ 2) ∧
+      ∑ i, ∑ j, Q i j ^ 2 = m) ∧
+    (∀ (hd_partial_isometry : ∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0),
+      Pinned.read (∑ i, (Ops.linear k Q x i) ^ 2) = k ^ 2 * ∑ j, x j ^ 2 ∧
+      ∑ i, ∑ j, Q i j ^ 2 = n) ∧
+    (∀ (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ),
+      ∀ (hd_partial_isometry : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
+      ∀ (hd_partial_isometry : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
+      ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * V j c) x i) ^ 2
+        = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
+      ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r)
 
 /-- `newton_schulz_band_identity` with the quantity its reading is about marked. -/
 def newton_schulz_band_identity_sides : Prop :=

@@ -55,7 +55,8 @@ MONOMIAL_LOWER = Claim(
   let A := fun ω => numerator k (fun i => unit (X i) ω)
   Integrable (fun ω => A ω ^ (2 / d)) volume ∧
     (∫ ω, A ω ^ (2 / d)) ^ d ≤ ∫ ω, mixed X k ω ^ 2 ∧
-    ∀ """ + _EVENT.strip().replace("\n", "\n    ") + """,
+    ∀ """ + _EVENT.strip().replace("\n", "\n    ") + """
+      (hd_nonzero_input : 0 < scale X k * (π ^ (d / 2) * numerator k a)),
       scale X k * (π ^ (d / 2) * numerator k a) ≤ ⟪lpNorm (raw X k) 2 volume⟫
 """,
 )

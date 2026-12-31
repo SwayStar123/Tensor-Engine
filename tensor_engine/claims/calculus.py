@@ -619,10 +619,10 @@ ADAM_STEP_BOUND = Claim(
                "t -> infinity value (1 - b1) / ((1 - b1/sqrt(b2)) sqrt(1 - b2)) for EVERY t (about 31.8 at "
                "(0.9, 0.999)); (b) a constant gradient g gives u_t = g / (|g| + eps) exactly at every step (|u| = 1 "
                "at eps = 0: the O(1) reading is attained); (c) gradients of one sign with 0 < g_min <= g_t <= g_max "
-               "for all steps give g_min / (g_max + eps) <= u_t <= g_max / (g_min + eps) (two-sided, constants set "
-               "by the ratio g_max / g_min and eps / g_min). So the entry exponent 0 is two-sided for a persistent "
-               "gradient sign with bounded magnitude ratio. Not covered: zero-mean sign-flipping gradients, where "
-               "the bias-corrected first moment averages over ~1/(1 - b1) steps and the step is about "
+               "for all steps give g_min / (g_max + eps) <= u_t <= g_max / (g_min + eps), so 1 / (2K) <= u_t <= K when "
+               "g_max and eps are at most K g_min (`attained step magnitude`). So the entry exponent 0 is two-sided "
+               "for a persistent gradient sign with bounded magnitude ratio. Not covered: zero-mean sign-flipping "
+               "gradients, where the bias-corrected first moment averages over ~1/(1 - b1) steps and the step is about "
                "sqrt((1 - b1)/(1 + b1)) for i.i.d. noise (a heuristic, not a Lean statement): O(1) for fixed b1, "
                "but not if the duration rules scale 1 - b1 with the axes."),
     terms=((("grad", F(0)),),),
@@ -641,11 +641,12 @@ ADAM_STEP_BOUND = Claim(
 (∀ (b1 b2 ε : ℝ) {_beta_hypotheses(ADAM_BETAS)},
   ∀ (g : ℝ) (m v : ℕ → ℝ) {_adam_moments('(fun _ => g)', 'm', 'v')},
     ∀ n : ℕ, m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) = g / (|g| + ε)) ∧
-∀ (b1 b2 ε : ℝ) {_beta_hypotheses(ADAM_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
-  ∀ (g m v : ℕ → ℝ) {_adam_moments('g', 'm', 'v')},
-    ∀ (gmin gmax : ℝ), 0 < gmin → ∀ (hd_entry_envelope : gmin ≤ gmax), (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
-      gmin / (gmax + ε) ≤ ⟪m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)⟫ ∧
-        ⟪m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)⟫ ≤ gmax / (gmin + ε)
+∀ (K : ℝ) (hp_attained_step_magnitude : 0 < K) (b1 b2 ε : ℝ) {_beta_hypotheses(ADAM_BETAS)}
+  (hf_nonnegative_eps : 0 ≤ ε), ∀ (g m v : ℕ → ℝ) {_adam_moments('g', 'm', 'v')},
+    ∀ (gmin gmax : ℝ) (hp_attained_step_magnitude : 0 < gmin) (hp_attained_step_magnitude : gmax ≤ K * gmin)
+      (hp_attained_step_magnitude : ε ≤ K * gmin), (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
+      1 / (2 * K) ≤ ⟪m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)⟫ ∧
+        ⟪m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)⟫ ≤ K
 """,
     lean_scaling=f"""
 ∀ (b1 b2 ε : ℝ), {ADAM_BETAS} →
@@ -758,8 +759,7 @@ ADAM_DAMPING = Claim(
                "Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. "
                "So eps must be of the same order as the gradient for the damped ratio to be scale-free "
                "(`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, which "
-               "`Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c (so the step's "
-               "magnitude, the read quantity, is the update's at eps / c), scaling lr and "
+               "`Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c, scaling lr and "
                "eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up "
                "to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the "
                "gradient makes Adam momentum SGD with lr / eps."),
@@ -789,9 +789,7 @@ ADAM_DAMPING = Claim(
     ∀ t : ℕ, (∀ i, v' t i / (1 - b2 ^ t) = c ^ 2 * (v t i / (1 - b2 ^ t))) ∧
       (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t)))) ∧
   (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
-    Ops.adamUpdate b1 b2 eps (fun k => c * a k) t = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
-  (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
-    ⟪|Ops.adamUpdate b1 b2 eps (fun k => c * a k) t|⟫ = |Ops.adamUpdate b1 b2 (eps / c) a t|) ∧
+    ⟪Ops.adamUpdate b1 b2 eps (fun k => c * a k) t⟫ = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
   (∀ (b1 b2 epsBar etaBar c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
     (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
       c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧

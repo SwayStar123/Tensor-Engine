@@ -31,6 +31,7 @@ theorem monomial_exponent_identity_holds : monomial_exponent_identity := by
   intro Ω _ _ n X k hX hs hnz w hw hsum hF a π ha hπ hevent N hN α l u H hl hlo hhi hH P
   have upper := monomial_upper_identity_holds n X k hX hs hnz w hw hsum hF
   have lower := (monomial_lower_identity_holds n X k hX hs hnz upper.1).2.2 a π ha hπ hevent
+    (mul_pos (scale_pos k hs) (mul_pos (Real.rpow_pos_of_pos hπ _) (numerator_pos ha)))
   have hP : P = ∏ i, (N ^ α i) ^ k i := by
     simpa [P] using (monomial_exponent_scaling_holds N 0 n α k hN).symm
   have hb (i) := factor_bounds (k i) (hl i) (Real.rpow_pos_of_pos hN _) (hlo i) (hhi i)

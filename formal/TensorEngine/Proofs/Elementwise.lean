@@ -47,7 +47,7 @@ theorem act_sigmoid_forward_identity_holds : act_sigmoid_forward_identity := by
       exact le_trans (one_div_le_one_div_of_le (by positivity)
         (by linarith [Real.exp_le_exp.mpr hs])) (sigmoid_ge z)
     exact pow_le_pow_left₀ (by positivity) hlow 2
-  intro n R x hn hx
+  intro R n x hn hx
   simp only [sigmoid_real]
   refine ⟨le_meanSquare _ _ hn fun i => ?_, meanSquare_le_one _ fun i => ?_⟩
   · have hlow : 1 / (1 + Real.exp R) ≤ Real.sigmoid (x i) :=
@@ -740,7 +740,7 @@ theorem act_exp_forward_scaling_holds : act_exp_forward_scaling := by
 theorem act_exp_forward_identity_holds : act_exp_forward_identity := by
   unfold act_exp_forward_identity
   simp only [exp_real]
-  refine ⟨Real.exp_zero, Real.exp_pos, fun n R x hn hx => ⟨le_meanSquare _ _ hn fun i => ?_, ?_⟩⟩
+  refine ⟨Real.exp_zero, Real.exp_pos, fun R n x hn hx => ⟨le_meanSquare _ _ hn fun i => ?_, ?_⟩⟩
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le (hx i))) 2
   · rw [meanSquare_eq, div_le_iff₀ (Nat.cast_pos.mpr hn)]
     calc ∑ i, Real.exp (x i) ^ 2 ≤ ∑ _i : Fin n, Real.exp R ^ 2 := Finset.sum_le_sum fun i _ =>
@@ -752,7 +752,7 @@ theorem act_exp_lipschitz_scaling_holds : act_exp_lipschitz_scaling := by
   simp
 
 theorem act_exp_lipschitz_identity_holds : act_exp_lipschitz_identity := by
-  intro n R x d hx
+  intro R n x d hx
   simp only [exp_real]
   refine ⟨mul_meanSquare_le _ d _ fun i => ?_, meanSquare_le_mul _ d (Real.exp R ^ 2) fun i => abs_sub_sq_le ?_⟩
   · have h := pow_le_pow_left₀ (mul_nonneg (Real.exp_pos _).le (abs_nonneg _))
@@ -765,7 +765,7 @@ theorem act_exp_backward_scaling_holds : act_exp_backward_scaling := by
   simp
 
 theorem act_exp_backward_identity_holds : act_exp_backward_identity := by
-  refine ⟨Real.hasDerivAt_exp, expVjp_real, fun n R dy x hx => ?_⟩
+  refine ⟨Real.hasDerivAt_exp, expVjp_real, fun R n dy x hx => ?_⟩
   simp only [expVjp_real]
   refine ⟨(meanSquare_mul_bounds (Real.exp (-R) ^ 2) 0 dy fun i => Real.exp (x i)).1 fun i => ?_,
     (meanSquare_mul_bounds 0 (Real.exp R ^ 2) dy fun i => Real.exp (x i)).2 fun i => ?_⟩
@@ -800,7 +800,7 @@ theorem act_exp_nonpositive_forward_scaling_holds : act_exp_nonpositive_forward_
 theorem act_exp_nonpositive_forward_identity_holds : act_exp_nonpositive_forward_identity := by
   unfold act_exp_nonpositive_forward_identity
   simp only [exp_real]
-  refine ⟨fun z hz => ⟨Real.exp_pos z, exp_le_one_of_nonpos hz⟩, fun n M x hn hx hM => ⟨?_, ?_⟩⟩
+  refine ⟨fun z hz => ⟨Real.exp_pos z, exp_le_one_of_nonpos hz⟩, fun M n x hn hx hM => ⟨?_, ?_⟩⟩
   · refine half_le_meanSquare_of_meanSquare_le x Real.exp M _ hn (by positivity) hM fun z hz => ?_
     have hs : |z| ≤ Real.sqrt (2 * M + 1) := Real.abs_le_sqrt hz
     exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (by linarith [neg_abs_le z])) 2
@@ -869,13 +869,14 @@ theorem act_exp_subgaussian_forward_upper {Ω : Type*} [MeasurableSpace Ω] (P :
   simpa [mgf] using hm
 
 theorem act_exp_subgaussian_forward_identity_holds : act_exp_subgaussian_forward_identity := by
-  intro Ω _ P _ x v hx he he' hm hm'
+  intro v Ω _ P _ x hx he he' hm hm'
   have hup := act_exp_subgaussian_forward_upper P x v hm
   simp only [Ops.exp_real, exp_sq_eq] at hup ⊢
-  refine ⟨?_, exp_mean_le_mgf P x 2 hx he, hup⟩
-  have h := (exp_mean_le_mgf P x (-2) hx he').trans (by simpa [mgf] using hm')
-  rw [Real.exp_le_exp] at h
-  linarith
+  have hmean : -v ≤ ∫ ω, x ω ∂P := by
+    have h := (exp_mean_le_mgf P x (-2) hx he').trans (by simpa [mgf] using hm')
+    rw [Real.exp_le_exp] at h
+    linarith
+  exact ⟨hmean, (Real.exp_le_exp.mpr (by linarith)).trans (exp_mean_le_mgf P x 2 hx he), hup⟩
 
 /-- `|e^a - e^b|² ≤ 2 (a - b)² (e^(2a) + e^(2b))`: the mean value bound with the larger endpoint. -/
 theorem exp_sub_exp_sq_le (a b : ℝ) :
@@ -1095,9 +1096,9 @@ theorem act_exp_subgaussian_backward_upper {Ω : Type*} [MeasurableSpace Ω] (P 
   exact mul_le_mul_of_nonneg_right (act_exp_subgaussian_forward_upper P x v hm) hg0
 
 theorem act_exp_subgaussian_backward_identity_holds : act_exp_subgaussian_backward_identity := by
-  intro Ω _ P _ g x v hgx hg hxi he he' hm hm'
+  intro v Ω _ P _ g x hgx hg hxi he he' hm hm'
   obtain ⟨heq, hup⟩ := act_exp_subgaussian_backward_upper P g x v hgx hg hxi.aemeasurable hm
-  obtain ⟨hmean, hlo, -⟩ := act_exp_subgaussian_forward_identity_holds P x v hxi he he' hm hm'
+  obtain ⟨hmean, hlo, -⟩ := act_exp_subgaussian_forward_identity_holds v P x hxi he he' hm hm'
   have hg0 : 0 ≤ ∫ ω, g ω ^ 2 ∂P := integral_nonneg fun ω => sq_nonneg _
   refine ⟨heq, hmean, ?_, hup⟩
   rw [heq, mul_comm]
@@ -1141,7 +1142,7 @@ theorem act_exp_nonpositive_backward_identity_holds : act_exp_nonpositive_backwa
     have h0 := Real.exp_pos (x i)
     have h1 := exp_le_one_of_nonpos (hx i)
     nlinarith
-  intro Ω _ P _ g x M hgx hg hxm hx hx2 hM
+  intro M Ω _ P _ g x hgx hg hxm hx hx2 hM
   have hb : ∀ ω, Real.exp (x ω) ^ 2 ≤ 1 := fun ω => by
     have h0 := Real.exp_pos (x ω)
     have h1 := exp_le_one_of_nonpos (hx ω)
@@ -1161,10 +1162,10 @@ theorem act_exp_nonpositive_backward_identity_holds : act_exp_nonpositive_backwa
               rw [← exp_sq_eq]
               exact hb ω)
       _ = 1 := by simp
-  obtain ⟨heq, -⟩ := act_exp_subgaussian_backward_upper P g x 0 hgx hg hxm hm
+  obtain ⟨heq, hup⟩ := act_exp_subgaussian_backward_upper P g x 0 hgx hg hxm hm
   have hlo := half_le_integral_exp_sq P x M hE hx2 hM
   have hg0 : 0 ≤ ∫ ω, g ω ^ 2 ∂P := integral_nonneg fun ω => sq_nonneg _
-  refine ⟨heq, ?_⟩
+  refine ⟨heq, ?_, hup.trans_eq (by simp)⟩
   rw [heq]
   simp only [exp_real]
   nlinarith [mul_le_mul_of_nonneg_left hlo hg0]
@@ -1279,7 +1280,8 @@ theorem mul_delta_lower_holds : mul_delta_lower := by
   simp only [hid]
   have h := meanSquare_add3_ge (fun i => Ops.mulElem (da i) (b i)) (fun i => Ops.mulElem (a i) (db i))
     (fun i => Ops.mulElem (da i) (db i)) hpq hpr hqr
-  exact ⟨h, fun κ _ hκ => hκ.trans h.1, fun κ _ hκ => hκ.trans h.2.1, fun κ _ hκ => hκ.trans h.2.2⟩
+  exact ⟨⟨fun _ => h.1, fun _ => h.2.1, fun _ => h.2.2⟩, fun κ _ hκ _ _ => hκ.trans h.1,
+    fun κ _ hκ _ _ => hκ.trans h.2.1, fun κ _ hκ _ _ => hκ.trans h.2.2⟩
 
 /-! ### Sums -/
 
@@ -1295,7 +1297,9 @@ theorem add_bound_identity_holds : add_bound_identity := by
 
 theorem add_bound_lower_holds : add_bound_lower := by
   intro n x y h
-  simpa only [biasAdd] using meanSquare_add_ge x y h
+  have h := meanSquare_add_ge x y h
+  simp only [biasAdd]
+  exact ⟨fun _ => h.1, fun _ => h.2⟩
 
 theorem add_backward_scaling_holds : add_backward_scaling := by
   intro N γ hN

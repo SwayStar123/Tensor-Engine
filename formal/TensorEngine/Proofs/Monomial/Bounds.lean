@@ -137,7 +137,7 @@ theorem monomial_lower_identity_holds : monomial_lower_identity := by
     rw [rms_sq hZ, he, ← Real.rpow_two,
       ← Real.rpow_mul (integral_nonneg (fun ω => Real.rpow_nonneg (hA ω) _)), div_mul_cancel₀ _ two_ne_zero] at hb
     exact hb
-  intro a π ha hπ hevent
+  intro a π ha hπ hevent _
   have hc := numerator_pos ha
   have hr : 0 < 2 / d := by positivity
   have hn (ω) : 0 ≤ A ω ^ (2 / d) := Real.rpow_nonneg (hA ω) _

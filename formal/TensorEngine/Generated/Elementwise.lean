@@ -70,7 +70,7 @@ def act_bounded_forward_scaling : Prop :=
     Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
 def act_sigmoid_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Ops.sigmoid z ∧ Ops.sigmoid z < 1 ∧ 1 / (1 + Real.exp |z|) ≤ Ops.sigmoid z) ∧
-    (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
+    (∀ (R : ℝ) (n : ℕ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
       1 / (1 + Real.exp R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i)) ∧
       Ops.meanSquare n (fun i => Ops.sigmoid (x i)) ≤ 1) ∧
     ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), Ops.meanSquare n x ≤ M →
@@ -107,13 +107,13 @@ def act_abs_forward_identity : Prop :=
 def act_abs_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) for 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
+/-- Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) for 0 < s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
     Used by: rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs (activations.Parameter).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
 def act_leaky_relu_forward_identity : Prop :=
   (∀ s : ℝ, ∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
-    ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s)
+    ∀ (s : ℝ) (hf_leaky_slope : 0 < s)
       (hf_leaky_slope : s ≤ 1), ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ Ops.leakyRelu s z ^ 2 ∧ Ops.leakyRelu s z ^ 2 ≤ z ^ 2
 
 /-- Exponent reading of `act_leaky_relu_forward_identity` (coefficients generated from the engine). -/
@@ -126,7 +126,7 @@ def act_leaky_relu_forward_scaling : Prop :=
     Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
 def act_exp_forward_identity : Prop :=
   Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
-    ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
+    ∀ (R : ℝ) (n : ℕ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
       Real.exp (-R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ∧
       Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ≤ Real.exp R ^ 2
 
@@ -139,7 +139,7 @@ def act_exp_forward_scaling : Prop :=
     Read by (generated): primitives.act.Act.rule_set.delta.
     Mentioned, not read, by (generated): defn.queries.instruction, defn.rules._activation_stated, defn.rules._activation, primitives.act.range_claims, primitives.act.lipschitz_claim. -/
 def act_exp_lipschitz_identity : Prop :=
-  ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
+  ∀ (R : ℝ) (n : ℕ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
     Real.exp (-R) ^ 2 * Ops.meanSquare n d
         ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i)) ∧
       Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i))
@@ -155,7 +155,7 @@ def act_exp_lipschitz_scaling : Prop :=
     Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
 def act_exp_backward_identity : Prop :=
   (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧ (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
-    ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
+    ∀ (R : ℝ) (n : ℕ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
       Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ∧
         Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
 
@@ -163,16 +163,16 @@ def act_exp_backward_identity : Prop :=
 def act_exp_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the sub-Gaussian MGF bound at lambda = 2 and -2, proxy v) and E|x| finite: -v <= E x and e^(2 E x) <= E[exp(x)^2] <= e^(2v). Upper: exp(x)^2 = e^(2x). Lower: Jensen (e^y >= e^m (1 + y - m) at m = 2 E x); the mean bound is Jensen at -2. So an entry's expected square is Theta(1) (exponent 0, at least e^(-2v)) for v = O(1), centred or not (a bias moves the mean; the bound at -2 keeps it at least -v). In expectation per entry; typical entries reach it only past a width crossover set by v (`assumptions.subgaussian_input`).
+/-- exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the sub-Gaussian MGF bound at lambda = 2 and -2, proxy v) and E|x| finite: -v <= E x and e^(-2v) <= e^(2 E x) <= E[exp(x)^2] <= e^(2v). Upper: exp(x)^2 = e^(2x). Lower: Jensen (e^y >= e^m (1 + y - m) at m = 2 E x); the mean bound is Jensen at -2. So an entry's expected square is Theta(1) (exponent 0, at least e^(-2v)) for v = O(1), centred or not (a bias moves the mean; the bound at -2 keeps it at least -v). In expectation per entry; typical entries reach it only past a width crossover set by v (`assumptions.subgaussian_input`).
     Used by: rules.forward (act, exp on a sub-Gaussian input: exponent zero).
     Read by (generated): primitives.act.Act.rule_set.forward.
     Mentioned, not read, by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, defn.regions._premises, defn.rules._by_fn, primitives.act.subgaussian_claims, primitives.act.input_regime, primitives.act.regimes. -/
 def act_exp_subgaussian_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (x : Ω → ℝ) (v : ℝ)
+  ∀ (v : ℝ), ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (x : Ω → ℝ)
     (hr_integrable : Integrable x P) (hr_integrable : Integrable (fun ω => Real.exp (2 * x ω)) P)
     (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P),
     mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
-      -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (2 * ∫ ω, x ω ∂P) ≤ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
+      -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (-(2 * v)) ≤ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
         ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ≤ Real.exp (2 * v)
 
 /-- Exponent reading of `act_exp_subgaussian_forward_identity` (coefficients generated from the engine). -/
@@ -203,19 +203,19 @@ def act_exp_subgaussian_change_identity : Prop :=
 def act_exp_subgaussian_change_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- exp's executed backward `Ops.expVjp` (dy exp x) on a square-integrable output gradient g independent of the input x, with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the MGF bound at lambda = 2 and -2) and E|x| finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(2 E x) E g^2 <= E[expVjp(g, x)^2] <= e^(2v) E g^2 (Jensen and the MGF bound, as act_exp_subgaussian_forward), with -v <= E x (Jensen at -2): the gradient's exponent, attained (at least e^(-2v) E g^2) for v = O(1), centred or not. The independence is the premise act_backward_lower also reads. In expectation per entry.
+/-- exp's executed backward `Ops.expVjp` (dy exp x) on a square-integrable output gradient g independent of the input x, with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the MGF bound at lambda = 2 and -2) and E|x| finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(-2v) E g^2 <= E[expVjp(g, x)^2] <= e^(2v) E g^2 (Jensen and the MGF bound, as act_exp_subgaussian_forward), with -v <= E x (Jensen at -2): the gradient's exponent, attained (at least e^(-2v) E g^2) for v = O(1), centred or not. The independence is the premise act_backward_lower also reads. In expectation per entry.
     Used by: rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale).
     Read by (generated): primitives.act.Act.rule_set.backward.
     Mentioned, not read, by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, defn.regions._premises, defn.rules._by_fn, primitives.act.subgaussian_claims, primitives.act.input_regime, primitives.act.regimes. -/
 def act_exp_subgaussian_backward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (g x : Ω → ℝ) (v : ℝ)
+  ∀ (v : ℝ), ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (g x : Ω → ℝ)
     (hp_activation_gradient_independence : IndepFun g x P) (hr_memlp_two : MemLp g 2 P) (hr_integrable : Integrable x P)
     (hr_integrable : Integrable (fun ω => Real.exp (2 * x ω)) P)
     (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P),
     mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
       ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
       -v ≤ ∫ ω, x ω ∂P ∧
-      Real.exp (2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ∧
+      Real.exp (-(2 * v)) * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ∧
       ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P
 
 /-- Exponent reading of `act_exp_subgaussian_backward_identity` (coefficients generated from the engine). -/
@@ -227,7 +227,7 @@ def act_exp_subgaussian_backward_scaling : Prop :=
     Read by (generated): primitives.act.Act.rule_set.forward. -/
 def act_exp_nonpositive_forward_identity : Prop :=
   (∀ (z : ℝ) (hf_nonpositive_input : z ≤ 0), 0 < Ops.Scalar.exp z ∧ Ops.Scalar.exp z ≤ 1) ∧
-    ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n)
+    ∀ (M : ℝ) (n : ℕ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n)
       (hf_nonpositive_input : ∀ i, x i ≤ 0), Ops.meanSquare n x ≤ M →
       Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ∧
       Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ≤ 1
@@ -254,12 +254,13 @@ def act_exp_nonpositive_backward_identity : Prop :=
   (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
     (∀ (n : ℕ) (dy x : Fin n → ℝ) (hf_nonpositive_input : ∀ i, x i ≤ 0),
       Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Ops.meanSquare n dy) ∧
-    ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (g x : Ω → ℝ) (M : ℝ)
+    ∀ (M : ℝ), ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_probability_space : IsProbabilityMeasure P] (g x : Ω → ℝ)
       (hp_activation_gradient_independence : IndepFun g x P) (hr_memlp_two : MemLp g 2 P)
       (hr_measurable : AEMeasurable x P) (hf_nonpositive_input : ∀ ω, x ω ≤ 0)
       (hr_integrable : Integrable (fun ω => x ω ^ 2) P), ∫ ω, x ω ^ 2 ∂P ≤ M →
         ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
-        Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P
+        Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ∧
+        ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ≤ ∫ ω, g ω ^ 2 ∂P
 
 /-- Exponent reading of `act_exp_nonpositive_backward_identity` (coefficients generated from the engine). -/
 def act_exp_nonpositive_backward_scaling : Prop :=
@@ -548,25 +549,31 @@ def mul_delta_lower : Prop :=
     (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (a i) (db i))
     (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (da i) (db i))
     (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (a i) (db i) * Ops.mulElem (da i) (db i)),
-    (Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
-        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
-      Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
-        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
-      Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
-        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+    ((∀ (hd_nonzero_input : 0 < Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))),
+        Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
+          ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+      (∀ (hd_nonzero_input : 0 < Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))),
+        Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
+          ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+      ∀ (hd_nonzero_input : 0 < Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))),
+        Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
+          ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
     (∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
       (hp_product_change_moments : κ * Ops.meanSquare n da * Ops.meanSquare n b
-        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))),
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i)))
+      (hd_nonzero_input : 0 < Ops.meanSquare n da) (hd_nonzero_input : 0 < Ops.meanSquare n b),
       κ * Ops.meanSquare n da * Ops.meanSquare n b
         ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
     (∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
       (hp_product_change_moments : κ * Ops.meanSquare n a * Ops.meanSquare n db
-        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))),
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i)))
+      (hd_nonzero_input : 0 < Ops.meanSquare n a) (hd_nonzero_input : 0 < Ops.meanSquare n db),
       κ * Ops.meanSquare n a * Ops.meanSquare n db
         ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
     ∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
       (hp_product_change_moments : κ * Ops.meanSquare n da * Ops.meanSquare n db
-        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))),
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i)))
+      (hd_nonzero_input : 0 < Ops.meanSquare n da) (hd_nonzero_input : 0 < Ops.meanSquare n db),
       κ * Ops.meanSquare n da * Ops.meanSquare n db
         ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))
 
@@ -604,7 +611,9 @@ def add_bound_scaling : Prop :=
 /-- A lower bound of `add_bound_identity`'s change, on the premises change terms not anticorrelated. -/
 def add_bound_lower : Prop :=
   ∀ (n : ℕ) (x y : Fin n → ℝ) (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, x i * y i),
-    Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i)) ∧
+    (∀ (hd_nonzero_input : 0 < Ops.meanSquare n x),
+      Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))) ∧
+    ∀ (hd_nonzero_input : 0 < Ops.meanSquare n y),
       Ops.meanSquare n y ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))
 
 /-- The backward map of a sum as executed (`Ops.biasAdd`) passes the gradient through unchanged to both summands: the derivative at t = 0 of t -> sum_i dy_i (x_i + t v_i + y_i) is sum_i dy_i v_i, and likewise in y (the gradient w.r.t. a broadcast bias also sums over the copies: `broadcast_backward_adjoint`). Deterministic. Exponent g.

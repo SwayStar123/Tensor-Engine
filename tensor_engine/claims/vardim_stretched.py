@@ -177,7 +177,6 @@ VARDIM_BETA_STAR_RATE = Claim(
 
 VARDIM_BETA_STAR_SHARP = Claim(
     name="vardim_beta_star_sharp",
-    credit=True,
     used_by="No rule consumes this claim",
     statement=(
         _BETA_CLASS + "For each admissible (D,p,q,p_out), R ≥ 1 and prescribed cost a > 0, there are "
@@ -278,7 +277,7 @@ open VardimReal VardimReal.BorelTails in
   BorelTails.Polynomial (oneRow c (powerTest b)) 1 b ∧
   ∃ a > (0 : ℝ), ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
     ENNReal.ofReal (k * Real.exp (-(a * (n c : ℝ) ^ (2 / b)))) ≤
-      BorelTails.tail (oneRow c (powerTest b)) n (BorelTails.center (oneRow c (powerTest b)) (fun _ => 1)) 1
+      ⟪BorelTails.tail (oneRow c (powerTest b)) n (BorelTails.center (oneRow c (powerTest b)) (fun _ => 1)) 1⟫
 """,
 )
 
@@ -299,7 +298,7 @@ open VardimReal VardimReal.BorelTails in
   ControlledAt (oneRow c (expPowerTest h B)) h ∧
   ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
     ENNReal.ofReal (Real.exp (-(a * logScale (2 / h) (n c)))) ≤
-      BorelTails.tail (oneRow c (expPowerTest h B)) n (BorelTails.center (oneRow c (expPowerTest h B)) (fun _ => 1)) 1
+      ⟪BorelTails.tail (oneRow c (expPowerTest h B)) n (BorelTails.center (oneRow c (expPowerTest h B)) (fun _ => 1)) 1⟫
 """,
 )
 
@@ -346,7 +345,6 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_DEPTH_SHARP = Claim(
     name="vardim_borel_depth_sharp",
     used_by="No rule consumes this claim",
-    credit=True,
     statement=(
         _BOREL_CLASS + _INTEGER_BUDGET + _BOX_EXP + _FORWARD_EXP +
         "In each class, for every a > 0 some program and ε,k > 0 give probability ≥ k exp(-a n^β) of absolute "
@@ -365,7 +363,6 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_BOX_SHARP = Claim(
     name="vardim_borel_box_sharp",
     used_by="No rule consumes this claim",
-    credit=True,
     statement=(
         _BOREL_CLASS + _INTEGER_BUDGET + _BOX_EXP +
         "For each R ≥ 1 and a > 0 some program and ε,k > 0 give probability ≥ k exp(-a ν^β) of absolute "
@@ -380,7 +377,7 @@ open VardimReal VardimReal.BorelTails in
   ∃ P : BorelTails.Observable C, DepthClass false D q b P ∧ ∃ ε > (0 : ℝ),
     ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n ∈ box R, N ≤ minDim n →
       ENNReal.ofReal (k * Real.exp (-(a * (minDim n : ℝ) ^ BorelTails.exponent D q b))) ≤
-        BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) ε
+        ⟪BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) ε⟫
 """,
 )
 
@@ -408,7 +405,6 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_CONTROLLED_TRANSPOSE_FINITE_LOWER = Claim(
     name="vardim_controlled_transpose_finite_lower",
     used_by="No rule consumes this claim",
-    credit=True,
     statement=(
         _FINITE_REFOCUS +
         "The limit readout is integrable. At width n the probability of absolute deviation at least one from its "
@@ -421,7 +417,7 @@ open VardimReal VardimReal.BorelTails in
   RefocusLimitLaw 2 ∧ Integrable (expPowerTest 1 (2/5)) (refocusRowLaw 2) ∧
   ∃ c > (0 : ℝ), ∃ N : ℕ, ∀ n : ℕ, N ≤ n →
     ENNReal.ofReal (c * (n : ℝ)^(-(7/18 : ℝ)) / Real.sqrt (Real.log (2+n))) ≤
-      BorelTails.tail finiteCenterWitness (fun _ => n) (BorelTails.center finiteCenterWitness (fun _ => 1)) 1
+      ⟪BorelTails.tail finiteCenterWitness (fun _ => n) (BorelTails.center finiteCenterWitness (fun _ => 1)) 1⟫
 """,
 )
 

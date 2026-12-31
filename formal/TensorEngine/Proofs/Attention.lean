@@ -91,7 +91,7 @@ theorem contract_self_diagonal_identity_holds : contract_self_diagonal_identity 
     fun hf ω k => AttnCalc2.self_contract_cauchy_schwarz factor hf (fun q' c => x q' c ω) q k⟩
   intro Tq Tk a b q' k ρ hab hcorr
   have hmean := contract_coherent_mean factor ρ a b q' k hab hcorr
-  refine ⟨hmean, fun hL2 => ?_⟩
+  refine ⟨hmean, fun hL2 _ => ?_⟩
   -- (E S)² ≤ E S²: the variance is nonnegative
   have hv := ProbabilityTheory.variance_eq_sub hL2
   have h0 := ProbabilityTheory.variance_nonneg
@@ -148,7 +148,7 @@ theorem softmax_uniform_init_scaling_holds : softmax_uniform_init_scaling := by
 
 theorem softmax_uniform_init_identity_holds : softmax_uniform_init_identity := by
   refine ⟨fun T q c k => causalSoftmaxRow_const q c k, fun T q s k => ⟨causalSoftmaxRow_nonneg q s k, ?_⟩,
-    fun T q s M hM k hk => causalSoftmaxRow_spread q s M hM k hk⟩
+    fun M T q s hM k hk => causalSoftmaxRow_spread q s M hM k hk⟩
   calc causalSoftmaxRow q s k ≤ ∑ j, causalSoftmaxRow q s j :=
         Finset.single_le_sum (f := fun j => causalSoftmaxRow q s j) (fun j _ => causalSoftmaxRow_nonneg q s j)
           (Finset.mem_univ k)

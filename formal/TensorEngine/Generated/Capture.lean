@@ -11,12 +11,13 @@ namespace TensorEngine
     Used by: capture.certificates (rule A: the own-input and dictionary capture bounds and kappa_in <= upper^2); calculus.ORTHOGONAL_INPUT_CAPTURE.
     Mentioned, not read, by (generated): capture._capture. -/
 def capture_frame_identity : Prop :=
-  ∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps),
+  ∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps)
+    (hd_nonzero_input : 0 < ∑ i, ∑ l, g i l ^ 2),
     (∀ u : Fin n → ℝ,
       ((17 : ℝ) / 25) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
           ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ∧
         ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ≤ ((121 : ℝ) / 100) ^ 2 * ∑ l, u l ^ 2) ∧
-    (∀ (hp_own_frame_gap : ∀ i, γ * ∑ l, g i l ^ 2 ≤ ∑ j, (∑ l, g i l * x j l) ^ 2),
+    (∀ (hp_own_frame_gap : 0 < γ) (hp_own_frame_gap : ∀ i, γ * ∑ l, g i l ^ 2 ≤ ∑ j, (∑ l, g i l * x j l) ^ 2),
       ((17 : ℝ) / 25) ^ 2 * γ * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
         ≤ ∑ j, ∑ i, (∑ l, Ops.orthogonalise k eps g i l * x j l) ^ 2)
 
@@ -37,7 +38,8 @@ def attained_damping_floor_identity : Prop :=
     Used by: capture.certificates (the depth obligation: <r, J_l U_l> >= 0 for first-update tangents).
     Mentioned, not read, by (generated): capture.certificates. -/
 def capture_descent_identity : Prop :=
-  ∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps),
+  ∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps)
+    (hd_nonzero_input : 0 < ∑ i, ∑ l, g i l ^ 2),
     ((17 : ℝ) / 25) * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)
       ≤ ∑ i, ∑ l, g i l * Ops.orthogonalise k eps g i l
 
