@@ -232,8 +232,9 @@ def position_mean(ts: tuple[Tensor, ...], out) -> tuple[str, list[str], tuple[St
     return SHARED if declared else UNDECIDED, inputs, ()
 
 
-def record_sum(op, out, over: tuple[Dim, ...], along: tuple[bool, ...], repeated: tuple, mean: tuple) -> None:
-    """Records ``op``'s sum of its first input's entries over growing dims ``over`` (a count's too,
+def record_sum(op, out, operand: int, over: tuple[Dim, ...], along: tuple[bool, ...], repeated: tuple,
+               mean: tuple) -> None:
+    """Records ``op``'s sum of its input ``operand``'s entries over growing dims ``over`` (a count's too,
     `Primitive.count_dims`; a dim may repeat) as a `Contraction`, coherent (an LLN sum) along the entries of ``over``
     ``along`` marks: ``repeated`` lists per entry the sources read at several coordinates along it, ``mean``
     (`feature_mean`, `position_mean`) how its entries share a mean and the premises a zero one rests on, which a CLT
@@ -250,7 +251,7 @@ def record_sum(op, out, over: tuple[Dim, ...], along: tuple[bool, ...], repeated
               "odd under the own values of a source it reads at distinct coordinates" if reading != ZERO else
               f"odd under {named}" if named else "a sum or Gaussian of mean zero at init")
     out.contractions.append(Contraction(op.output.name, op.kind, over, coherent, coherent, reason, lineage=True,
-                                        operands=(0,), premises=premises * (coherent != over)))
+                                        operands=(operand,), premises=premises * (coherent != over)))
 
 
 def _source_lists(*groups):
@@ -292,7 +293,7 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
     (`lineage.diluted`: they add at most the CLT size; the oddness is then read with those diluted factors held fixed);
     those no lineage reads (a Gaussian product reads its input only through its Gram); every key of an operand whose
     lineage reads such a shared source its own parity omits (its oddness may rest on a joint flip with it,
-    `Bias.init_parity`). Returns per axis whether it is coherent, the sources shared along it and whether it is read CLT
+    `defn.parity.Drawn`). Returns per axis whether it is coherent, the sources shared along it and whether it is read CLT
     only through a dilution (`DILUTED_READS`), and the unread sources."""
     read = lineage.merged(lineages)
 
@@ -2602,6 +2603,10 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
 def broadcast_parameter_means(graph: Graph):
     """Each parameter use's broadcast sum's (`copy_sums`; none: no sum) mean: a structural zero, identical copies'
     whole gradient, or a stated Theta(1) loss/data mean, training-built or, where the sum is a bound, at init too."""
+    return cached(("broadcast means",), graph, lambda: _broadcast_parameter_means(graph))
+
+
+def _broadcast_parameter_means(graph: Graph):
     from .onset import eps_dominated, invariances     # cycle: onset imports solve, which imports provenance
 
     # a normaliser its eps sets is no invariance
@@ -2628,4 +2633,4 @@ def broadcast_parameter_means(graph: Graph):
                 mean = BroadcastMean(Mono(), f"training-time mean loss-gradient contribution {over}",
                                      training_only=True, bound=True)
         out.append((op.output.name, mean))
-    return out
+    return tuple(out)

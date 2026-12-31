@@ -1124,8 +1124,8 @@ def _evaluate(patches=()):
 
 
 def _state(by: int, unread: bool = False):
-    """`solve.state` of the deep transformer shifted ``by``; with ``unread``, an earliest layer giving no reading."""
-    d = _derived("deep_transformer")
+    """`solve.state` of the transformer shifted ``by``; with ``unread``, an earliest layer giving no reading."""
+    d = _derived("transformer")
     with mock.patch.object(solve, "_read_earliest", lambda *args: ({}, {}, ("planted",))) if unread else \
             contextlib.nullcontext():
         return solve.state(d, _shifted(d, by), d.assumptions)

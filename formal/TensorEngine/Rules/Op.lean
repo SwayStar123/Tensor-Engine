@@ -69,7 +69,7 @@ structure OpInfo where
   depth : Option Exp := none         -- attrs["depth"]
   stackDepth : Option Exp := none    -- vocabulary._stack_depth: the depth of the stream or depth stack input 0 is a view of
   block : Option Exp := none         -- attrs["block"].size
-  targets : Option Exp := none       -- total_size(attrs["targets"]) (none: no target dims)
+  targets : Option Exp := none       -- total_size(attrs["targets"]) (none: no such attr)
   kernel : Option Exp := none        -- attrs["kernel"].size
   group : Option Exp := none         -- op.param.group: its number of independent matrices
   support : Option Exp := none       -- attrs.get("support")
@@ -112,6 +112,10 @@ structure OpInfo where
   fixedSums : List Bool := []        -- per input: its producer fixes its sums over the copy axis (`Primitive.fixed_sums`)
   defect : Option Exp := none        -- attrs.get("defect") (none: exact)
   insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
+  -- per input of a multi-input op, the copies of the broadcast axes its gradient sums (`vocabulary.broadcast_copies`;
+  -- none: none or one); `broadcastUnbound`: some such extent is unbound (the read raises)
+  broadcastCopies : List (Option Exp) := []
+  broadcastUnbound : Bool := false
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and the norm's input scale `exact` (which evaluation's
@@ -126,5 +130,7 @@ structure Ctx where
   /-- Per input i, `ctx.deviation(inputs[i], attrs["copy_axis"])`: `none` absent, `some none` exact copies,
       `some (some e)` deviation `e`; read by `Deviation` / `OnCopies` whatever `deviationAxis` is. -/
   deviations : List (Option (Option Exp)) := []
+  /-- `vocabulary._moment`: the moment premise shown at the op ("": none), `unread` off a derivation's graph. -/
+  moment : String := "unread"
 
 end TensorEngine.Rules

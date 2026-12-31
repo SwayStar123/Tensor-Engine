@@ -22,6 +22,7 @@ from tensor_engine.torch_ops import sinkhorn
 
 from tensor_engine.model_zoo.models import gated_residual, multi_stream
 from tests import copy_deviation_audit as audit
+from tests.cached import cache
 
 INIT = "init"
 
@@ -32,7 +33,7 @@ def _derive(graph, **kwargs):
 
 
 def test_generic_copy_graph_derives_its_copies_from_expand():
-    d = derive_for(multi_stream(eps=0), ADAM, init_independent_of=("depth",))
+    d = derive_for(multi_stream(blocks=1, eps=0), ADAM, init_independent_of=("depth",))
     assert d.deviation[("copies", "n")] is None
     assert d.deviation[("X1", "n")] == ONE
 
@@ -167,7 +168,7 @@ def test_lerp_copy_indexed_weight_centered_rule(centered_cotangent):
 
 def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monkeypatch):
     """The mean over the n copies of lerp(a, b, w_c) is a (1 - mean w) + b mean w, Theta(1) (an LLN sum of copies,
-    `FeatureReduce.init_parity`; read n^-1/2 as a CLT sum before, with the readout's output): the centered cotangents
+    `defn.parity._summed`; read n^-1/2 as a CLT sum before, with the readout's output): the centered cotangents
     are n^-1."""
     graph = Graph()
     copies_dim, features = graph.dim("n", width=1), graph.dim("d")
@@ -410,9 +411,15 @@ def test_sinkhorn_distinct_axes_vjp_uses_source_centered_cotangent():
     assert source_centered_grad.norm().item() > 1e-3
 
 
+@cache
+def _mhc(eps: float = 0.0):
+    """The conformance stack's training-scale derivation (read only)."""
+    return derive_for(conformance_graph(eps=eps), ADAM, init_independent_of=("depth",))
+
+
 def test_trained_gate_gradients_deviate_wholly():
     """At training scale the read gates deviate fully."""
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+    d = _mhc()
     assert d.deviation[("A", "n")] == ONE
 
 
@@ -422,9 +429,9 @@ def test_random_static_biases_break_the_symmetry():
 
 
 def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
-    def init_grads(**graph):
-        d = derive_for(conformance_graph(**graph), ADAM, init_independent_of=("depth",))
-        i = derive_for(conformance_graph(**graph), ADAM, replace(d.assumptions, gradient_scale=INIT),
+    def init_grads(eps):
+        d = _mhc(eps)
+        i = derive_for(conformance_graph(eps=eps), ADAM, replace(d.assumptions, gradient_scale=INIT),
                        init_independent_of=("depth",))
         return {name: i.grad[name].get("width") for name in ("W_res", "S_res", "W_pre")}
     assert init_grads(eps=0.0) == dict.fromkeys(("W_res", "S_res", "W_pre"), Fraction(-1))
@@ -451,7 +458,7 @@ def test_copy_deviation_nonconvergence_is_reported(monkeypatch):
 def test_stream_change_nonconvergence_is_reported(monkeypatch):
     """A stream growing by n each sweep: the exact solve derives that it has no finite fixed point, the reported reason
     (not a sweep count)."""
-    graph = multi_stream()
+    graph = multi_stream(blocks=1)
 
     def grown(graph, scales, ctx, streams, injected, forward, held):
         previous = streams.get("stream", {})

@@ -177,6 +177,14 @@ def _tiny_measure(**kwargs):
     return V.measure(M.mlp(), ADAM, "width", (1,), MLP_BASE, {}, batch=1, seq=1, seeds=1, **kwargs)
 
 
+def _along(axis: str, graph=M.mlp, base=MLP_BASE):
+    """`measure` of ``graph`` along ``axis`` over two ratios."""
+    return V.measure(graph(), ADAM, axis, (1, 2), base, {}, batch=1, seq=2, seeds=1)
+
+
+ATTENTION_BASE = {"vocab": 8, "d_model": 8, "heads": 2, "head_dim": 4}
+
+
 def _stepped(fail_at: int):
     """`measure` of steps 1 and 2 in one run, each optimizer's update ``fail_at`` (0: none) failing: an optimizer is
     one model's run, so its k-th step is update k."""
@@ -194,7 +202,7 @@ def _stepped(fail_at: int):
 def _routed_measure():
     """`measure` of a MoE block whose routed expert's rules read its count (auto-rank Muon): no one step shows it."""
     from tensor_engine.primitives.route import moe_block
-    g = moe_block()
+    g = moe_block(router="softmax", shared_act=None, normalize=False)     # the cheapest block with a routed expert
     base = {name: dim.base_size or 16 for name, dim in g.dims.items()}
     d = derive_for(V.at_measurement(g, base, {}, batch=2, seq=8), AUTO_MUON)
     return V.measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=2, seq=8, seeds=1, derivation=d)
@@ -291,7 +299,11 @@ VALIDATE = {
         Plant(lambda: _stepped(2), lambda: _stepped(0), raises=RuntimeError),
         Plant(lambda: _measured(_fed(FEEDS["untied ones gain"][0]), 4, 8), _tiny_measure, raises=U),
         Plant(_routed_measure, _tiny_measure, raises=U),
-        Plant(lambda: _unfed(True), lambda: _unfed(False), raises=U)),
+        Plant(lambda: _unfed(True), lambda: _unfed(False), raises=U),
+        # an axis the run does not move builds one model at every ratio, and every row conforms
+        *guards(_along, ("width",), [("widht",), ("depth",)]),       # misnamed; no scale of an MLP reads it
+        Plant(lambda: _along("seq", M.attention_block, ATTENTION_BASE),
+              lambda: _along("width", M.attention_block, ATTENTION_BASE), raises=U)),
     "tensor_engine.validate:measure.<locals>.deferred": Plant(lambda: _stepped(1), lambda: _stepped(0),
                                                               raises=RuntimeError),
     "tensor_engine.validate:measure.<locals>.uses_counted": Plant(_routed_measure, _tiny_measure, raises=U),
