@@ -1610,7 +1610,7 @@ def test_product_law_after_a_shared_use_cannot_be_substituted_by_a_statement():
     lines = e.text.splitlines()
     i = next(i for i, line in enumerate(lines) if " out=left " in line)
     slot = e.variables.index(Var("sigma", "W_k"))
-    lines[i] = lines[i].replace("pname=_", "pname=W_k").replace("store=-", "store=normal").replace(
+    lines[i] = lines[i].replace("pname=_", "pname=W_k groups=0").replace("store=-", "store=normal").replace(
         "law=-", "law=gaussian")
     lines = [line.replace(" p=0 ", f" p=1 sigma=${slot}:1 mu=_ grown=_ ") if line.startswith(f"call {i} forward ")
              else line for line in lines]
