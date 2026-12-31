@@ -1690,7 +1690,9 @@ def test_trained_order_binds_fused_literal_on_the_actual_use(site, affected):
             assert line.count(" adUse=") == 1 and literal in line and " adFactor=" not in line
             if indexed in controls:
                 old, base = controls[indexed]
-                assert old.replace(" adUse=1/2 ", literal) == line
+                # The literal fills its use and its factor scalar, nothing else.
+                assert old.replace(" adUse=1/2 ", literal).replace(
+                    " factorBase=1/2 ", f" factorBase={Fraction(value)} ") == line
                 assert base.bound_digest != e.bound_digest and base.steps == e.steps
             else:
                 controls[indexed] = line, e
