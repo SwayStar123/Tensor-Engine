@@ -3256,6 +3256,7 @@ formal/TensorEngine/Proofs/RuleCheck/GenRules.lean
 formal/TensorEngine/Proofs/RuleCheck/GenRulesDelta.lean
 formal/TensorEngine/Proofs/RuleCheck/Graph.lean
 formal/TensorEngine/Proofs/RuleCheck/GrownBridge.lean
+formal/TensorEngine/Proofs/RuleCheck/Helpers.lean
 formal/TensorEngine/Proofs/RuleCheck/Homogeneity.lean
 formal/TensorEngine/Proofs/RuleCheck/LangAct.lean
 formal/TensorEngine/Proofs/RuleCheck/LangReads.lean
@@ -4297,6 +4298,7 @@ formal/TensorEngine/Rules/Fields.lean
 formal/TensorEngine/Rules/Forward.lean
 formal/TensorEngine/Rules/Gains.lean
 formal/TensorEngine/Rules/Gen.lean
+formal/TensorEngine/Rules/GenHelpers.lean
 formal/TensorEngine/Rules/Graph.lean
 formal/TensorEngine/Rules/Lang.lean
 formal/TensorEngine/Rules/Model.lean
@@ -4736,6 +4738,7 @@ tensor_engine/rule_memo.py
 tensor_engine/rulecheck_fields.py
 tensor_engine/rulelang/__init__.py
 tensor_engine/rulelang/__main__.py
+tensor_engine/rulelang/helpers.py
 tensor_engine/rulelang/lean.py
 tensor_engine/rulelang/semantics.py
 tensor_engine/rulelang/vocabulary.py
@@ -4828,7 +4831,6 @@ tests/frontend_cases_split.py
 tests/frontend_cases_stacks.py
 tests/frontend_cases_undet.py
 tests/gaussian_blocks.py
-tests/gen_rulecheck_claims.py
 tests/golden/derivation/attn_norm_unit.txt
 tests/golden/derivation/attn_plain.txt
 tests/golden/derivation/attn_scaled.txt
@@ -4874,6 +4876,7 @@ tests/inserted_ops.py
 tests/joint_router.py
 tests/known_misses.py
 tests/known_reds.txt
+tests/lean_model.py
 tests/lean_runner.py
 tests/lipschitz_harness.py
 tests/measurable_cases.py

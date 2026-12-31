@@ -341,10 +341,10 @@ theorem ruleGrad_pass {c : Cert} {j : ℕ} {g : GOp} (hj : readsAt c j = true) (
         · rw [h.lookup (by decide) (lookup_of_str hv (by decide))]
           simp
     rcases hfn' with hfn' | hfn' | hfn' <;>
-      simp [Rules.backward, hkind, hfn', Rules.need, Claims.ACT_BACKWARD, Claim.exponent, Claim.termValue,
+      simp [Rules.backward, Rules.ruleBackward, Rules.pullback, hkind, hfn', Rules.need, Claims.ACT_BACKWARD, Claim.exponent, Claim.termValue,
         Exp.maxList]
   · have hkind := h.kind hk (by decide)
-    simp [Rules.backward, hkind, Rules.need, Claims.ADD_BACKWARD, Claim.exponent, Claim.termValue, Exp.maxList]
+    simp [Rules.backward, Rules.ruleBackward, Rules.pullback, hkind, Rules.need, Claims.ADD_BACKWARD, Claim.exponent, Claim.termValue, Exp.maxList]
 
 
 theorem canon_add (a b : Exp) : Exp.Canon (a.add b) := Exp.canon_build _ _
@@ -380,7 +380,7 @@ theorem ruleGrad_linear {c : Cert} (hax : Exp.unknownKey c.axis = none) (hsp : (
     intro k h1 h2
     refine ruleGrad_of h fun _ => ?_
     rw [h1, h2]
-    simp [Rules.backward, hkind, Rules.need, Claims.LINEAR_BACKWARD_RANDOM, Claim.exponent, Claim.termValue,
+    simp [Rules.backward, Rules.ruleBackward, Rules.pullback, hkind, Rules.need, Claims.LINEAR_BACKWARD_RANDOM, Claim.exponent, Claim.termValue,
       Exp.maxList]
   have h1 : (ruleScales c g).1 = some {sigma := some (Exp.var s), mu := none} := by simp [ruleScales, hq, hs]
   have hv : ∀ k (y : ℕ → ℝ), Exp.lin y ((((Exp.one.add (Exp.var s)).add ((fans op).2.smul (1/2))).add G).add k) =

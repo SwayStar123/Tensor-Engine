@@ -6,7 +6,6 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 
-from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
@@ -87,9 +86,6 @@ class Lerp(Primitive):
     def dependence(self, op):
         # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
