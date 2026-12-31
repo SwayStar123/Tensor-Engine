@@ -190,6 +190,16 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
     "∃ c : ℝ, ∀ z : ℝ, 0 < c → c ≤ Pinned.read (z ^ 2)": "none",  # planted: a premise on a witness (c = -1)
     "∃ f : ℝ → ℝ, ∀ z : ℝ, f z ≤ Pinned.read (z ^ 2) ∧ Pinned.read (z ^ 2) ≤ f z": "upper",  # planted: a witness factor
     "Pinned.read (x * 0) = 0 * y": "upper",                  # planted: zero is no input monomial
+    "Pinned.read (x * 0) = Finset.sum (∅ : Finset ℕ) fun _ => y ^ 2": "upper",  # planted: a sum may be empty
+    "∀ n : ℝ, 0 < n → ∃ C c : ℝ, 0 < C ∧ 0 < c ∧ ∀ z : ℝ, Pinned.read (n ^ 2 * z ^ 2) ≤ C * z ^ 2 ∧ "
+    "c * z ^ 2 ≤ Pinned.read (n ^ 2 * z ^ 2)": "upper",       # planted: C = c = n ^ 2 absorbs a scale no factor shows
+    "∀ n : ℝ, 0 < n → ∃ C : ℝ, 0 < C ∧ Pinned.read (n ^ 2) = C": "upper",  # planted: C = n ^ 2
+    "∃ (c : ℝ) (h : 0 < c), ∀ z : ℝ, 0 < z → c * z ≤ Pinned.read (2 * z)": "lower",  # an ∃-bound proof signs c
+    "∃ T : ℝ, 0 < T ∧ ∀ t : ℝ, 0 < t → t ≤ T → t ≤ Pinned.read (t + x ^ 2)": "lower",  # a threshold below T
+    "∃ T : ℝ, T < 0 ∧ ∀ t : ℝ, 0 < t → t ≤ T → Pinned.read (2 * t) = t": "none",  # planted: no such t
+    "∃ c : ℝ, ∀ z : ℝ, 0 < c → Pinned.read (z ^ 2) = z * z": "none",  # planted: vacuous at c = -1
+    "∃ S : Set ℝ, ∀ z ∈ S, Pinned.read (z ^ 2) = z * z": "none",       # planted: vacuous at S = ∅
+    "∃ f : ℝ → ℝ, ∀ z w : ℝ, w = f z → w ≤ Pinned.read (z ^ 2) ∧ Pinned.read (z ^ 2) ≤ w": "none",  # planted: an alias
 }
 
 
@@ -202,12 +212,14 @@ def test_the_side_check_reads_marked_shapes(tmp_path):
     mismatch = ("def bad_identity : Prop := ∀ x : ℝ, x ^ 2 ≤ 1\n"      # the second `#print_sides` fails on it first
                 "def bad_identity_sides : Prop := ∀ x : ℝ, Pinned.read (x ^ 2) ≤ 2\n#print_sides\n")
     (tmp_path / "shapes.lean").write_text(
-        "import Mathlib.Data.Real.Basic\nimport TensorEngine.Proofs.Core.CreditCheck\nnamespace TensorEngine\n"
+        "import Mathlib.Data.Real.Basic\nimport Mathlib.Algebra.BigOperators.Group.Finset.Defs\n"
+        "import TensorEngine.Proofs.Core.CreditCheck\nnamespace TensorEngine\n"
         + defs + "#print_sides\n" + mismatch + "end TensorEngine\n", encoding="utf-8")
     run = lean_file(tmp_path / "shapes.lean")
     found = dict(line.split(" ")[1:3] for line in run.stdout.splitlines() if line.startswith("side "))
     assert found == {f"TensorEngine.shape{i}_identity": side for i, side in enumerate(_SHAPES.values())}, failure(run)
-    assert "bad_identity_sides does not unfold to" in run.stdout + run.stderr, failure(run)
+    errors = [line for line in (run.stdout + run.stderr).splitlines() if ": error" in line]
+    assert len(errors) == 1 and "bad_identity_sides does not unfold to" in errors[0], failure(run)  # every shape elaborates
 
 
 _ASSUMED = re.compile(r"is an assumption|an assumption, not|assumed,? not (?:derived|proved|bounded)|\bnot derived\b"

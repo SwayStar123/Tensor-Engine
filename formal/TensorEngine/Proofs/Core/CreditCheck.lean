@@ -2,9 +2,10 @@
    exactly its claim's generated statement and using only `propext`, `Classical.choice` and `Quot.sound`; and its side
    is the side the statement's marked form (`Generated/Sides/`, which must unfold to the statement) concludes (`scan`):
    exact for a marked quantity equal to a posynomial of inputs, or bounded above and below in the same context by
-   bounds of the same order (equal bar positive constants); else upper for one bounded above, lower for one bounded
-   below by a strictly positive form. A credited marked statement that pins no side fails. Run by the package root (`TensorEngine.lean`), which imports every claim's
-   proofs and marked forms. -/
+   bounds of the same order (equal bar positive constants, none an `∃` variable that may depend on a scale); else upper
+   for one bounded above, lower for one bounded below by a strictly positive form. Nothing counts under a premise an
+   `∃` variable can make unsatisfiable. A credited marked statement that pins no side fails. Run by the package root
+   (`TensorEngine.lean`), which imports every claim's proofs and marked forms. -/
 import Lean
 import TensorEngine.Generated.Credit
 import TensorEngine.Pinned
@@ -64,7 +65,7 @@ structure Scope where
 
 /-- Whether `e` mentions one of `xs`. -/
 def mentions (xs : Array Expr) (e : Expr) : MetaM Bool := do
-  let e ← instantiateMVars (← zetaReduce e)
+  let e ← instantiateMVars e
   return xs.any fun x => e.containsFVar x.fvarId!
 
 /-- Whether some order among the hypotheses in scope (and their conjuncts; one quantified over values only is
@@ -137,6 +138,13 @@ partial def isInputMonomial (e : Expr) : MetaM Bool := do
   | ``HPow.hPow, 6 => return (numeral? args[5]!).isSome && (← isInputMonomial args[4]!)
   | _, _ => return false
 
+/-- Whether `e` sums over a `Finset` that reduces to `∅` (zero, as the numeral `0` is no form). -/
+def emptySum (e : Expr) : MetaM Bool := do
+  unless e.isAppOfArity `Finset.sum 5 do return false
+  let domain := e.getArg! 3
+  try isDefEq domain (← mkAppOptM ``EmptyCollection.emptyCollection #[← inferType domain, none])
+  catch _ => return false
+
 /-- The head constant of `e`'s type, after reducible unfolding. -/
 def typeHead (e : Expr) : MetaM (Option Name) := return (← whnfR (← inferType e)).constName?
 
@@ -160,8 +168,6 @@ partial def nonnegative (s : Scope) (depth : Nat) (e : Expr) : MetaM Bool := do
 partial def formAt (s : Scope) (form : Form) (depth : Nat) (e : Expr) : MetaM Bool := do
   let e := e.consumeMData.headBeta
   if let some n := numeral? e then return n > 0 || form == .magnitude
-  if let .fvar x := e then
-    if let some v ← x.getValue? then return ← formAt s form depth v
   let atom := form == .magnitude || (← isInputMonomial e)
   if atom && (← nonnegative s depth e) then return true
   if let some ty ← typeHead e then
@@ -174,6 +180,7 @@ partial def formAt (s : Scope) (form : Form) (depth : Nat) (e : Expr) : MetaM Bo
     return form == .magnitude || (← args.allM fun a => do
       return (← isStructural a) || (← isInputMonomial a) || (← recur .posynomial a))
   if sumHeads.contains head && args.size > 0 then
+    if form != .magnitude && (← emptySum e) then return false
     return ← lambdaTelescope args.back! fun _ body => recur (if form == .magnitude then .magnitude else .posynomial) body
   match head, args.size with
   | ``HAdd.hAdd, 6 => return form != .monomial && (← recur form args[4]!) && (← recur form args[5]!)
@@ -203,8 +210,6 @@ def isForm (s : Scope) (form : Form) (e : Expr) : MetaM Bool := formAt s form ch
 partial def positive (s : Scope) (depth : Nat) (e : Expr) : MetaM Bool := do
   let e := e.consumeMData.headBeta
   if let some n := numeral? e then return n > 0
-  if let .fvar x := e then
-    if let some v ← x.getValue? then return ← positive s depth v
   if ← someOrder s fun lo hi strict => do
       unless ← sameTerm hi e do return false
       let lo ← instantiateMVars lo
@@ -263,10 +268,10 @@ partial def factors (e : Expr) : Array Expr × Array Expr :=
 /-- The factors of `b` that are not positive constants (numerators, denominators), for a bound on `q`: a constant is
     positive and mentions only `∃` variables and variables bound before every variable of `q` and of their types (the
     parameters the bound's constants may depend on), and none of its `∃` variables is bound after a variable of `q`
-    that another factor mentions (such a witness may depend on that factor's scale). -/
+    that is not a function (a scale: such a witness may absorb it; a function is a configuration). -/
 def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr) := do
   let mut vars := #[]
-  let mut todo := #[← instantiateMVars (← zetaReduce q)]
+  let mut todo := #[← instantiateMVars q]
   while h : todo.size > 0 do
     let e := todo.back
     todo := todo.pop
@@ -279,9 +284,8 @@ def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr) := 
   let constant (x : Expr) : MetaM Bool := do
     return !(← instantiateMVars x).hasAnyFVar (fun v => !parameters.contains (.fvar v)) && (← positive s chainDepth x)
   let (num, den) := factors b
-  let loose := (← num.filterM (not <$> constant ·)) ++ (← den.filterM (not <$> constant ·))
   let index (x : Expr) := (s.ctx.idxOf? x).getD s.ctx.size
-  let scales ← vars.filterM fun v => loose.anyM (mentions #[v])
+  let scales ← vars.filterM fun v => do return !(← whnf (← inferType v)).isForall
   let tied (x : Expr) : MetaM Bool := s.witnesses.anyM fun w => do
     return scales.any (index · < index w) && (← mentions #[w] x)
   let keep (x : Expr) : MetaM Bool := return !(← constant x) || (← tied x)
@@ -323,11 +327,31 @@ def Scope.enter (s : Scope) (x : Expr) (witness := false) : Scope :=
 def binder (p : Expr) (k : Expr → Expr → MetaM α) : MetaM α := do
   lambdaBoundedTelescope (← etaExpand p) 1 fun xs body => k xs[0]! body
 
+/-- Whether premise `t` only bounds a term of variables bound after an `∃` variable `w` by `w` itself: `w ≤ e` for `e`
+    free of `∃` variables (unbounded is then the statement's own claim: reviewed, not checked), or `v ≤ w` for a variable
+    `v` and a positive `w`; under an `ite` on a condition free of `∃` variables. -/
+partial def threshold (s : Scope) (t : Expr) : MetaM Bool := do
+  let t := t.consumeMData
+  if t.isAppOfArity ``ite 5 then
+    return !(← mentions s.witnesses (t.getArg! 1)) && (← threshold s (t.getArg! 3)) && (← threshold s (t.getArg! 4))
+  let some (lo, hi, _) := order? t | return false
+  let (lo, hi) := (lo.consumeMData, hi.consumeMData)
+  let witness (x : Expr) := s.witnesses.contains x
+  let some j := s.ctx.idxOf? lo | return false
+  if witness lo then return !(← mentions s.witnesses hi) && (← mentions (s.ctx.extract (j + 1) s.ctx.size) hi)
+  let some i := s.ctx.idxOf? hi | return false
+  return witness hi && i < j && (← positive s chainDepth hi)
+
 /-- The marked conclusions of `e`, past its binders, hypotheses, `∃`s, lets (substituted) and `∀ᶠ _ in atTop`, and
-    through `∧` (whose left conjunct is a hypothesis for the right one: both are proved) and side markers (`Serves`). -/
+    through `∧` (whose left conjunct is a hypothesis for the right one: both are proved) and side markers (`Serves`).
+    Nothing under a binder whose type mentions an `∃` variable counts, unless it is a `threshold`: the witness could
+    empty it. -/
 partial def scan (e : Expr) (acc : Found) (s : Scope := {}) : MetaM Found := do
   match e.consumeMData.headBeta with
-  | .forallE n t b bi => withLocalDecl n bi t fun x => scan (b.instantiate1 x) acc (s.enter x)
+  | .forallE n t b bi => do
+    if (← mentions s.witnesses t) && !(← threshold s t) then
+      return { acc with ignored := acc.ignored.push s!"under {← ppExpr t}, which an ∃ variable can leave empty" }
+    withLocalDecl n bi t fun x => scan (b.instantiate1 x) acc (s.enter x)
   | .letE _ _ v b _ => do scan (← Core.betaReduce (b.instantiate1 v)) acc s
   | e =>
     if e.isAppOfArity ``And 2 then
@@ -337,7 +361,8 @@ partial def scan (e : Expr) (acc : Found) (s : Scope := {}) : MetaM Found := do
     if e.isAppOfArity ``TensorEngine.Serves.upper 1 || e.isAppOfArity ``TensorEngine.Serves.lower 1 then
       return ← scan e.appArg! acc s
     if e.isAppOfArity ``Exists 2 then
-      return ← binder e.appArg! fun x body => scan body acc (s.enter x true)
+      return ← binder e.appArg! fun x body => do
+        scan body acc (if ← isProof x then { s with proved := s.proved.push x } else s.enter x true)
     if e.isAppOfArity `Filter.Eventually 3 && e.appArg!.getAppFn.isConstOf `Filter.atTop then
       return ← binder (e.getArg! 1) fun x body => scan body acc (s.enter x)
     let (a, b, equal) ← match order? e with
