@@ -18,7 +18,6 @@ from .. import provenance, rules, rulelang
 from ..assumptions import Stated
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..index_maps import position_wise
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_sum
@@ -110,12 +109,6 @@ class DepthPush(Gather, Primitive):
         return provenance.par_merge(xs[0], xs[1])
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # the entries side by side: the largest slot's norm is the larger of the two (at most their sum)
-        stack, entry = (x.size_in("rms") for x in xs)
-        return OpBound(("rms", "rms"), (const(1.0), const(1.0)), stack + entry,
-                       also={"max": xs[0].size_in("max") + xs[1].size_in("max")})
-
     def defn(self, op):
         stack, step = appended(op)
         fold = term.Fold(step.labels, step, stack, op.attrs["depth"], "stack")

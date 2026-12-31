@@ -18,7 +18,6 @@ from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono, is_mono, mono_min
 from ..defn import term
 from ..graph import Dim, Graph, Tensor, exact_count
-from ..lipschitz import OpBound, const, key_count
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..index_maps import IndexMap, Map, at_least
 from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
@@ -157,12 +156,6 @@ class Softmax(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # per (query, feature) row over its visible keys, dp = p (ds - <p, ds>): ||dp||_1 is ds's mean absolute
-        # deviation under p, at most (max - min) / 2 <= max |ds| (a convex domain: the bound integrates); rows sum to 1
-        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=key_count(op, ctx),
-                       also={"max": const(1.0)})
 
     def predict(self, op, xs, ctx):
         # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend

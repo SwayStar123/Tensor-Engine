@@ -8,7 +8,6 @@ from .. import provenance, rulelang
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, count_value
-from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..physical_layout import PhysicalLayout
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
@@ -130,24 +129,6 @@ class SpatialTransform(Gather, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if inserts_constant(op.attrs["transform"]) else xs[0]
-
-    def lipschitz_layouts(self, op):
-        return True                    # checks its channel axis
-
-    def lipschitz(self, op, xs, weight, ctx):
-        transform, shape = op.attrs["transform"], op.attrs["input_shape"]
-        if transform[0] == "roll":
-            return scaled(xs[0])       # a permutation of entries on any layout keeps every norm
-        if not shape or feature_axes(op.inputs[0]) != (1 - len(shape),):
-            return no_rule(op, "no bound derived: no layout places its input's channels before the spatial axes")
-        if transform[0] == "pad" and any(amount != 0 for amount in transform[1][2 * (len(shape) - 2):]):
-            return no_rule(op, "no bound derived: it pads the channel axis")
-        # each output slot copies an input slot (a nearest resize, a crop) or holds the pad constant in every channel
-        x = xs[0]
-        v = abs(transform[2]) if inserts_constant(transform) else 0.0
-        norm = x.norm if x.norm in ("rms", "max") else "rms"
-        return OpBound((norm,), (const(1.0),), largest(x.size_in(norm), v), norm,
-                       also={"max": largest(x.size_in("max"), v)})
 
     def defn(self, op):
         def execute(xs, w, ctx):

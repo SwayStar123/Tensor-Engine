@@ -41,7 +41,6 @@ from ..defn import term
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Op, Tensor, exact_count
 from ..objectives import CROSS_ENTROPY, Objective
-from ..lipschitz import no_rule, scaled
 from ..overlap import Role, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from ..index_maps import FREE, IndexMap, Map, RowSupport, entry, extents, mask_lag
@@ -242,12 +241,6 @@ class Keymask(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(*xs)
-
-    def lipschitz(self, op, xs, weight, ctx):
-        if op.attrs["mode"] == "topk":
-            return no_rule(op, "no finite bound: the top-k selection jumps where the selector's scores tie")
-        # a fixed mask: the identity on the visible slots, the masked ones absent (-inf at every point)
-        return scaled(xs[0])
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):

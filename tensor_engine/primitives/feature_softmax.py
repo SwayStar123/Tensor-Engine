@@ -28,7 +28,6 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..defn import term
 from ..exponents import ONE, is_mono
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (ANY, FEATURES, POSITION, SCALE, Dependence, Primitive, Sums,
@@ -165,16 +164,6 @@ class FeatureSoftmax(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
-
-    def lipschitz(self, op, xs, weight, ctx):
-        if "groups" in op.attrs:
-            # the Jacobian diag(p) - p p^T has l_inf row sums 2 p_e (1 - p_e) <= 1/2, and every weight is at most 1
-            return OpBound(("max",), (const(0.5),), const(1.0), "max")
-        # per row of N entries ||dp||_2 <= ||dp||_1 <= max |ds| (softmax's l1 bound) and ||p||_2 <= 1: over a slot's
-        # numel / N rows the RMS change is at most max |ds| / sqrt(N) and the RMS at most 1 / sqrt(N)
-        n = extent(ctx, (op.attrs["over"],))
-        unit = n ** -0.5
-        return OpBound(("max",), (unit,), unit, also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / n})
 
     # ----- execution -----------------------------------------------------------------------------------------------
 

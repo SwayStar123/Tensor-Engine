@@ -12,7 +12,6 @@ from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_CLT_CONSTANT, TRAINED_GAIN_
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_ids, sequence_uses)
-from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..defn import matrix, structure, term
 # the linear rule set's parts, bound here so the generated Lean names them (`rulelang.lean.named_parts`)
@@ -318,25 +317,6 @@ class MatrixUse(Primitive):
         if op.param.trainable:
             sums.append(weight_gradient(op, d, use_positions(op, d.graph)))
         return tuple(sums)
-
-    # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
-    def lipschitz_layouts(self, op):
-        return True                    # checks a convolution's channel axis
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # u: x, or a convolution's patch of K slots (zero padded), RMS(u) <= RMS(x); stacked matrices: each member's
-        if op.attrs.get("kernel") is not None:
-            if op.param.group_dims:
-                return no_rule(op, "no bound derived: a grouped convolution's output holds its (group, out) dims in "
-                                   "one channel axis, which no layout places")
-            channels = (-1 - len(op.attrs["spatial"]["kernel_size"]),)
-            if feature_axes(op.inputs[0]) != channels or feature_axes(op.output) != channels:
-                return no_rule(op, "no bound derived: no layout places its channels on the axis the convolution reads")
-        elif any(feature_axes(t) != trailing(t) for t in (op.inputs[0], op.output)):
-            return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
-        k, read = factor(ctx, op), "l1" if selects_rows(op) else "rms"
-        x = xs[0].size_in(read)
-        return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
 
     # ----- execution ---------------------------------------------------------------------------------------------
     # ----- the infinite-width limit --------------------------------------------------------------------------------

@@ -33,7 +33,6 @@ from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, exact_count
-from ..lipschitz import OpBound, extent, factor, least
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, init_under, present, semantics, str_eq)
@@ -376,17 +375,6 @@ class Mix(Primitive):
         return out
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # per slot (a pairwise X: per key pair) y = c W^T X, W terms x targets, X terms x rest: ||W^T X||_F <= ||W||_F
-        # ||X||_F, bilinear, so each factor's change times the other's bound; an entry is at most
-        # |c| max_t sum_i |W_it| max |X|
-        w, x = xs
-        c = factor(ctx, op)
-        r = c / extent(ctx, op.output.dims) ** 0.5
-        column = least(w.size_in("l1"), extent(ctx, op.attrs["over"]) * w.size_in("max"))
-        return OpBound(("rms", "rms"), (r * w.numel ** 0.5 * x.l2(), r * w.l2() * x.numel ** 0.5),
-                       r * w.l2() * x.l2(), keys=x.keys, also={"max": c * column * x.size_in("max")})
-
     def defn(self, op):
         """Per query, contract weights and values over their shared features, keeping targets or pairs."""
         keys, order = op.attrs.get("keys"), op.attrs.get("values_order")

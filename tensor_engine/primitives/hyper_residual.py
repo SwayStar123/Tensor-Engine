@@ -15,7 +15,6 @@ from ..defn import term
 from ..defn.fold import BoundPort
 from ..defn.surface import Surface
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, init_under, present, present_, str_eq)
@@ -275,19 +274,6 @@ class HyperResidual(Primitive):
         return provenance.par_merge(provenance.par_mul(xs[1], xs[0]), provenance.par_mul(xs[2], xs[3]))
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # per slot X' = M^T X + c w b^T: ||M^T X||_F <= ||M||_F ||X||_F and ||w b^T||_F = ||w|| ||b||, each product
-        # bilinear; an entry is at most max_k sum_j |M_jk| max |X| + |c| max |w| max |b|
-        stream, mixing, write, branch = xs
-        c = factor(ctx, op)
-        r = stream.numel ** -0.5
-        column = least(mixing.size_in("l1"), write.numel * mixing.size_in("max"))
-        return OpBound(("rms",) * 4,
-                       (mixing.l2(), r * mixing.numel ** 0.5 * stream.l2(),
-                        c * r * write.numel ** 0.5 * branch.l2(), c * r * branch.numel ** 0.5 * write.l2()),
-                       r * (mixing.l2() * stream.l2() + c * write.l2() * branch.l2()),
-                       also={"max": column * stream.size_in("max") + c * write.size_in("max") * branch.size_in("max")})
-
     def defn(self, op):
         """One stream step: transport the old streams and add the scaled branch write."""
         n, *dims = op.output.dims

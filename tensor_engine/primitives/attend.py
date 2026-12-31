@@ -15,7 +15,6 @@ from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
-from ..lipschitz import OpBound, extent, least, spread
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, init_under, trained_common)
 from . import softmax
@@ -133,18 +132,6 @@ class Attend(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # per query and head h, ||sum_k p_kh u_kh|| <= ||p_.h||_1 max_k ||u_kh|| (u: a value or its change), and
-        # sum_h max_k ||u_kh||^2 <= s^2 N max_k RMS(u_k)^2 over the N features, s^2 = H at worst or the spread premise:
-        # RMS at most s ||p|| RMS(u); entrywise at most ||p|| max |u|. dout = dp v + p' dv
-        p, v = xs
-        s = extent(ctx, op.inputs[0].dims) ** 0.5
-        if self.spread_heads(op):
-            s = least(s, spread(op))
-        mass, values = p.size_in("keys_l1"), least(s * v.size_in("rms"), v.size_in("max"))
-        return OpBound(("keys_l1", "rms"), (values, s * mass), mass * values, also={"max": mass * v.size_in("max")})
-
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

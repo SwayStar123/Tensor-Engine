@@ -11,7 +11,6 @@ from .. import rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..defn.extents import check_repeat
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
 from .base import ANY, FEATURES, MOVES_COORDINATES, SHIFTS, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
@@ -72,14 +71,6 @@ class Expand(Gather, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # every feature copied equally often: a slot's RMS, largest entry and key sums are kept, its l1 norm multiplied
-        x = xs[0]
-        copies = extent(ctx, op.output.dims) / extent(ctx, op.inputs[0].dims)
-        k = {n: copies if n == "l1" else UNIT_BOUND for n in (x.norm, *x.also)}
-        return OpBound((x.norm,), (k[x.norm],), k[x.norm] * x.size, x.norm, keys=x.keys,
-                       also={n: k[n] * b for n, b in x.also.items()})
 
     def defn(self, op):
         def execute(xs, w, ctx):

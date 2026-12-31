@@ -33,7 +33,6 @@ from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
 from ..exponents import ONE, Mono
 from ..defn import term
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import OpBound, const, key_count
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
 from . import softmax
@@ -127,12 +126,6 @@ class SinkSoftmax(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # softmax over the keys and the sink slot: its weights' l1 change is at most the largest change of a logit
-        # (`Softmax.lipschitz`), max(|ds|, |db|) <= |ds| + |db|, and dropping the sink's weight only lowers it
-        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", weight=const(1.0),
-                       keys=key_count(op, ctx), also={"max": const(1.0)})
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):

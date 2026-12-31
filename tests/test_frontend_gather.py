@@ -17,6 +17,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.lipschitz import Measured, const
 from tensor_engine.primitives import of
 from tensor_engine.primitives.dependence import Step
+from tests.lipschitz_harness import build
 from tests.test_frontend_reach import _check_at
 
 EDGES = torch.tensor([[0, 1, 2, 3, 4, 5, 0, 2, 4, 1], [1, 2, 3, 4, 5, 0, 3, 5, 1, 4]])
@@ -408,8 +409,8 @@ def test_exps_divided_by_other_than_their_group_sum_are_refused(denominator, mes
         trace(Refused, EXAMPLES["TF"], (8, 16), {"x": "TF"})
 
 
-def _table_op(table, axis=1):
-    graph = Graph()
+def _table_op(table, axis=1, graph=None):
+    graph = Graph() if graph is None else graph
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     x.layout = ("batch", Mono(), x.dims[0])
     return graph.position_reduce(x, "mapped", (axis,), operation="table", table=table).producer
@@ -436,8 +437,10 @@ def test_a_table_maps_its_axis_and_reads_its_support():
 
 
 def test_a_table_bounds_entries_by_its_largest_row_mass():
-    op = _table_op([[0.0, 2.0, 0.0], [0.5, 0.0, 1.0]])
-    bound = of(op).lipschitz(op, [Measured("max", const(3.0), const(4.0))], None, None)
+    graph = Graph()
+    op = _table_op([[0.0, 2.0, 0.0], [0.5, 0.0, 1.0]], graph=graph)
+    graph.loss(op.output, CROSS_ENTROPY)
+    bound = of(op).lipschitz(op, [Measured("max", const(3.0), const(4.0))], None, build(graph, {"feature": 4}).ctx)
     assert bound.reads == ("max",) and bound.inputs[0].value == 2.0 and bound.size.value == pytest.approx(6.0)
 
 

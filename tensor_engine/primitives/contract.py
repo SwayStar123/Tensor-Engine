@@ -13,7 +13,6 @@ from ..claims import KEY_POSITION_NULL
 from ..defn import contractions, term
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, trained_common)
 from ..index_maps import IndexMap, Map
@@ -184,16 +183,6 @@ class Contract(Primitive):
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                              reason, a is b, lineage=True, diluted=diluted))
         return provenance.own_mixed(provenance.par_mul(xs[0], xs[1]))
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # per score entry |c a_h . b_h| <= |c| ||a_h|| ||b_h|| (Cauchy-Schwarz over the n contracted features; a head's
-        # l2 norm is at most the slot's, sqrt(N) RMS, s sqrt(n) RMS under the spread premise, or sqrt(n) max);
-        # a_h . b_h - a'_h . b'_h = da_h . b_h + a'_h db_h
-        c, n = factor(ctx, op), extent(ctx, op.attrs["over"]) ** 0.5
-        head = least(extent(ctx, op.inputs[0].dims) ** 0.5, spread(op) * n) if self.spread_heads(op) else n
-        a, b = (least(head * x.size_in("rms"), n * x.size_in("max")) for x in xs)
-        return OpBound(("rms", "rms"), (c * head * b, c * head * a), c * a * b, "max", keys=key_count(op, ctx))
-
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

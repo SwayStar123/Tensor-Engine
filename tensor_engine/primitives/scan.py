@@ -149,11 +149,6 @@ class Scan(Primitive):
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: scan moments require covariance statistics along its axis")
 
-    def lipschitz(self, op, xs, weight, ctx):
-        from ..lipschitz import no_rule
-        return no_rule(op, "no bound derived: its constant is a power of its axis's fixed extent (K for a sum, a power "
-                           "of the factors' bound for a product), which the certificate's context does not carry")
-
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,

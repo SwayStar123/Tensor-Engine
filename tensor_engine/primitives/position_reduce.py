@@ -12,7 +12,6 @@ from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import term
 from ..defn.bounds import NominalCount
-from ..lipschitz import OpBound, const, no_rule
 from ..index_maps import IndexMap, Map
 from .base import POSITION, Dependence, Primitive, Sums, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
@@ -126,24 +125,6 @@ class PositionReduce(Primitive):
             mean = provenance.position_mean((op.inputs[0],), sweep.out)
             provenance.record_sum(op, sweep.out, self.count_dims(op), (mean[0] != provenance.ZERO,), ((),), mean)
         return xs[0]
-
-    def lipschitz_layouts(self, op):
-        return True                    # the builder only reduces verified position axes
-
-    def lipschitz(self, op, xs, weight, ctx):
-        x = xs[0]
-        if op.attrs["operation"] == "table":
-            # entrywise, |y_i| <= sum_j |table_ij| max_j |x_j|
-            mass = const(max(sum(row) for row in op.attrs["table"]))
-            return OpBound(("max",), (mass,), mass * x.size_in("max"), "max", keys=x.keys)
-        if op.attrs["operation"] == "sum":
-            return no_rule(op, "no bound derived: a sum's constant is its reduced position count, which the "
-                               "certificate's context does not carry")
-        # a mean over slots: a per-slot norm is at most the slots' largest ("keys_l1" is not per slot: a pairwise
-        # input is read entrywise)
-        norm = "max" if x.norm == "keys_l1" else x.norm
-        also = {n: x.size_in(n) for n in ("rms", "max") if n != norm}
-        return OpBound((norm,), (const(1.0),), x.size_in(norm), norm, keys=x.keys, also=also)
 
     def defn(self, op):
         attrs = op.attrs

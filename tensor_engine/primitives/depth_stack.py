@@ -23,7 +23,6 @@ from __future__ import annotations
 from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import scaled
 from ..errors import DerivationError
 from ..rulelang import DX, G, X
 from ..defn import term
@@ -120,9 +119,6 @@ class DepthStack(Gather, Primitive):
         return xs[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0])                        # x as the stack's one entry (a slot per entry)
-
     def defn(self, op):
         first = _entry(term.Input((term.B, term.P, *_lead(op.inputs[0]), *term.features(op.output.dims)), 0))
         return term.Defn(term.Fold(first.labels, first, first, op.attrs["depth"]), lambda xs, w, ctx: depth_stack(xs[0]))
