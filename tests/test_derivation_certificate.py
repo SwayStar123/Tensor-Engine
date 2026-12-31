@@ -3612,3 +3612,19 @@ def test_the_strict_reading_attains_nothing_through_pythons_zeros():
     for out in ("W_h1", "b_h1"):        # terms their witnesses bind, read as sent in both
         assert wire[out][:2] == strict[out][:2] and wire[out][3] == "1" and strict[out][3] == "0"
         assert set(strict[out][2].split(";")) == {"0"}
+
+
+@needs_core
+@pytest.mark.parametrize("planted", [True, False], ids=["planted", "clean"])
+def test_a_second_op_of_one_output_is_refused(planted):
+    """`CertData.line`: a binding is scoped by output, so the core refuses a second op of one output (op 1 given op 0's,
+    as the bound lines of a derivation); the clean certificate checks."""
+    lines = plants._lines()
+    first = re.search(r" out=(\S+) ", next(line for line in lines if line.startswith("op 0 "))).group(1)
+    edited = [re.sub(r" out=\S+ ", f" out={first} ", line, count=1) if planted and line.startswith("op 1 ") else line
+              for line in lines]
+    if planted:
+        with pytest.raises(core.CoreError, match=f"two ops of output {first}"):
+            plants._checked(edited, rebound=True)
+    else:
+        assert plants._checked(edited, rebound=True).verdicts
