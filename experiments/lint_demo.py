@@ -213,10 +213,12 @@ CASES = {
     "hf_vit": Case(hf_vit(growing), image_batch, PIXELS, ENCODER),
     "hf_vit_fixed_heads": Case(hf_vit(fixed), image_batch, PIXELS, ENCODER),
     "timm_vit": Case(timm_vit(growing), image_batch, PIXELS, DEPTH),
-    "timm_vit_fixed_heads": Case(timm_vit(fixed), image_batch, PIXELS, DEPTH),
+    # the variants declare their block stack: only ``timm_vit`` finds the depth axis by building
+    "timm_vit_fixed_heads": Case(timm_vit(fixed), image_batch, PIXELS, stack("model.blocks")),
     # the JAX init zeroes the head: every gradient upstream of it is one-sided at init
-    "timm_vit_zero_head": Case(timm_vit(growing, weight_init="jax"), image_batch, PIXELS, DEPTH),
-    "timm_vit_scaled_eps": Case(timm_vit(growing, lambda width: 1e-6 * 8 / width), image_batch, PIXELS, DEPTH),
+    "timm_vit_zero_head": Case(timm_vit(growing, weight_init="jax"), image_batch, PIXELS, stack("model.blocks")),
+    "timm_vit_scaled_eps": Case(timm_vit(growing, lambda width: 1e-6 * 8 / width), image_batch, PIXELS,
+                                stack("model.blocks")),
     "sd3_cropped_table": Case(sd3_mmdit(8), latent_batch, MMDIT, {"widths": WIDTHS}),
     "sd3_sincos_table": Case(sd3_mmdit(None), latent_batch, MMDIT, {"widths": WIDTHS}),
 }

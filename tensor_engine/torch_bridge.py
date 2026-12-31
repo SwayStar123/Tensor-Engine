@@ -22,7 +22,6 @@ from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undeterm
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
-from .roles import stream_sides
 from .solve import refreshed
 from .errors import DerivationError, UnsupportedMeasurementError
 
@@ -53,7 +52,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
     repeated stack maps to the representative block). ``graph``: the engine graph, needed with
     ``optimizer`` (each parameter's dims, and which side of it is the residual stream, the side of a
-    per-row sphere: `stream_sides`; and each parameter's geometry, `param_geometry`, which the descriptor assigns
+    per-row sphere: `roles.stream_sides`; and each parameter's geometry, `param_geometry`, which the descriptor assigns
     its update by). ``transposed``: engine parameters stored as (fan-in, fan-out), e.g.
     nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab). ``base_weight_decay``: each group's
     ``weight_decay`` is the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
@@ -83,7 +82,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     engine_name = engine_name or (lambda key: key)
     if optimizer is not None:
         graph = refreshed(graph)            # the routed support param_geometry reads, as a derive reads it
-    sides = stream_sides(graph) if optimizer is not None else {}
     geometry = param_geometry(graph) if optimizer is not None else {}
     run_steps = (base_steps.steps() if isinstance(base_steps, Run) else base_steps[0] if isinstance(base_steps, tuple)
                  else base_steps)
@@ -191,8 +189,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if declared is not None and declared != (own_decay or 0.0):
                 raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, its "
                                  f"base_weight_decay {own_decay}")
-            group.update(_stored_update_config(executed, graph.params[name], geometry[name], sides.get(name, "in"),
-                                               name in transposed))
+            group.update(_stored_update_config(executed, graph.params[name], geometry[name], name in transposed))
             # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no
             # coordinates, so the rows the optimizer sees start after them (a stack of matrices: before its members)
             extra = p.dim() - len(graph.params[name].shape)
@@ -266,13 +263,13 @@ class _Step:
                    for group in self.groups)
 
 
-def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side: str, transposed: bool) -> dict:
+def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, transposed: bool) -> dict:
     """`torch_optim.update_config` for a parameter as stored: its ``group_ndim`` leading dims stack independent
     members (`Param.group_dims`; each member is its own matrix), the next ``out_ndim`` are the rows the optimizer sees.
     Stored transposed, the rows are its fan-in, so a per-row sphere's side swaps and so does a sided transform
     (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents); ``transposed`` is kept in the config."""
     from .torch_optim import update_config     # (imports the claims package; only needed here)
-    config = {**update_config(optimizer, param, geometry, side), "group_ndim": len(param.group_dims),
+    config = {**update_config(optimizer, param, geometry), "group_ndim": len(param.group_dims),
               "transposed": transposed}
     rows = config["transform"].stored_rows(param, transposed)
     if not transposed:

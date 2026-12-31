@@ -392,7 +392,7 @@ theorem upper_valueChangeGain (hr : ∀ a, 0 ≤ r a) {kx ag : Exp} {a : Assumpt
 theorem sumGains_of_valueChangeGains {kx ag : Exp} {a : Assumptions} {gs : List Exp}
     (hsg : sumGains kx a.activationAlignment = pure [ag]) (hvg : valueChangeGains kx a = pure gs) :
     ∃ gv, sumGains kx a.valueIndependence = pure gv ∧ gs = prune (ag :: gv) := by
-  obtain ⟨e, he⟩ := pureLike_sumGains kx a.valueIndependence Exp.one
+  obtain ⟨e, he⟩ := pureLike_sumGains kx a.valueIndependence
   have hrun : (valueChangeGains kx a).run {} = .ok (gs, {}) := by rw [hvg]; rfl
   unfold valueChangeGains at hrun
   rw [hsg, he] at hrun
