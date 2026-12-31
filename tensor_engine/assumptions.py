@@ -1191,8 +1191,8 @@ PER_BLOCK_ACTION = Stated(
     "per-block grown action",
     "A grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "
     "block's grown rows act on its own gradient as an update with the fans swapped (`linear.routed_grown`), its top "
-    "singular directions spread over every block. Not read for a flat update, whose whole-matrix operator norm bounds "
-    "the blocks' sum.")
+    "singular directions spread over every block. Not read for one matrix's flat update, whose whole-matrix operator "
+    "norm bounds the blocks' sum; read for separate members (`grouped`).")
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",

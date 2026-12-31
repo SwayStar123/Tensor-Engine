@@ -23,8 +23,8 @@ part is 0.0019 of the value path (0.0013 at the product lr). Along width at g = 
 0.0010): no sweep gain (values after step 1).
 
 The coupled solve now certifies the routers' mu, min(e^-1/2 n^-1/2, g^1/2 n^-1) (Muon lr g^1/2 n^-1/2); the replicas'
-router init stays held at n^-1 (that evaluation still diverges); `moe`'s W_router init floats to
-min(e^1/2 g^1/2 n^-1, n^-1/2), amended in `test_propagation_prereg.AMENDED`.
+router init stays held at n^-1 (Kimi K3: that evaluation still diverges; V4.1: its atlas is sampled on budget);
+`moe`'s W_router init floats to min(e^1/2 g^1/2 n^-1, n^-1/2), amended in `test_propagation_prereg.AMENDED`.
 
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 

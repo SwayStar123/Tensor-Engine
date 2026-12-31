@@ -127,7 +127,8 @@ BACKWARD = Cat(
     If(Absent(SIGMA), NOTHING, claim("LINEAR_BACKWARD_RANDOM", sigma=SIGMA, fan_out=FAN_OUT, g=G, factor=K)),
     # grown part: acts on g like an update acts on x, with the fans swapped; g vanishes outside the active blocks of a
     # routed output dim (`Graph.route`), read block by block unless flat: a flat update's operator norm is its gain
-    # (claims.FLAT_UPDATE_ACTION), which bounds the blocks' sum (their aligned sum exceeds it by up to sqrt(k))
+    # (claims.FLAT_UPDATE_ACTION), a bound on the blocks' sum (their aligned sum exceeds it by up to sqrt(k) at full
+    # rank; below rank N the bound is the looser one)
     If(GROWN_ACTS,
        If(And(present_(ROUTED), Not(str_eq(STRUCTURE, "flat"))),
           routed_grown(Attr("support"), ROUTED, Sub(FAN_OUT, ROUTED), FAN_IN),
