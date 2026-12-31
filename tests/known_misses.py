@@ -179,18 +179,19 @@ MISSES: tuple[Miss, ...] = (
           ("sgd", 2, 32, "W_down", 0.463, 0.0727), ("sgd", 2, 32, "ln_f", 0.324, 0.0931),
           ("sgd", 2, 32, "head", 0.454, 0.0676))),
     # experiments/release/replica_gate.py: the replica's failed coverage cells along width (8 seeds, widths
-    # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
-    *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
-           model="deepseek_v41")
-      for name, measured, cause in (
-          ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA_PRE),
-          ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA_POST),
-          ("enc.0.moe.hc.alpha_pre", "-0.51 ± 0.015", _ALPHA_PRE),
-          ("enc.0.moe.hc.alpha_post", "-0.40 ± 0.016", _ALPHA_POST),
-          ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA_POST),
-          ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA_PRE),
-          ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA_POST),
-          ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
+    # 64 .. 256); measured: the use's one-step change's slope ± its se over the seeds, derived: the engine's exponent;
+    # pinned: that slope (the gate fails a failing row off its band)
+    *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{slope:+.2f} ± {se:.3f} (derived 0)", cause, _REPLICA_TODO,
+           Mean(slope, se, 7), model="deepseek_v41")
+      for name, slope, se, cause in (
+          ("enc.0.attn.hc.alpha_pre", -0.49, 0.011, _ALPHA_PRE),
+          ("enc.0.attn.hc.alpha_post", -0.40, 0.007, _ALPHA_POST),
+          ("enc.0.moe.hc.alpha_pre", -0.51, 0.015, _ALPHA_PRE),
+          ("enc.0.moe.hc.alpha_post", -0.40, 0.016, _ALPHA_POST),
+          ("dec.0.attn.hc.alpha_post", -0.44, 0.010, _ALPHA_POST),
+          ("dec.0.moe.hc.alpha_pre", -0.50, 0.023, _ALPHA_PRE),
+          ("dec.0.moe.hc.alpha_post", -0.41, 0.014, _ALPHA_POST),
+          ("dec.0.moe.body.router.weight", -0.43, 0.019, _ROUTER))),
 )
 
 MISSES += (
