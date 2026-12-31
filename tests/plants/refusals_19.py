@@ -18,7 +18,7 @@ from tensor_engine.fx_ops import call_key
 from tensor_engine.liveness import Unexecuted, executed
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.rules_data import _load_claims, _load_contract, _load_refused
-from tensor_engine.primitives.route import Run, SelectionTail, executed_bias
+from tensor_engine.primitives.route import Run, SelectionTail, _position_refusal, executed_bias
 from tests.frontend_cases_maps import AXES, FEATURES, tokens_example
 from tests.frontend_cases_params import HeadSkip
 from tests.frontend_cases_split import Unpatchify, image_example
@@ -172,7 +172,7 @@ def _maxima(running: bool):
 def _tail_refusal(steps=(1, 1), why=None, blind=()):
     """A tail of c = 1024 at the base build, its eps moved to twice the batch: inside for a short declared run."""
     tail = SelectionTail("w", (Fraction(1024), (("batch", Fraction(1)),)), (Fraction(4096), (("batch", Fraction(1)),)),
-                         (Fraction(4), ()), why, blind)
+                         (Fraction(4), ()), why, blind, run_positions=frozenset({"batch"}))
     return tail.refusal({}, {"batch": 2, **{axis: 2 for axis in blind}}, steps)
 
 
@@ -217,6 +217,10 @@ PLANTS = {
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),
     "tensor_engine.primitives.route:Run.__post_init__": guards(Run, (Fraction(5, 4), math.floor), [
         (Fraction(5, 4), round), (Fraction(5, 4), math.trunc)], ValueError),
+    "tensor_engine.primitives.route:_position_refusal": Plant(
+        lambda: _position_refusal({}, {"slots": 2}, None),
+        lambda: _position_refusal({}, {"slots": 2}, {"batch"}),
+        fired=lambda r: r is not None, silent=lambda r: r is None),
     "tensor_engine.primitives.route:SelectionTail.refusal": tuple(
         Plant(lambda f=fault: _tail_refusal(**f), _tail_refusal, fired=lambda r: r is not None,
               silent=lambda r: r is None)

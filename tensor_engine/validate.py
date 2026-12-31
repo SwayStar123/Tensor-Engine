@@ -102,7 +102,7 @@ from .parts import slices_of
 from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
-                    Unsettled, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
+                    Unsettled, check_ray_domain, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -1410,7 +1410,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     executed = {}
     out, retraction, alignment = ({s: {} for s in steps} for _ in range(3))
     measures = expected_quantities(graph, first_step=True)      # only first-step rows rest on these counts
-    unread = per_step(lambda s: {key: why for key, why in _unverified_rows(d, counted[s][1]).items()
+    limited = _step_limited_rows(d, rules, axis)
+    unread = per_step(lambda s: {key: why for key, why in (_unverified_rows(d, counted[s][1]) | limited).items()
                                  if key in measures})
     earliest = per_step(lambda s: earliest_on(gradient_reading(d, gradient_scale, s == 1)[0], axis, ratios))
     flags = per_step(lambda s: _null_flags(d, s))
@@ -2467,7 +2468,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
-    eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held) for name in damped}
+    selections = eps_selections(d, optimizer) if damped else {}
+    eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held,
+                                          selections=selections) for name in damped}
     own = [name for quantity, name in data[ratios[0]] if quantity == "own" and unread is None]
     own_rows = _own_rows(own, derived, grads, rules, axis, ratios, step, executed, budget=own_row_budget)
     checks = []
@@ -3359,10 +3362,17 @@ def _built_size(traced, model, scale) -> Callable:
 
 
 def _past_crossovers(d: Derivation, rules: Mapping) -> tuple[Derivation, dict]:
-    """(``d``, ``rules``) run past every crossover the rules and the derived factors rest on: a build measured there."""
+    """(``d``, ``rules``) run past every crossover the rules and the derived factors rest on, and stepped where a step is
+    not derived (its rows unread, `_step_limited_rows`): a build measured there."""
     return (replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
                                    for key, cs in d.crossovers.items()}),
-            {name: replace(rule, past_crossover=()) for name, rule in rules.items()})
+            {name: replace(rule, past_crossover=(), step_limits=()) for name, rule in rules.items()})
+
+
+def _step_limited_rows(d: Derivation, rules: Mapping, axis: str) -> dict[tuple[str, str], str]:
+    """The rows each class's first update reaches where its step is not derived along ``axis`` (`Rule.step_limits`)."""
+    return _rows_reached(d, {name: "; ".join(limit.reason for limit in found) for name, rule in rules.items()
+                             if (found := check_ray_domain(rule.step_limits, {axis: Fraction(1)}))})
 
 
 @dataclass
@@ -3489,7 +3499,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     pasts: dict[tuple[str, str], float] = {}    # open (class, lr) -> the ratio its builds pass its meeting from
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment, literal_zeros = {}, set(), {}, set(), {}, {}, {}
-    unverified = _unverified_rows(d, unverified)
+    unverified = _unverified_rows(d, unverified) | _step_limited_rows(d, rules, axis)
     unchecked = {}
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     # When the descriptor fixes decay motion, both the measured step and every class probe must respect it.
@@ -4114,17 +4124,19 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
 
 
 def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios, step: int = 1,
-                     held: Mapping[str, float] = MappingProxyType({})) -> list:
+                     held: Mapping[str, float] = MappingProxyType({}), *, selections=None) -> list:
     """The crossovers ``name``'s damped row crosses along ``axis`` over ``ratios`` at ``step``, the other axes at
     ``held`` (`Executed.held`; a count moving along one unlocates its crossover, `_held_located`): it is its step's
     denominator, crossed where its eps reading or its uses' step is (a routed member's selection, a rank floor:
     `solve.step_crossovers`), and the selection tails its eps operand leaves (`route.eps_selections`)."""
+    if selections is None:
+        selections = eps_selections(d, optimizer)
     r, geometry = d.params[name], param_geometry(d.graph)
     found = optimizer.eps_crossovers(r.param, r.geometry) + tuple(
         c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
     return ([c for c in map(partial(_held_located, held=held), found) if c.axis == axis and c.applies(step)
              and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
-            + [tail for tail in eps_selections(d, optimizer).get(name, ())
+            + [tail for tail in selections.get(name, ())
                if tail.crossed_by(axis, ratios, step, held)])
 
 

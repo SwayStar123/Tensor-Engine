@@ -303,6 +303,9 @@ ASSUMPTION_DISPOSITIONS = {
     "common part along a position axis": "conditional modelling assumption, an upper bound on the gain (stated) — exact for identical copies; for a bounded copy sum the prefix's per-copy parts can make the sign step less coherent than read",
     "use-sum noncancellation": "checked at init on declared data and loss at the base build (`validate.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
     "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
+    "joint context count": "conditional modelling assumption — along seq a use's declared P_eff is the joint Gram statistic of its inputs and cotangents; its cotangent mixes no positions (`context_count`)",
+    "context count of a fresh tested use": "conditional modelling assumption — the declared count is a fresh tested use's; the in-batch signal self cross term 2 phi / B is not included",
+    "context clocks not derived": "stated limit — the betas' clocks and weight decay along the context are not derived",
     "use effective positions": "conditional modelling assumption — a use's effective positions are the graph's declared P_eff where its position count is not derived (a pool's, a traced conv's)",
     "use positions": "conditional modelling assumption — a parameter's uses and the loss may sit at different position counts the lineage does not derive",
     "use trace rounding": ("conditional modelling approximation — a use trace within 2^-48 of its absolute trace "
@@ -906,6 +909,7 @@ ASSUMPTION_DISPOSITIONS = {
     "onset eps under the batch law": "conditional modelling assumption — an eps sized at an onset reading takes the training noise's batch / duration factor; a mean-dominated first gradient's batch law differs, not derived",
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
+    "paired feature budget": "conditional modelling assumption — the trainer excludes paired feature coordinates from its token budget (Graph.paired_features); tests/test_step_positions.py",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
     "score remainder": "conditional regime — the exact attention output within a constant of its linearised bound, "
                        "proved under bounded scores and remainder domination; the Gaussian case is cited only "

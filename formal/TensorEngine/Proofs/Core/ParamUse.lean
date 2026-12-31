@@ -61,4 +61,46 @@ theorem outer {r c g x : Axes} (h : split r c g x) {α : Type} [Mul α]
     have hr : l ∉ r := fun hr => (h.1.2 l hr).2 hl
     simp [hr]
 
+/-- Every path reaches a declared shared feature, through single-source links only.
+    No terminal, dropped coordinate, untyped join or unresolved edge can end a proof. -/
+inductive Feature (g : Readers) : Nat → Prop where
+  | intro {i ports} (row : g[i]? = some ports) (live : ports ≠ [])
+      (kept : ∀ p ∈ ports, p.outputs ≠ [])
+      (earlier : ∀ p ∈ ports, ∀ j ∈ p.outputs, j < i)
+      (role : ∀ p ∈ ports, (p.paired = true ∧ 1 < p.arity) ∨ p.arity = 1)
+      (carry : ∀ p ∈ ports, p.arity = 1 → ∀ j ∈ p.outputs, Feature g j) :
+      Feature g i
+
+private theorem sweep {g : Readers} (todo : Readers) (done : Readers) (seen : Array Bool)
+    (split : g = done ++ todo) (size : seen.size = done.length)
+    (sound : ∀ i : Nat, seen[i]? = some true → Feature g i) :
+    ∀ i : Nat, (todo.foldl mark seen)[i]? = some true → Feature g i := by
+  induction todo generalizing done seen with
+  | nil => exact sound
+  | cons ports rest ih =>
+    apply ih (done ++ [ports]) (mark seen ports) (by simp [split]) (by simp [mark, size])
+    intro i hi
+    unfold mark at hi
+    rw [Array.getElem?_push] at hi
+    split at hi
+    · rename_i eq
+      subst i
+      simp only [Option.some.injEq, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+        List.all_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at hi
+      refine .intro (ports := ports) ?_ hi.1 (fun p hp => (hi.2 p hp).1.1)
+        (fun p hp => (hi.2 p hp).1.2) ?_ ?_
+      · simp [split, size]
+      · intro p hp
+        exact (hi.2 p hp).2.imp_right And.left
+      · intro p hp one j hj
+        rcases (hi.2 p hp).2 with ⟨_, gt⟩ | ⟨_, next⟩
+        · omega
+        · exact sound j (next j hj)
+    · exact sound i hi
+
+/-- A positive answer covers every requested coordinate, including every reader branch. -/
+theorem features_sound {g slots} (h : features g slots) : ∀ i ∈ slots, Feature g i := by
+  simp [features] at h
+  exact fun i hi => sweep g [] #[] (by simp) rfl (by simp) i (h i hi)
+
 end TensorEngine.Core.ParamUse

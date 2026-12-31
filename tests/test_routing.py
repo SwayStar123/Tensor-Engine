@@ -865,7 +865,8 @@ def test_an_eps_operand_transfers_where_its_limiting_member_holds():
         assert "router" not in selections and tail.under == (BALANCED_EXPOSURE, LIMITING_MEMBER_TAIL)
         assert (tail.positions[0], tail.selected[0], tail.members[0]) == (8, top, 8)
 
-        def admits(reference, target, held=tail, run=Run(Fraction(steps), math.floor)):
+        # No joint token law for the growing expert stack: isolate the tail using actual counts.
+        def admits(reference, target, held=tail, run=(steps, steps)):
             return held.refusal(reference, target, run) is None
 
         def at(b):      # a batch ratio b at T = steps
@@ -874,10 +875,10 @@ def test_an_eps_operand_transfers_where_its_limiting_member_holds():
         least = math.ceil(2 / TAIL_SHORTFALL ** 2 * math.log(8 * steps / TAIL_CHANCE) / top)
         assert admits({}, {"width": 4}) and not admits({}, {"experts": 2}) and not admits({}, {"experts": 0.5})
         assert admits(at(2 * least), at(least)) and not admits(at(2 * least), at(least - 1))
-        assert not admits(at(2 * least), at(least), run=Run(Fraction(10 ** 6 * steps), math.floor))
+        assert not admits(at(2 * least), at(least), run=(10 ** 6 * steps,) * 2)
         assert admits(at(4 * least), {**at(4 * least), "experts": 2})
         assert not admits(at(4 * least), {**at(4 * least), "experts": 64})
-        assert "not declared" in tail.refusal(at(2 * least), at(least), None)
+        assert "tokens per optimizer step may move" in tail.refusal(at(2 * least), at(least), None)
         (held,) = eps_selections(d, coupled)["expert"]
         assert held.why is not None and admits({}, {"width": 4}, held)
         assert not admits(at(4 * least), at(2 * least), held)
@@ -887,8 +888,10 @@ def test_an_eps_operand_transfers_where_its_limiting_member_holds():
             assert (past.fields, past.side, past.tail, rules["router"].past_crossover) == (("eps",), "selection", tail,
                                                                                           ())
             assert LIMITING_MEMBER_TAIL in rules["expert"].assumes
-            assert not past.excludes({"width": 4}) and past.excludes({"experts": 2}, steps=steps)
-            assert not past.excludes(at(least), reference=at(2 * least), steps=steps)
+            assert past.excludes({"width": 4})
+            assert not past.excludes({"width": 4}, steps=(steps, steps))
+            assert past.excludes({"experts": 2}, steps=(steps, steps))
+            assert not past.excludes(at(least), reference=at(2 * least), steps=(steps, steps))
             assert past.excludes(at(least), reference=at(2 * least))
             sizes = {"width": 16, "experts": 8}
             data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=sizes)))
@@ -963,7 +966,12 @@ def test_a_longer_run_at_the_same_counts_is_refused():
     """P = 128, k = 2 of N = 4 (c = 64): the same counts over T = 1 step (the cutoff 8 ln(4 / 0.01) = 47.9) and over
     T = 100 (84.8, above c) are not the same regime: the shortcut for equal counts needs equal steps too, and a
     duration move with the steps undeclared is refused by name."""
-    (tail,) = eps_selections(_batch8_moe()[1], ADAM)["w_gate"]
+    t = trace(lambda width, experts: MoE(width, experts, 2), lambda m: (torch.randint(0, 64, (2, 16)),), None,
+              {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases={"batch": 8})
+    # Hold the model axes fixed so the trainer's D/B clock is known.
+    graph = t.graph.along({"batch": Fraction(1)}, axis="batch")
+    d = derive_for(graph, ADAM)
+    (tail,) = eps_selections(d, ADAM)["w_gate"]
     assert tail.selected[0] == 64
     longer = {"tokens": 100}        # D x 100 at the same batch: T = 100
     assert tail.refusal({}, {}, (1, 1)) is None and tail.refusal({}, {}, None) is None
@@ -972,6 +980,13 @@ def test_a_longer_run_at_the_same_counts_is_refused():
     assert tail.refusal({}, longer, None) == "the run's steps are not declared (base_steps)"
     assert "rule for them is not declared" in tail.refusal({}, longer, 1)
     assert tail.refusal({}, {"tokens": 2}, run) is None
+    data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"batch": 8})
+    restored = load_rules(json.loads(json.dumps(data))).rules["w_gate"]
+    past, = (p for p in restored.past_crossover if p.tail is not None)
+    assert past.tail.run_positions == restored.step_positions == {"batch"}
+    assert not past.excludes({"tokens": 2}, steps=run)
+    assert past.excludes(longer, steps=run)
+    assert past.tail.refusal({}, longer, run) == "the target build lies outside it"
 
 
 @pytest.mark.parametrize("executed, refused", [(math.floor, False), (math.ceil, True)], ids=["floor", "ceil"])
@@ -979,7 +994,8 @@ def test_a_partial_batch_counts_as_its_trainer_executes_it(executed, refused):
     """c = 52, N = 4, a target budget of 1.25 batches: its D / B (cutoff 8 ln(4 x 1.25 / 0.01) = 49.7) is no step count.
     A trainer that drops the partial batch runs 1 step (cutoff 47.9, in the region); one that runs it, 2 (53.5, out of
     it): the region reads the executed steps of the declared rule, and a bare T is refused there."""
-    tail = SelectionTail("w", (Fraction(52), ()), (Fraction(104), ()), (Fraction(4), ()))
+    tail = SelectionTail("w", (Fraction(52), ()), (Fraction(104), ()), (Fraction(4), ()),
+                         run_positions=frozenset({"batch"}))
     target = {"tokens": Fraction(5, 4)}
     assert (tail.refusal({}, target, Run(Fraction(1), executed)) == "the target build lies outside it") == refused
     assert "rule for them is not declared" in tail.refusal({}, target, Fraction(1))
@@ -992,8 +1008,10 @@ def test_a_partial_batch_counts_as_its_trainer_executes_it(executed, refused):
 def test_a_region_test_left_undecided_is_refused(monkeypatch):
     """c = 52, N = 4, one step: in the region (cutoff 47.9) where its sign is decided. A sign undecided at the last
     precision does not certify a build inside; k = N needs no sign."""
-    tail = SelectionTail("w", (Fraction(52), ()), (Fraction(104), ()), (Fraction(4), ()))
-    every = SelectionTail("w", (Fraction(104), ()), (Fraction(104), ()), (Fraction(4), ()))
+    tail = SelectionTail("w", (Fraction(52), ()), (Fraction(104), ()), (Fraction(4), ()),
+                         run_positions=frozenset({"batch"}))
+    every = SelectionTail("w", (Fraction(104), ()), (Fraction(104), ()), (Fraction(4), ()),
+                          run_positions=frozenset({"batch"}))
     target, run = {"tokens": Fraction(5, 4)}, Run(Fraction(1), math.floor)
     assert tail.refusal({}, target, run) is None
 
@@ -1018,7 +1036,7 @@ def test_a_traced_seq_move_takes_each_builds_steps():
     (tail,) = eps_selections(derive_for(t.graph, ADAM), ADAM)["w_gate"]
     reference, target = t.ratios({"batch": 4, "seq": 64}, set()), t.ratios({"batch": 4, "seq": 32}, set())
     per_step = tail.refusal(reference, target, Run(Fraction(4), math.floor))
-    assert "tokens per optimizer step move along ['seq']" in per_step
+    assert "tokens per optimizer step may move along ['seq']" in per_step
     assert tail.refusal(reference, target, (4, 8)) == "the target build lies outside it"
     assert tail.refusal(reference, target, (4, 4)) is None
 
@@ -2160,7 +2178,7 @@ def _never_selected_rows(model_class, opt):
         traced.apply_multipliers(model, rendered, scale, factors=d.factors, branches=factor_branches(d), derivation=d)
         traced.init_(model, rendered, scale)
         groups = traced.param_groups(model, rendered, scale, base_lr=1e-2, base_eps=1e-8, base_betas=route_flips.BETAS,
-                                     optimizer=opt, reference=traced.bases)
+                                     optimizer=opt, reference=traced.bases, base_steps=(5, 5))
         optimizer = EngineOptimizer(groups)
         x, y = torch.randn(1, 1, route_flips.INPUTS), torch.randint(0, route_flips.CLASSES, (1, 1))
         w0, selected = route_flips.router_weight(model).detach().clone(), set()
