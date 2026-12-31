@@ -852,8 +852,9 @@ def _rests(key, detail: str) -> list[str]:
 
 def readings_lean() -> str:
     """`positivity.ATTAINS`' rows for the verified core (`Core/Attained.lean`'s `attainedAt`), each with its role (the
-    term's value, with its result slot or channel: `_role_lean`), how it is attained (`_attain_lean`), the `positivity.STRUCTURAL` conditions it needs (the core decides the ones
-    `Core/NormGroup.lean`'s `structural` names and refuses the rest) and the premises it is attained on
+    term's value, with its result slot or channel: `_role_lean`), how it is attained (`_attain_lean`), the
+    `positivity.STRUCTURAL` conditions it needs (the core decides the ones `Core/NormGroup.lean`'s `structural` names
+    and refuses the rest) and the premises it is attained on
     (`positivity.READINGS` and its `given`); the UPPER claims a missing row makes unattained, with their
     term counts; and the claims whose unattainment the op decides (`Claim.unattained`)."""
     from . import CLAIMS
@@ -916,18 +917,19 @@ def _operand_lean(name: str) -> str:
 
 
 def _attain_lean(claim: str, how: str, detail: str) -> str:
-    """`Core/Role.lean`'s `Attain` of a row: an exact row is credited by its own claim (a passthrough has none: direct),
-    a lower one by the claim it names, a conditional one by the claim it names before ``given``."""
+    """`Core/Role.lean`'s `Attain` of a row: an exact row is credited by its own claim (a passthrough row has none:
+    direct), a lower one by the claim it names, a conditional one by the claim it names before ``given``."""
     from . import CLAIMS
     if how == "exact":
-        return f".lower {_string(claim)}" if claim in CLAIMS else ".direct"
+        return ".direct" if claim == PASSTHROUGH[0][0] else f".lower {_string(CLAIMS[claim].name)}"
     if how in ("lower", "conditional"):
         return f".lower {_string(CLAIMS[detail.partition(' given ')[0]].name)}"
     return ".upper"
 
 
 def _role_lean(role: str) -> str:
-    """A role (`render_role`'s text, after its ``in<name>: `` slot or ``emit <channel>: ``) as `Core/Role.lean`'s `Role`."""
+    """A role (`render_role`'s text, after its ``in<name>: `` slot or ``emit <channel>: ``) as `Core/Role.lean`'s
+    `Role`."""
     head, _, body = role.rpartition(": ")
     channel = head.removeprefix("emit ") if head.startswith("emit ") else None
     slot = None if channel is not None or not head else _IN_SLOT.fullmatch(head)[1]

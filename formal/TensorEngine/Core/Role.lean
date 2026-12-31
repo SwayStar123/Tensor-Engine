@@ -1,6 +1,6 @@
 /- An attainment role: the product a term of a rule's value is, over the op's operands and scales
-   (`Core/Attained.lean`'s `directRoutes` builds them from a rule, `Generated/Readings.lean` lists the table's). Its factors
-   are a multiset: two roles are the same when they have the same channel, slot and factors, in any order
+   (`Core/Attained.lean`'s `directRoutes` builds them from a rule, `Generated/Readings.lean` lists the table's). Its
+   factors are a multiset: two roles are the same when they have the same channel, slot and factors, in any order
    (`Proofs/Core/Attained.lean`). Lean core only. -/
 
 namespace TensorEngine.Core
@@ -36,7 +36,8 @@ structure Role (α : Type) where
   factors : List (Atom α × Rat) := []
 
 /-- How a table row is attained: a direct term (a passthrough: its own value, no claim to credit), from below by a
-    claim (the row's own exact claim, or the lower or conditional claim the table names), or not (an upper bound only). -/
+    claim (the row's own exact claim, or the lower or conditional claim the table names), or not (an upper bound
+    only). -/
 inductive Attain
   | direct
   | lower (claim : String)
@@ -101,9 +102,10 @@ def join (x y : Role α) : Role α :=
 def sentTo (ch : String) (r : Role α) : Role α :=
   { r with channel := some ch, factors := r.factors ++ if r.channel.isSome then [(.unknown, 1)] else [] }
 
-/-- Each factor of a known `r` is among those of `whole`, as often. -/
+/-- A known `r` of `whole`'s channel and slot, each of its factors among `whole`'s, as often. -/
 def within (r whole : Role α) : Bool :=
-  r.known && r.factors.all fun f => r.factors.count f ≤ whole.factors.count f
+  r.known && r.channel == whole.channel && r.slot == whole.slot &&
+    r.factors.all fun f => r.factors.count f ≤ whole.factors.count f
 
 /-- `r` is known and the same as one of `rs`. -/
 def among (r : Role α) (rs : List (Role α)) : Bool := r.known && rs.any r.same
