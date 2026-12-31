@@ -1,6 +1,7 @@
 """Scalar regions: independent torch formulae, named-rule agreement and chart boundaries."""
 from dataclasses import replace
 from fractions import Fraction
+from functools import cache
 import math
 
 import pytest
@@ -19,6 +20,11 @@ from tests.patching import patch_claim
 
 def c(q):
     return t.Const((), q)
+
+
+def _clipped_envelope(x):
+    upper = (x + x.square() + (x - x.square()).abs()) / 2
+    return (upper + 2*x - (upper - 2*x).abs()) / 2
 
 
 def _gelu(x):
@@ -46,6 +52,15 @@ def _coefficients(g, y):
     return coefficients
 
 
+@cache
+def _reference(named):
+    """The same shipped network is the reference for multiple scalar spellings."""
+    g, h, _ = _lift()
+    y = (g.act(h, named, "named") if named else
+         g.act(g.act(h, "silu", "inside"), "tanh", "outside"))
+    return _coefficients(g, y)
+
+
 def _execution(g, h, y, reference):
     x = torch.linspace(-3, 3, 48, dtype=torch.float64, requires_grad=True).view(2, 3, 8)
     ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: op.attrs.get("base_factor", 1.),
@@ -58,7 +73,7 @@ def _execution(g, h, y, reference):
         if CHART_LAW in of(op).stated(op):
             # A local pullback uses this region's own port, not the original graph input.
             port, = inputs
-            _, slope = core.chart_profile(of(op).defn(op).out, False, False)
+            _, slope, _ = core.chart_profile(of(op).defn(op).out, False, False)
             local, = torch.autograd.grad(value.sum(), port, retain_graph=True)
             torch.testing.assert_close(interpret(t.Defn(slope), op, inputs, None, ctx).expand_as(port), local)
     actual, expected = values[y.name], reference(x)
@@ -70,6 +85,9 @@ def _execution(g, h, y, reference):
 @pytest.mark.parametrize("expr,reference,named", [
     pytest.param(lambda x: co("div", x, co("add", c(1), co("exp", co("neg", x)))), F.silu, "silu", id="silu_exp"),
     pytest.param(_sigmoid, torch.sigmoid, "sigmoid", id="sigmoid_tanh"),
+    # Value and transfer as ReLU, but half rather than zero at the tie (differential test).
+    pytest.param(lambda x: co("max", x, c(0)), lambda x: (x+x.abs())/2, "relu", id="relu_max"),
+    pytest.param(lambda x: co("neg", co("min", x, co("neg", x))), torch.abs, "abs", id="abs_min"),
     pytest.param(_gelu, lambda x: F.gelu(x, approximate="tanh"), "gelu_tanh", id="gelu_tanh_hand"),
     pytest.param(lambda x: co("mul", x, co("sigmoid", x)), F.silu, "silu", id="swish_hand"),
     pytest.param(lambda x: co("mul", co("sigmoid", x), x), F.silu, "silu", id="silu_gate"),
@@ -90,9 +108,7 @@ def test_region(expr, reference, named):
     assert y.producer.kind == "pointwise"
     assert CHART_LAW in of(y.producer).stated(y.producer)
     _execution(g, h, y, reference)
-    actual = _coefficients(g, y)
-    g, h, _ = _lift()
-    assert actual == _coefficients(g, g.act(h, named or "identity", "named"))
+    assert _coefficients(g, y) == _reference(named or "identity")
 
 
 @pytest.mark.parametrize("sign", [-1, 1])
@@ -127,6 +143,12 @@ def test_no_core_region_refuses_registered_still_derives(monkeypatch):
     assert core.chart_profile(x, False, False) is None
     with pytest.raises(DerivationError, match="core unavailable"):
         g.define(t.Defn(co("sq", x)), [h], "sq")
+    for fn in ("max", "min"):
+        with pytest.raises(DerivationError, match="core unavailable"):
+            g.define(t.Defn(co(fn, x, co("neg", x))), [h], "extreme")
+    with pytest.raises(DerivationError, match="registry boundary") as caught:
+        g.define(t.Defn(co("div", x, co("add", co("abs", x), c(1)))), [h], "quotient")
+    assert core.UNAVAILABLE.name in str(caught.value)
     _coefficients(g, g.define(t.Defn(co("relu", x)), [h], "named"))
 
 
@@ -170,6 +192,14 @@ def test_replacing_an_executor_invalidates_the_cached_profile(monkeypatch):
 
 
 @pytest.mark.parametrize("expr,reference,expected", [
+    pytest.param(lambda x: co("max", x, co("sq", x)), lambda x: (x+x*x+(x-x*x).abs())/2,
+                 ("free", 1, 0, 2, 1), id="quadratic_envelope"),
+    pytest.param(lambda x: co("min", co("neg", co("sq", x)), co("sub", x, c(1))),
+                 lambda x: (x-1-x*x-(x-1+x*x).abs())/2,
+                 ("free", 0, 0, 2, 1), id="shifted_lower_envelope"),
+    pytest.param(lambda x: co("min", co("max", x, co("sq", x)), co("mul", c(2), x)),
+                 _clipped_envelope,
+                 ("free", 1, 0, None, None), id="clipped_quadratic_envelope"),
     # x²+2x has a simple zero and a quadratic tail.
     pytest.param(lambda x: co("add", co("sq", x), co("mul", c(2), x)),
                  lambda x: (x+1)**2-1, ("free", 1, 0, 2, 1), id="bent_quadratic"),
@@ -189,8 +219,7 @@ def test_novel_region(expr, reference, expected):
     y = g.define(t.Defn(expr(x)), [h], "region")
     assert regions.profile(of(y.producer).defn(y.producer).out, h) == core.Profile(*expected)
     _execution(g, h, y, reference)
-    g2, h2, _ = _lift()
-    assert _coefficients(g, y) == _coefficients(g2, g2.act(h2, "identity", "named"))
+    assert _coefficients(g, y) == _reference("identity")
 
 
 # Chart.profile_sound covers regime selection; the coefficient and refusal probes exercise its consumers.
@@ -208,8 +237,7 @@ def test_one_sided_shifted_cube():
     with pytest.raises(DerivationError, match="positive value"):
         g.define(t.Defn(co("pow", co("sub", x, c(1)), c(3))), [a], "at_root")
     y = g.define(t.Defn(co("pow", co("add", x, c(1)), c(3))), [a], "shift")
-    g2, h2, _ = _lift()
-    assert _coefficients(g, y) == _coefficients(g2, g2.act(h2, "relu", "named"))
+    assert _coefficients(g, y) == _reference("relu")
 
 
 def test_dense_power_refuses_before_expansion():
@@ -232,17 +260,106 @@ def test_registered_slope_boundaries_compose(expr, reference, named):
     g, h, x = _lift()
     y = g.define(t.Defn(expr(x)), [h], "region")
     _execution(g, h, y, reference)
+    assert _coefficients(g, y) == _reference(named)
+
+
+def test_envelope_support_survives_linear_changes_of_coordinates():
+    g, h, x = _lift()
+    scaled = g.scale(g.act(h, "identity", "same"), Mono(), base_factor=2.)
+    # max(x, x+1) is x+1, not |x|: order zero, not one, near zero.
+    y = g.define(t.Defn(co("max", x, co("add", x, c(1)))), [scaled], "shift")
+    assert core.chart(of(y.producer).defn(y.producer).out, -1).degree == 0
+    _execution(g, h, y, lambda a: 2*a + 1)
     ref, source, _ = _lift()
-    expected = (ref.act(source, named, "named") if named else
-                ref.act(ref.act(source, "silu", "inside"), "tanh", "outside"))
-    assert _coefficients(g, y) == _coefficients(ref, expected)
+    scaled_ref = ref.scale(source, Mono(), base_factor=2.)
+    assert _coefficients(g, y) == _coefficients(ref, ref.offset(scaled_ref, "offset", value=1.))
 
 
-# No tie-share or conditional derivative instruction in the proved chart calculus.
+def test_envelope_cannot_take_support_through_a_zero_map():
+    g, h, x = _lift()
+    zero = g.scale(h, Mono(), base_factor=0.)
+    out = co("max", co("sub", x, c(1)), c(0))
+    for source in (zero, g.linear(zero, zero.dims, "redraw")):
+        with pytest.raises(DerivationError, match="support across a flat"):
+            g.define(t.Defn(out), [source], "dead")
+
+
+def test_first_step_reads_the_executed_division_action():
+    from types import SimpleNamespace
+    from tensor_engine.step_constants import Stat, StepContext
+    for fn, factor in (("div", 2), ("mul", .5)):
+        g, h, x = _lift()
+        out = co("add", co(fn, x, c(factor)), c(1))
+        op = g.define(t.Defn(out), [h], "region").producer
+        ctx = SimpleNamespace(factor=lambda op: 1., size=lambda d: d.base_size, numel=lambda ds: 8)
+        rule = of(op).first_step(op, [Stat(1.)], None, StepContext(ctx, 1, 1, frozenset()))
+        assert rule.backward(Stat(1.))[0].rms == .5
+
+
+def test_envelope_support_requires_a_fresh_draw():
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    first = g.linear(g.input("tokens", d), d, "W")
+    square = g.linear(first, d, "reuse", shared="W")
+    x = t.Input((t.B, t.P, *t.features(square.dims)), 0)
+    # The repeated scalar draw gives W², not a Gaussian.
+    with pytest.raises(DerivationError, match="support across a flat"):
+        _coefficients(g, g.define(t.Defn(co("min", x, c(0))), [square], "dead"))
+
+
+def test_envelope_support_tracks_the_effective_zero_set():
+    from tensor_engine import provenance
+    from tensor_engine.defn import memo, regions
+    g, h, x = _lift()
+    scaled = g.scale(h, Mono(), base_factor=2.)
+    out = co("max", x, c(0))
+    with memo.scope():
+        for init in ({}, {"lift": "zero"}, {}):
+            with provenance.memoized(init):
+                if init:
+                    with pytest.raises(DerivationError, match="support across a flat"):
+                        regions.certificates(out, h)
+                    with pytest.raises(DerivationError, match="support across a flat"):
+                        regions.certificates(out, scaled)
+                else:
+                    regions.certificates(out, h)
+                    regions.certificates(out, scaled)
+
+
+def test_envelope_checks_the_tied_slope():
+    g, h, x = _lift()
+    # At the positive unit atom the two slopes cancel exactly.
+    positive = g.act(h, "relu", "positive")
+    with pytest.raises(DerivationError, match="positive derivative"):
+        g.define(t.Defn(co("min", x, co("sub", c(2), x))), [positive], "tie")
+
+
+@pytest.mark.parametrize("layout", ["fused", "aliased", "separate"])
+def test_disjoint_envelope_support_refuses_coefficients(layout):
+    g, h, x = _lift()
+    a = co("max", x, c(0))
+    b = co("min", t.Input(x.labels, 1) if layout == "aliased" else x, c(0))
+    with pytest.raises(DerivationError, match="positive value|joint support"):
+        if layout == "separate":
+            y = g.mul(g.define(t.Defn(a), [h], "a"), g.define(t.Defn(b), [h], "b"))
+        else:
+            y = g.define(t.Defn(co("mul", a, b)), [h, h] if layout == "aliased" else [h], "product")
+        _coefficients(g, y)
+
+
+def test_max_of_two_ports_is_not_a_scalar_chart():
+    g, h, x = _lift()
+    other = g.linear(h, h.dims[0], "other")
+    out = co("max", x, t.Input(x.labels, 1))
+    assert core.chart_profile(out, False, False) is None
+    with pytest.raises(DerivationError, match="coordinatewise value, finite-change and adjoint claim"):
+        g.define(t.Defn(out), [h, other], "mixed")
+
+
 @pytest.mark.parametrize("expr,reference,named", [
-    pytest.param(lambda x: co("max", x, c(0)), F.relu, "relu", id="relu_max"),
-    pytest.param(lambda x: co("max", x, co("neg", x)), torch.abs, "abs", id="abs_max"),
-    pytest.param(lambda x: co("div", x, co("add", co("abs", x), c(1))), F.softsign, None, id="softsign"),
+    pytest.param(lambda x: co("div", x, co("add", x, c(1))), lambda x: x/(x+1), None, id="shifted_pole"),
+    pytest.param(lambda x: co("div", x, co("sub", co("abs", x), c(1))),
+                 lambda x: x/(x.abs()-1), None, id="two_poles"),
     pytest.param(lambda x: co("sqrt", t.red("mean", (t.P,), co("sq", x))),
                  lambda x: x.square().mean(1).sqrt(), None, id="rms_pool"),
     pytest.param(lambda x: co("sqrt0", co("sq", x)), torch.abs, "abs", id="finite_zero_root"),
@@ -634,8 +751,8 @@ def test_singleton_reduction_can_zero_independent_writes():
         onset(g)
 
 
-@pytest.mark.parametrize("dtype", [torch.float16, torch.float32, torch.bfloat16, torch.float64])
-def test_constant_folding_and_literal_casts_preserve_nonzero_moments(dtype):
+def test_constant_folding_and_literal_casts_preserve_nonzero_moments():
+    from types import SimpleNamespace
     g, h, x = _lift()
     a = g.act(h, "relu", "gate")
 
@@ -651,11 +768,11 @@ def test_constant_folding_and_literal_casts_preserve_nonzero_moments(dtype):
             g.define(t.Defn(expr), [a], "unsafe")
     for name, expr, multiplier in (("root", root(.5), .5), ("gap", gap(1.25, 8), 16.)):
         op = g.define(t.Defn(expr), [a], name).producer
-        z = torch.ones(1, 1, 8, dtype=dtype, requires_grad=True)
-        from types import SimpleNamespace
-        actual = of(op).defn(op).executes_as([z], None, SimpleNamespace(dtype=dtype))
-        torch.testing.assert_close(actual, multiplier * z)
-        torch.testing.assert_close(torch.autograd.grad(actual.sum(), z)[0], multiplier * torch.ones_like(z))
+        for dtype in (torch.float16, torch.float32, torch.bfloat16, torch.float64):
+            z = torch.ones(1, 1, 8, dtype=dtype, requires_grad=True)
+            actual = of(op).defn(op).executes_as([z], None, SimpleNamespace(dtype=dtype))
+            torch.testing.assert_close(actual, multiplier * z)
+            torch.testing.assert_close(torch.autograd.grad(actual.sum(), z)[0], multiplier * torch.ones_like(z))
 
 
 def test_unresolved_nonlinear_interior_cannot_ground_variation():
@@ -755,6 +872,28 @@ def test_reverse_overflow_at_a_signed_atom_is_a_refusal():
     with pytest.raises(DerivationError, match="precision"):
         g.define(t.Defn(out), [a], "overflow")
     _coefficients(g, g.define(t.Defn(co("mul", x, c(8))), [a], "safe"))
+
+
+def test_factoring_preserves_an_existing_product_and_its_premises():
+    from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("mul", co("mul", x, co("abs", x)), c(512))), [h], "scaled")
+    assert any(PRODUCT_CHANGE_MOMENTS in of(op).stated(op) for op in g.ops[1:])
+    ref, source, _ = _lift()
+    product = ref.mul(source, ref.act(source, "abs", "magnitude"), "product")
+    assert _coefficients(g, y) == _coefficients(ref, ref.scale(product, Mono(), "scaled", base_factor=512))
+
+
+def test_factored_slope_cannot_hide_reverse_overflow_or_underflow():
+    g, h, x = _lift()
+    a = g.act(h, "relu", "positive")
+    gate = co("div", x, co("add", co("abs", x), c(1)))
+    for factors in ((2**-10, 128, 128, 8), (128, 128, 2**-13, 2**-13)):
+        out = gate
+        for q in factors:
+            out = co("mul", out, c(q))
+        with pytest.raises(DerivationError, match="precision"):
+            g.define(t.Defn(out), [a], "unsafe")
 
 
 def test_two_sided_law_requires_a_finite_intermediate_witness():
@@ -861,6 +1000,15 @@ def test_fixed_mean_correspondence_requires_the_core(monkeypatch):
     y = g.define(mean, [h], "safe")
     _execution(g, h, y, lambda a: a.mean(1))
     _coefficients(g, y)
+
+
+@pytest.mark.parametrize("fn,shift", [("max", -2), ("min", 2)])
+def test_envelope_cannot_take_gaussian_support_across_a_bounded_producer(fn, shift):
+    g, h, x = _lift()
+    bounded = g.act(h, "tanh", "bounded")
+    out = co(fn, co("add", x, c(shift)), c(0))
+    with pytest.raises(DerivationError, match="support.*flat"):
+        _coefficients(g, g.define(t.Defn(out), [bounded], "dead"))
 
 
 def test_bounded_source_cannot_drop_flat_support_after_an_affine_chart():
@@ -1105,7 +1253,13 @@ def test_shared_pullback_comes_from_the_profile_query(monkeypatch):
 
     # Corrupt the general term differentiator. The chart and both unit moments must be independent of it.
     partial = diff.partial
-    monkeypatch.setattr(diff, "partial", lambda n, i: c(0) if n.fn == "mul" else partial(n, i))
+
+    def broken(n, i, *, seed=None, reverse=False):
+        if n.fn == "mul":
+            return c(0) if seed is None else (seed, c(0))
+        return partial(n, i, seed=seed, reverse=reverse)
+
+    monkeypatch.setattr(diff, "partial", broken)
     g, h, x = _lift()
     u = co("add", x, co("sq", x))
     y = g.define(t.Defn(co("mul", u, co("add", c(1), u))), [h], "shared")

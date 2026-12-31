@@ -136,6 +136,23 @@ def slot_index(op, name: str) -> int | None:
     return slots.index(name) if name in slots else None
 
 
+UNREAD = "unread"      # `moment` where the context evaluates no graph binding the op
+
+
+def _moment(env) -> str:
+    """The moment premise the core shows at the op on the graph the context evaluates ("": none, the op is not bound
+    to that graph, or no core), `UNREAD` where it evaluates no graph (a standalone call)."""
+    from .. import core, measurable, provenance
+    graph, op = getattr(env.ctx, "graph", None), env.op
+    if graph is None:
+        return UNREAD
+    if not (core.available() and op.output.producer is op and graph.tensors.get(op.output.name) is op.output
+            and all(graph.tensors.get(x.name) is x for x in op.inputs)):
+        return ""
+    facts = provenance.once_in_scope("arithmetic moments", id(graph), graph, lambda: measurable.analyse(graph))
+    return facts.moments.get(op.output.name, "")
+
+
 def _slot(env) -> str:
     return env.op.attrs["slots"][current_item(env)]
 
@@ -175,6 +192,22 @@ def _feature_size(env, index):
     return dims[-1].size if dims else None
 
 
+def broadcast_copies(op, index):
+    """The copies of the broadcast axes the gradient of input ``index`` of a multi-input op sums (`pointwise.summed`;
+    None: none, or one copy); a DerivationError where an extent is unbound."""
+    from ..defn import pointwise
+    from ..defn.memo import term_for
+    from ..primitives import of
+    defn = term_for(of(op), op) if len(op.inputs) > 1 else None
+    axes = pointwise.summed(defn).get(index) if defn is not None else None
+    if not axes:
+        return None
+    length = pointwise.copies(op, axes)
+    if length is None:
+        raise DerivationError(f"{op.output.name}: a bound extent for the peer broadcast")
+    return None if length == ONE else length
+
+
 def _floor_bound(env) -> bool:
     from ..primitives.base import floor_bound
     return floor_bound(env.op)
@@ -186,6 +219,7 @@ ITEMS: dict[str, Callable] = {
     "change": lambda env, index: env.dxs[index],
     "size": lambda env, index: env.op.inputs[index].size,
     "feature_size": _feature_size,
+    "broadcast_copies": lambda env, index: broadcast_copies(env.op, index),
 }
 
 # name -> resolver(env) giving a monomial or None (absent)
@@ -241,6 +275,7 @@ STRS: dict[str, Callable] = {
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
     "per": lambda env: env.op.attrs["per"],
     "slot": _slot,
+    "moment": _moment,
     # route: beta of the margin law, a positive fraction (`Assumptions.route_margin_exponent`)
     "route_margin_exponent": lambda env: env.a.route_margin_exponent,
 }

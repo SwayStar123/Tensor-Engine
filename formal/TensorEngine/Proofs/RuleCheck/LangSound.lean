@@ -116,10 +116,10 @@ theorem contract_coherent_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (o
     linarith [mul_comm (kk N * c N ^ 2) (qx N * qy N)]
   · intro s ts s' hrun _
     simp [eval, Env.var, Env.str, need, oneTerm, ho] at hrun
-    have heff : effectiveCount (o.sub (coherentSizeOf op ctx.assumptions)) "independent" Exp.one
+    have heff : effectiveCount (o.sub (coherentSizeOf op ctx.assumptions)) "independent"
         = pure ((o.sub (coherentSizeOf op ctx.assumptions)).smul 1) := by
       simp [effectiveCount, Claim.value, EQUICORRELATED_SUM]
-    refine sumGains_sound hr _ _ Exp.one "independent" heff s ts s' hrun m m m hm
+    refine sumGains_sound hr _ _ "independent" heff s ts s' hrun m m m hm
       (fun N hN => by rw [hm N hN, val_smul]; simp) 1 fun N hN => ?_
     have := div_nonneg (sq_nonneg (m N)) (nm N hN)
     linarith

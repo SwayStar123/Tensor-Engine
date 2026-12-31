@@ -29,7 +29,6 @@ from tensor_engine.update_norms import NORMUON_STEP, Balanced, Clipped, PostSeco
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.test_op_order import pair
 
-GRID = ("deep_alpha_half", "deep_normalized_alpha_half")    # the grid's models whose q / k norm gains trade
 NORMUON = Chain(NORMUON_STEP)   # one eps added to ||M||_F (gradient grade 1) and to a row moment of O (grade 0)
 REFUSED = "U's step is not covariant with its weight by its declared homogeneity"
 
@@ -210,24 +209,24 @@ def test_the_derivation_imports_no_torch():
     assert out.stdout.split() == ["[('U',", "'W')]", "None"]
 
 
-@pytest.mark.parametrize("optimizer", OPTIMIZERS)
-@pytest.mark.parametrize("graph", GRID)
-def test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules(graph, optimizer, monkeypatch):
-    """The q and k norm gains trade exactly and their vector steps are covariant: certified, so not stated; each
+def test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules(monkeypatch):
+    """(One of the grid's two models whose q / k norm gains trade; the golden pins both under every optimizer.)
+    The q and k norm gains trade exactly and their vector steps are covariant: certified, so not stated; each
     order's maximal point is the midpoint moved by an exact rescaling; the rules are those of the uncertified
     derivation, which states it."""
-    d = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer])
+    graph, optimizer = GRAPHS["deep_alpha_half"], OPTIMIZERS["adam"]
+    d = derive_for(graph(), optimizer)
     assert not [s for s in d.stated if s.name == EXCHANGE_MIDPOINT]
     (certificate,), (traded,) = d.exchange_certificates, d.exchanges
     assert certificate.params == traded.params and not d.uncertified_exchanges
     for order in range(traded.orders):
-        other = exchange.order_point(d, OPTIMIZERS[optimizer], Assumptions(), (), None, traded, order)
+        other = exchange.order_point(d, optimizer, Assumptions(), (), None, traded, order)
         moved = {name: other.params[name].sigma - d.params[name].sigma for name in traded.params}
         assert ONE not in moved.values() and Rescalings.of(d.graph).exact(moved)
     monkeypatch.setattr(exchange, "certify", lambda *args: None)
-    uncertified = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer])
+    uncertified = derive_for(graph(), optimizer)
     assert [s.name for s in uncertified.stated].count(EXCHANGE_MIDPOINT) == 1
-    before, after = parameterize(uncertified, OPTIMIZERS[optimizer]), parameterize(d, OPTIMIZERS[optimizer])
+    before, after = parameterize(uncertified, optimizer), parameterize(d, optimizer)
     for name, rule in after.items():
         assert replace(rule, assumes=tuple(s for s in rule.assumes if s != EXCHANGE_EXECUTION_ARITHMETIC)) == before[name]
         expected = (EXCHANGE_EXECUTION_ARITHMETIC,) if name in traded.params else ()
@@ -293,7 +292,7 @@ def test_a_certificate_holds_for_its_optimizer_only():
     another contract (Lion: other update data, the same structures) or other structures (NorMuon) are refused. Under
     its own derivation the order points train apart:
     `test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart`."""
-    d, _ = points(qk(), ADAM)
+    d = derive_for(qk(), ADAM)
     assert d.exchange_certificates
     own = parameterize(d, ADAM)
     traded = d.exchange_certificates[0]
