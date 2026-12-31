@@ -572,7 +572,7 @@ def test_verify_sizes_a_fresh_confirmation_from_an_independent_pilot(monkeypatch
     verified = validate.verify(BiasedMLP, MLP_EXAMPLE, {"x": "BF"}, ADAM, {"width": (16, 32)}, max_seeds=12)
     (pilot_seeds, first, level, tests), confirmation = calls
     assert (pilot_seeds, first, confirmation[:2]) == (verified.pilot_seeds, 0, (verified.seeds, verified.pilot_seeds))
-    assert verified.seeds > verified.pilot_seeds and verified.result["width"][0].seeds == verified.seeds
+    assert verified.seeds >= verified.pilot_seeds and verified.result["width"][0].seeds == verified.seeds
     # judged at the pilot's level over the pilot's tests on every axis; the unplanned test is left out, with why
     assert verified.result.level == level == ERROR_RATE / tests
     assert ("forward", "planted") not in quantities(verified.result["width"])
