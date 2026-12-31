@@ -479,7 +479,9 @@ def chart_graph() -> Graph:
     x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
     skip = t.co("add", x, t.co("pow", x, t.Const((), 3)))
     out = g.dim("out")
-    for i, expr in enumerate((skip, t.co("exp", t.co("neg", x)))):
+    m = t.red("mean", x.labels[2:], t.co("abs", x))
+    ratios = (t.co("div", x, m), t.co("div", x, t.co("add", m, t.Const((), 2.))))
+    for i, expr in enumerate((skip, t.co("exp", t.co("neg", x)), *ratios)):
         y = g.define(t.Defn(expr), [h], f"region{i}")
         g.loss(g.linear(y, out, f"head{i}"), CROSS_ENTROPY)
     return g
@@ -1991,6 +1993,7 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
 
 NEW_KIND_GRAPHS = {
     "pointwise": chart_graph,
+    "moment_ratio": chart_graph,
     "stop_gradient": stop_gradient_graph,
     "keymask": keymask_graph,
     "pool": pool_graph,

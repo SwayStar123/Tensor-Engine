@@ -112,7 +112,7 @@ theorem oQL_regular (hreg : net.RegPW) (k : Mat) (t : ℕ) :
         y (Fin.castAdd 1 (Fin.natAdd ((t + 1) * net.oP k) s))) * y (iC (t + 1) (net.oP k)) := rfl
   rw [e]
   refine ⟨⟨L * net.oP k, B, hLP, hB0, ?_⟩, ⟨B, L * net.oP k, hLP, ?_⟩⟩
-  · exact AdamMlp.adam_lipT (adLast (net.acfg (net.meps k)) t (net.oP k)) hLP hB0 (fun g => hB _) hUL
+  · exact adam_lipT (adLast (net.acfg (net.meps k)) t (net.oP k)) hLP hB0 (fun g => hB _) hUL
       (fun s => Fin.castAdd 1 (Fin.castAdd ((t + 1) * net.oP k) s))
       (fun s => Fin.castAdd 1 (Fin.natAdd ((t + 1) * net.oP k) s)) (iC (t + 1) (net.oP k))
   · exact Outer.elementwise_form_regular (adLast (net.acfg (net.meps k)) t (net.oP k)) hLP (fun g => hB _) hUL

@@ -652,16 +652,21 @@ def test_primitive_capture_laws_by_branch():
 
     g = Graph()
     d = g.dim("d", width=1)
-    x, y = (g.input(name, d, encoding="dense") for name in ("x", "y"))
-    product = g.mul(x, y).producer
-    square = g.mul(x, x).producer
-    for laws, expected in (([U, F], U), ([F, F], F), ([F, M], M), ([D, D], U), ([D, F], U)):
-        assert of(product).capture_law(product, laws, Scales()) is expected
+    a, b = (g.input(name, d, encoding="dense") for name in "ab")
+    product, square = g.mul(a, b).producer, g.mul(a, a).producer
+
+    def mul(op, laws, assumptions=Assumptions()):
+        scales = Scales()
+        scales.assumptions = assumptions
+        return of(op).capture_law(op, laws, scales)
+
+    for laws, expected in (([U, F], U), ([F, F], F), ([F, M], M)):
+        assert mul(product, laws) is expected
+    assert mul(product, [D, D]) is U
+    assert mul(product, [D, F]) is U
     joint = Assumptions(capture_joint_law="independent")
-    independent = Scales()
-    independent.assumptions = joint
-    assert of(product).capture_law(product, [D, D], independent) is D
-    assert of(square).capture_law(square, [D, D], Scales()) is M          # x * x >= 0: a mean whatever the joint law
+    assert mul(product, [D, D], joint) is D
+    assert mul(square, [D, D]) is M          # x * x >= 0: a mean whatever the joint law
     assert law("route", [F, D], assumptions=joint) is D
     assert law("pool", [D, F], assumptions=joint) is D
     assert [law("delta_rule", [F, F, x], assumptions=joint) for x in (F, M, D, U)] == [M, M, D, U]

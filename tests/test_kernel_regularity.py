@@ -4,7 +4,7 @@ a norm and then a kink with dead entries."""
 import pytest
 
 from tensor_engine import ADAM, LION, MUON, SGD, derive_for
-from tensor_engine.assumptions import KINKED_NORM_STEP, RANK_STABLE_LIMIT
+from tensor_engine.assumptions import INIT_KINK_DENSITY, KINKED_NORM_STEP, RANK_STABLE_LIMIT
 from tensor_engine.calculus import (_TRANSFORMS, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                     Transform)
 from tensor_engine.dual import Dual
@@ -80,6 +80,16 @@ def test_no_transform_takes_an_undeclared_sign_type():
 ])
 def test_a_sign_type_step_through_a_norm_and_a_kink_is_stated_in_law(fn, optimizer, expected):
     assert where(derive_for(mlp(fn, norm=True), optimizer), KINKED_NORM_STEP) == expected
+
+
+@pytest.mark.parametrize("optimizer, norm", [(SGD, False), (LION, True)])
+def test_relu_spelled_with_a_step_leaf_states_relus_assumptions(optimizer, norm):
+    """h 1[h > 0] (a traced (h > 0) * h lowers to it) is relu: its kink and dead half-line state the same
+    non-PL, kinked-norm and init-kink premises."""
+    relu, gate = (derive_for(mlp("gelu", norm, gate=gate), optimizer) for gate in ("relu", "indicator"))
+    hazards = {RANK_STABLE_LIMIT, KINKED_NORM_STEP, INIT_KINK_DENSITY}
+    stated = [{name: hazards & set(items) for name, items in d.param_stated.items()} for d in (relu, gate)]
+    assert stated[0] == stated[1] and any(stated[0].values())
 
 
 def test_a_kink_without_a_norm_states_no_in_law_step():

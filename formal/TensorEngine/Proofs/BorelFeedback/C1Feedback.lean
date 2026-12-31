@@ -88,7 +88,7 @@ private lemma column_square_rate {M : ℕ} (w : Fin M) {ε : ℝ} (hε : 0 < ε)
     exact pow_le_pow_left₀ (abs_nonneg _) (hu.trans (le_add_of_nonneg_left zero_le_one)) _
   have hc : (∫ u, ψ u ∂Programs.Measurable.limLaw (fun _ => w) (fun _ => false) 1 φ 1 1) = 1 := by
     rw [Programs.Measurable.integral_limLaw_one (fun _ => measurable_const) (by simp [φ]) hm]
-    exact standard_gaussian_square
+    exact integral_sq_std
   have hr := Programs.Measurable.netsor_measurable_master_rate
     (mat := fun _ => w) (tr := fun _ => false) (σ := 1) (φ := φ)
     (fun _ => measurable_const) (fun _ => Programs.Measurable.PolyBounded.const 1) hm hψ hε
@@ -168,7 +168,7 @@ private lemma fresh_second_square {M L : ℕ} {P : Program M L}
         ((measurable_id'.pow_const 2).aestronglyMeasurable)).symm
     _ = 1 := by
       rw [Measure.map_snd_prod, measure_univ, one_smul]
-      exact standard_gaussian_square
+      exact integral_sq_std
 
 theorem counterexample_c1b :
     Standing c1b 2 ∧ (∀ k < 2, 0 < c1b.pivot k) ∧

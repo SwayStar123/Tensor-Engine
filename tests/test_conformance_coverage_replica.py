@@ -1,7 +1,7 @@
 """Each release replica's conformance coverage along width (`tensor_engine.coverage`; the release models that are
-frontier replicas, `tests.coverage_replica.MODELS`) that needs no replica measurement: every replica gated and every
-parameter covered, the open lrs' P_eff declaration, and the width targets' premises. The measured gate is
-`python -m experiments.release.replica_gate`."""
+frontier replicas, `tests.coverage_replica.REPLICAS`) that needs no measurement: every parameter covered, the open
+lrs' P_eff declaration, and the width targets' premises. The measured gate is `python -m
+experiments.release.replica_gate`."""
 import dataclasses
 import math
 from fractions import Fraction
@@ -10,11 +10,12 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, finite_width
+from tensor_engine.torch_model import AxisRatios
 from tensor_engine.coverage import coverage
 from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
 from experiments.release import replica_gate
-from experiments.release.replica_gate import gate as _gate, held as _held, open_lrs
-from tests.coverage_replica import MODELS, counted, declared, derived
+from experiments.release.replica_gate import gate as _gate, open_lrs
+from tests.coverage_replica import REPLICAS, counted, declared, derived, held as _held
 
 PARAMETERS = {"deepseek_v41": 83, "kimi_k3": 60}     # each model's parameters
 
@@ -41,6 +42,40 @@ def test_a_past_row_unread_at_roundoff_beside_a_decided_base_row_is_lost_to_the_
     assert eps.lost == ((Unresolved.MIXED_ROUNDOFF, str(mixed)),) and str(mixed) not in eps.checks, eps
 
 
+def test_the_gate_fails_an_unpowered_cell_and_a_listed_miss_off_its_pin(monkeypatch):
+    """A decided update row moved +1.0 at standard error 1.0 (no power at 8 seeds) fires the gate on its lr cell as
+    underpowered, with the seeds that power it, and drops the parameter below the identified floor; a listed failed lr
+    cell passes at its pinned slope and fails off it."""
+    from tensor_engine.coverage import READS
+    from tensor_engine.validate import ModuleConformance, param_uses
+    from tensor_engine.verification import Outcome
+    from tests import test_conformance_coverage as dense
+    from tests.slope_null import Mean
+    _, _, _, rules, _, derivation = dense._dense(2, 8)
+    name = "w.weight"
+    uses = [op.output.name for op in param_uses(derivation.graph, name)]
+    unread = {(q, y): "not measured here" for qs in READS.values() for q in qs for y in (*uses, name)}
+
+    def gated(measured, se, pins):
+        monkeypatch.setattr(replica_gate, "listed_cells", lambda model: pins)
+        result = ModuleConformance()
+        result["width"], result.ratios["width"], result.level = [Check("update", name, -1.0, measured, se, 8)], \
+            DEFAULT_RATIOS, 0.01
+        result.unchecked["width"] = {k: why for k, why in unread.items() if k != ("update", name)}
+        cells = coverage(derivation, {name: rules[name]}, result, ("width",))
+        problems = _gate(REPLICAS[0], name, cells, result)
+        floor = [p for p in problems if p.startswith(f"{name}: ") and "identifiable cells identified" in p]
+        return cells[name]["lr"]["width"].status, [p for p in problems if f"{name} lr" in p], floor
+
+    assert gated(-1.0, 0.01, {}) == (Outcome.ONSET, [], [])     # update identifies lr and multiplier: 2 of 4
+    status, problems, floor = gated(0.0, 1.0, {})
+    assert status is Outcome.UNDERPOWERED and len(problems) == 1 and floor, (problems, floor)
+    assert problems[0].startswith(f"underpowered: {name} lr: powered at ") and "(--seeds " in problems[0]
+    assert gated(-1.5, 0.01, {(name, "lr"): Mean(-1.5, 0.01, 7)})[:2] == (Outcome.FAILED, [])
+    status, problems, _ = gated(-1.5, 0.01, {(name, "lr"): Mean(-1.3, 0.01, 7)})
+    assert status is Outcome.FAILED and [p.split(" moved")[0] for p in problems] == [f"listed miss {name} lr"]
+
+
 class _Crossing:
     """A first-step crossing as `validate` renders one."""
     under = ()
@@ -64,28 +99,23 @@ def test_an_update_row_losing_coverage_beside_another_reason_fails_the_gate(monk
     assert "a patched first step" in update.undetermined and "a patched first-step crossing" in update.undetermined
     assert validate.Unresolved.FIRST_STEP_CROSSOVER in update.unresolved
     cells = coverage(declared_d, {"w.weight": rules["w.weight"]}, result, ("width",))
-    assert any(p.startswith("coverage lost: update") for p in _gate(MODELS[0], "w.weight", cells, result))
+    assert any(p.startswith("coverage lost: update") for p in _gate(REPLICAS[0], "w.weight", cells, result))
 
 
 WIDTH_TARGETS = (8, 16, 32)     # the release demo's width targets over the base
-
-
-def test_every_release_replica_is_gated():
-    assert set(PARAMETERS) == set(MODELS) and MODELS and WIDTH_TARGETS
 
 
 def _run_readings(target) -> dict:
     """`build_readings` of ``target``'s build read as a run reads its own: its seed-0 draw (`UserModule._recorded`)
     traced as a `RunModule` and observed on one eager forward of its example (`observed.observed`)."""
     from tensor_engine.observed import observed
-    from tensor_engine.validate import _held_multipliers, build_readings, run_reader
-    instance, multipliers = target._recorded(0, False)[::2]       # not the recorder: its values stay unused
+    from tensor_engine.validate import build_readings, run_reader
+    instance = target._recorded(0, False)[0]       # not the recorder: its values stay unused
     inputs = target.example(instance)
-    with _held_multipliers(multipliers):
-        run, found = run_reader(target.build, target.example, target.traced, target.derivation, target.rules,
-                                instance, inputs, target.scale)
-        with torch.no_grad(), observed(found) as forward:
-            instance(*inputs)
+    run, found = run_reader(target.build, target.example, target.traced, target.derivation, target.rules, instance,
+                            inputs, target.scale)
+    with torch.no_grad(), observed(found) as forward:
+        instance(*inputs)
     run.forwards[0] = forward
     return build_readings(run, seeds=1, first_seed=0)
 
@@ -109,7 +139,7 @@ def _refusals(model: str, ratio: int, held: frozenset) -> dict[str, str]:
     from tensor_engine.errors import DerivationError
     from tensor_engine.parameterization import COEFFICIENTS, require_branch
     traced, _, rules = derived(model)
-    ratios = {axis: ratio if axis == "width" else 1 for axis in traced.build_axes}
+    ratios = AxisRatios({axis: ratio if axis == "width" else 1 for axis in traced.build_axes})
     found = {}
     for name, rule in rules.items():
         try:
@@ -119,7 +149,7 @@ def _refusals(model: str, ratio: int, held: frozenset) -> dict[str, str]:
     return found
 
 
-@pytest.mark.parametrize("model", MODELS)
+@pytest.mark.parametrize("model", REPLICAS)
 @pytest.mark.parametrize("ratio", WIDTH_TARGETS)
 def test_width_targets_apply_once_their_premises_hold(model, ratio):
     """At ``ratio`` x the base width (every other axis at its base) each premise check the derivation's located
@@ -171,7 +201,7 @@ def _check_declared_branches(model, declared_d, names):
     positions = counted(model)
     sides = {r.param: {w.side for w in r.widths}
              for r in finite_width.report(derivation, ADAM, positions, "width", (1, 2), damping=0.0)}
-    ratios = {"width": 2, **_held(model)}     # the measured build over the traced base
+    ratios = AxisRatios({**_held(model), "width": 2})     # the measured build over the traced base
     for name in names:
         what, lr = f"{name}.lr", rules[name].lr
         chosen, why = finite_width.branch(derivation, name, lr, ratios, "width", what)
@@ -182,7 +212,7 @@ def _check_declared_branches(model, declared_d, names):
         assert chosen.at(ray) == lr.at(ray) and f"sit {side}" in why
 
 
-@pytest.mark.parametrize("model", MODELS)
+@pytest.mark.parametrize("model", REPLICAS)
 def test_the_derived_p_eff_puts_the_width_sweep_across_each_open_lrs_crossover(model):
     """Each open lr's P_eff from the replica's own counts (`tests.coverage_replica.declared`) places its sign-coherence
     meeting inside the measured width sweep (`validate.DEFAULT_RATIOS`), so conformance measures past it, from the
@@ -193,8 +223,9 @@ def test_the_derived_p_eff_puts_the_width_sweep_across_each_open_lrs_crossover(m
     declared_d = declared(model)
     _check_declared_branches(model, declared_d, names)
     for name in names:
-        at = finite_width.past(declared_d, name, rules[name].lr, {"width": 1, **held}, "width", f"{name}.lr")
+        at = finite_width.past(declared_d, name, rules[name].lr, AxisRatios({**held, "width": 1}), "width",
+                               f"{name}.lr")
         assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]
         beyond = _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
-        assert finite_width.branch(declared_d, name, rules[name].lr, {"width": beyond[-1], **held}, "width",
-                                   f"{name}.lr", (beyond[0], beyond[-1]))[0] is not None
+        assert finite_width.branch(declared_d, name, rules[name].lr, AxisRatios({**held, "width": beyond[-1]}),
+                                   "width", f"{name}.lr", (beyond[0], beyond[-1]))[0] is not None

@@ -15,7 +15,9 @@ import torch.nn.functional as F
 from torch import fx, nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, RotaryFrequencies, capture, derive, derive_for, format_table, frontend, parameterize
+from tensor_engine import setup_runtime
+from tensor_engine import (ADAM, RotaryFrequencies, capture, derive, derive_for, format_table, frontend, markers,
+                           parameterize)
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.capture import factor_scale, require_input_laws
 from tensor_engine.claims import act_lower
@@ -814,9 +816,119 @@ def _marked():
     return traced, derive(traced.graph)
 
 
-def _set_multipliers(missing: bool):
+class _ForeignDecoder(nn.Module):
+    """A free module reading another module's weight (`F.linear`): its use is no attribute of its own."""
+
+    def __init__(self, embed):
+        super().__init__()
+        self.embed = embed
+
+    def forward(self, h):
+        return F.linear(h, self.embed.weight)
+
+
+class _ForeignTied(nn.Module):
+    def __init__(self, width, own=False, twice=False):
+        super().__init__()
+        self.twice = twice
+        self.embed, self.fc = nn.Embedding(32, width), nn.Linear(width, width)
+        self.dec = nn.Linear(width, 32, bias=False) if own else _ForeignDecoder(self.embed)
+        if own:
+            self.dec.weight = self.embed.weight
+
+    def forward(self, idx):
+        h = self.embed(idx)
+        return self.dec(torch.tanh(self.fc(h))) + (self.dec(h) if self.twice else 0)
+
+
+def _foreign_use(own: bool):
+    """The tied decoder's factor set up where its use is (``own``) or is not an attribute of the free module."""
+    traced = trace(lambda width: _ForeignTied(width, own), lambda m: (torch.randint(0, 32, (4, 6)),), (32, 64),
+                   {"idx": "BT"}, free={"dec": ("width",)}, objective=CROSS_ENTROPY, check=False)
+    d = derive_for(traced.graph, ADAM)
+    return traced.apply_multipliers(_ForeignTied(64, own), parameterize(d, ADAM), {"width": 64}, d.factors,
+                                    branches=factor_branches(d))
+
+
+def _twice_called(apart: bool):
+    """The tied decoder called twice, its two free scales given their derived factor (or the second one 1)."""
+    traced = trace(lambda width: _ForeignTied(width, True, True), lambda m: (torch.randint(0, 32, (4, 6)),),
+                   (32, 64), {"idx": "BT"}, free={"dec": ("width",)}, objective=CROSS_ENTROPY, check=False)
+    d = derive_for(traced.graph, ADAM)
+    factors = dict(d.factors) | ({max(d.factors): Mono()} if apart else {})
+    return traced.apply_multipliers(_ForeignTied(64, True, True), parameterize(d, ADAM), {"width": 64}, factors,
+                                    branches=factor_branches(d))
+
+
+def _marked_applied(missing: bool):
+    """The marked MLP set up with (or without) its marker's derived factor."""
     traced, d = _marked()
-    return traced.set_multipliers({} if missing else d.factors, SCALE, factor_branches(d))
+    return traced.apply_multipliers(_Marked(64), parameterize(d, ADAM), SCALE, {} if missing else d.factors,
+                                    branches=factor_branches(d))
+
+
+def _marker_read(case: str):
+    """A set-up marked MLP's marker read in its scope (``scoped``); outside every scope while it lives, under a name its
+    table lacks, or in a checkpointed plain function's recompute inside its scope or outside every one."""
+    from torch.utils.checkpoint import checkpoint
+    traced, d = _marked()
+    model, (x,) = _Marked(64), MLP_INPUTS(None)
+    traced.apply_multipliers(model, parameterize(d, ADAM), SCALE, d.factors, branches=factor_branches(d))
+    plain = functools.partial(checkpoint, lambda h: frontend.multiplier(h, "planted_branch").sin(),
+                              use_reentrant=False)
+    if case == "outside":
+        return markers.marker_value("planted_branch")
+    with markers.marker_scope(model):
+        if case == "scoped":
+            return markers.marker_value("planted_branch")
+        if case == "unknown":
+            return markers.marker_value("other")
+        out = plain(model.fc1(x))
+        if case == "inside":
+            return out.sum().backward()
+    out.sum().backward()
+
+
+def _scope_apply(fails: bool):
+    """`scope_markers` on a fresh marked MLP whose ``apply`` refuses (``fails``): its modules' classes are restored."""
+    model = _Marked(64)
+    classes = [type(module) for module in model.modules()]
+
+    def apply():
+        if fails:
+            raise ValueError("planted: apply refuses")
+        shapes = {name: tuple(p.shape) for name, p in setup_runtime.parameters(model).items()}
+        setup_runtime.apply_multipliers(model, shapes, {}, (), {"planted_branch": 1.0})
+    try:
+        markers.scope_markers(model, apply)
+    finally:
+        assert fails is False or [type(module) for module in model.modules()] == classes
+
+
+def _shared_scope(shared: bool):
+    """Two marked MLPs set up, the second holding the first's parameterless module (``shared``) or its own."""
+    traced, d = _marked()
+    first, second = _Marked(64), _Marked(64)
+    first.extra, second.extra = nn.Identity(), nn.Identity()
+    for model in (first, second):
+        if shared:
+            second.extra = first.extra
+        traced.apply_multipliers(model, parameterize(d, ADAM), SCALE, d.factors, branches=factor_branches(d))
+
+
+def _wrapped_scope(fault: str):
+    """`marker_scope` of a wrapper of two set-up marked MLPs, their marker values equal (else "apart"), or of one and a
+    plain one ("plain")."""
+    traced, d = _marked()
+    models = []
+    for factors in (d.factors, {**d.factors, "planted_branch": Mono.of(width=-1)} if fault == "apart" else d.factors):
+        model = _Marked(64)
+        traced.apply_multipliers(model, parameterize(d, ADAM), SCALE, factors, branches=factor_branches(d))
+        models.append(model)
+    if fault == "plain":
+        models[1] = _Marked(64)
+    with markers.marker_scope(nn.ModuleList(models)):
+        pass
 
 
 class _Apart(dict):
@@ -1131,8 +1243,14 @@ PLANTS = {
     "tensor_engine.frontend:Traced.init_plan": guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
     "tensor_engine.setup_plan:_multipliers": (
         *guards(_applied, (), [({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
-        Plant(_unbranched, _applied, raises=ValueError)),
-    "tensor_engine.frontend:Traced.set_multipliers": guards(_set_multipliers, (False,), [(True,)]),
+        Plant(_unbranched, _applied, raises=ValueError), *guards(_marked_applied, (False,), [(True,)]),
+        *guards(_foreign_use, (True,), [(False,)]), *guards(_twice_called, (False,), [(True,)])),
+    "tensor_engine.markers:scope_markers": guards(_shared_scope, (False,), [(True,)]) + guards(_scope_apply, (False,),
+                                                                                             [(True,)]),
+    "tensor_engine.markers:_part_table": guards(_wrapped_scope, ("equal",), [("apart",), ("plain",)]),
+    "tensor_engine.markers:marker_value": guards(
+        _marker_read, ("scoped",), [(case,) for case in ("outside", "unknown", "inside", "plain")],
+        raises=RuntimeError),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
         *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),

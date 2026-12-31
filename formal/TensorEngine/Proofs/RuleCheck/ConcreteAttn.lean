@@ -37,7 +37,8 @@ theorem nodeHyp_contract {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx
     (hag : alignedGain o ctx.assumptions.activationAlignment = pure ag) (hc : ContractClaims A r (q i) (q j) qz o k ag) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i, j], p, ctx, none⟩ [q i, q j] qz := by
   obtain ⟨kk, n, G, K, hkk, hn, hG, ⟨nG, nkk, na, nb, nch⟩, ⟨nzS, nzL, nzP⟩, hF, hid⟩ := hc
-  exact ⟨FwdHyp.prim (FwdHypPrim.contractInit hk hsame ho hf hcoh hkk hn ⟨na, nb, nkk⟩ hF) hng,
+  exact ⟨FwdHyp.prim (FwdHypPrim.contractInit hk hsame ho hf hcoh hkk hn ⟨na, nb, nkk⟩ 1
+    (fun N hN => by rw [one_mul, hF N hN])) hng,
     DeltaHyp.contract hk ho hf hag hG hkk ⟨nG, nkk, na, nb, nch⟩ K hid, nzS, nzL, nzP⟩
 
 theorem nodeHyp_softmax {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {keys : Exp}

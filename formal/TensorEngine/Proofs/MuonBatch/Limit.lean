@@ -299,14 +299,16 @@ theorem muon_exec_limit (hB : 0 < C.B) (ha : Lip act) (hd : Lip dact) (hl : ∀ 
   obtain ⟨E, hE, hev⟩ := exec_clip_event hB ha hd hl hκ hε hND hτ
   have heq := fun n Ws hWs => (hev n Ws hWs).1
   refine ⟨fun b hb => ?_, fun f L p hf => ?_, fun t htT b hb => ?_⟩
-  · exact Muon.cvp_of_eq_on (hM b hb.le) hE fun n Ws hWs => (heq n Ws hWs).2 b hb
-  · exact Muon.cvp_of_eq_on (hG f L p hf) hE fun n Ws hWs => by rw [(heq n Ws hWs).1]
+  · exact Rate.CvI.congr_off Rate.rateClosed_probRate hE (fun n Ws hWs => (heq n Ws (of_not_not hWs)).2 b hb)
+      (hM b hb.le)
+  · exact Rate.CvI.congr_off Rate.rateClosed_probRate hE (fun n Ws hWs => by rw [(heq n Ws (of_not_not hWs)).1])
+      (hG f L p hf)
   · have hk : C.lay.outIdx (t * C.B + b) < C.lay.tK :=
       C.lay.idx_lt_tK (by unfold Lay.bsz; omega) (lt_nb htT hb)
-    refine Muon.cvp_of_eq_on (hM _ hk.le) hE fun n Ws hWs => ?_
+    refine Rate.CvI.congr_off Rate.rateClosed_probRate hE (fun n Ws hWs => ?_) (hM _ hk.le)
     rw [(muState_out (C := C) (μ := μ) (ks := ks) (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam)
       (ε0 := ε0) (Ws := Ws) hB htT hb).1]
-    exact (heq n Ws hWs).2 _ hk
+    exact (heq n Ws (of_not_not hWs)).2 _ hk
 
 end Limit
 

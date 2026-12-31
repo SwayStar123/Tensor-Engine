@@ -45,7 +45,11 @@ from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.verification import Level
-from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
+from tensor_engine.sde import (MixedExposure, TrainingScale, Undetermined, parameter_exposures, parameter_schedules,
+                               step_root_moment)
+from tensor_engine.formats import BF16
+from tensor_engine.precision.rounding import rounding_noise
+from tools.behaviour_dump import _exposure_text
 from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
 from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.claims import attainment, positivity
@@ -170,10 +174,15 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
                 and at_init.strictly_below(d.params["gate"].grad))
     assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == minus_half
     assert fixed_sgd["gate"].lr == minus_one
-    assert fixed_topk_adam["gate"].init_std == minus_half
+    # experts growing with width at fixed k: the change built through the gate's W^T sits on the k selected logits at
+    # sigma n / sqrt(k) (`SELECTED_BUILT_ROWS`), so the init is sqrt(k) / n, not the hidden-like n^-1/2
+    assert fixed_topk_adam["gate"].init_std == minus_one
+    # its logits' init (n^-1/2) vanishes against their trained scale: a degenerate margin and two-scale selection
+    assert TWO_SCALE_SELECTION in fixed_topk_derivation.stated and [
+        i for i in fixed_topk_derivation.diagnostic_issues() if "selection margin gate below its trained scale" in i]
     assert fixed_topk_adam["gate"].multiplier == one
-    # eps: the gate's init gradient, the routed output's times the expert output it scales (n^-1/2 at init)
-    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == Mono.of(width=F_(-3, 2))
+    # eps: the gate's init gradient, the routed output's times the expert output it scales
+    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_one
     assert fixed_topk_sgd["gate"].lr == minus_half
 
     # The paper agrees on effective init and epsilon-negligible Adam updates.
@@ -201,10 +210,11 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
         assert engine["adam_eps"] == table["adam_eps"] + init_grad(d) - d.params["gate"].grad
 
     # Complete-μE (weights renormalised over the active experts, `docs/papers/complete_mue.md`, its reference k >= 2)
-    # disagrees when experts are fixed, but agrees on init/LR when they grow with width.
+    # agrees on the LR and disagrees on the init: it gives the router the backbone-width rule only, the engine reads the
+    # change built through its W^T on the k selected logits (sqrt(k) / n, findings 2026-12-31).
     _, normalised_adam = _topk_derived(False, normalize=True, top=2)
     _, normalised_growing_adam = _topk_derived(True, normalize=True, top=2)
-    for adam, disagreements in ((normalised_adam, {"init_std"}), (normalised_growing_adam, set())):
+    for adam, disagreements in ((normalised_adam, {"init_std"}), (normalised_growing_adam, {"init_std"})):
         engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier, "adam_lr": adam["gate"].lr}
         assert engine.keys() == ref.COMPLETE_MUE_ROUTER.keys()
         for quantity, expected in ref.COMPLETE_MUE_ROUTER.items():
@@ -752,7 +762,7 @@ def test_an_eps_operand_transfers_where_its_limiting_member_holds():
         (held,) = eps_selections(d, coupled)["expert"]
         assert held.why is not None and admits({}, {"width": 4}, held)
         assert not admits(at(4 * least), at(2 * least), held)
-        if top == 1:        # at top 2 the router's two exposures refuse its rule (`parameter_exposures`)
+        if top == 1:        # at top 2 the router's two exposures leave its schedule undetermined (`MixedExposure`)
             rules = parameterize(d, ADAM)
             (past,) = rules["expert"].past_crossover
             assert (past.fields, past.side, past.tail, rules["router"].past_crossover) == (("eps",), "selection", tail,
@@ -932,14 +942,32 @@ def test_a_use_no_gradient_reaches_does_not_set_the_exposure(cut):
     assert ("router" in parameter_schedules(d, ADAM, TrainingScale())) != cut
 
 
-def test_a_weight_trained_through_differently_exposed_uses_is_refused():
-    """Top-2 routing reaches the routed use with a gradient too: the router's two trained uses see different data."""
-    d = derive_for(_tied_router(cut=False, top=2), ADAM)
+def test_a_weight_trained_through_differently_exposed_uses_leaves_only_its_schedule_undetermined():
+    """Top-2 routing reaches the routed use with a gradient too: the router's two trained uses see different data, so
+    its exposure (`MixedExposure`, kept through a rules export) and every batch / duration coefficient are
+    undetermined; its width rules and the other parameters' schedules stand."""
+    graph = _tied_router(cut=False, top=2)
+    d = derive_for(graph, ADAM)
     assert {"router", "router_dense"} <= d.trained_uses
-    with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
-        parameterize(d, ADAM, training=TrainingScale())
-    with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
-        parameter_schedules(d, ADAM, TrainingScale())
+    routed = next(op for op in d.graph.ops if op.output.name == "router")
+    training = TrainingScale.noise_dominated("experts", duration_exponent=Fraction(-1, 2))
+    rules = parameterize(d, ADAM, training=training)
+    mixed = rules["router"].exposure
+    assert isinstance(mixed, MixedExposure) and "router: parameter uses have different data exposures" in mixed.reason
+    assert mixed.exposures == {Exposure(), Exposure(routed.attrs["exposure_scale"], routed.attrs["exposure_constant"])}
+    assert all(getattr(rules["router"], f) == mixed for f in ("lr", "weight_decay", "one_minus_beta1"))
+    assert all(isinstance(rules[n].lr, Mono) for n in ("expert", "readout"))
+    assert isinstance(parameterize(d, ADAM)["router"].lr, Mono)     # width-only: no exposure read
+    sizes = {"d": 16, "experts": 8, "top": 2, "batch": 16, "tokens": 4096, "width": 1}
+    data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, training=training, base_sizes=sizes)))
+    assert load_rules(data).rules["router"].exposure == mixed
+    # the schedule's readers carry the refusal: root moment, rounding memory, the dump; the dense use keeps it fed
+    router = parameter_schedules(d, ADAM, training)["router"]
+    assert step_root_moment(d.graph, training, router) == (None, (), mixed.reason)
+    assert rounding_noise(d, ADAM, training, BF16)["router"].memory == mixed
+    assert _exposure_text(mixed) == f"undetermined ({mixed.reason})"
+    assert not [f for f in lint(graph, training=training, derivation=d) if "router" in f.params
+                and f.kind in ("starved", "exposure")]
 
 
 def test_every_stepped_parameter_has_a_trained_use_read_off_its_own_gradient():
@@ -969,7 +997,7 @@ def _gated_copies() -> Graph:
 def test_a_use_zero_at_the_copies_symmetric_point_is_trained_only_where_they_may_break():
     """At the training scale the copies stay exact (their trained deviation is None): the gate use gets no gradient all
     run, so only the routed use's exposure is read. At the init scale the copies may yet break: the gate use is read with
-    them broken, stated, and its exposure conflicts with the routed use's."""
+    them broken, stated, and its exposure conflicts with the routed use's: undetermined."""
     trained = derive_for(_gated_copies(), ADAM)
     assert trained.deviation[("copies", "experts")] is None and "W_pre" not in trained.trained_uses
     rule = parameterize(trained, ADAM, training=TrainingScale())["W_pre"]
@@ -978,8 +1006,7 @@ def test_a_use_zero_at_the_copies_symmetric_point_is_trained_only_where_they_may
     at_init = derive_for(_gated_copies(), ADAM, Assumptions(gradient_scale=GradientScale.INIT))
     assert at_init.grad["W_pre"] is None and {"W_pre", "router"} <= at_init.trained_uses
     assert any(i.startswith("use W_pre of a parameter is zero at the copies' symmetric point") for i in at_init.issues)
-    with pytest.raises(DerivationError, match="W_pre: parameter uses have different data exposures"):
-        parameterize(at_init, ADAM, training=TrainingScale())
+    assert isinstance(parameterize(at_init, ADAM, training=TrainingScale())["W_pre"].exposure, MixedExposure)
 
 
 def test_exposures_read_a_one_shot_iterable_of_uses_once():
@@ -1714,15 +1741,10 @@ def test_a_selection_bias_reads_the_margin_where_the_scores_are_ranked():
     assert reads(False) == [(tensor, ray)] and tensor == "router" and ray is not None
 
 
-@pytest.mark.parametrize("graph", [lambda: topk_moe(True), lambda: route_graph(every=True, members_base=2)],
-                         ids=["O(1) logits", "k=N"])
-def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(graph):
-    """A hidden-like router (experts growing with width) keeps its logits' init at their trained scale on every ray: its
-    margin read is nondegenerate; k = N selects every member at every size and reads no margin."""
-    d = derive_for(graph(), ADAM)
-    reads = _margin_reads(d)
-    assert all(ray is None for ray in reads.values()) and bool(reads) == any(map(rules.reselects, d.graph.ops))
-    assert not [issue for issue in d.diagnostic_issues() if "selection margin" in issue]
+def test_no_selection_is_not_reported():
+    """k = N selects every member at every size and reads no margin."""
+    d = derive_for(route_graph(every=True, members_base=2), ADAM)
+    assert not _margin_reads(d) and not [issue for issue in d.diagnostic_issues() if "selection margin" in issue]
 
 
 @cache
@@ -2153,13 +2175,13 @@ SOFTPLUS_GRADIENT = ("act", "backward", "act_softplus_backward", 0, "sqrt_softpl
 
 
 def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy():
-    """Under scale-invariant updates the router's per-axis product reads its scores degenerately where width and the
-    experts grow together. At the sampled rule its change reaches Theta(1) only as a bound, as a fresh evaluation there
-    finds: unknown, not degenerate (its change rests on upper_only rows; one: the router's gradient passes
-    sqrt_softplus's backward, so its update is no attained alternative). Muon stands for the scale-invariant updates
-    (the derivation golden freezes HyperP's rule on the unnormalised block, moe_unnormalized)."""
+    """Under scale-invariant updates the router's per-axis product (lr and init) reads its scores degenerately where
+    width and the granularity grow together. At the sampled rule its change reaches Theta(1) only as a bound, as a fresh
+    evaluation there finds: unknown, not degenerate (its change rests on upper_only rows; one: the router's gradient
+    passes sqrt_softplus's backward, so its update is no attained alternative). Muon stands for the scale-invariant
+    updates (the derivation golden freezes HyperP's rule on the unnormalised block, moe_unnormalized)."""
     d, _ = _moe_derived("sqrt_softplus", MUON)
-    sampled = d.params["W_router"].mu
+    sampled, init = d.params["W_router"].mu, d.scales["W_router"].sigma
     assert "mu[W_router]" in d.coupled
     router_read = next(read for read in d.reads if read.tensor == "W_router")
     fresh = evaluate(d.graph, d.scales, d.assumptions, d.factors)
@@ -2167,11 +2189,12 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy():
     assert (router_read.forward is not None, router_read.change is not None) == (True, False)
     assert d.regimes()[router_read] == "unknown"
     assert {read.tensor: v for read, v in fresh.regimes().items() if not read.ratio}["W_router"] == "unknown"
-    product = Mono.from_dict({axis: sampled.get(axis) for axis in sampled.axes})
-    scales = {name: replace(s, mu=product, grown=product) if name == "W_router" else s for name, s in d.scales.items()}
+    product, init_product = (Mono.from_dict({axis: rule.get(axis) for axis in rule.axes}) for rule in (sampled, init))
+    scales = {name: replace(s, sigma=init_product, mu=product, grown=product) if name == "W_router" else s
+              for name, s in d.scales.items()}
     evaluated = evaluate(d.graph, scales, d.assumptions, d.factors)
     product_reads = {read.tensor: verdict for read, verdict in evaluated.regimes().items() if not read.ratio}
-    assert product_reads["W_router"] == {"experts": Fraction(1, 2), "width": Fraction(1, 2)}
+    assert product_reads["W_router"] == {"granularity": Fraction(1, 2), "width": Fraction(1, 2)}
     assert product_reads["W_gate"] is None       # its attained Theta(1) change keeps it nondegenerate
 
 

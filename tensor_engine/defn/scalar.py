@@ -13,13 +13,8 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from ..activations import ACTIVATIONS
 from . import term
 from .memo import dependent
-
-
-# A replacement executor under an old registry key does not inherit the original function's guarantees.
-_KERNELS = {name: act.torch for name, act in ACTIVATIONS.items()}
 
 
 def machine_epsilon(ctx):
@@ -29,12 +24,8 @@ def machine_epsilon(ctx):
 
 
 def _function(t):
-    # A family member (`fn@value`) is sent by its family's name: a core table keyed by name (`ScalarParity.fnParity`)
-    # must list no family.
-    name = t.fn.partition("@")[0]
-    if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
-        return "?"
-    return core._name(name)
+    from .reads import _degree_kernel
+    return core._name(_degree_kernel(t.fn) or "?")
 
 
 @dataclass(frozen=True)
@@ -254,54 +245,81 @@ def _scalar(op, defn, floors, ceilings, zeros, precision):
     return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, defn, nodes)} 0 0")
 
 
-def _port(arg, out):
-    """(the input an operand reads, None where at the output's coordinate or else the operand's labels), None where it
-    is more than an input, singleton-broadcast or dropped."""
-    leaf = arg
+def _read(arg, out):
+    """(the input an operand reads, its labels, per label its position in ``out``'s labels or None for a dropped
+    singleton), None where the operand is more than an input under singleton broadcasts and drops."""
+    leaf, dropped = arg, set()
     while isinstance(leaf, term.Move) and isinstance(leaf.ix, (term.Bc, term.Drop)):
+        if isinstance(leaf.ix, term.Drop):
+            dropped.add(leaf.ix.axis)
         leaf, = leaf.args
-    if not isinstance(leaf, term.Input):
+    if not isinstance(leaf, term.Input) or len(set(out.labels)) != len(out.labels):
         return None
-    return leaf.index, None if arg is leaf and arg.labels == out.labels else arg.labels
+    if any(lab not in dropped and lab not in out.labels for lab in leaf.labels):
+        return None
+    return leaf.index, leaf.labels, tuple(None if lab in dropped else out.labels.index(lab) for lab in leaf.labels)
 
 
 def _operands(out):
-    """The ports of a product with the labels of each broadcast one (None: read at the output's coordinate). Never
-    identify two gathered entries."""
+    """The reads of a product's operands; () unless every operand is an input read through singleton moves."""
     if isinstance(out, term.Co) and out.fn == "mul":
-        ports = tuple(_port(a, out) for a in out.args)
-        if None not in ports:
-            return ports
+        reads = tuple(_read(a, out) for a in out.args)
+        if None not in reads:
+            return reads
     return ()
 
 
-def powers(inputs):
-    """Counts of repeated tensor leaves, sharing the graph rather than expanding the product."""
+def _same_axes(labels, frame):
+    """Whether two label tuples of one tensor bind the same executed axes in order (`run._spread`): their fixed widths
+    agree, and a run against a fixed width is the one difference, so both fill the same rank."""
+    from .run import is_run
+    if len(labels) != len(frame) or any(a.sort != b.sort for a, b in zip(labels, frame)):
+        return False
+    widths = [tuple(None if is_run(lab) else lab.width or 1 for lab in pair) for pair in zip(labels, frame)]
+    return (all(a == b for a, b in widths if a is not None and b is not None)
+            and sum((a is None) != (b is None) for a, b in widths) <= 1)
+
+
+def powers(op, out):
+    """Whether the product ``out`` of ``op`` repeats a leaf entry, and whether every repeat is even. Leaves are the
+    tensors no singleton-broadcast product produces; a leaf entry is keyed by the output coordinate each leaf axis is
+    read at (None: a singleton), so one entry read along two paths merges and two entries never do."""
     from ..primitives import of
     from ..primitives.base import scoped_memo, term_for
-    if not core.available():
+    top = _operands(out)
+    if not core.available() or not top:
         return None
-    # Graph.executed() can redirect a read while preserving both its name and its source.
+    # by tensor, not name (`Graph.executed` keeps a name while redirecting its read): (leaf entries over its labels,
+    # those labels) or None
     seen = scoped_memo("pointwise powers")
-    stack = list(inputs)
+
+    def entries(x, labels, read):
+        """``x``'s leaf entries at the coordinates of a product reading it as ``labels`` through ``read``."""
+        if seen[x] is None or not _same_axes(labels, seen[x][1]):
+            return Counter({(x, read): 1})       # a leaf, or a frame not matched axis for axis: one factor
+        counts, _ = seen[x]
+        return Counter({(leaf, tuple(None if a is None else read[a] for a in axes)): n
+                        for (leaf, axes), n in counts.items()})
+
+    def product(inputs, reads):
+        return sum((entries(inputs[i], labels, read) for i, labels, read in reads), Counter())
+
+    stack = [op.inputs[i] for i, _, _ in top]
     while stack:
         x = stack[-1]
         if x in seen:
             stack.pop()
             continue
-        op = x.producer
-        defn = None if op is None else term_for(of(op), op)
-        slots = () if defn is None else _operands(defn.out)
-        if not slots:
-            seen[x] = Counter({x: 1})
-        elif pending := [op.inputs[i] for i, _ in slots if op.inputs[i] not in seen]:
+        producer = x.producer
+        defn = None if producer is None else term_for(of(producer), producer)
+        reads = () if defn is None else _operands(defn.out)
+        if not reads:
+            seen[x] = None
+        elif pending := [producer.inputs[i] for i, _, _ in reads if producer.inputs[i] not in seen]:
             stack.extend(pending)
-        else:    # a broadcast factor is another coordinate's entry: never one with the same tensor read in place;
-            # keyed by its tensor and final labels, so a repeat through nested broadcasts still merges
-            seen[x] = sum((seen[op.inputs[i]] if labels is None else
-                           Counter({(k[0] if isinstance(k, tuple) else k, labels): n for k, n in seen[op.inputs[i]].items()})
-                           for i, labels in slots), Counter())
-    counts = sum((seen[x] for x in inputs), Counter())
+        else:
+            seen[x] = product(producer.inputs, reads), defn.out.labels
+    counts = product(op.inputs, top)
     repeated, even = core.ask("scalar.powers " + _list(counts.values()))
     return repeated == "1", even == "1"
 
@@ -311,8 +329,8 @@ def lower(op, defn, floors, precision="exact"):
     if precision == "exact" and (result := scaled(op, defn.out, tuple(floors))):
         return result.lower
     bound = scalar(op, defn, floors, None, (), precision).lower
-    if bound is None and (slots := _operands(defn.out)):
-        facts = powers([op.inputs[i] for i, _ in slots])
+    if bound is None:
+        facts = powers(op, defn.out)
         if facts is not None and facts[1]:
             return "nonnegative"
     return bound
@@ -338,8 +356,9 @@ def divisor(op, defn, z):
 
 
 @dependent
-def _window(op, defn):
-    """Supply raw mask and layout evidence. Only a nonempty piece on the summed axis can witness a joined row."""
+def _window(op, defn, z):
+    """Supply the zero flags, raw mask and layout evidence. Only a nonempty piece on the summed axis can witness a
+    joined row."""
     from ..primitives.base import MASKED, visible_keys
     nodes, wire, labels = program(op, defn)
     index = {x: j for j, x in enumerate(nodes)}
@@ -351,7 +370,7 @@ def _window(op, defn):
         if move and isinstance(t.ix, term.Cat):
             axes = t.ix.axes or (t.ix.out,) * len(t.args)
             pieces.extend(f"{j} {labels[t.ix.out]} {index[x]}" for x, a in zip(t.args, axes) if _nonempty(a))
-    return core.ask(f"scalar.window {wire} {masked} {_list(pieces)} {_list(pads)}")
+    return core.ask(f"scalar.window {_list(map(int, z))} {wire} {masked} {_list(pieces)} {_list(pads)}")
 
 
 @dependent
@@ -370,7 +389,7 @@ def _guarded(op, defn, precision):
 @dependent
 def _guard(op, defn, z):
     if isinstance(defn.out, term.Red) and defn.out.how == "sum":
-        if (window := _window(op, defn)) != "_":
+        if (window := _window(op, defn, z)) != "_":
             return window == "1"
     _, wire, visibility = _guarded(op, defn, "exact")
     return _reply(f"scalar exact {_list(map(int, z))} {wire} {visibility} 0 0").safe
@@ -443,6 +462,19 @@ def _affine(op, defn):
     return _bits(f"scalar.affine {wire}")
 
 
+@core.verified(lambda op, defn: False)
+def additive(op, defn) -> bool:
+    """The output is affine in the inputs, or an affine node times its own second-moment radial
+    (`Core/ScalarAffine.lean`, `additive`); without the core, no."""
+    return _additive(op, defn)
+
+
+@dependent
+def _additive(op, defn):
+    _, wire, _ = program(op, defn)
+    return core.ask(f"scalar.additive {wire}") == "1"
+
+
 @lru_cache(maxsize=16384)
 def _bits(request):
     affine, plain = core.ask(request)
@@ -500,7 +532,7 @@ def uniform(op, defn, values):
     t = defn.out
     # arithmetic on known inputs is known: an exact cancellation (offsets through a product) reads as zero
     read = {n.index for n in term.walk(t) if isinstance(n, term.Input)}
-    if not (op.param or activation(t)) and all(values[i] is not None for i in read):
+    if not (op.param or activation(t)) and all(values[i] is not None and values[i].exact is not None for i in read):
         from ..jets import Jet
         xs = [values[i] if i in read else ZERO_VALUE for i in range(len(values))]
         if series := program(op, t).jet([Jet.constant(x.exact) for x in xs]):
@@ -510,10 +542,30 @@ def uniform(op, defn, values):
             return Uniform.through(xs, execute, series.value[0])
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
         v = values[t.args[0].index]
-        if v is not None:
+        if v is not None and v.exact is not None:
             points = _list(_number(x) for x, _ in v.points())
             reply = core.ask(f"scalar.flat {_function(t)} {points}")
             if reply != "_":
                 exact, *executed = reply.split()
                 return Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed))
+        if v is not None and activation(t):     # an entrywise function of one value: exact where its jet gives it
+            series = None if v.exact is None else _series(op, defn, values, t.args[0].index)
+            return Uniform.through([v], _executed(defn, values, t.args[0].index), None if series is None else series.value[0])
     return None
+
+
+def _series(op, defn, values, slot):
+    """The op's jet at the known value of input ``slot``."""
+    from ..jets import Jet
+    from .entrywise import program
+    inputs = [Jet.constant(0)] * len(values)
+    inputs[slot] = Jet.constant(values[slot].exact)
+    return program(op, defn.out).jet(inputs)
+
+
+def _executed(defn, values, slot):
+    def execute(v):
+        xs = [None] * len(values)
+        xs[slot] = v
+        return defn.executes_as(xs, None, None)
+    return execute

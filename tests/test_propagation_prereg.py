@@ -224,13 +224,17 @@ def _at(value, path):
 NON_LAZY_TIED = ("8566d08bf5: the non-lazy exact check reads an attained-compared row's attained terms, so it excludes "
                  "the frozen point (W init n^-1/2: the tied uses' attained change below the forward's); non-lazy along "
                  "width takes W's init n^-1")
+FLAT_ROUTED_GROWN = ("a routed output's built change is read on its selected rows (`SELECTED_BUILT_ROWS`; under Muon also "
+                     "the flat router's grown backward at its operator norm), so the coupled evaluation settles and "
+                     "W_router's crossed init floats to sqrt(k) / n (findings 2026-12-31)")
+CROSSED_ROUTER = "min(granularity^(1/2) n^-1, n^(-1/2))"
 # The amended point is sufficient, not forced. With W at n^-1/2 the whole changes of Wt and
 # Wf reach their inits (n^-1/2 and 1); only the witnessed parts fall short. The original prediction
 # therefore holds without a pin. Keep the amended ledger as the stronger, explicitly pinned control.
 TIED_INIT_CONTROL = {f"tied_roundtrip/{opt}": {"W": Mono.of(width=-1)} for opt in ("adam", "muon", "sgd")}
-
 # key -> (reason, {path: (frozen, amended)})
-AMENDED = {f"tied_roundtrip/{opt}": (NON_LAZY_TIED, {
+AMENDED = {
+    **{f"tied_roundtrip/{opt}": (NON_LAZY_TIED, {
     ("params", "R"): (["1", "n^(-1/2)"], ["1", "1"]),
     ("params", "W"): (["n^(-1/2)", "n^-1"], ["n^-1", "n^-1"]),
     ("uses", "R", "grad"): ("n^(-1/2)", "n^-1"),
@@ -239,7 +243,18 @@ AMENDED = {f"tied_roundtrip/{opt}": (NON_LAZY_TIED, {
     ("uses", "W", "sigma"): ("n^(-1/2)", "n^-1"),
     ("uses", "Wf", "input_delta"): ("n^(-1/2)", "n^-1"),
     ("uses", "Wf", "output_delta"): ("1", "n^-1"),
-    ("uses", "Wf", "sigma"): ("n^(-1/2)", "n^-1")}) for opt in ("adam", "muon", "sgd")}
+    ("uses", "Wf", "sigma"): ("n^(-1/2)", "n^-1")}) for opt in ("adam", "muon", "sgd")},
+    **{f"moe_granularity/{opt}": (FLAT_ROUTED_GROWN, {
+    ("issues",): (["W_router's init is held at n^-1, the product of its per-axis rules (W_router: every crossed fan's "
+                   "init: held, as the coupled derivation leaves the built shares oscillating between envelopes): below "
+                   "the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) "
+                   "(`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where "
+                   "its fans grow on different axes together; another binding row can hold its joint maximal init "
+                   "lower, which is not derived"], []),
+    ("params", "W_router"): (["n^-1", mu], [CROSSED_ROUTER, mu]),
+    ("uses", "W_router", "sigma"): ("n^-1", CROSSED_ROUTER)})
+      for opt, mu in (("adam", "n^-1"), ("muon", "min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1)"),
+                      ("sgd", "n^-1"))}}
 
 
 def amended(key: str, frozen: dict) -> dict:
@@ -362,7 +377,8 @@ def test_posthoc_derived_predictions_are_frozen(key):
 
 
 # Besides NARROW_EXPERTS, under Muon the router's mu is min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1) (a polar
-# step reads its selected rows, `ROUTER_SELECTED`) and its crossed init is held at n^-1 (the evaluation does not settle).
+# step reads its selected rows, `ROUTER_SELECTED`) and its crossed init is held at n^-1 (the evaluation did not settle;
+# it floats since, `AMENDED`).
 POSTHOC_CHANGED = {
     "moe_granularity/adam": {"W_gate", "W_up"},
     "moe_granularity/sgd": {"W_gate", "W_up"},

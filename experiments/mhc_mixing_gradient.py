@@ -32,7 +32,7 @@ from tensor_engine.crossover import FLOORED_DIVISOR
 from tensor_engine.init_law import InitLaw
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.validate import _initialised
-from tests.coverage_replica import _example, derived
+from tests.coverage_replica import _example_of, derived
 
 
 def _rms(t) -> float:
@@ -93,7 +93,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.float64:
         torch.set_default_dtype(torch.float64)
-    traced, d, rules = derived()
+    traced, d, rules = derived("deepseek_v41")
     for name in ("dec.0.attn.hc.base_res", "dec.0.moe.hc.base_res", "enc_collapse.fn.weight"):
         print("engine grad", name, d.params[name].grad)
     rules = {n: replace(r, past_crossover=()) for n, r in rules.items()}
@@ -106,7 +106,7 @@ def main() -> None:
         values = {**base, "width": round(base["width"] * ratio), "depth": 2}
         for seed in range(args.seeds):
             torch.manual_seed(seed)
-            model, (idx,) = _initialised(replica.build(**values), _example, traced, d, rules, {**fixed, **values},
+            model, (idx,) = _initialised(replica.build(**values), _example_of("deepseek_v41"), traced, d, rules, {**fixed, **values},
                                          "cpu", InitLaw.GAUSSIAN)
             with torch.no_grad():
                 for name, p in model.named_parameters():

@@ -43,17 +43,17 @@ def Radial (t : Diagram) (x inv : Nat) (over : List Nat) : Prop :=
     t.nd inv = .co ls "rsqrt" [den] ∧ t.nd den = .co ls "add" [stat,eps] ∧
     t.nd eps = .leaf [] ∧ t.val eps = .lit q ∧ 0 < q ∧
     t.nd stat = .red ls over sq false ∧ t.val stat = .how .mean ∧
-    t.nd sq = .co (t.labelsOf x) "sq" [x]
+    t.nd sq = .co (t.labelsOf x) "sq" [x] ∧ ls = (t.labelsOf x).filter (fun l => !over.contains l)
 
 theorem radial_sound {t : Diagram} {x inv over} (h : radial t x inv over) : Radial t x inv over := by
   unfold radial at h
   simp only [Id.run, pure, Pure.pure] at h
   repeat' first | contradiction | split at h | dsimp only at h
   simp [and_assoc] at h
-  obtain ⟨rfl, pos, ne, rfl, eq, rfl, rfl, _⟩ := h
+  obtain ⟨rfl, pos, ne, rfl, eq, rfl, rfl, rfl⟩ := h
   subst_vars
   exact ⟨ne, _, _, _, _, _, _, by assumption, by assumption, by assumption, by assumption, pos,
-    by assumption, by assumption, by assumption⟩
+    by assumption, by assumption, by assumption, by simp⟩
 
 /-- Only the declared source label is exchanged; the branch lacks it and the
     coefficient carries its target, not the contracted source. -/
@@ -233,7 +233,7 @@ def Keys (t : Diagram) (axis z values : Nat) : Prop :=
   ∃ batch pos keys inv query p w qs ps over,
     t.nd z = .ein [batch,pos,axis] [keys,query] ∧
     t.nd keys = .co (t.labelsOf values) "mul" [values,inv] ∧
-    t.labelsOf values = [batch,pos,axis] ++ over ∧ Radial t values inv over ∧
+    t.labelsOf values = [batch,pos,axis] ++ over ∧ over = features t values ∧ Radial t values inv over ∧
     t.nd query = .move qs [(p,[],.copy)] ∧ t.bc query = some (batch,.axis batch) ∧
     t.nd p = .move ps [(w,[],.copy)] ∧ t.bc p = some (pos,.axis pos) ∧ gain t values w
 
@@ -243,21 +243,23 @@ theorem scores_sound {t : Diagram} {axis z values}
   simp only [Id.run, pure, Pure.pure] at h
   repeat' first | contradiction | split at h | dsimp only at h
   simp only [Bool.and_eq_true, beq_iff_eq, and_assoc] at h
-  obtain ⟨same, value, _, _, axes, labels, _, _, top, bottom, param, norm⟩ := h
+  obtain ⟨same, value, feat, _, _, axes, labels, _, _, top, bottom, param, norm⟩ := h
   subst_vars
-  exact ⟨_, _, _, _, _, _, _, _, _, _, by assumption, by assumption, axes,
+  exact ⟨_, _, _, _, _, _, _, _, _, _, by assumption, by assumption, axes, feat,
          radial_sound norm, by assumption, top, by assumption, bottom, param⟩
 
 /-- Under the graph's tensor identities, the exact reply consumed by state_reads:
-    the requested stack and precisely those extra keys identical to its first entry. -/
-theorem history_sound {t start : Diagram} {requested args origins removed}
-    (h : history t start requested args origins = some removed) :
+    the requested stack and, when every update between the start and the read appends,
+    precisely those extra keys identical to its first entry. -/
+theorem history_sound {t start : Diagram} {requested args origins chain removed}
+    (h : history t start requested args origins chain = some removed) :
     ∃ weights values axis z extras first key,
       t.nd t.term.root = .ein ((t.labelsOf values).erase axis) [weights,values] ∧
       (labelOf t.term axis).sort == Kind.entries ∧ Weights t axis weights z ∧ Keys t axis z values ∧
       Sources t axis values requested extras ∧ Initial start first ∧ origins[first]? = some key ∧
-      removed = requested :: extras.filter (fun j => args[j]? == some key) ∧
-      ∀ j, j ∈ removed ↔ j = requested ∨ j ∈ extras ∧ args[j]? = some key := by
+      removed = requested ::
+        (if chain.all (· == "append") then extras.filter (fun j => args[j]? == some key) else []) ∧
+      ∀ j, j ∈ removed ↔ j = requested ∨ (∀ m ∈ chain, m = "append") ∧ j ∈ extras ∧ args[j]? = some key := by
   unfold history at h
   simp only [Option.bind_eq_bind, Option.bind] at h
   repeat' first | contradiction | split at h | dsimp only at h
@@ -268,6 +270,13 @@ theorem history_sound {t start : Diagram} {requested args origins removed}
   cases h
   refine ⟨_, _, _, _, _, _, _, by assumption, entry, logits_sound (by assumption), scores_sound keys,
           sources_sound (by assumption), initial_sound (by assumption), identity, rfl, ?_⟩
-  simp
+  intro j
+  by_cases appends : ∀ m ∈ chain, m = "append"
+  · have : chain.all (· == "append") = true := List.all_eq_true.mpr (by simpa using appends)
+    simp only [repeated, this, ↓reduceIte, List.mem_cons, List.mem_filter, beq_iff_eq]
+    exact ⟨fun h => h.imp_right fun h => ⟨appends, h⟩, fun h => h.imp_right And.right⟩
+  · have : chain.all (· == "append") = false := by
+      simpa [List.all_eq_true] using appends
+    simp [repeated, this, appends]
 
 end TensorEngine.Core.Fold

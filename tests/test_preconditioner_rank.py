@@ -15,6 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, derive_for, format_table, parameterize, trace
+from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.errors import DerivationError
 from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, EIGENBASIS_DIAGONAL_GRADIENT, FLAT_GRADIENT_SPECTRUM,
@@ -78,6 +79,12 @@ def _crossovers_follow_the_reading(d, graph, transform):
             (c.axis, c.holds) for c in expected if c.regime == "past step one"}, w
 
 
+def _coefficients(rules):
+    """Each rule's coefficients: a reading's rules equal a declared rank's but alone carry its crossovers
+    (`parameterization.rank_crossovers`)."""
+    return {name: [getattr(r, c) for c in COEFFICIENTS] for name, r in rules.items()}
+
+
 # ----- the derivation -------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("name", PRESETS)
@@ -92,7 +99,7 @@ def test_fixed_uses_above_the_fans_hold_their_fixed_rank_past_the_crossover(name
     assert format_table(rules) == format_table(_derived(graph, _ranked(preset, "full"))[1])
     _, full = _derived(_counted(None), _ranked(preset, WIDE))
     assert all(rules[w].eps != full[w].eps for w in HIDDEN)
-    assert format_table(rules) == format_table(_derived(_counted(None), _ranked(preset, ExactRank(ONE)))[1])
+    assert _coefficients(rules) == _coefficients(_derived(_counted(None), _ranked(preset, ExactRank(ONE)))[1])
     assert RANK_READING in d.stated and not {FULL_RANK_GRADIENT, RANK_ONE_GRADIENT} & set(d.stated)
     _crossovers_follow_the_reading(d, graph, auto.transform)
     geometry = param_geometry(graph)
@@ -136,7 +143,7 @@ def test_uses_below_the_fans_read_the_use_count(name):
     undeclared = _counted(None, rho)
     _, explicit = _derived(undeclared, _ranked_with_vocab_cap(preset, rho))
     full, one = (_derived(undeclared, _ranked(preset, rank))[1] for rank in (WIDE, "one"))
-    assert format_table(rules) == format_table(explicit)
+    assert _coefficients(rules) == _coefficients(explicit)
     assert not {FULL_RANK_GRADIENT, RANK_ONE_GRADIENT} & {s for w in HIDDEN for s in d.param_stated[w]}
     assert RANK_READING in d.stated
     geometry = param_geometry(graph)
@@ -161,7 +168,7 @@ def test_uses_growing_faster_than_the_fans_read_full_past_their_crossover(name):
     undeclared = _counted(None, rho)
     _, explicit = _derived(undeclared, _ranked_with_vocab_cap(preset, WIDE))
     _, one = _derived(undeclared, _ranked(preset, "one"))
-    assert format_table(rules) == format_table(explicit)
+    assert _coefficients(rules) == _coefficients(explicit)
     assert RANK_READING in d.stated
     _crossovers_follow_the_reading(d, graph, _ranked(preset, "auto").transform)
     geometry = param_geometry(graph)
@@ -197,7 +204,7 @@ def test_fixed_uses_read_the_counted_rank(name, uses):
     graph, auto = _counted(uses, ONE), _ranked(preset, "auto")
     d, rules = _derived(graph, auto)
     _, explicit = _derived(_counted(None, ONE), _ranked(preset, rank))
-    assert format_table(rules) == format_table(explicit)
+    assert _coefficients(rules) == _coefficients(explicit)
     for w in HIDDEN:
         reading = read_rank(d.params[w].geometry, auto.transform)
         g = d.params[w].geometry
@@ -259,7 +266,7 @@ def test_a_fan_fixed_below_the_token_count_stays_the_rank(name):
     assert reading.terms[2].input == "fan_out"
     undeclared = copy.deepcopy(graph)
     undeclared.base_uses.clear()
-    assert format_table(_derived(graph, _ranked(PRESETS[name], "auto"))[1]) == format_table(
+    assert _coefficients(_derived(graph, _ranked(PRESETS[name], "auto"))[1]) == _coefficients(
         _derived(undeclared, _ranked(PRESETS[name], "full"))[1])
 
 

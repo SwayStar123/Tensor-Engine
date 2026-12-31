@@ -42,8 +42,8 @@ end Net
 
 /-- Step-free kernels (a regular net) satisfy the no-atom premise. -/
 lemma Net.NoAtom.of_reg (hreg : net.Reg) (T : ℕ) (Of : net.OuterFns) : net.NoAtom T Of := by
-  have hS : ∀ t p e, p.LipWF → p.StepFree → net.SiteNA T Of t p e := fun _ p _ _ hp =>
-    PExpr.noKinkAtom_of_stepFree _ _ p hp
+  have hS : ∀ t p e, KerLip p → net.SiteNA T Of t p e := fun _ p _ hp =>
+    PExpr.noKinkAtom_of_stepFree _ _ p hp.2
   exact ⟨fun t _ a => Ins.RegWith.sites (hS t) _ (hreg.ins a), fun t _ => Net.RegWith.gradSites (hS t) hreg⟩
 
 section Top

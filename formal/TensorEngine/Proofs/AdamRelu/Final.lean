@@ -33,11 +33,11 @@ theorem relu_pair : OuterPL (Fstar (rcfg dl η β₁ β₂ ε) T) ∧ OuterPL (G
 /-- The conclusion: the executed output after t ≤ T steps, and every degree-1 pseudo-Lipschitz average of the
     network's trained quantities, converge in probability to their limits over the limit rows. -/
 def ReluConcl (c : Cfg) (T : ℕ) : Prop :=
-  (∀ t ≤ T, ToConst (M := K T + 1) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+  (∀ t ≤ T, CvP (matsLaw (K T + 1)) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
       (run c (init c T Ws) t).v x0) (outStar c T (Fstar c T) (Gstar c T) t)) ∧
   (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
     PseudoLipschitz f L 1 →
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
+    CvP (matsLaw (K T + 1)) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))))
 

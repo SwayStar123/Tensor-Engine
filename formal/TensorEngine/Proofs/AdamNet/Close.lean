@@ -77,12 +77,6 @@ lemma idealZ_row {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row e) (t : ℕ) (
   unfold evIdeal
   simp only [lab_slot, h]
 
-omit [Fintype Mat] in
-lemma idealZ_none {j : ℕ} (h : net.lab j = none) (u m : ℕ → ℝ) : net.idealZ Of u m j = 0 := by
-  rw [idealZ_eq]
-  unfold evIdeal
-  simp only [h]
-
 /-- The executed event of a row instruction is 0. -/
 lemma aZ_row (hwf : net.WF) {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row e) (t : ℕ) (i : Fin n) :
     net.aZ T Ws i (net.slot a t) = 0 := by
@@ -146,7 +140,7 @@ lemma mStar_int (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) {j : ℕ
 
 /-- The average of a moment's summand over the ideal rows converges to the limit moment. -/
 lemma toConst_avgI (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno : net.NoAtom T Of) {j : ℕ}
-    (hj : j < net.K T) : ToConst (net.avgI T Of j) (net.mStar T Of j) := by
+    (hj : j < net.K T) : CvP (matsLaw _) (net.avgI T Of j) (net.mStar T Of j) := by
   rw [mStar_int hwf hreg hO hj]
   have hpw : NonSmooth.GenPWAt (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T)
       (net.idealZ Of) fun u z => net.psiR u z j :=

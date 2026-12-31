@@ -44,7 +44,7 @@ lemma mixed_readout (hA : ClassALoc p) (S : Set ℕ) (hs : MixedStage p S p.K) (
     change Measurable ((fun x : (Fin 0 → ℝ) × (Idx M n → ℝ) =>
       p.noExternal.average g x.1 n x.2) ∘ pair)
     exact (measurable_ext_average p.noExternal (extLocal_of_readoutOnly p 0 hA) htest.1 n).comp hp
-  exact cvI_of_product_marginals havg hc'
+  exact (productCoupling M).cvI havg hc'
 
 /-- Mixed growth without external feedback, with rank control only for the opposite-class pivots. -/
 theorem mixed_master (hA : ClassALoc p) (S : Set ℕ) (hS : OppCondition p S)

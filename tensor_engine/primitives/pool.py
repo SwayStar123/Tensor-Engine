@@ -50,7 +50,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And
 from ..defn import term
 from ..index_maps import IndexMap, Map
 from .base import (Accumulation, Dependence, Primitive,
-                   Sums, UnsupportedFirstStepError, backward_coherence, rescaled, stored_std,
+                   Sums, UnsupportedFirstStepError, backward_coherence, stored_std,
                    weight_gradient, weight_std, use_positions)
 from .base import forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
@@ -196,9 +196,6 @@ class Pool(Primitive):
         param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
     claims = rule_set.claims()
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned
-
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
 
@@ -212,11 +209,6 @@ class Pool(Primitive):
         return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size), across=((0, 1),),
                           logits=op.inputs[1], across_moment=True, means=(0,))
 
-    # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
-    def changes(self, op, d, z0, z1, dp, pz0):
-        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
-            return True
-        return d[0] or ((d[1] or dp) and not z1[0])         # dw v1 + w0 dv
 
     def lipschitz(self, op, xs, weight, ctx):
         # per output channel: |sum_j p_j dv_j| <= max_j |dv_j| (p fixed), and a logit change moves it by

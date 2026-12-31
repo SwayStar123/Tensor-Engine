@@ -19,6 +19,7 @@ from .correspondence import agrees, labelled, placed, reduction_axes
 from .reads import CONSTRUCTORS
 
 if TYPE_CHECKING:
+    from ..assumptions import Stated
     from .rules import Transfer
 
 
@@ -27,6 +28,14 @@ def require(ok, node, missing):
         fn = f"({node.fn})" if isinstance(node, term.Co) else ""
         labels = ", ".join(l.name for l in node.labels)
         raise DerivationError(f"{type(node).__name__}{fn}[{labels}]: need {missing}")
+
+
+def validate_source(root):
+    for leaf in term.walk(root, auxiliary=True):
+        require(type(leaf) in CONSTRUCTORS, leaf, "an execution law for this constructor")
+        require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
+        if isinstance(leaf, term.Param):
+            require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
 
 
 def dims(t):
@@ -47,6 +56,7 @@ class Reading:
     materialize: bool = False
     carriers: frozenset = frozenset()
     domain: Callable | None = None
+    premises: tuple[Stated, ...] = ()
     sequences: tuple[str | None, ...] = ()  # the role each operand's full sequence axis takes in the emitted op
 
     @property
@@ -54,16 +64,14 @@ class Reading:
         return self.node if self.original is None else self.original
 
     def bind(self, graph, inputs, name, factor=ONE, *, storage=frozenset(), draws=frozenset()):
-        for leaf in term.walk(self.source, auxiliary=True):
-            require(type(leaf) in CONSTRUCTORS, leaf, "an execution law for this constructor")
-            require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
-            if isinstance(leaf, term.Param):
-                require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
+        validate_source(self.source)
         if not storage:
             expanded, lifted = _carriers(self.source, self.carriers)
             if lifted:
                 from .rules import read
-                return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
+                rebound = read(expanded)
+                rebound = replace(rebound, premises=self.premises + rebound.premises)
+                return rebound.bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
         values = {}
         resources = set()
         number = 0
@@ -147,6 +155,7 @@ class Reading:
             # A chart checks its original execution first. Also certify any folded arithmetic
             # before committing the expanded graph.
             _source_scales(self.source)
+            graph.stated.extend(p for p in self.premises if p not in graph.stated)
             return y
         except Exception:
             del graph.ops[before:]
@@ -412,6 +421,15 @@ def selected(t, parts):
     return build
 
 
+def prefix(t, axis):
+    def build(g, name, factor, x):
+        layout = x.physical_layout
+        require(layout is not None and len(layout) == len(t.labels), t, "a verified physical layout")
+        local = replace(t, args=(term.Input(t.labels, 0),))
+        return g.scan(x, name, "sum", axis, program=local)
+    return build
+
+
 def unroll(t, transition):
     def build(g, name, factor, *xs):
         args = dict(zip(transition.slots, xs))
@@ -420,7 +438,7 @@ def unroll(t, transition):
     return build
 
 
-def prefix(t):
+def cumsum(t):
     axis = next(i for i, lab in enumerate(t.labels) if lab.sort == term.POSITION)
     return lambda g, name, factor, x: g.scan(x, name, "sum", axis)
 

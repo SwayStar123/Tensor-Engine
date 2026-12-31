@@ -281,6 +281,8 @@ class Under(Expr):
     e: Expr
     over: Expr | None = None
     init_only: bool = False
+    # Conditional order of a claim-free root under these premises. None leaves attainment undeclared.
+    attained: bool | None = None
 
 
 @dataclass(frozen=True, eq=False)

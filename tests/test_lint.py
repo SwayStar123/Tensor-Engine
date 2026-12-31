@@ -1099,21 +1099,6 @@ def test_a_frozen_routed_parameter_is_not_starved():
     assert starved.params == ("expert_down", "router")
 
 
-def test_a_parameter_with_two_exposures_raises():
-    """A router tied to a dense use: its uses see different data (`parameter_exposures`), which lint does not swallow."""
-    g = Graph()
-    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
-    experts = g.dim("experts", base_size=8, experts=1)
-    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
-    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
-    values = g.grouped(g.act(g.grouped(x, experts, ff, "expert_up"), "relu", "hidden"), experts, d, "expert_down")
-    tied = g.linear(x, experts, "router_dense", shared="router")
-    g.loss(g.add(g.route(scores, values, experts, g.dim("top", base_size=3), "routed"), g.linear(tied, d, "readout"),
-                 "out"), CROSS_ENTROPY)
-    with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
-        lint(g, sizes=EXPERT_SIZES)
-
-
 MOE_SIZES = {"experts": 4, "topk": 2}         # `route.MOE_BASE`'s, where liveness executes
 
 

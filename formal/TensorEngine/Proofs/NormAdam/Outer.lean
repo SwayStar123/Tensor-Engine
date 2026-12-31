@@ -1,7 +1,7 @@
 /- The outer nonlinearities of the NormAdam program are the Adam forms of `AdamMlp` (`QF`, `QG` of `c.adam`) on the
    normalised rows: the forward row (δh2_r)_(r<t), (x1_r)_(r<t), x1_t (`rowF`) and the transposed row with δh2_t last
    (`rowG`), x1 now the normalised activation γ act(h1) s(μ). -/
-import TensorEngine.Proofs.NormAdam.Congr
+import TensorEngine.Proofs.NormAdam.Construction
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
 
 open MeasureTheory Finset
@@ -58,16 +58,12 @@ lemma gm_bound (hc : RegA c) (t : ℕ) : ∃ B, 0 ≤ B ∧ ∀ u z, |gm c u z t
   rw [abs_mul]
   exact mul_le_mul_of_nonneg_left (hB _) (abs_nonneg _)
 
-lemma rowF_iA (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowF c t u z (iA t s) = dd c u z s := by
-  unfold rowF iA; simp [s.isLt]
 lemma rowF_iB (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowF c t u z (iB t s) = x1 c u z s := by
   unfold rowF iB; simp
 lemma rowF_iC (t : ℕ) (u z : ℕ → ℝ) : rowF c t u z (iC t) = x1 c u z t := by
   unfold rowF iC; simp
 lemma rowG_iA (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowG c t u z (iA t s) = dd c u z s := by
   unfold rowG iA; simp [s.isLt]
-lemma rowG_iB (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowG c t u z (iB t s) = x1 c u z s := by
-  unfold rowG iB; simp
 lemma rowG_iC (t : ℕ) (u z : ℕ → ℝ) : rowG c t u z (iC t) = dd c u z t := by
   unfold rowG iC; simp
 

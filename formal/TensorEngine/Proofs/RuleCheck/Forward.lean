@@ -27,8 +27,8 @@ theorem forward_linear_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
     (hcoh : initCoherent op ctx.assumptions = false) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy s2 mx kk n : ℝ → ℝ) (hs2 : Upper A r s2 σ) (hmx : Upper A r mx x) (hkk : Upper A r kk k)
-    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg mx ∧ Nonneg kk)
-    (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * s2 N * (n N * mx N)) :
+    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg mx ∧ Nonneg kk) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * s2 N * (n N * mx N))) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   have heq : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
       = (LINEAR_INIT_FORWARD.exponent [("sigma", σ), ("fan_in", (fans op).1), ("x", x), ("factor", k)]).run s := by
@@ -43,12 +43,13 @@ theorem forward_linear_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
   · simp only [LINEAR_INIT_FORWARD, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
     simp
     exact ⟨hs2, upper_count hn, hmx, hkk⟩
-  · refine ⟨1, fun N hN => ?_⟩
+  · refine ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
     have hn0 : 0 ≤ n N := count_nonneg hn N hN
-    simp [claimSum, termProd, LINEAR_INIT_FORWARD, Q, hid N hN]
+    congr 1
+    simp [claimSum, termProd, LINEAR_INIT_FORWARD, Q]
     rw [← Real.rpow_natCast, ← Real.rpow_mul hn0]
     norm_num
-    linarith
+    ring
 
 /-- `forward` of a linear op whose input carries the weight's own row (init-coherent under weight reuse):
     claims.LINEAR_INIT_COHERENT, E[y_i] = k c n s² and E[y_i²] = k² (c² (n m4 + n (n-1) s⁴) + s² Σ_j E[z_j²]); with
@@ -250,8 +251,8 @@ theorem forward_gain_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind =
 theorem forward_scale_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "scale") (x k : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (hf : ctx.factor = some k) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
-    (qy qx kk : ℝ → ℝ) (hx : Upper A r qx x) (hkk : Upper A r kk k) (h0 : Nonneg qx ∧ Nonneg kk)
-    (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * qx N) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
+    (qy qx kk : ℝ → ℝ) (hx : Upper A r qx x) (hkk : Upper A r kk k) (h0 : Nonneg qx ∧ Nonneg kk) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * qx N)) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   have heq : (forwardPrim op (x :: rest) p ctx).run s = (GAIN_FORWARD.exponent [("sigma", k), ("x", x)]).run s := by
     simp [forwardPrim, hk, hf, nth, need, ctxFactor]
   rw [heq] at h
@@ -261,7 +262,7 @@ theorem forward_scale_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind 
     simp; exact ⟨h0.2, h0.1⟩
   · simp only [GAIN_FORWARD, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
     simp; exact ⟨hkk, hx⟩
-  · exact ⟨1, fun N hN => by simp [claimSum, termProd, GAIN_FORWARD, Q, hid N hN]⟩
+  · exact ⟨K, fun N hN => (hid N hN).trans_eq (by simp [claimSum, termProd, GAIN_FORWARD, Q])⟩
 
 /-- `forward` of `mul`: claims.MUL_FORWARD, or claims.MONOMIAL_EXPONENT where the core shows no independence
     (`ctx.moment`). The bound E[(XY)²] ≤ K E[X²] E[Y²] is a hypothesis: independence gives it with K = 1, the

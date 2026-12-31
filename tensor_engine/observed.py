@@ -30,6 +30,7 @@ from torch.utils.weak import WeakTensorKeyDictionary
 
 from . import frontend, fx_rewrites
 from .frontend import _leaf_functions, _state_restored, owned_inputs
+from .markers import marker_scope, user_class
 
 # frames of no user call site: torch's own, the tracer's (its proxies') and the observer's
 _SKIPPED = (os.path.dirname(torch.__file__) + os.sep, frontend.__file__, fx_rewrites.__file__, __file__)
@@ -71,7 +72,8 @@ def _bound(module: torch.nn.Module) -> list[tuple[dict, str, types.FunctionType]
     """Each (namespace, name, function) binding an engine leaf function (`frontend._leaf_functions`) in the globals of
     a forward of ``module``'s modules: where the trace's autowrap patches it, so where an observer can."""
     leaves = _leaf_functions()
-    namespaces = {id(g): g for m in module.modules() if (g := getattr(type(m).forward, "__globals__", None)) is not None}
+    namespaces = {id(g): g for m in module.modules()
+                  if (g := getattr(user_class(m).forward, "__globals__", None)) is not None}
     return [(g, name, fn) for g in namespaces.values() for name, fn in list(g.items())
             if isinstance(fn, types.FunctionType) and fn in leaves]
 
@@ -210,7 +212,8 @@ def _escaping(raw: fx.GraphModule, executors: Collection[str]) -> dict[str, tupl
 
 def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple, points: Mapping[str, tuple],
                   executors: Collection[str]) -> tuple[dict[str, list], dict[tuple, list]]:
-    """Each node's torch calls when ``raw`` runs on ``inputs`` (`_Calls.made`; ``module``'s state kept), a node of
+    """Each node's torch calls when ``raw`` runs on ``inputs`` (`_Calls.made`; ``module``'s state kept, its marker
+    values in scope), a node of
     ``points`` (an observed call's) making its value, an executor's giving its output (`_escaping`); and each point's
     arguments as `_Calls.leaves`."""
     calls, escaping, arguments = _Calls(), _escaping(raw, executors), {}
@@ -218,7 +221,7 @@ def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple, p
     calls.bind(module)
     calls.inputs(owned)
 
-    class Run(fx.Interpreter):
+    class Run(torch.fx.Interpreter):
         def run_node(self, node):
             calls.node = node.name
             if node.name in points:
@@ -229,7 +232,7 @@ def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple, p
             if node.name in escaping:
                 calls.mark(out, escaping[node.name])
             return out
-    with torch.no_grad(), _state_restored(module), calls:
+    with torch.no_grad(), _state_restored(module), calls, marker_scope(module):
         Run(raw).run(*owned)
     return calls.made, arguments
 

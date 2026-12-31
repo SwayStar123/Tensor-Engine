@@ -145,7 +145,7 @@ theorem step_smooth (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x|
     have hnn : ∀ n (ω : Rest M n m → ℝ), 0 ≤ (∑ i, (1 + ‖pre n ω i‖) ^ (3 * q + 1)) / n := fun n ω => by positivity
     have hZ := (CvP.const (μ := fun n => restLaw μ M n m) ((B * G) ^ 3)).mul (cvp_zero_of_sqrt hτ hnn)
     rw [mul_zero] at hZ
-    refine CvP.of_abs_le hZ fun n ω => ?_
+    refine Rate.CvI.zero_of_abs_le Rate.rateClosed_probRate hZ fun n ω => ?_
     rw [abs_of_nonneg (Finset.sum_nonneg fun _ _ => by positivity)]
     exact cube_le hB hG hGq n _
   have hfm : ∀ n i, Measurable fun q : (Rest M n m → ℝ) × (Fin B → ℝ) => ψ (Fin.append (pre n q.1 i) q.2) :=

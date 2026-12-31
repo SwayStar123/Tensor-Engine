@@ -27,21 +27,22 @@ from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError, EngineBug
 from .graph import Tensor
-from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
+from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity, with_settings
 from .context_count import CONTEXT_CLOCKS, CONTEXT_IN_BATCH, CONTEXT_JOINT_COUNT, context_reading
 from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .defn import memo as structural
-from .exponents import ONE, Envelope, Mono, is_envelope
+from .exponents import ONE, Envelope, Mono, is_envelope, mono_max
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
-                  TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
+                  MixedExposure, TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
 from .param_geometry import step_positions
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
                     eps_sized_for, require_ray_domain, steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
+from .rules import update_gains
 from .symbolic_betas import Gaps, as_gaps
 from .verification import Verification, statuses
 
@@ -92,13 +93,15 @@ STEP_FIELDS = ("lr", "eps", "weight_decay")
 
 @dataclass(frozen=True)
 class PastCrossover:
-    """A floored divisor's recorded crossover (`solve._eps_crossovers`), or a selection's region its eps operand reads
-    its base regime in (`route.eps_selections`), whose far side holds sizes the branch its rule reads does not:
+    """A floored divisor's recorded crossover (`solve._eps_crossovers`), a rank reading's on the step fields it moves
+    (`rank_crossovers`), or a selection's region its eps operand reads its base regime in (`route.eps_selections`),
+    whose far side holds sizes the branch its rule reads does not:
     ``fields`` of a rule resting on it are undetermined ``side`` it ("past": the branch ends there; "below": an onset
     the branch holds only above; "selection": outside ``tail``), where ``branch`` holds. ``limit``: a divisor's output
-    attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a
-    (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it; None for a selection). ``orders``: the
-    moment's (the selected count's) order along each axis it moves on, so a joint move is read as one along ``axis``.
+    attenuation exponent in the scaling limit along ``axis``, min(a, 0)/p for its moment's order a and root degree
+    1/p, a non-binding diagnostic (no solve reads it; None for a selection or rank reading). ``orders``: the moment's
+    (the selected count's, the rank terms' ratio's) order along each axis it moves on, so a joint move is read as one
+    along ``axis``.
     ``premise``: the ops whose premises its location rests on (`assumptions.lower_premise`: floored norms' rows above
     eps, Sinkhorn logits within their bound); a build that has not confirmed them reads the location as not derived."""
     fields: tuple[str, ...]
@@ -126,7 +129,8 @@ class PastCrossover:
         own rows were shown above eps at this build at init (``confirmed`` holds it `at_build` these ratios,
         `validate.divisor_rows`, `assumptions.DIVISOR_ROWS_AT_BUILD`) on an eps-free base branch. A selection's, a
         transfer to it from ``reference``, the build the base values hold at (None: the base build), of a run
-        ``steps`` long there, that its tail refuses (`SelectionTail.refusal`)."""
+        ``steps`` long there, that its tail refuses (`SelectionTail.refusal`). A located branch the base lies off
+        (`base_off`): every build but the base."""
         if self.tail is not None:
             return self.tail.refusal(reference or {}, ratios, steps) is not None
         own = dict(self.orders)[self.axis]
@@ -143,8 +147,19 @@ class PastCrossover:
             return self.side != "past" or side > 0
         if math.isinf(at) or at <= 0:  # boundary: float — a crossover at no positive ratio
             return (self.side == "past") == (at <= 0)
+        if self.base_off:      # the branch's law starts past the base build: tuned there, it transfers to no other
+            return True
         beyond = core.sign_of_product([*moved, (Fraction(at), Fraction(-1))])
         return beyond >= 0 if self.side == "past" else beyond < 0
+
+    @property
+    def base_off(self) -> bool:
+        """Whether the base build lies off the branch (a located onset above it, or an end below it), as a rank
+        reading's limit term can (`rank_crossovers`)."""
+        if self.tail is not None or self.at is None:
+            return False
+        located = not math.isinf(self.at) and self.at > 0  # boundary: float — a located positive ratio
+        return located and (self.at > 1 if self.side == "below" else self.at < 1)
 
     def __str__(self) -> str:
         if self.tail is not None:
@@ -152,8 +167,9 @@ class PastCrossover:
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
         under = f", located under the premises of {', '.join(self.premise)}" if self.premise else ""
         limit = "" if self.limit is None else f" (its limit attenuation exponent {self.limit}, a diagnostic)"
+        off = ", which the base build lies off: transfers to no other build" if self.base_off else ""
         return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}{under}: "
-                f"{self.branch} branch of {self.tensor}{limit}")
+                f"{self.branch} branch of {self.tensor}{limit}{off}")
 
 
 def _upstream_names(op) -> set[str]:
@@ -209,7 +225,8 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]],
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.leading == 0 else "eps-dominated",     # the far side's: off the base's
-                               min(c.leading + c.dropped, Fraction(0)) / 2, orders(c.tensor), premise(c))
+                               min(c.leading + c.dropped, Fraction(0)) / of(ops[c.tensor]).eps_power(ops[c.tensor]),
+                               orders(c.tensor), premise(c))
                  for c, fields in found.items())
 
 
@@ -226,6 +243,47 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor], inherited:
                     for tail in dict.fromkeys(selections)))
 
 
+def rank_moves(optimizer: Optimizer, r: ParamResult, alpha: Mono) -> tuple[str, ...]:
+    """The step fields of ``r`` whose exponents read its gradient's rank (`reads_rank`'s probe, at rank one against
+    full rank): lr, and any weight decay sized from it, where the step's action per unit lr (its stored entry, or the
+    manifold's that replaces it, plus a flat update's gain, `rules.update_gains`) differs; eps where its eps does."""
+    transform, manifold = optimizer.transform_for(r.param, r.geometry), optimizer.manifold_for(r.param, r.geometry)
+    stored = (alpha + optimizer.step_gradient(r), r.geometry.read_fan_in, r.param.fan_out)
+    eps_stored = (alpha + (r.grad if r.eps_gradient is None else r.eps_gradient),) + stored[1:]
+    structure = optimizer.structure_for(r.param, r.geometry)
+
+    def at(rank: str):
+        probe = with_settings(transform, moving=True, rank=rank)
+        entry = (probe.entry(*stored) if manifold is None
+                 else manifold.step_entry(r, alpha, lambda: probe.entry(*stored)))
+        gain = mono_max(update_gains(stored[1], stored[2], structure, rank=ONE if rank == "one" else None))
+        eps = probe.eps(*eps_stored) if manifold is None else manifold.eps(lambda: probe.eps(*eps_stored))
+        return entry + gain, eps
+    (one_action, one_eps), (full_action, full_eps) = at("one"), at("full")
+    decays = optimizer.weight_decay(r, ONE) is not None      # none on a fixed radius
+    moved = ("lr",) + ("weight_decay",) * decays if one_action != full_action else ()
+    return moved + (("eps",) if one_eps != full_eps else ())
+
+
+def rank_crossovers(optimizer: Optimizer, r: ParamResult, alpha: Mono,
+                    uses: Sequence[Tensor]) -> tuple[PastCrossover, ...]:
+    """Its rank reading's crossovers (`RankReading.crossovers_at` at each of its ``uses``) on the fields they move
+    (`rank_moves`): its derived exponent holds above an "above" one (an onset, side "below") and below a "below" one."""
+    reading = optimizer.rank_reading(r.param, r.geometry)
+    fields = () if reading is None else rank_moves(optimizer, r, alpha)
+    if not fields:
+        return ()
+    found = []
+    for c in (c for t in uses for c in reading.crossovers_at(t.name)):
+        a, b = c.base       # the two terms meeting there: their ratio is what moves the reading across it
+        orders = tuple((axis, b.size.get(axis) - a.size.get(axis)) for axis in sorted(a.size.axes | b.size.axes)
+                       if b.size.get(axis) != a.size.get(axis))
+        regime = "" if c.regime == "any" else f", {c.regime}"
+        found.append(PastCrossover(fields, c.tensor, c.axis, "below" if c.holds == "above" else "past", c.crossover,
+                                   f"{c.claim} limit ({' x '.join(map(str, (a.what, b.what)))}{regime})", None, orders))
+    return tuple(dict.fromkeys(found))
+
+
 @dataclass(frozen=True)
 class FactorBranch:
     """A factor's joint-ray domain, and any local crossovers that narrow it further."""
@@ -233,8 +291,8 @@ class FactorBranch:
     past: tuple[PastCrossover, ...]
 
 
-def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined]:
-    """Crossovers, joint-ray domains, or an outright refusal, for `require_factor_branch`."""
+def factor_branches(d: Derivation) -> dict[str, FactorBranch | Undetermined]:
+    """Each factor's joint-ray domain with its crossovers, or an outright refusal, for `require_factor_branch`."""
     if d.outside_domain is not None:
         return dict(d.factors)
     inherited = inherited_premises(d)
@@ -242,7 +300,7 @@ def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | Fact
     for name in d.factors:
         past = _past(d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])},
                      inherited)
-        result[name] = FactorBranch(d.ray_limits, past) if d.ray_limits else past
+        result[name] = FactorBranch(d.ray_limits, past)
     return result
 
 
@@ -279,7 +337,7 @@ def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: 
     return f"; to place them pass `{kwarg}=`{build} " + " and ".join(ways)
 
 
-def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined], names,
+def require_factor_branch(branches: Mapping[str, FactorBranch | Undetermined], names,
                           ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse a factor whose coefficient or branch does not cover the build."""
     if unknown := [name for name in names if name not in branches]:
@@ -290,10 +348,8 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | Fac
         if isinstance(branch, Undetermined):
             refused.append(f"{name}: {branch}")
             continue
-        if isinstance(branch, FactorBranch):
-            require_ray_domain(branch.limits, ratios)
-            branch = branch.past
-        found.extend((name, p) for p in branch if p.excludes(ratios, confirmed))
+        require_ray_domain(branch.limits, ratios)
+        found.extend((name, p) for p in branch.past if p.excludes(ratios, confirmed))
     if refused or found:
         off = "; ".join([*refused, *(f"{name}: {p}" for name, p in found)])
         remedy = premise_remedy([p for _, p in found], confirmed, ratios)
@@ -352,7 +408,7 @@ class Rule:
     weight_decay: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta1: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta2: Mono | Envelope | Undetermined | None = ONE
-    exposure: Exposure = field(default_factory=Exposure, kw_only=True)
+    exposure: Exposure | MixedExposure = field(default_factory=Exposure, kw_only=True)
     # the axes the run's tokens per optimizer step grow along (`param_geometry.step_positions`); None: not rendered
     step_positions: frozenset[str] | None = field(default=None, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
@@ -379,7 +435,7 @@ class Rule:
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
     # (transform name, on a manifold), rendered or loaded (`calculus.update_identity`): `stock` is checked by it
     update_identity: tuple[str, bool] | None = field(default=None, kw_only=True, compare=False)
-    # the floored divisors' crossovers past which its fields are undetermined (`past_crossovers`)
+    # the crossovers past which its fields are undetermined (`past_crossovers`, `rank_crossovers`)
     past_crossover: tuple[PastCrossover, ...] = field(default=(), kw_only=True, compare=False)
     # the optimizer contract its coefficients were derived under (`Derivation.contract`), which `param_groups` executes
     # against; None: no contract (rendered from a derivation without one, built by hand, or loaded without one)
@@ -394,8 +450,8 @@ class Rule:
     # in c, or no run) and both readings with where each holds (`decay_reading.readings`)
     decay_reading: DecayReading | None = field(default=None, kw_only=True)
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
-    # the claim of the step-one crossover its lr envelope's two branches meet at (`_lr_crossovers`; empty: none)
-    lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
+    # (coefficient, crossover) per open envelope whose two branches meet at a crossover (`finite_width.crossovers`)
+    crossovers: tuple[tuple[str, str], ...] = field(default=(), kw_only=True)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -544,7 +600,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.ray_limits = d.ray_limits
-        rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
+        rule.crossovers = finite_width.crossovers(d, name, {c: getattr(rule, c) for c in BRANCHED})
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
@@ -708,17 +764,11 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            unit=gauge.unit, update=descriptors[name],
                            update_identity=update_identity(descriptors[name]), step_share=share,
                            past_crossover=past_crossovers(d, name, outputs[name], inherited,
-                                                           selections.get(name, ())),
+                                                           selections.get(name, ()))
+                           + rank_crossovers(optimizer, r, alpha, outputs[name]),
                            decay_reading=reading,
                            decay_readings=alternatives)
     return {name: rules[name] for name in d.source.params if name in rules}
-
-
-def _lr_crossovers(d: Derivation, name: str, lr) -> tuple[str, ...]:
-    """The claim of the step-one crossover ``lr``'s branches meet at where it is structurally the min of that
-    crossover's two branches (`finite_width.sign_branches`: a declared P_eff decides its branch), else none."""
-    matched = is_envelope(lr) and finite_width.sign_branches(d, name, lr) is not None
-    return (SIGN_UPDATE_COHERENCE.name,) if matched else ()
 
 
 def one_pole(filt: Filter, betas) -> bool:
@@ -732,30 +782,58 @@ def _shape(param) -> str:
     return " x ".join(dim.name for dim in param.shape)
 
 
+BRANCHED = ("init_std", "lr")    # the coefficients whose open envelope a crossover may decide (`finite_width.crossovers`)
+_REMEDIES = {SIGN_UPDATE_COHERENCE.name: "declare P_eff (finite_width.declare); finite_width.moving decides the branch "
+                                         "for given builds",
+             finite_width.CROSSED_FANS: f"init_ decides it where the base build's counts locate the meeting "
+                                        f"(finite_width.init_branch), conditional on "
+                                        f"{finite_width.CROSSED_FAN_CONSTANTS.name}"}
+
+
+def _branch_line(rule: Rule, coefficient: str) -> str:
+    """`format_table`'s footnote on ``rule``'s open ``coefficient`` envelope: the crossover deciding its branch."""
+    found = [c for f, c in rule.crossovers if f == coefficient]
+    if not found:
+        return f"{rule.param}: its {coefficient}'s branch depends on the build's sizes, which no declared input decides"
+    return (f"{rule.param}: its {coefficient}'s branch depends on the build's sizes ({', '.join(found)} crossover); "
+            f"{'; '.join(_REMEDIES[c] for c in found)}")
+
+
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
     `PRODUCT_COEFFICIENTS` are not shown maximal, a ``~`` one with excluded ray directions
     (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
-    one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the
-    derivation refuses (`Rule.refused`: its coefficients are not derived), a ``%`` one whose step is not derived where
-    an axis moves (`Rule.step_limits`; the footer lists each limit once, its growing direction), each with its footer. A traced shape names
-    each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
+    one with fields valid only on one side of a crossover (`Rule.past_crossover`), a ``!`` one the
+    derivation refuses (`Rule.refused`: its coefficients are not derived, printed as refused), a ``%`` one whose step
+    is not derived where an axis moves (`Rule.step_limits`; the footer lists each limit once, its growing direction),
+    a ``?`` one resting on unresolved issues (`Verification.issues`), each with its footer. A traced shape names each
+    dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
     if not isinstance(rules, Mapping):
         raise TypeError("format_table takes the rules parameterize(derivation, optimizer) returns")
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
 
+    def init_cell(r) -> str:     # no init std: zero init, or none drawn for a parameter no loss reaches
+        return str(r.init_std) if r.init_std is not None else "-" if r.status is Status.UNREACHED else "0"
+
     def name(r) -> str:
         premises = {s.name for s in r.qualified_by}
         return (r.param + "*" * bool(premises - {EXCLUDED_RULE_DIRECTIONS})
                 + "~" * (EXCLUDED_RULE_DIRECTIONS in premises) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
-                + "^" * bool(r.past_crossover) + "!" * bool(r.refused) + "%" * bool(r.step_limits))
+                + "^" * bool(r.past_crossover) + "!" * bool(r.refused) + "%" * bool(r.step_limits)
+                + "?" * bool(issues(r)))
 
-    rows = [header] + [(name(r), r.shape, str(r.multiplier),
-                        "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
-                        cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
-                       for r in rules.values()]
+    def issues(r) -> dict:
+        return dict.fromkeys(i for v in (r.verification or {}).values() for i in v.issues)
+
+    def cells(r) -> tuple[str, ...]:
+        if r.refused:       # not derived: no number to apply (`rule_for` refuses it)
+            return ("refused",) * len(COEFFICIENTS)
+        return (str(r.multiplier), init_cell(r), cell(r.lr), cell(r.eps),
+                cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
+
+    rows = [header] + [(name(r), r.shape, *cells(r)) for r in rules.values()]
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
@@ -770,8 +848,7 @@ def format_table(rules: dict[str, Rule]) -> str:
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
     lines += [f"% {r.param}: its lr, eps and decay where {limit.growth} grows or shrinks: {limit.reason}" for r in rules.values()
               for limit in r.step_limits if limit.growth.at({a: Fraction(1) for a in limit.growth.axes}) > 0]
-    lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
-              "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
-              if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "
-              "input decides" for r in rules.values() if is_envelope(r.lr)]
+    lines += [f"? unresolved: {issue} (Verification.issues)"
+              for issue in dict.fromkeys(i for r in rules.values() for i in issues(r))]
+    lines += [_branch_line(r, c) for r in rules.values() for c in BRANCHED if is_envelope(getattr(r, c))]
     return "\n".join(lines)

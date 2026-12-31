@@ -184,18 +184,19 @@ MISSES: tuple[Miss, ...] = (
     *(Miss("transformer width first step", ("adamuon", "own", name), "own rows -0.31 .. -0.66 vs 0", _ADAMUON,
            _LR_TODO) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up")),
     # experiments/release/replica_gate.py: the replica's failed coverage cells along width (8 seeds, widths
-    # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
-    *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
-           model="deepseek_v41")
-      for name, measured, cause in (
-          ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA_PRE),
-          ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA_POST),
-          ("enc.0.moe.hc.alpha_pre", "-0.51 ± 0.015", _ALPHA_PRE),
-          ("enc.0.moe.hc.alpha_post", "-0.40 ± 0.016", _ALPHA_POST),
-          ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA_POST),
-          ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA_PRE),
-          ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA_POST),
-          ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
+    # 64 .. 256); measured: the use's one-step change's slope ± its se over the seeds, derived: the engine's exponent;
+    # pinned: that slope (the gate fails a failing row off its band)
+    *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{slope:+.2f} ± {se:.3f} (derived 0)", cause, _REPLICA_TODO,
+           Mean(slope, se, 7), model="deepseek_v41")
+      for name, slope, se, cause in (
+          ("enc.0.attn.hc.alpha_pre", -0.49, 0.011, _ALPHA_PRE),
+          ("enc.0.attn.hc.alpha_post", -0.40, 0.007, _ALPHA_POST),
+          ("enc.0.moe.hc.alpha_pre", -0.51, 0.015, _ALPHA_PRE),
+          ("enc.0.moe.hc.alpha_post", -0.40, 0.016, _ALPHA_POST),
+          ("dec.0.attn.hc.alpha_post", -0.44, 0.010, _ALPHA_POST),
+          ("dec.0.moe.hc.alpha_pre", -0.50, 0.023, _ALPHA_PRE),
+          ("dec.0.moe.hc.alpha_post", -0.41, 0.014, _ALPHA_POST),
+          ("dec.0.moe.body.router.weight", -0.43, 0.019, _ROUTER))),
 )
 
 MISSES += (
@@ -219,7 +220,8 @@ MISSES += (
          "test's 5) and in the rest computes its r^-1 coefficient (~4e-3, agreeing) or zero to rounding (probed over "
          "8 draws), which the upstream refusals leave unreported in every draw",
          "undiagnosed: its r^-1/2 order cancels (copy exchangeability) and the limit decides the step-1 remainder on "
-         "the draw's sampled residue",
+         "the draw's sampled residue; since the relu mask-error floors (`tp.series.Kink`) every draw refuses it, so "
+         "the miss is masked, not fixed",
          "open: the TP limit's mHC head pre-gate step-1 gradient"),
 )
 

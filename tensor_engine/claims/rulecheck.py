@@ -91,8 +91,11 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "the four channels' changes together (`changeNode`: one step of solve._propagate for a non-stream op), "
         "with node soundness from `changeNode_localSound` (forward per-op hypotheses plus the channels' soundness, "
         "itself derived for the op kinds with `DeltaHyp` constructors (ChannelBridge.lean; grouped, shortconv and "
-        "sink-softmax remain open); linear emission soundness; grouped emission soundness remains open; "
-        "every norm (rms or l2, with or without a gain) given a "
+        "sink-softmax remain open). A zero-initialised linear weight (no init-map terms) is covered by "
+        "`DeltaHyp.linear` (a use not under a route) and, given a grown part and an unrouted output, by the aligned "
+        "and non-aligned linear `BwdHyp`s (the latter given nonempty update gains); zero-initialised gain, lerp "
+        "and norm gain have no `BwdHyp`. Also covered: linear emission soundness; grouped emission soundness remains open; "
+        "every norm that is not floored and has no fixed zero gain (rms or l2, with or without a gain) given a "
         "lower bound on its input's exact scale, which Lower.lean provides). The residual streams: see rule_model_evaluate_sound (Sweep.lean). A pretrained weight "
         "(`Param.pretrained`: a random part, a grown part, no update of its own) has a second forward term, as in "
         "rules.forward: the model's `forward` is the primitive's forward (`forwardPrim`) plus the primitive's delta "
@@ -113,7 +116,7 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "treats forward scales as exact): for the norm's input, Lower.lean propagates lower bounds through the "
         "forward pass (linear init, bias, relu, rms norm, stream, residual, gain, add); the concatenation's total is "
         "derived from a dominating part's lower bound and claims.CONCAT_FORWARD (`concat_total_lower`, "
-        "`bwdHyp_concatTraining_of_parts`) and the flat update's rank from the sizes, which are counts "
+        "`bwdHyp_concatTraining_of_parts`) and the flat update's rank from the sizes, read as the exact real powers N^val "
         "(`updateGains_flat_sound_sizes`); an exact rank (`assumptions.ExactRank`) needs no rank fact for the upper bound "
         "(`upperSum_flat` takes the model's rank scale N^val(r), and the Muon action bound depends only on the product "
         "of gain and entry scale, `muon_actions`); the reading's correctness (`calculus.read_rank`) is not verified in "
@@ -225,14 +228,13 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
         "second moment at most a constant times qb + qg (the real weight is the random part plus the grown part: "
         "E ms((W0 + G) x) <= 2 (E ms(W0 x) + E ms(G x))); the node theorem unions the two parts' terms "
         "(`forwardNode_localSound`; the first part's checks are a prefix of the whole run's, `kr_delta`). "
-        "`GrownDelta` is DERIVED from the per-op delta theorems for the kinds that read their weight in their delta "
-        "rule (GrownBridge.lean: linear with any update structure, a use not under a route by `delta_linear_run` and a "
-        "routed one by `delta_linear_split_shared_run` (coherent terms kept, own terms emitted to the local channel on "
-        "a member-private input); bias, gain, lerp, norm, normalized residual step: "
-        "the grown part acts as a live update of its size, so the update structure's action is the hypothesis, "
-        "as for a trained weight); the "
-        "kinds that do not (add, act, reshape, ...) contribute no term; concat has a local zero grown contribution "
-        "when all input changes are absent. Not covered: concat in the graph via `FwdHyp.grown`; the "
+        "`GrownDelta` is DERIVED from the per-op delta theorems for linear (any update structure, a use not under a "
+        "route by `delta_linear_run` and a routed one by `delta_linear_split_shared_run`: coherent terms kept, own "
+        "terms emitted to the local channel on a member-private input), bias, gain, lerp, a norm that is not floored "
+        "and the normalized residual step (GrownBridge.lean: the grown part acts as a live update of its size, so "
+        "the update structure's action is the hypothesis, as for a trained weight). `GrownDelta` must be assumed for pool, score_bias, sink_softmax, depth_read, "
+        "grouped, shortconv, the unnormalised residual with a parameter and a floored norm, whose delta rules read "
+        "the weight. Not covered: concat in the graph via `FwdHyp.grown`; the "
         "lower-bound propagation (Lower.lean) excludes a pretrained weight (`lowerOK`: no claim says the grown part "
         "does not cancel the random part's action). The contraction link still uses the unconditional form of "
         "contract_init_forward, so it does not instantiate the self score covered by the Python rule; that needs "
@@ -278,25 +280,38 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
     bounds=Bounds.UPPER,
     used_by="solve.evaluate (the whole propagation: forward scales, changes per channel, residual streams' fixed point)",
     statement=(
-        "solve.evaluate's propagation, residual streams included (Rules/Sweep.lean: `sweep` models solve._propagate, "
-        "`evaluateStreams` its loop; equal to solve on every derivation of the differential test): run from the "
-        "graph's inputs (scale 1, no change), when the stream iteration converges within the loop's cap (the model's "
-        "default Rules.MAX_STREAM_ITERATIONS = 20; any cap: `evaluate_sound_cap`; a larger cap gives the same "
-        "converged run: `evaluateStreams_fuel_mono`; the differential test passes solve.MAX_STREAM_ITERATIONS) and every rule's require_le checks hold, every tensor's computed forward exponent and change "
-        "exponent per channel (shared, local, prop, prop_grown; a stream op's change is its stream's accumulated "
-        "change S, a prop and a prop_grown value) bound the real quantities (second moment at init, mean-square change per step), given each op's "
+        "The model's propagation, residual streams included (Rules/Sweep.lean: `sweep` models one solve._propagate "
+        "pass, `evaluateStreams` the plain iteration from no change up to a cap): run from the graph's inputs (scale "
+        "1, no change), when the iteration converges within the cap (the model's default Rules.MAX_STREAM_ITERATIONS "
+        "= 20; any cap: `evaluate_sound_cap`; a larger cap gives the same converged run: "
+        "`evaluateStreams_fuel_mono`) and every rule's require_le checks hold, every tensor's computed forward "
+        "exponent and change exponent per channel (shared, local, prop, prop_grown; a stream op's change is its "
+        "stream's accumulated change S, a prop and a prop_grown value) bound the real quantities (second moment at "
+        "init, mean-square change per step), given each op's "
         "per-op claims (`NodeHyp`: `FwdHyp`; `DeltaHyp` for an ordinary op; for a stream op `StreamHyp`: its own "
         "channels by `DeltaHyp` and the stream's real change through the init maps at most a constant times its prop "
-        "channel, through the grown maps at most a constant times the sum of the others) and the inputs'. "
+        "channel, through the grown maps at most a constant times the sum of the others) and the inputs'. A stream "
+        "marker's `DeltaHyp` sees only the tensor its stream starts from, so where that tensor has no prop change "
+        "(an embedding) the hypotheses on a representative block's ops are about its first block, not the later "
+        "ones, whose inputs carry the earlier blocks' change. "
         "The streams' values are computed, not assumed: the returned S is a fixed point of the sweep (also "
         "concluded), so it dominates every term of every op of its stream; the induction runs over the ops in "
-        "order. Also proved (Sweep.lean): a sweep only grows the streams (`sweep_grows`), so the loop's sequence "
-        "is monotone (`evaluateStreams_grows`). Convergence: the exact condition is proved (the loop reports "
+        "order. Production differs from this iteration: solve._sweep_changes sweeps at most solve.SOLVE_AFTER = 4 "
+        "times and then solves the least fixed point exactly (solve._least_fixed_point), checking that its sweep "
+        "gives the solution back (solve._check_solved_streams). What covers such a result is "
+        "`sweep_fixed_point_sound`, stated for any fixed point of the model's sweep; the solve itself is not "
+        "modelled, and the differential test runs the plain iteration instead (SOLVE_AFTER raised to the cap, the "
+        "solve refused), so solved streams are not compared with Lean. Not covered: the return at the `ceiling`, a "
+        "pre-fixed point (its sweep is at most it), and a solve that bounded a group, checked only to be a "
+        "pre-fixed point. The early return on `ctx.repeats` gives the first pass's results, a fixed point by the "
+        "argument of solve._repeats, which no theorem states. "
+        "Also proved (Sweep.lean): a sweep only grows the streams (`sweep_grows`), so the loop's sequence "
+        "is monotone (`evaluateStreams_grows`). Convergence of the model's iteration: the exact condition is proved (the loop reports "
         "convergence iff an iterate within the cap is a fixed point of the sweep, `evaluateStreams_converges_iff`), "
         "and so is stabilisation when the iterates' stream values stay in a finite set V (a fixed point within "
         "2 K (|V| + 1) + 1 sweeps, K streams of two values each, `iterFrom_reaches_fixed`); there is no a-priori convergence: graphs of the "
         "same structure need 40 and 80 sweeps (`slowStream_sweeps_40_80`), so no cap in terms of the graph "
-        "structure alone below 80 exists, and solve reports a non-converged stream as an issue. The head's stream bound "
+        "structure alone below 80 exists (solve does not rely on one: it solves). The head's stream bound "
         "from per-block recurrence hypotheses by a discrete Gronwall bound (`gronwall_discrete`, "
         "`streamClaims_of_blocks`, `ngpt_sphere_bounds_blocks`) assumes the head's and the input's prop change zero, "
         "so it does not apply to the engine's own nGPT prop value (the two-amplitude recurrence is open). The norms' deltas read their input's forward scale as exact: `evaluate_sound_lower` "
@@ -591,7 +606,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "upper_cmul", "lower_cmul", "upper_fmul", "lower_fmul", "count_pos_c", "upper_count_c", "EQ_softmax_row_le_c",
     "EQ_softmaxBack_le_c",
     # Sizes are integers: the two-sided convention (Sizes.lean), its witness (Witness.lean, WitnessNet.lean)
-    "sizeTheta_of_exact", "sizeTheta_ceil", "sizeTheta_ceil_mul", "sizeTheta_const", "SizeTheta.mul",
+    "sizeTheta_ceil", "sizeTheta_ceil_mul", "sizeTheta_const", "SizeTheta.mul",
     "SizeTheta.upper", "SizeTheta.lower", "SizeTheta.ratio_bounds", "sizeRatio_mul", "exact_size_law_unsat",
     "indep_of_dep", "integral_coin_mul", "radLayer_claims", "sizeTheta_wn1", "witnessNet_claims",
     # Muon and nGPT corollaries, concatenations in the lower propagation, runs past a violated
@@ -613,7 +628,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # derived per kind (GrownBridge.lean), and the pretrained head witness (WitnessGrown.lean)
     "kr_delta", "get_maxList_le_of", "forward_of_noGrown", "fwdHypPrim_sound", "upper_of_le_add",
     "forwardNode_localSound", "map_none_cons", "grownDelta_linear", "grownDelta_bias", "grownDelta_gain",
-    "grownDelta_lerp", "grownDelta_norm", "grownDelta_residual_normalized", "grownDelta_concat", "GrownWitness.head_forward_terms", "GrownWitness.head_prim_terms",
+    "grownDelta_lerp", "grownDelta_norm", "grownDelta_residual_normalized", "GrownWitness.head_forward_terms", "GrownWitness.head_prim_terms",
     "GrownWitness.head_forward_exponent", "GrownWitness.X_ms", "GrownWitness.qg_eq", "GrownWitness.n_upper_sq",
     "GrownWitness.ms_add2_le", "GrownWitness.head_claims", "GrownWitness.headFwdHyp",
     "GrownWitness.head_logits_upper", "GrownWitness.head_logits_lower", "GrownWitness.head_random_part_small",

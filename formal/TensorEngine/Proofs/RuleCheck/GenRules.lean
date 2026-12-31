@@ -150,6 +150,21 @@ theorem eval_linearUsedFanIn (env : Env) :
   cases hs : env.op.selects <;> cases ht : env.op.transpose <;>
     simp [Gen.linearFanOut, eval, holds, Env.flag, Env.var, hs, ht, fans]
 
+/-- The fan-out a linear use's init action on a change is read on (`matrix.selected_fan_out`): a routed output's k selected rows in
+    place of its N (claims.SELECTED_RMS on the built term, `SELECTED_BUILT_ROWS`), its own fan-out otherwise. -/
+def propFanOut (op : OpInfo) : Exp :=
+  match op.routedOutput, op.support with
+  | some t, some k => ((fans op).2.sub t).add k
+  | _, _ => (fans op).2
+
+theorem propFanOut_of_unrouted {op : OpInfo} (h : op.routedOutput = none) : propFanOut op = (fans op).2 := by
+  simp [propFanOut, h]
+
+@[simp] theorem eval_linearPropagationFanOut (env : Env) :
+    eval env Gen.linearPropagationFanOut = pure [propFanOut env.op] := by
+  cases hr : env.op.routedOutput <;> cases hs : env.op.support <;>
+    simp [Gen.linearPropagationFanOut, eval, holds, Env.var, Env.attr, hr, hs, propFanOut, oneTerm]
+
 private theorem neg_one_ne_one : ¬ ((-1 : Rat) = 1) := by decide
 
 @[simp] theorem eval_linearPositions (env : Env) :

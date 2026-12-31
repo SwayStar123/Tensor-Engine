@@ -28,12 +28,11 @@ from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, at
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_max, mono_min
-from tensor_engine.frontend import _build_check_graph, multiplier, trace
+from tensor_engine.frontend import _build_check_graph, multiplier, objective, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import key_axis
 from tensor_engine.primitives.expand import expand_copies, placed_sources
 from tensor_engine.primitives.hyper_residual import conformance_graph, identity
-from tensor_engine.primitives.keymask import objective
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn

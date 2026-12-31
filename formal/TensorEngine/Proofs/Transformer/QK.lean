@@ -235,27 +235,27 @@ lemma slot_qk_lt (p r : Fin c.S) {a : FTag c.L c.H c.S c.O} (ha : FTag.rk a = 12
     transformer: in every layer l and head h, Σ_p ms of the step-1 own updates (W_1 − W_0) a_1p/√n of W_Q^{lh} and
     W_K^{lh} → 0, the step-1 scores ⟨q_1p, k_1r⟩_n → 0 and the step-1 attention weights → causal-uniform. -/
 theorem transformer_adam_qk_step1 (hc : Reg c) {T : ℕ} (hT : 1 ≤ T) (l : Fin c.L) (h : Fin c.H) :
-    ToConst (M := (tfF c).net.nMat T)
+    CvP (matsLaw ((tfF c).net.nMat T))
       (fun _ Ws => ∑ p, Stab.ms (own1 c T (.q l h) (.row ((tfF c).fw (.a l p))) Ws)) 0 ∧
-    ToConst (M := (tfF c).net.nMat T)
+    CvP (matsLaw ((tfF c).net.nMat T))
       (fun _ Ws => ∑ p, Stab.ms (own1 c T (.k l h) (.row ((tfF c).fw (.a l p))) Ws)) 0 ∧
-    ∀ p q, ToConst (M := (tfF c).net.nMat T) (fun _ Ws => (tfF c).net.momW ((tfF c).net.exRun T Ws 1).W
+    ∀ p q, CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => (tfF c).net.momW ((tfF c).net.exRun T Ws 1).W
         ((tfF c).net.exRun T Ws 1).w ((tfF c).fw (.s l h p q))) 0 ∧
-      ToConst (M := (tfF c).net.nMat T) (fun _ Ws => Ops.causalSoftmaxRow p (fun r => (tfF c).net.momW
+      CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => Ops.causalSoftmaxRow p (fun r => (tfF c).net.momW
           ((tfF c).net.exRun T Ws 1).W ((tfF c).net.exRun T Ws 1).w ((tfF c).fw (.s l h p r))) q)
         (if q ≤ p then 1 / ((p : ℝ) + 1) else 0) := by
   have hown : ∀ (m : Mat c.L c.H) (a : Fin c.S → FTag c.L c.H c.S c.O) (hrk : ∀ p, FTag.rk (a p) = 12 * l + 3)
       (hi : ∀ p, (tfF c).net.ins ((tfF c).fw (a p)) = .fwd m (.row ((tfF c).fw (.a l p))))
       (h0 : (tfF c).net.OwnPar (rhoQ c l h) (fun _ _ => 1) m false 1 0),
-      ToConst (M := (tfF c).net.nMat T)
+      CvP (matsLaw ((tfF c).net.nMat T))
         (fun _ Ws => ∑ p, Stab.ms (own1 c T m (.row ((tfF c).fw (.a l p))) Ws)) 0 := by
     intro m a hrk hi h0
-    have hp : ∀ p, ToZero (M := (tfF c).net.nMat T) fun _ Ws =>
-        Stab.ms (own1 c T m (.row ((tfF c).fw (.a l p))) Ws) := fun p => by
+    have hp : ∀ p, CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws =>
+        Stab.ms (own1 c T m (.row ((tfF c).fw (.a l p))) Ws)) 0 := fun p => by
       have h1 := Net.own_ms_zero (tfF_netReg hc) tfF_netWf (parityQ hc hT p p) (slot_qk_lt p p (hrk p)) (hi p) h0
-      simpa [ToConst, own1] using h1
-    simpa [ToConst] using toZero_sum Finset.univ fun p _ => hp p
-  have hsc : ∀ p q, ToConst (M := (tfF c).net.nMat T) (fun _ Ws => (tfF c).net.momW ((tfF c).net.exRun T Ws 1).W
+      simpa [own1] using h1
+    simpa using CvP.finset_sum Finset.univ fun p _ => hp p
+  have hsc : ∀ p q, CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => (tfF c).net.momW ((tfF c).net.exRun T Ws 1).W
       ((tfF c).net.exRun T Ws 1).w ((tfF c).fw (.s l h p q))) 0 := fun p q =>
     Net.mom_limit_odd (tfF_netReg hc) tfF_netWf (parityQ hc hT p q) (Nat.lt_succ_self _) (by simp [rhoQ])
   refine ⟨hown (.q l h) (fun p => .q l h p) (fun _ => rfl) (fun p => FNet.ins_fw_fwd (a := FTag.q l h p) (e := .row (.a

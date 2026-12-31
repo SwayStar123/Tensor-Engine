@@ -158,7 +158,7 @@ variable (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF) (hd
 include hc hdb hl hde
 
 omit hk in
-lemma reg_net : (net c e).RegPW := net_reg (ker := fun _ => True) hc hdb hl trivial hde
+lemma reg_net : (net c e).RegPW := net_reg hc hl.wf (kerPW_of hdb hl hde)
 
 lemma regSel (k : Fin 6) : (selRE c e k).RegPW (net c e).Bdd := by
   fin_cases k
@@ -166,7 +166,7 @@ lemma regSel (k : Fin 6) : (selRE c e k).RegPW (net c e).Bdd := by
   · exact regX1 hc
   · trivial
   · trivial
-  · exact regDD (ker := fun _ => True) hc hdb hl trivial hde
+  · exact regDD hc hl.wf (kerPW_of hdb hl hde)
   · trivial
 
 include hk
@@ -230,7 +230,7 @@ lemma mStar_mu {t : ℕ} (ht : t ≤ T) :
 
 /-- **The program's moment of instruction b after t ≤ T steps converges in probability** to its stored limit. -/
 theorem prog_mom_limit {t : ℕ} (ht : t ≤ T) (b : Tg) :
-    ToConst (M := K T + 1) (fun _ Ws => (net c e).momW (progRun c e T Ws t).W (progRun c e T Ws t).w b)
+    CvP (matsLaw (K T + 1)) (fun _ Ws => (net c e).momW (progRun c e T Ws t).W (progRun c e T Ws t).w b)
       ((net c e).momR ((net c e).mStar T ((net c e).Ostar T)) t b) := by
   have hreg := reg_net hc hdb hl hde
   have hno := noAtom_star hde hk
@@ -241,7 +241,7 @@ theorem prog_mom_limit {t : ℕ} (ht : t ≤ T) (b : Tg) :
 
 /-- **The program's output after t ≤ T steps converges in probability** to E[v*_t act(h2*_t)]. -/
 theorem prog_pw_out_limit {t : ℕ} (ht : t ≤ T) :
-    ToConst (M := K T + 1) (fun _ Ws => progOut c e T Ws t)
+    CvP (matsLaw (K T + 1)) (fun _ Ws => progOut c e T Ws t)
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
           ∂(stdPi (K T))) := by
@@ -250,7 +250,7 @@ theorem prog_pw_out_limit {t : ℕ} (ht : t ≤ T) :
 
 /-- **The program's activation moment μ_t (t ≤ T) converges in probability** to the stored limit moment μ*_t. -/
 theorem prog_mu_limit {t : ℕ} (ht : t ≤ T) :
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, c.act (progQ c e T Ws 0 t i) ^ 2) / n)
+    CvP (matsLaw (K T + 1)) (fun n Ws => (∑ i, c.act (progQ c e T Ws 0 t i) ^ 2) / n)
       (mStar c T (Fstar c T) (Gstar c T) (muI t)) := by
   rw [← mStar_eq hde]
   simpa only [AdamNet.Net.momR, ins_mu, slot_mu, momW_mu_prog, progQ] using prog_mom_limit hc hdb hl hde hk ht .mu
@@ -267,7 +267,7 @@ lemma sitesSel {t : ℕ} (ht : t ≤ T) (k : Fin 6) :
     to its expectation over the limit rows. -/
 theorem prog_pw_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := K T + 1)
+    CvP (matsLaw (K T + 1))
       (fun n Ws => (∑ i, f fun d => progQ c e T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) := by
@@ -291,23 +291,32 @@ theorem prog_pw_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hsel : ∀ d
     refine congrArg f (funext fun d => ?_)
     rw [reR_sel hde, hu, hz]
 
-omit hc hdb hl hde hk in
+end Limit
+
+section Outer
+
 lemma norm_ext {t : ℕ} (a : Fin t → ℝ) : ‖ext (c := c) (e := e) a‖ = ‖a‖ :=
   le_antisymm ((pi_norm_le_iff_of_nonneg (norm_nonneg a)).2 fun i => norm_le_pi_norm a _)
     ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun r =>
       norm_le_pi_norm (ext (c := c) (e := e) a) ⟨r, lt_of_lt_of_eq r.isLt (by rw [oP_eq, Nat.mul_one])⟩)
 
-omit hc hdb hl hde hk in
 lemma pl_ext {t : ℕ} {f : (Fin (t * (net c e).oP ()) → ℝ) → ℝ} {L : ℝ} (h : PseudoLipschitz f L 0) :
     PseudoLipschitz (fun a : Fin t → ℝ => f (ext a)) L 0 := fun a b => by
   have := h (ext a) (ext b)
   have hn : ‖(ext a : Fin (t * (net c e).oP ()) → ℝ) - ext b‖ = ‖a - b‖ := norm_ext (a - b)
   simpa only [pow_zero, mul_one, hn] using this
 
-omit hk in
-/-- **The limit outer functions are Lipschitz.** -/
-theorem outerPL_star : AdamMlp.OuterPL (Fstar c T) ∧ AdamMlp.OuterPL (Gstar c T) := by
-  have hO := AdamNet.Net.outerPL_star T (reg_net hc hdb hl hde)
+lemma pl_own {t : ℕ} {g : (Fin t → ℝ) → ℝ} {L : ℝ} (h : PseudoLipschitz g L 0) :
+    PseudoLipschitz (fun x : Fin (t * (net c e).oP ()) → ℝ => g (own x)) L 0 := fun x x' => by
+  have := h (own x) (own x')
+  have hn : ‖own x - own x'‖ = ‖x - x'‖ := (norm_ext (c := c) (e := e) (own x - own x')).symm
+  simpa only [pow_zero, mul_one, hn] using this
+
+/-- **The limit outer functions are Lipschitz**, for act' a well-formed piecewise expression e (act' may be
+    unbounded): `AdamNet.Net.outerPL_star` on the network's net. -/
+theorem outerPL_star (hc : RegA c) (hw : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) :
+    AdamMlp.OuterPL (Fstar c T) ∧ AdamMlp.OuterPL (Gstar c T) := by
+  have hO := AdamNet.Net.outerPL_star T (net_reg (ker := fun _ => True) hc hw trivial)
   have hx := ofPair_star hde T
   refine ⟨fun t => ?_, fun t => ?_⟩
   · obtain ⟨L, hL⟩ := hO .h2 () t
@@ -325,9 +334,38 @@ theorem outerPL_star : AdamMlp.OuterPL (Fstar c T) ∧ AdamMlp.OuterPL (Gstar c 
     rw [this]
     exact pl_ext hL
 
-end Limit
+end Outer
+
+/-- The net's outer functions of a Lipschitz pair are Lipschitz. -/
+lemma outerPL_ofPair {Fs Gs : OuterFns} (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs) :
+    (net c e).OuterPL (ofPair Fs Gs) := fun a k t => by
+  cases k
+  obtain ⟨LF, hLF⟩ := hF t
+  obtain ⟨LG, hLG⟩ := hG t
+  cases a
+  all_goals first
+    | exact ⟨LF, pl_own hLF⟩
+    | exact ⟨LG, pl_own hLG⟩
+    | exact ⟨0, fun x x' => by simp [ofPair]⟩
 
 end AsNet
+
+section Ideal
+
+variable {c : Cfg}
+
+/-- **The ideal program's inputs are jointly pseudo-Lipschitz** in (moments, row): the net's
+    (`AdamNet.Net.jointPL_idealPhi`, act' the step-free expression `fnE act' (var 0)`). -/
+theorem jointPL_idealPhi (hc : Reg c) {Fs Gs : OuterFns} (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs) :
+    JointPL (idealPhi c Fs Gs) := by
+  have hreg : (net c (NonSmooth.fnE c.dact (.var 0))).Reg := net_reg hc.regA
+    (AdamMlp.lipWF_fnE hc.dact).wf ⟨AdamNet.kerPW_of hc.dactB (AdamMlp.lipWF_fnE hc.dact) (fun _ => rfl),
+      fun i => by fin_cases i; exact trivial⟩
+  have hφ : (net c (NonSmooth.fnE c.dact (.var 0))).idealPhi (ofPair Fs Gs) = idealPhi c Fs Gs :=
+    funext (idealPhi_ab (fun _ => rfl) Fs Gs)
+  exact hφ ▸ AdamNet.Net.jointPL_idealPhi hreg (outerPL_ofPair hF hG)
+
+end Ideal
 
 /-! ### The network -/
 
@@ -358,7 +396,7 @@ include hc hb he hde hεN hk
 
 /-- **The executed output after t ≤ T μP Adam steps converges in probability** to E[v*_t act(h2*_t)]. -/
 theorem norm_adam_pw_out_limit {t : ℕ} (ht : t ≤ T) :
-    ToConst (M := K T + 1) (fun _ Ws => NormAdam.outN c (run c (init c T Ws) t))
+    CvP (matsLaw (K T + 1)) (fun _ Ws => NormAdam.outN c (run c (init c T Ws) t))
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
           ∂(stdPi (K T))) := by
@@ -373,7 +411,7 @@ theorem norm_adam_pw_out_limit {t : ℕ} (ht : t ≤ T) :
     converges in probability** to its expectation over the limit rows. -/
 theorem norm_adam_pw_net_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
+    CvP (matsLaw (K T + 1)) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) := by
   have h := AsNet.prog_pw_avg_limit (regA_ofNet hc hεN) hb he hde hk sel hsel hf
@@ -391,7 +429,7 @@ include hd
 
 /-- **A Lipschitz act'**: the executed output converges (act need not be bounded). -/
 theorem norm_adam_out_limit {t : ℕ} (ht : t ≤ T) :
-    ToConst (M := K T + 1) (fun _ Ws => NormAdam.outN c (run c (init c T Ws) t))
+    CvP (matsLaw (K T + 1)) (fun _ Ws => NormAdam.outN c (run c (init c T Ws) t))
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
           ∂(stdPi (K T))) :=
@@ -400,7 +438,7 @@ theorem norm_adam_out_limit {t : ℕ} (ht : t ≤ T) :
 /-- **A Lipschitz act'**: every degree-1 pseudo-Lipschitz average of the network's trained quantities converges. -/
 theorem norm_adam_net_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
+    CvP (matsLaw (K T + 1)) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) :=
   norm_adam_pw_net_avg_limit hc hb (AdamMlp.lipWF_fnE hd) (fun _ => rfl) hεN (kinkFree_fnE _ _) sel hsel hf

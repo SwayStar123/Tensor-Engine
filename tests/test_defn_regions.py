@@ -350,8 +350,7 @@ def test_max_of_two_ports_is_not_a_scalar_chart():
     pytest.param(lambda x: co("div", x, co("add", x, c(1))), lambda x: x/(x+1), None, id="shifted_pole"),
     pytest.param(lambda x: co("div", x, co("sub", co("abs", x), c(1))),
                  lambda x: x/(x.abs()-1), None, id="two_poles"),
-    pytest.param(lambda x: co("sqrt", t.red("mean", (t.P,), co("sq", x))),
-                 lambda x: x.square().mean(1).sqrt(), None, id="rms_pool"),
+    pytest.param(lambda x: co("sqrt", co("sq", x)), torch.abs, None, id="singular_pointwise_root"),
     pytest.param(lambda x: co("sqrt0", co("sq", x)), torch.abs, "abs", id="finite_zero_root"),
 ])
 def test_unproved_slope_refuses(expr, reference, named):
@@ -491,6 +490,87 @@ def test_fixed_count_mean_preserves_the_region_source():
     y = g.define(t.Defn(t.red("mean", (t.P,), co("sq", x))), [h], "power_mean")
     _execution(g, h, y, lambda a: a.square().mean(1))
     _coefficients(g, y)
+
+
+def test_reduction_floor_is_a_local_premise_not_a_structural_bound(monkeypatch):
+    from tensor_engine.assumptions import BOUNDED_INPUT_GRADIENT_MASS, positive_input_floor
+    from tensor_engine.primitives.act import range_claims
+    from tensor_engine.primitives.base import POSITIVE, entry_floor
+
+    g, h, x = _lift()
+    for signed in (x, co("pow", x, c(3))):
+        with pytest.raises(DerivationError, match="no positive floor"):
+            g.define(t.Defn(co("sqrt", t.red("mean", (t.P,), signed))), [h], "signed")
+    total = t.red("sum", (t.P,), co("pow", co("tanh", x), c(2)))
+    y = g.define(t.Defn(co("sqrt", total)), [h], "length")
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert positive_input_floor("length", "sqrt", range_claims("sqrt"), reduction=True) in d.stated
+    assert BOUNDED_INPUT_GRADIENT_MASS in d.stated
+    assert BOUNDED_INPUT_GRADIENT_MASS in d.param_stated["lift"]
+    z, = y.producer.inputs
+    assert entry_floor(z) != POSITIVE
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError):
+        g.act(z, "sqrt", "unverified")
+
+
+def test_a_replacement_summand_cannot_inherit_the_reduction_domain(monkeypatch):
+    from tensor_engine import torch_ops
+    g, h, x = _lift()
+    definition = t.Defn(co("sqrt", t.red("sum", (t.P,), co("sigmoid", x))))
+    g.define(definition, [h], "original")
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "sigmoid", torch.neg)
+    with pytest.raises(DerivationError, match="no positive floor"):
+        g.define(definition, [h], "replaced")
+
+
+def test_a_reduction_floor_cannot_hide_a_dead_feature_slice():
+    g, h, _ = _lift()
+    zero = g.linear(h, h.dims, "zero", zero_init=True)
+    mixed = g.concat([h, zero], (g.dim("pair", width=1, base_size=16),), "mixed")
+    stat = g.position_reduce(g.mul(mixed, mixed), "mean")
+    with pytest.raises(DerivationError, match="surviving slice"):
+        g.act(stat, "sqrt")
+
+
+def test_a_sparse_position_mask_cannot_supply_a_reduction_floor():
+    from tensor_engine.graph import POSITION_INDEX
+    g, h, _ = _lift()
+    mask = g.input("positions", h.dims, encoding=POSITION_INDEX)
+    masked = g.mul(mask, h)
+    stat = g.position_reduce(g.mul(masked, masked), "energy")
+    with pytest.raises(DerivationError, match="surviving slice"):
+        g.act(stat, "sqrt")
+
+
+def test_a_vanishing_statistic_contradicts_the_floor():
+    from tensor_engine.solve import evaluate
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    small = g.scale(x, Mono.of(width=-1), "small")
+    stat = g.position_reduce(g.mul(small, small), "mean")
+    g.loss(g.act(stat, "sqrt"), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="nonshrinking initial statistic"):
+        evaluate(g, {})
+
+
+def test_activation_replacements_cannot_borrow_builtin_or_floor_claims(monkeypatch):
+    from tensor_engine import torch_ops
+    from tensor_engine.activations import ACTIVATIONS
+    g, h, _ = _lift()
+    for key in ("sq", "sigmoid@shadow"):
+        with monkeypatch.context() as patched:
+            patched.setitem(ACTIVATIONS, key, ACTIVATIONS["tanh"])
+            signed = g.position_reduce(g.act(h, key), f"signed_{key}")
+            with pytest.raises(DerivationError, match="no positive floor"):
+                g.act(signed, "sqrt")
+    positive = g.act(g.act(h, "tanh"), "sigmoid")
+    reduced = g.position_reduce(g.act(h, "sigmoid"), "reduced")
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "sqrt", torch.floor)
+    for source in (positive, reduced):
+        with pytest.raises(DerivationError):
+            g.act(source, "sqrt")
 
 
 def test_uniform_region_onset_matches_the_named_offset():

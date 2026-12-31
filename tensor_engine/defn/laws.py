@@ -723,7 +723,7 @@ def _even(law, op) -> Law:
 
 
 def evaluate(out, op, xs, ctx) -> Law:
-    from . import selection, scan, structure
+    from . import moment, selection, scan, structure
     from .rec import moments
 
     def read(y):
@@ -748,10 +748,13 @@ def evaluate(out, op, xs, ctx) -> Law:
                 return _normalised(r, op, _even(read(r.source), op), ctx)
             if (r := radial(y, t.Term)) and None not in r.dims:      # a computed source: no row law
                 return _normalised(r, op, _even(read(r.source), op), ctx, ctx.numel(r.dims) // r.square.groups)
+            if ratio := moment.certified(op, y):
+                x = _even(read(ratio.source), op)
+                return Law(ratio.predict(x), x.gram)
             if structure.activation(y):
                 x = _even(read(y.args[0]), op)
                 rms = constants.act_rms(y.fn, x.rms)
-                gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
+                gram = {k: Gram(partial(_mapped_rho, y.fn, x.rms, g)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x), mean=constants.act_mean(y.fn, x.rms))
             if y.fn in STEPS and len(y.args) == 1:
                 return _step(y.fn, _even(read(y.args[0]), op), op)
@@ -766,6 +769,11 @@ def evaluate(out, op, xs, ctx) -> Law:
             return opaque(moments(y, transition, op, [_even(x, op).moments for x in xs], ctx))
         raise FirstStepRefused(f"{op.output.name}: no moment law for {type(y).__name__}")
     return read(out)
+
+
+def _mapped_rho(fn: str, rms: float, gram: Gram) -> float:
+    """The mean cosine after activation ``fn`` (`constants.act_corr`), computed only where a reader asks for it."""
+    return constants.act_corr(fn, rms, gram.rho)
 
 
 def _step(fn: str, x: Law, op) -> Law:
@@ -792,4 +800,5 @@ def predict(out, op, xs, ctx):
             ctx.notes[op.output] = ctx.notes[x]
     if state is not None:
         state[op.output] = law
+        return LawMoments(law)
     return law.moments

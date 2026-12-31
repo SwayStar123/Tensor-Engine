@@ -32,7 +32,7 @@ from tensor_engine.exponents import Envelope
 from tensor_engine.init_law import InitLaw
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _initialised
-from tests.coverage_replica import _example, derived
+from tests.coverage_replica import _example_of, derived
 
 # an intervention, not the engine's application: the engine leaves an open lr envelope unapplied (OpenBranchConstants) and
 # `finite_width.branch` leaves a straddling transfer unresolved; this executes each envelope on the branch
@@ -73,7 +73,7 @@ def _terms(mod, x0, x1, w0, a0, a1):
 
 def measure(alpha0: float, seeds: int, ratios, plant: bool, steps: int = 1, fresh: bool = False,
             meeting: float = W_DOWN_MEETING) -> dict:
-    traced, d, rules = derived()
+    traced, d, rules = derived("deepseek_v41")
     rules = {n: replace(r, past_crossover=()) for n, r in rules.items()}    # run past crossovers, as conformance does
     d = replace(d, crossovers={k: tuple(c for c in cs if c.claim != FLOORED_DIVISOR) for k, cs in d.crossovers.items()})
     replica = REPLICAS["deepseek_v41"]
@@ -85,7 +85,7 @@ def measure(alpha0: float, seeds: int, ratios, plant: bool, steps: int = 1, fres
         scale = {**fixed, **values}
         for seed in range(seeds):
             torch.manual_seed(seed)
-            model, inputs = _initialised(replica.build(**values), _example, traced, d, rules, scale, "cpu",
+            model, inputs = _initialised(replica.build(**values), _example_of("deepseek_v41"), traced, d, rules, scale, "cpu",
                                          InitLaw.GAUSSIAN)
             with torch.no_grad():
                 for name, p in model.named_parameters():

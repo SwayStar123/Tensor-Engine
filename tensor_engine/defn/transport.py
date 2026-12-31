@@ -45,8 +45,9 @@ def _path(defn):
             case term.Co(args=(x,)) if (t.labels == x.labels and (act := structure.activation(t))
                                         and act.preserves_values):
                 step = "identity"
-            case term.Co(fn="add", args=(x, term.Const() | term.Buf())) if t.labels == x.labels:
-                step = "offset"
+            case term.Co(fn="add", args=(x, term.Const() | term.Buf() as c)) if (
+                    t.labels == x.labels and not (isinstance(c, term.Buf) and c.moving)):
+                step = "offset"     # `Path.bij`: one offset in both runs; a moving buffer differs between steps
             case term.Move(args=(x,), ix=term.Radix()):
                 step = "radix"
             case term.Move(args=(x,), ix=term.Drop()):

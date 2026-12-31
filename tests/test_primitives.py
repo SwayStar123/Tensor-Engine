@@ -80,6 +80,11 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
             if name == "predict":
                 rms, rho = _prediction(op)
                 assert math.isfinite(rms) and math.isfinite(rho)
+            elif name == "carried":
+                assert primitive.carried(op) == op.inputs
+            elif name == "init_parity":
+                odd = {"source": -1}
+                assert primitive.init_parity(op, [odd], None) == (odd if primitive.odd_slots(op) else {"source": 0})
             elif name == "forward_zero":
                 assert isinstance(primitive.forward_zero(op, z, pz), bool)
             elif name == "backward_zero":
@@ -88,6 +93,8 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
                 assert isinstance(weight, bool) if op.param else weight is None
             elif name == "changes":
                 assert isinstance(primitive.changes(op, z, z, z, False, pz), bool)
+            elif name == "carried":
+                assert all(any(x is i for i in op.inputs) for x in primitive.carried(op))
             else:
                 assert name == "run", f"{kind} does not define {name}"
     assert primitive.stream_role in (None, "start", "update")
@@ -471,7 +478,7 @@ OVER_CARRIES = {
     ("routed experts", None): ({"C", "R", "expert", "router"}, ROW_LOG),
     ("routed experts", "frozen"): ({"C", "R", "expert", "router"}, ROW_LOG),
     ("routed experts", "stop_gradient"): ({"B", "C", "D", "R", "expert", "router"}, ROW_LOG),
-    **{("routed grown", kind, case): ({"R", "W", "router"}, ROW_LOG) for kind, case in (
+    **{("routed grown", kind, ("adam", *case)): ({"R", "W", "router"}, ROW_LOG) for kind, case in (
         ("aligned", (("top",), ("top",))), ("aligned", (("experts", "top"), ("top",))),
         ("per block", (("experts", "top"), ("top",))), ("per block", (("experts", "top"), ())))},
 }
@@ -1451,17 +1458,19 @@ def test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks(cut
                     ("routed experts", cut))
 
 
-@pytest.mark.parametrize("experts_axes,top_axes,per_block,aligned", [
-    ({"experts": 1, "top": 1}, {"top": 1}, {"A", "B"}, {"A", "B"}),
-    ({"experts": 1, "top": 1}, {}, {"A", "B"}, set()),
-    ({}, {}, set(), set()),
-    ({"top": 1}, {"top": 1}, set(), {"A", "B"}),
-], ids=["growing_top", "fixed_top", "fixed_experts_and_top", "fixed_experts_per_top"])
-def test_routed_grown_block_statements(experts_axes, top_axes, per_block, aligned):
+@pytest.mark.parametrize("optimizer,experts_axes,top_axes,per_block,aligned", [
+    ("adam", {"experts": 1, "top": 1}, {"top": 1}, {"A", "B"}, {"A", "B"}),
+    ("adam", {"experts": 1, "top": 1}, {}, {"A", "B"}, set()),
+    ("adam", {}, {}, set(), set()),
+    ("adam", {"top": 1}, {"top": 1}, set(), {"A", "B"}),
+    ("muon", {"experts": 1, "top": 1}, {"top": 1}, set(), set()),
+], ids=["growing_top", "fixed_top", "fixed_experts_and_top", "fixed_experts_per_top", "flat"])
+def test_routed_grown_block_statements(optimizer, experts_axes, top_axes, per_block, aligned):
     """W's grown part acts on a gradient on top of the experts' blocks (`defn.matrix.routed_grown`): read block by block
-    (`PER_BLOCK_ACTION`, (N / k)^1/2 below Muon's whole-matrix spectral bound) where N / k grows, not where N and k grow
-    together; the blocks' coherent sum (`ALIGNED_MEMBERS`) is about the active blocks, so a fixed top states nothing."""
-    from tensor_engine import MUON, Graph
+    (`PER_BLOCK_ACTION`) where N / k grows, not where N and k grow together; the blocks' coherent sum
+    (`ALIGNED_MEMBERS`) is about the active blocks, so a fixed top states nothing. A flat (Muon) update is read whole,
+    at its operator norm, and rests on neither."""
+    from tensor_engine import ADAM, MUON, Graph
     from tensor_engine.assumptions import ALIGNED_MEMBERS, PER_BLOCK_ACTION
     g = Graph(positions=Mono.of(positions=1))
     d_in, d, out = g.dim("in"), g.dim("d", width=1), g.dim("out")
@@ -1472,8 +1481,8 @@ def test_routed_grown_block_statements(experts_axes, top_axes, per_block, aligne
     values = g.linear(g.linear(x, d, "B"), (experts, d), "W")
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
     from tensor_engine import derive_for
-    d = derive_for(g, MUON, Assumptions())
-    case = (tuple(experts_axes), tuple(top_axes))
+    d = derive_for(g, {"adam": ADAM, "muon": MUON}[optimizer], Assumptions())
+    case = (optimizer, tuple(experts_axes), tuple(top_axes))
     assert_carriers(_carried(d, PER_BLOCK_ACTION), per_block, ("routed grown", "per block", case))
     assert_carriers(_carried(d, ALIGNED_MEMBERS), aligned, ("routed grown", "aligned", case))
 

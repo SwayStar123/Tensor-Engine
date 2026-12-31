@@ -102,7 +102,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           SMOOTH_ZDOT_INPUT, TERM_READ_FIELDS, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT,
                           UNREACHED_PARAMETER, USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION,
-                          ZDOT_OWN_TERM, ZERO_PRODUCTS, Beta,
+                          ZDOT_OWN_TERM, ZERO_GRADIENT_FULL_STEP, ZERO_PRODUCTS, ZERO_SLICES_TRACKED, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
@@ -5147,6 +5147,7 @@ def _finished_for(d: Derivation, optimizer, starts_given: bool) -> Derivation:
     by_param = {name: optimizer.assumptions_for(p, geometry[name])
                 + ((EXACT_CANCELLATION,) if name in cancels and not optimizer.gradient_linear(p, geometry[name]) else ())
                 + ((ZERO_PRODUCTS,) if updates[name] is not None and updates[name] > 1 else ())
+                + ((ZERO_GRADIENT_FULL_STEP,) if optimizer.steps_at_zero_gradient(p, geometry[name]) else ())
                 for name, p in graph.params.items() if p.trainable}
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
@@ -7749,14 +7750,18 @@ def _crossed_fans(graph: Graph) -> dict[str, list[Mono]]:
 
 
 def _built_fans(op: Op) -> tuple[Mono, Mono]:
-    """A use's fans in its norm, the fan-out widened to the rows its init's action on a built change reads (a broadcast
-    stack's, `ParameterUse.broadcast`), where `_crossed_fans`' bound fan_out^1/2 / fan_in comes from."""
+    """A use's fans in its norm, the fan-out set to the rows its init's action on a built change reads (a broadcast
+    stack's, `ParameterUse.broadcast`; a routed output's selected ones, `matrix.delta`), where `_crossed_fans`' bound
+    fan_out^1/2 / fan_in comes from."""
     from .defn.structure import use
     from .primitives import of
+    from .rulelang.vocabulary import routed_output
     norm = use_norm(op)
     if not of(op).applies_matrix(op):
         return norm.fan_in, norm.fan_out
-    return norm.fan_in, norm.fan_out + use(op).broadcast
+    routed, support = routed_output(op), op.attrs.get("support")
+    fan_out = norm.fan_out if routed is None or support is None else norm.fan_out - routed + support
+    return norm.fan_in, fan_out + use(op).broadcast
 
 
 def _crosses(gaps: list[Mono], axes) -> bool:
@@ -10392,7 +10397,18 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(EXTENTS_AT_LEAST_ONE)
     if rests_on_terms(graph):
         stated.append(TERM_READ_FIELDS)
+    if unset := _eps_unset(graph):
+        stated.append(replace(ZERO_SLICES_TRACKED, at=unset))
     return tuple(dict.fromkeys(stated))
+
+
+def _eps_unset(graph: Graph) -> tuple[str, ...]:
+    """`onset.eps_unset` at the enclosing derive's zero set."""
+    from .onset import eps_unset            # cycle: onset imports solve
+    from .provenance import memoized_state
+    state = memoized_state()
+    init = {} if state is None else state["init"]
+    return eps_unset(graph, [name for name, value in init.items() if value == "zero" and name in graph.params])
 
 
 def _growing_updates(graph: Graph) -> list[Op]:
@@ -10555,12 +10571,12 @@ def _intersected(found: list[dict[str, Interval]]) -> dict[str, Interval]:
     return out
 
 
-def _meets(eps: float | None, order: Fraction, up: bool) -> float | None:  # boundary: float — a crossover ratio
+def _meets(eps: float | Fraction | None, order: Fraction, up: bool) -> float | None:  # boundary: float — a crossover ratio
     """The ratio r with r^order = eps (eps over the moment's base value; None: unknown), rounded up or toward 0
     (`certified.bound`: past the float range a branch end the largest float, an onset inf); an eps of 0 is met at no
     positive ratio (inf for a falling moment, 0 for a growing one). A non-finite one (a base value whose square
     underflows) places none: None."""
-    if eps is None or not math.isfinite(eps):  # boundary: float — an underflowed moment's ratio
+    if eps is None or not isinstance(eps, Fraction) and not math.isfinite(eps):  # boundary: float — an underflowed ratio
         return None
     if eps == 0:
         return math.inf if order < 0 else 0.0  # boundary: float — a saturated crossover ratio

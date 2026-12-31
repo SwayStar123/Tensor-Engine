@@ -1,12 +1,12 @@
 """A parameter contraction and its transpose, including the split by source of a change."""
 from .. import provenance, rules
 from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES,
-                           PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
-                           UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
+                           PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SELECTED_BUILT_ROWS,
+                           SPAN_RANK_POSITIONS, UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..param_geometry import lookup_ids, sequence_uses
 from ..rulelang import semantics
 from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do,
-                        Else, Emit, Expr, Flag, If, Le, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale,
+                        Else, Emit, Expr, Flag, If, Le, Let, MaxOf, Not, OnTestedInput, Or, PropagationGain, Ref, Scale,
                         Str, StrIn, Sub, Sum, SumGains, Under, UpdateGains, Var, broadcast_pick, claim, present_,
                         str_eq)
 from . import structure, term
@@ -110,8 +110,8 @@ GROWN_ACTS = And(present_(GROWN), Or(TRAINING, Absent(SIGMA)))
 def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) -> Expr:
     """The grown part's backward on a gradient g (RMS over all its coordinates) supported on ``active`` of ``blocks``
     blocks of ``block_fan_out`` coordinates: each block's grown rows act on its own gradient like an update with the
-    fans swapped (`PER_BLOCK_ACTION`, stated where N / k grows: for a flat update it is (N / k)^1/2 below the whole
-    matrix's spectral bound), and the blocks add aligned over the active ones only (claims.SPARSE_ALIGNED_SUM)."""
+    fans swapped (`PER_BLOCK_ACTION`, stated where N / k grows), and the blocks add aligned over the active ones only
+    (claims.SPARSE_ALIGNED_SUM)."""
     return Under((PER_BLOCK_ACTION,), Sum(claim("SPARSE_ALIGNED_SUM", active=active, total=blocks, x=G), GROWN, K,
                                           transposed_gains(block_fan_out, fan_in)), Sub(blocks, active))
 
@@ -126,9 +126,12 @@ BACKWARD = Cat(
     # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM)
     If(Absent(SIGMA), NOTHING, claim("LINEAR_BACKWARD_RANDOM", sigma=SIGMA, fan_out=FAN_OUT, g=G, factor=K)),
     # grown part: acts on g like an update acts on x, with the fans swapped; g vanishes outside the active blocks of a
-    # routed output dim (`Graph.route`)
+    # routed output dim (`Graph.route`), read block by block unless flat: a flat update's operator norm is its gain
+    # (claims.FLAT_UPDATE_ACTION), a bound on the blocks' sum (their aligned sum exceeds it by up to sqrt(k) at full
+    # rank; below rank N the bound is the looser one)
     If(GROWN_ACTS,
-       If(present_(ROUTED), routed_grown(Attr("support"), ROUTED, Sub(FAN_OUT, ROUTED), FAN_IN),
+       If(And(present_(ROUTED), Not(str_eq(STRUCTURE, "flat"))),
+          routed_grown(Attr("support"), ROUTED, Sub(FAN_OUT, ROUTED), FAN_IN),
           If(str_eq(STRUCTURE, "aligned"),
              claim("LINEAR_BACKWARD_ALIGNED", grown=GROWN, fan_out=FAN_OUT, g=G, factor=K),
              Sum(G, K, GROWN, transposed_gains(FAN_OUT, FAN_IN)))),
@@ -160,9 +163,17 @@ def _into(channel: str, e: Expr) -> Expr:
     return If(str_eq(Str("channel"), channel), e, Emit(channel, e))
 
 
+def selected_fan_out(fan_out: Expr) -> Expr:
+    """The rows W's init action on a change is read on: a routed output's gradient reaches its k selected rows only, so
+    the coherent part W W^T dy of the change built through W^T sits there (claims.SELECTED_RMS on the built term is its
+    fan_out N -> k, `SELECTED_BUILT_ROWS`); ``fan_out`` otherwise."""
+    return If(And(present_(ROUTED), present_(Attr("support"))),
+              Under((SELECTED_BUILT_ROWS,), Sum(Sub(fan_out, ROUTED), Attr("support"))), fan_out)
+
+
 def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     """(BUILT, CLT, SPLIT_DELTA, DELTA) with W's init action on dx read on a matrix of ``fan_out`` rows
-    (claims.PROPAGATION_SPLIT): the use's own fan-out, or a broadcast stack's (`grouped.PROPAGATION_FAN_OUT`)."""
+    (claims.PROPAGATION_SPLIT): `selected_fan_out` of the use's own fan-out or a broadcast stack's."""
     built = If(present_(SHARE), Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "built"), DX, K), NOTHING)
     clt = Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "clt"), DX, K)
     # a use carrying a route's selection (``support_over``, every such use: values, gates, router): its change splits
@@ -186,7 +197,8 @@ def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     return built, clt, split, whole
 
 
-BUILT, CLT, SPLIT_DELTA, DELTA = delta(FAN_OUT)
+PROPAGATION_FAN_OUT = selected_fan_out(FAN_OUT)
+BUILT, CLT, SPLIT_DELTA, DELTA = delta(PROPAGATION_FAN_OUT)
 # the output axes no parameter axis indexes (a use's prefix): the weight gradient sums its terms g x^T over them
 PREFIX = Sub(Sub(Var("output_size"), FAN_OUT), Var("group"))
 # a fused multiplier scales this use's gradient contribution; a lookup row's by its `read_share` of the uses; the sum

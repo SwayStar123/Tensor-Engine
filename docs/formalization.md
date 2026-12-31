@@ -55,6 +55,10 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   training (gradients reuse W^T); that is where the engine's alignment assumptions live.
 - **L4:** the Tensor Programs Master Theorem (limits). Partial (round 3): see the L4 sections.
 
+`Degree.Row.read_sound` identifies absolute power-mean ratios and their additive floors on the real
+Defn DAG with ordinary labelled broadcasts. `Degree.Row.bound_sound` transports declared RMS sides to exact
+threshold ratios by Jensen. The joint row moments and oblique pullback attainment remain stated.
+
 ## Credit order (O6)
 
 The uncredited claims the emitted coefficients read most (`Rule.verification`; `python -m
@@ -116,6 +120,10 @@ row-scale induction, per-position variance shares and a fresh Gaussian value mom
 support of replayed forms; [hypotheses and scope](research/derivation_certificates.md#proved-proofscore).
 
 ## Infrastructure
+- [x] Closed scalar substitutions (`Core/Closed.literals_sound`): each published slot is a positive rational over ℝ, even with opaque slots undefined. Their floating execution is the stated premise `CLOSED_ARITHMETIC`.
+- [x] Ordered prefixes use `Term.Canonical.equivalent_sound` for the real value and VJP of each evaluable step
+  result on common state and sample inputs, with cotangents on its labels. It does not prove a loop transformation
+  or floating-point kernel equivalence; execution keeps the ordered recurrence.
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof
 - [x] Primitives as pure torch functions (`torch_ops.py`, bit-identical to the executor)
@@ -167,6 +175,8 @@ support of replayed forms; [hypotheses and scope](research/derivation_certificat
   sigmoid, sin, bounded_decay); `act_bounded_forward` also covers relu6 and hardswish (upper bound only; hardswish
   two-sided for R ≤ 3); `bounded_decay_forward` the executed capped gate.
   `act_softplus_lipschitz`: the executed softplus, with a straddling-fraction floor (rare threshold straddles).
+  `act_sqrt_backward_lower`: on positive inputs, gradient mass on bounded entries gives a matching lower bound.
+  `Premises.singleSupport_sound` checks the dense arithmetic domain for stated reduction floors, not the floor itself.
   Exact gelu (round 3): x Φ(x) with Φ' = φ, VJP = Φ + xφ, −1/4 ≤ gelu' ≤ 5/4
   (`act_gelu_exact`); in `act_bounded_forward`, `act_lipschitz`, `act_backward(_adjoint)`, `act_kernel_pos`
 - [x] norm (RMSNorm): mean(out²) = g² · ms/(ms+ε) ≤ g² (uniform gain; `rms_norm_output`)
@@ -186,6 +196,9 @@ support of replayed forms; [hypotheses and scope](research/derivation_certificat
   row-norm ratio (exact after qk-norm)
 - [x] softmax: constant scores give exactly 1/(q+1) on the q+1 unmasked keys, 0 ≤ p ≤ 1 for any scores
   (`softmax_uniform_init`; row sums to 1: `causalSoftmaxRow_sum`); forward and delta read it
+  `Core.Term.RowSlope.same_sound`: equal certified logit slopes modulo row constants give equal TermEval values
+  and VJPs over ℝ on a nonempty axis; `fixed_sound` gives a constant and zero VJP for fixed roots, including
+  the simplex sum (`simplex`).
 - [x] spread attention (P42, `SpreadAttention`): repeated keys with equal in-class scores and every class >= delta K give
   P_max <= 1/(delta K), K_eff >= delta K (sharp; `softmax_repeated_key_spread`, special case of SPREAD_ATTENTION); weights
   in [a/K, b/K] give a/K |v - mean v| <= |J v| <= b/K |v - mean v|, so the two-sided derivative needs noncancellation
@@ -720,10 +733,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `nodeHyp_linear_split`. Grouped ops (routed MoE experts) have no grown theorem (`withEmits_delta_ke`).
   AbsInt's step obligations `Pre.linearStepUpdate` / `Pre.linearStepOuter` require `supportOver = none`; the routed
   one is open (`tools/absint_queue.py` `linear_step_routed`).
-- [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
+- [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and the plain stream iteration (cap a parameter;
+  solve solves the least fixed point instead, covered only by `sweep_fixed_point_sound`);
   the differential test compares every derivation's whole propagation (forward + four channels, final streams,
-  convergence, sweep count) with solve, all equal. Proved: sweeps only grow the streams;
-  a converged loop is a fixed point; with the streams computed (not assumed) every value bounds the real quantities
+  convergence, sweep count) with solve's plain iteration (`SOLVE_AFTER` raised, the solve refused), all equal. Proved: sweeps only grow the streams;
+  a converged iteration is a fixed point; with the streams computed (not assumed) every value bounds the real quantities
   given per-op hypotheses (`rule_model_evaluate_sound`); per-channel delta bridges for every op except norm;
   the rms-norm delta bridge via lower-bound propagation (per-op attainment for linear init, zero-init bias, relu, rms
   norm, stream, residual, gain, add; `evaluate_sound_lower`). Exponents are kernel-computable (structural sort, proved
@@ -739,12 +753,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `gronwall_discrete`, `streamClaims_of_blocks`, `ngpt_sphere_bounds_blocks`, which assume the head's and the input's
   prop change zero, so they do not apply to the engine's nGPT prop value `depth^-1/2`); a concatenation feeding a norm
   with lower bounds carried through it (`cat_norm_adam_bounds`, `evaluate_sound_lowerC`)
-- [x] Round 3, the stream loop: converges iff an iterate within the cap is a fixed point (`evaluateStreams_converges_iff`);
+- [x] Round 3, the model's stream iteration: converges iff an iterate within the cap is a fixed point (`evaluateStreams_converges_iff`);
   stabilises within 2K(|V| + 1) + 1 sweeps when the values stay in a finite set (`iterFrom_reaches_fixed`); no
-  structural cap below 80 exists (`slowStream_sweeps_40_80`: same-structure graphs need 40 and 80 sweeps), so solve
-  reports a non-converged stream as an issue. The cap is a parameter: a converged run is unchanged by a larger cap
-  (`evaluateStreams_fuel_mono`, `evaluate_sound_cap`); the differential test passes `solve.MAX_STREAM_ITERATIONS` (20 in
-  solve) and is checked at 200 (engine finding 3). Runs past a violated require_le: sound upstream of every violation
+  structural cap below 80 exists (`slowStream_sweeps_40_80`: same-structure graphs need 40 and 80 sweeps). The cap is a parameter: a converged run is unchanged by a larger cap
+  (`evaluateStreams_fuel_mono`, `evaluate_sound_cap`); the differential test passes `solve.MAX_STREAM_ITERATIONS`. Runs past a violated require_le: sound upstream of every violation
   (`evaluate_lax_sound_upto`), not a bound downstream in general (`residual_violated_not_bound`)
 - [x] Round 3, per-op hypotheses derived from the proven claims (Link3-9, LinkNorm, LinkActions, LinkContract,
   LinkNode, LinkMlp2, LinkBundles: forward, delta, backward and lower for the executed ops): `rule_model_mlp2_real`, a
@@ -3074,7 +3086,7 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   piecewise program, `netsorPW_master_frozen`; network law in the same claim, `adam_eps0_one_step_limit`).
   One hidden layer has an all-finite-T prediction limit under the first-gradient hypothesis above. At T ≥ 2
   a general two-hidden-layer criterion remains open. One missing step is an a.e. version of `Outer.outer_lln` /
-  `OuterClose` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0.
+  `InProb.close_outer` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0.
 - **Batch pivots**, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
   zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
   the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
@@ -3148,13 +3160,12 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   coordinate, so earlier same-step forward inputs move along every candidate coordinate; missing is a no-atom argument
   for h2*_(t,b) that avoids a fresh Cholesky coordinate (cf. the ξ_d-section argument under Adam + ReLU above).
 - **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch`, `AttentionAdam` and
-  `NormAdam` ported to the net; `Programs/Adam`'s limit claims routed through `AdamBatch` at B = d = 1 (`Adam/Limit`,
-  `AdamNet/Horizon`; its Exist / Consistent / Pivots / Exec / Close / Eps0 chain stays, read by claims outside the
-  limits); still forked: the relu/pivot layer (the stage / slope / row lemmas are shared, `GenX/PivotRow`) of
-  AdamBatch, NormAdam and `Programs/Adam`: RowPW `KinksBelow` / `pw_idealZ` / `PairHyp` / `zV`, `kinkFree_step_iff` / `NullTop`, `piv_all`;
-  `genPW_rowF/G` and the rowF / rowG by-cases in `Programs/Adam`)
-  and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
-  `RowPW` to each.
+  `NormAdam` ported to the net; `Programs/Adam`'s limit claims and limit outer functions routed through `AdamBatch` at
+  B = d = 1 (`Adam/Limit`, `Adam/NetBridge`, `AdamNet/Horizon`); its Pivots / Exec / Eps0 chain stays, read by claims
+  outside the limits); still forked: the relu/pivot layer (the stage / slope / row lemmas are shared,
+  `GenX/PivotRow`) of AdamBatch, NormAdam and `Programs/Adam` (`Programs/Adam`'s RowPW `KinksBelow`, while AdamBatch's
+  and NormAdam's rows are the net's `pw0_reR`; `kinkFree_step_iff` / `NullTop`; `piv_all`), and the `InProb` `SCl`
+  against the `CvP` algebra. Pre-existing forks; the relu work added `RowPW` to each.
 - **Universality beyond Gaussian init** (done: "L4 — universality"). Open, each with its first missing lemma there:
   relu² outside layered programs; arbitrary rectangular ratios and Stiefel; Lipschitz φ under finite moments; relu SGD;
   Adam, Muon, norm and attention training; a nonzero trained-output limit; Haar with transposes (free probability).
@@ -3547,8 +3558,7 @@ For rectangular programs, `VardimRate/Forward` inducts on empirical Cholesky fac
   still re-derived in `UniformInTime.gaussian_square_mean`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; the half-line
   second moments (relu, abs, leaky) are `Core.Moment.{relu,abs,leaky}_second`, decided by the core.
 - `Univ/Haar/Witness.isClosed_opNormLe` (per-block `DepthRay.isClosed_opNormLe`).
-- Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs `StackedMLP`, `CLT.cvp_of_tendsto` vs
-  `Blocks.cvp_of_tendsto`.
+- Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs `StackedMLP`.
 One copy each where the import cost allows.
 
 ### TorchLean / FloatLib (later)

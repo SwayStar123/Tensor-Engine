@@ -894,6 +894,8 @@ ASSUMPTION_DISPOSITIONS = {
                              "descent exponents, with the along part bounded and the rest summed uncorrelated"),
     "polar router rows": ("upper-bound reading — `claims.SELECTED_RMS` proves the selected-row gain is at most the "
                           "flat gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
+    "selected built rows": ("conditional modelling assumption — the backpropagated built change's coherent term is "
+                            "read on the selected rows (`claims.SELECTED_RMS`); unformalised"),
     "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
                                     "The upper side is decided separately"),
     "re-selection bounded by the held change": ("decided — checks a convex-combination path with a finite slot, fixed "
@@ -2938,34 +2940,21 @@ def grid_shares() -> dict[str, dict[str, float]]:
 
 
 def release_rules() -> dict[str, dict]:
-    """The release models' rules under Adam (`tests.known_misses.RELEASE_MODELS`), rendered as the engine arm renders
-    them (`arms.engine_training`), their listed misses applied (`verification.failed`): the demos' dense Llama at the
-    proxy (as its predictions trace it), and each release replica (`tests.coverage_replica.MODELS`, at its reduced form)
-    along its trace axes. Expensive (minutes, gigabytes)."""
-    import torch
-    from experiments.demos.predictions import TRACE_SEQ, proxy_config
-    from experiments.demos.plan import VARIANTS
-    from experiments.models.frontier import REDUCED
+    """The release models' shipped rules (`tests.coverage_replica.derived`: as the engine arm renders them), their
+    listed misses applied (`verification.failed`). Expensive (minutes, gigabytes): uncached, one model at a time."""
     from experiments.release import arms
-    from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, trace
-    from tensor_engine.objectives import CROSS_ENTROPY
     from tensor_engine.verification import failed
-    from tests.coverage_replica import MODELS
+    from tests.coverage_replica import derived
     from tests.known_misses import RELEASE_MODELS, model_misses
+    from experiments.demos.plan import VARIANTS
+    from tests.coverage_replica import REPLICAS
+    if {*(f"llama {variant}" for variant in VARIANTS), *REPLICAS} != set(RELEASE_MODELS):
+        raise SystemExit(f"the demos' variants and replicas are not the known-miss list's {RELEASE_MODELS}")
     out = {}
-    for variant in VARIANTS:
-        out[f"llama {variant}"] = arms.derived(proxy_config(variant, seq=TRACE_SEQ))[2]
-        arms._cached_engine.cache_clear()        # a proxy trace holds gigabytes: one at a time
-    for model in MODELS:
-        rep = REDUCED[model]
-        torch.manual_seed(0)
-        traced = trace(rep.build, lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
-                       axes=rep.trace_axes, objective=CROSS_ENTROPY)     # its logits' loss, as `arms.derived` declares
-        d = derive_for(traced.graph, ADAM)
-        out[model] = parameterize(d, ADAM, MultiplierFree(), training=arms.engine_training(d))   # as the demos
-    if set(out) != set(RELEASE_MODELS):
-        raise SystemExit(f"release models {sorted(out)} are not the known-miss list's {RELEASE_MODELS}")
-    return {model: failed(rules, model_misses(model)) for model, rules in out.items()}
+    for model in RELEASE_MODELS:
+        out[model] = failed(derived.__wrapped__(model)[2], model_misses(model))
+        arms._cached_engine.cache_clear()        # a proxy trace holds gigabytes
+    return out
 
 
 def credit_order(grid: dict[str, dict[str, float]], release: dict[str, dict]) -> tuple[list[str], list[str]]:

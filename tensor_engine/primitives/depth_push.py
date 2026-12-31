@@ -21,10 +21,11 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..index_maps import position_wise
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_sum
+from .base import Dependence, Primitive, Sums
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
 from ..defn import term
+from ..defn.surface import Surface
 from ..defn.fold import GROWN_RESPONSE_READ, grown_response, summed_forward
 
 STACK, ENTRY, DEPTH = Input(0), Input(1), Attr("depth")         # the stack's blocks (`Primitive.depth_rules`)
@@ -45,7 +46,6 @@ class DepthPush(Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_excluded = (
         "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
     stream_hint = "update"
@@ -94,16 +94,11 @@ class DepthPush(Gather, Primitive):
         tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
         return super().own_stated(op, assumptions) + (() if tied else (UNCORRELATED,))
 
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         # the state the engine reads, the stack plus the entry (claims.RESIDUAL_FORWARD): provenance checks their cross
         # moment; the executed concatenation's RMS (`predict`) needs none, so `GraphModel` skipping it is exact
         return Dependence(((0, 1),), sum=True)
 
-    def own_gains(self, op):
-        return own_sum(MOVES_COORDINATES)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
@@ -136,14 +131,7 @@ class DepthPush(Gather, Primitive):
         new = model.fixed_map(entry, lambda a: a.unsqueeze(2), axes)
         return model.tape.concat([stack, new], 2, axes, name)
 
-    # ----- the torch frontend ----------------------------------------------------------------------------------------
-    def traced(self):
-        return (depth_push,)
-
-    def trace(self, builder, node, args):
-        from ..frontend import Value
-        stack, entry = args
-        return Value(builder.g.depth_push(stack.tensor, entry.tensor, node.name), stack.axes)
+    surface = Surface("tensor_engine.primitives.depth_push.depth_push", tensors=("stack", "entry"))
 
     def conformance_case(self):
         from .depth_read import attnres_case

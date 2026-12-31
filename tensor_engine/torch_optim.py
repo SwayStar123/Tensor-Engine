@@ -130,7 +130,18 @@ def layout_item(group) -> str:
     return item("layout", stored_layout(group))
 
 
-ENGINE_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: kept out of the state dict
+def _on_device(value, device):
+    """``value`` with every tensor in it moved to ``device``, its dtype kept."""
+    if isinstance(value, torch.Tensor):
+        return value.to(device=device)
+    if isinstance(value, dict):
+        return {key: _on_device(item, device) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_on_device(item, device) for item in value)
+    return value
+
+
+ENGINE_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: a load keeps its own
 
 
 class EngineOptimizer(torch.optim.Optimizer):
@@ -300,16 +311,17 @@ class EngineOptimizer(torch.optim.Optimizer):
                              "its radius replaces decay, so it must be 0")
 
     def state_dict(self):
-        """torch's without the groups' transform and descriptor objects, so it is plain data."""
+        """torch's with each group's transform as its repr and no descriptor object, so it is plain data."""
         state = super().state_dict()
-        for group in state["param_groups"]:
-            for key in ENGINE_OBJECT_KEYS:
-                group.pop(key, None)
+        for saved, group in zip(state["param_groups"], self.param_groups):
+            saved.pop("optimizer", None)
+            saved["transform"] = repr(group["transform"])
         return state
 
     def load_state_dict(self, state_dict: dict) -> None:
-        """torch's, refusing saved groups whose contract is not the destination group's (a missing one included) or
-        that, loaded with this optimizer's transforms kept, would not pass `_validate`; on a refusal nothing changes.
+        """torch's, keeping each state's dtype, refusing saved groups of another transform, whose contract is not the
+        destination group's (a missing one included) or that, loaded with this optimizer's transforms kept, would not
+        pass `_validate`; on a refusal nothing changes.
         Refused while load-state-dict hooks are registered: the groups validated here are the ones installed, so a
         hook's edit would go unchecked or be reverted."""
         if hooks := [kind for kind, registered in (("pre", self._optimizer_load_state_dict_pre_hooks),
@@ -319,6 +331,10 @@ class EngineOptimizer(torch.optim.Optimizer):
                              "would go unchecked or be reverted; edit the state dict before loading instead")
         loaded = []
         for index, (saved, group) in enumerate(zip(state_dict["param_groups"], self.param_groups)):
+            if (stepped := saved.get("transform")) != repr(group["transform"]):
+                raise ValueError(f"param group {group.get('name', index)!r}: the saved state is of transform "
+                                 f"{stepped}, this group's is {group['transform']!r}: its state is not this "
+                                 "transform's")
             was, now = (None if g.get("contract") is None else tuple(g["contract"]) for g in (saved, group))
             if was != now:
                 if was is None or now is None:
@@ -335,6 +351,10 @@ class EngineOptimizer(torch.optim.Optimizer):
         super().load_state_dict(state_dict)
         for group, valid in zip(self.param_groups, loaded):
             group.update(valid)
+        ids = {saved_id: p for saved, group in zip(state_dict["param_groups"], self.param_groups)
+               for saved_id, p in zip(saved["params"], group["params"])}
+        for saved_id, state in state_dict["state"].items():    # torch's casts it to the parameter's dtype
+            self.state[ids[saved_id]] = _on_device(copy.deepcopy(state), ids[saved_id].device)
 
     @staticmethod
     def _norms(m: torch.Tensor, per: str, side: str) -> torch.Tensor:

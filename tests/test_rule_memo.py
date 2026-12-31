@@ -18,6 +18,7 @@ from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Envelope, Mono, ONE, maxes_reported
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.model_zoo.models import hourglass
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rulelang import semantics
 from tensor_engine.rules import CHANGE_CHANNELS, Assumptions
@@ -790,18 +791,23 @@ def test_along_copies_are_shared_per_graph_and_rates_within_a_scope():
 
 
 def test_the_held_retry_reuses_the_first_attempts_evaluations_and_changes_nothing(monkeypatch):
-    """moe_block under SGD refuses its floated router init and derives again with it held (`solve._derive`): the retry
-    shares the first attempt's memo (the cheap steps' implied shares are derived once each, equal assumptions share
-    entries by representation), and the result equals the unmemoised derivation's."""
-    implied = []
-    real = solve.derive_propagation
+    """hourglass's coupled inits refused (forced) derive again held (`solve._derive`): the retry shares the first
+    attempt's memo (the cheap steps' implied shares are derived once each, equal assumptions share entries by
+    representation), and the result equals the unmemoised derivation's."""
+    original, implied, real = solve._at_returned_rules, [], solve.derive_propagation
+
+    def failing(graph, d, refuse=False):
+        if refuse:
+            raise solve._UnverifiedInits("fails its evaluation at the returned rules (forced)")
+        return original(graph, d, refuse)
+    monkeypatch.setattr(solve, "_at_returned_rules", failing)
     monkeypatch.setattr(solve, "derive_propagation", lambda d: implied.append(id(d)) or real(d))
-    memoised = observed(lambda: derive_for(moe_block(), SGD))
+    memoised = observed(lambda: derive_for(hourglass(), ADAM))
     assert "every crossed fan's init: held" in memoised[1].rows and len(implied) == len(set(implied))
     calls = len(implied)
     implied.clear()
     memo_off(monkeypatch)
-    plain = observed(lambda: derive_for(moe_block(), SGD))
+    plain = observed(lambda: derive_for(hourglass(), ADAM))
     assert len(implied) > calls and plain[1] == memoised[1]
 
 

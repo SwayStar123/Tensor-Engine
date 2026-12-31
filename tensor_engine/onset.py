@@ -196,6 +196,15 @@ class _Unevaluated:
     signs: frozenset[str]
 
 
+def _read_values(op, values: dict) -> list:
+    """The op's inputs' known ``values`` as it reads them (`Primitive.shift_free`)."""
+    return of(op).shift_free(op, [values[t.name] for t in op.inputs])
+
+
+def _read_zeros(op, values: dict) -> list[bool]:
+    return [v is not None and v.zero for v in _read_values(op, values)]
+
+
 def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
     A constant the engine does not evaluate reads as unknown (not identically zero) only where its term certifies it
@@ -562,9 +571,22 @@ def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
 
     def compute():
         params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-        z = _zeros(graph, params)
-        return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
+        values = _values(graph, params)
+        return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, _read_zeros(op, values)))
     return rule_memo.once(("eps dominated", graph, zero), graph, compute)
+
+
+def eps_unset(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
+    """The outputs of the ops with an epsilon normaliser anywhere (`Primitive.has_eps`) and an input zero at init that
+    `Primitive.eps_dominated` reports not set by their eps: readings of them rest on `ZERO_SLICES_TRACKED`."""
+    zero = frozenset(zero)
+
+    def compute():
+        params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
+        values = _values(graph, params)
+        return tuple(op.output.name for op in graph.ops if any(z := _read_zeros(op, values)) and of(op).has_eps(op)
+                     and not of(op).eps_dominated(op, z))
+    return rule_memo.once(("eps unset", graph, zero), graph, compute)
 
 
 class Invariances(NamedTuple):
@@ -908,7 +930,6 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: fr
     the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
     gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
     (`_values`; None: not known one), read by `Primitive.backward_zero` (as zero flags) and `Primitive.flat_at`."""
-    z = _zero_flags(values)
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
@@ -918,9 +939,9 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: fr
             gzero[op.output.name] = True
         if gzero[op.output.name]:
             continue
-        flags, param_zero = of(op).backward_zero(op, [z[t.name] for t in op.inputs],
+        flags, param_zero = of(op).backward_zero(op, _read_zeros(op, values),
                                                  pzero[op.param.name] if op.param else None)
-        flats, param_flat = of(op).flat_at(op, [values[t.name] for t in op.inputs], graph)
+        flats, param_flat = of(op).flat_at(op, _read_values(op, values), graph)
         flags = [f or flat for f, flat in zip(flags, flats)]
         param_zero = param_zero or (param_flat if param_zero is not None else None)
         for t, flag in zip(op.inputs, flags):

@@ -2,12 +2,11 @@ import Mathlib.Analysis.PSeries
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.AdamSdeLimit.Rates
 import TensorEngine.Proofs.Programs.OuterRate.Primitive
-import TensorEngine.Proofs.ProgramsAS.Stable
+import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 import TensorEngine.Soundness.DeepInitBasic
 import TensorEngine.Soundness.GaussLayer
 import TensorEngine.Soundness.RatesBasic
-import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Soundness.RatesProd
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -181,24 +180,6 @@ private theorem gaussian_dot_law {ι : Type*} [Fintype ι] (x : ι → ℝ) :
     simp [Real.sq_sqrt hq, max_eq_left hq]
   rw [Programs.stdG, Programs.Stab.map_sum_gaussian, gaussianReal_map_const_mul, mul_zero, hv]
 
-/-- A summable deviation bound depends only on the one-width laws. -/
-private theorem cvI_of_same_law {Ω Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    [∀ n, MeasurableSpace (Ω' n)] {μ : ∀ n, Measure (Ω n)} {ν : ∀ n, Measure (Ω' n)}
-    {X : ∀ n, Ω n → ℝ} {Y : ∀ n, Ω' n → ℝ} {c : ℝ}
-    (hX : ∀ n, Measurable (X n)) (hY : ∀ n, Measurable (Y n))
-    (hlaw : ∀ n, (μ n).map (X n) = (ν n).map (Y n))
-    (h : Rate.CvI Rate.SummableRate ν Y c) : Rate.CvI Rate.SummableRate μ X c := by
-  intro ε hε
-  have hs : MeasurableSet {v : ℝ | ε ≤ |v-c|} :=
-    measurableSet_le measurable_const ((measurable_id.sub_const c).abs)
-  have heq : (fun n => μ n {ω | ε ≤ |X n ω-c|}) = fun n => ν n {ω | ε ≤ |Y n ω-c|} := by
-    funext n
-    have he := congrArg (fun m : Measure ℝ => m {v : ℝ | ε ≤ |v-c|}) (hlaw n)
-    rw [Measure.map_apply (hX n) hs, Measure.map_apply (hY n) hs] at he
-    exact he
-  rw [heq]
-  exact h ε hε
-
 /-- Standard scalar Gaussian rows give summable tails for pseudo-Lipschitz averages. -/
 private theorem gaussian_average_cvI {F : ℝ → ℝ} (hF : Blocks.PLx (fun u : Rows 1 => F (u 0))) :
     Rate.CvI Rate.SummableRate (fun n => Programs.stdG (Fin n))
@@ -304,7 +285,7 @@ private theorem init_column_cvI
       (Finset.measurable_sum _ fun i _ => hFmeas.comp (by fun_prop : Measurable fun z : Fin n → ℝ => s * z i)).div_const _
     have hY : Rate.CvI Rate.SummableRate (fun n => Programs.stdG (Fin n)) Y
         (∫ y, F (s * y) ∂gaussianReal 0 1) :=
-      cvI_of_same_law hYM (fun n => (hYM n).comp measurable_snd)
+      Rate.CvI.of_map_eq hYM (fun n => (hYM n).comp measurable_snd)
         (fun n => (congrArg (Measure.map (Y n))
           (measurePreserving_snd (μ := Measure.dirac ()) (ν := Programs.stdG (Fin n))).map_eq).symm.trans
           (Measure.map_map (hYM n) measurable_snd)) hloc
@@ -323,7 +304,7 @@ private theorem init_column_cvI
       (Finset.measurable_sum _ fun i _ => hFmeas.comp (measurable_pi_apply i)).div_const _
     have hx : Rate.CvI Rate.SummableRate (fun n => Limits.weightLaw n d) X
         (∫ y, F (s * y) ∂gaussianReal 0 1) := by
-      apply cvI_of_same_law hXm hYM _ hY
+      apply Rate.CvI.of_map_eq hXm hYM _ hY
       intro n
       have he := congrArg (Measure.map (fun x : Fin n → ℝ => (∑ i, F (x i)) / n)) (hdot n)
       have hm₁ : Measurable fun (z : Fin n → Fin d → ℝ) i => ∑ j, z i j * E.data a j := by fun_prop
@@ -396,7 +377,7 @@ private theorem init_column_cvI
         (E.measurable_initial_preact p k a i)).pow_const 2).div_const _
     have hA' : Rate.CvI Rate.SummableRate ν A
         (∫ y, E.φ (E.initDeviation a k * y) ^ 2 ∂gaussianReal 0 1) := by
-      apply cvI_of_same_law hA hW _ hsq
+      apply Rate.CvI.of_map_eq hA hW _ hsq
       intro n
       have hf := (measurePreserving_fst (μ := ν n) (ν := Programs.stdG (Fin n × Fin n))).map_eq
       rw [← hf, ← (hjoin n).map_eq, Measure.map_map (hA n) measurable_fst,
@@ -425,7 +406,7 @@ private theorem init_column_cvI
       simp only [preact, hk', ↓reduceDIte, Ops.linear_apply, hv_eq, m, initial, Edge.layer,
         he, Edge.noise, join, Programs.Univ.join, eq_self, mul_assoc, ← Finset.mul_sum, mul_one]
       rw [hfact, div_eq_inv_mul]
-    apply cvI_of_same_law (fun n => (hTm n).comp (hG n)) _ _ hcv
+    apply Rate.CvI.of_map_eq (fun n => (hTm n).comp (hG n)) _ _ hcv
     · intro n
       exact (hTm n).comp (measurable_pi_iff.2 fun i => ((hA n).sqrt.comp measurable_fst).mul
         ((measurable_pi_apply i).comp measurable_snd))
@@ -624,7 +605,7 @@ private theorem initial_logit_scale
     let W (n : ℕ) (z : Draw H d n) := (∑ i, E.φ (preact E.φ E.data (initial p z) H a i) ^ 2) / n
     have hW (n : ℕ) : Measurable (W n) := (Finset.measurable_sum _ fun i _ =>
       (E.activation.diff.continuous.measurable.comp (E.measurable_initial_preact p H a i)).pow_const 2).div_const _
-    apply cvI_of_same_law (hA a) hW _ hh
+    apply Rate.CvI.of_map_eq (hA a) hW _ hh
     intro n
     have hf := (measurePreserving_fst (μ := ν n) (ν := Programs.stdG (Fin n))).map_eq
     rw [← hf, ← (hjoin n).map_eq, Measure.map_map (hA a n) measurable_fst,
@@ -737,7 +718,7 @@ private theorem initial_logit_scale
       apply (hT a).mpr
       have hc := ((hcv a).sqrt Rate.rateIdeal_summableRate).transport Rate.rateIdeal_summableRate
         (fun n => measurable_fst) (fun n => (measurePreserving_fst (μ := ν n) (ν := gaussianReal 0 1)).map_eq)
-      have hscale := Soundness.tight_of_cvP (hc.of_subset (J := Rate.ProbRate) Rate.rateIdeal_summableRate.null)
+      have hscale := Programs.Tight.of_tendsto _ (hc.of_subset (J := Rate.ProbRate) Rate.rateIdeal_summableRate.null)
       have hg := tight_gaussian_abs ν
       have hprod := hscale.mul hg (fun _ q => abs_nonneg q.2)
       apply Programs.Tight.mono _ hprod
@@ -2471,7 +2452,7 @@ private theorem zero_baseline_program_tail (A : TrainingReadout H d B) (η : ℝ
   obtain ⟨L,q,hq⟩ := Blocks.PLx.coord A.coord
   have hc (j : Fin A.J) : Rate.CvI Rate.SummableRate μ
       (fun n _ => A.inputs η n 0 j) (c j) :=
-    ProgramsAS.CvI.of_tendsto (μ := μ) Rate.rateIdeal_summableRate
+    Rate.CvI.of_tendsto Rate.rateIdeal_summableRate (μ := μ)
       (trainingScalar_tendsto (tendsto_const_nhds (x := η)) (A.slot j))
   have hcv := nexort_complete A.P hq (fun n => MeasurePreserving.id (μ n)) hc
   apply Rate.rateIdeal_summableRate.mono_eventually (fun _ => prob_le_one) _ (hcv 1 one_pos)
@@ -2893,7 +2874,7 @@ private theorem terminal_gate_energy (hi : p.InitStable) (a : Fin B) :
     fun ε hε => Rate.rateIdeal_summableRate.null
       (E.init_column_cvI p hi.1 a H le_rfl (F := fun x => deriv E.φ x ^ 2) hsq ε hε)
   have h4 : Programs.Tight μ (fun n z => (∑ i, D n z i ^ 4) / n) :=
-    Soundness.tight_of_cvP ((E.init_column_cvI p hi.1 a H le_rfl (F := fun x => deriv E.φ x ^ 4)
+    Programs.Tight.of_tendsto _ ((E.init_column_cvI p hi.1 a H le_rfl (F := fun x => deriv E.φ x ^ 4)
       hfour).of_subset (J := Rate.ProbRate) Rate.rateIdeal_summableRate.null)
   have hχ := Soundness.cvP_chi2_weighted μ D hDmeas h4
   have h2' : Programs.CvP ν (fun n x => (∑ i, D n x.1 i ^ 2) / n) (E.slopeEnergy a H) :=

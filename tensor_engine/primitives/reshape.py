@@ -21,8 +21,8 @@ from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
 from .base import (MAPS, NORMALISED, POSITION, SELECTS_ENTRIES,
-                   Dependence, Primitive, Sums, Tail, laid_out_pairwise,
-                   passes, rescaled)
+                   Primitive, Sums, Tail, laid_out_pairwise,
+                   passes)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -644,15 +644,6 @@ class Reshape(Gather, Primitive):
                                         if d in op.output.dims and self.local_along(op, d, 0) is True))
 
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
-
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its input's entries regrouped, selected or rearranged
 
     def _feature_order(self, op, before: tuple | None = None) -> tuple[int, ...] | None:
         """A complete feature permutation declared by the executed axis links (on the executed input layout ``before``

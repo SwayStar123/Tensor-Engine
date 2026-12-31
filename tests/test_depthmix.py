@@ -510,6 +510,19 @@ def test_a_stack_whose_update_keeps_no_depth_sum_is_read_at_its_state():
         assert UNDERIVED_DEPTH_SUM in d.param_stated[read], read
 
 
+def test_a_partial_equal_to_the_start_is_removed_only_through_appends():
+    """`Fold.history_sound`: the stack's first entry is the start's input only while every update appends, so only
+    then is a partial that is that input removed with the stack (`Primitive.state_projection`)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d)
+    stack = g.depth_stack(x, "stack", depth=L(1))
+    for update, removed in ((g.depth_push(stack, g.input("entry", d), "push"), (0, 1)),
+                            (g.residual(stack, g.scale(stack, factor=Mono(), name="map"), "res"), (0,))):
+        op = g.depth_read(update, f"read_{update.name}", partial=x, zero_init=False).producer
+        assert primitives.of(op).state_projection(op, 0)[0] == removed, update.name
+
+
 def test_the_init_query_gradient_records_its_keys_crossover():
     """`depth_read.ORTHOGONAL_KEYS`: each query's init gradient carries claims.PROPAGATION_SPLIT's crossover on its
     "param" row, along depth (the keys' mean term leads; the CLT one holds below) where the sources, the base blocks

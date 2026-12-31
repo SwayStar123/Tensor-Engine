@@ -779,7 +779,6 @@ formal/TensorEngine/Proofs/ActLower/Moments.lean
 formal/TensorEngine/Proofs/ActLower/Pointwise.lean
 formal/TensorEngine/Proofs/AdamBatch.lean
 formal/TensorEngine/Proofs/AdamBatch/Cancel.lean
-formal/TensorEngine/Proofs/AdamBatch/Congr.lean
 formal/TensorEngine/Proofs/AdamBatch/Consistent.lean
 formal/TensorEngine/Proofs/AdamBatch/Dedup.lean
 formal/TensorEngine/Proofs/AdamBatch/DedupThm.lean
@@ -791,7 +790,6 @@ formal/TensorEngine/Proofs/AdamBatch/FwdRel.lean
 formal/TensorEngine/Proofs/AdamBatch/Grad.lean
 formal/TensorEngine/Proofs/AdamBatch/GramDefs.lean
 formal/TensorEngine/Proofs/AdamBatch/GramThm.lean
-formal/TensorEngine/Proofs/AdamBatch/IdealPL.lean
 formal/TensorEngine/Proofs/AdamBatch/Layout.lean
 formal/TensorEngine/Proofs/AdamBatch/LimOut.lean
 formal/TensorEngine/Proofs/AdamBatch/Net.lean
@@ -1499,7 +1497,6 @@ formal/TensorEngine/Proofs/CLT/LayeredPL.lean
 formal/TensorEngine/Proofs/CLT/LayeredVector.lean
 formal/TensorEngine/Proofs/CLT/LayeredWitness.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLT.lean
-formal/TensorEngine/Proofs/CLT/NetsorCLTCvP.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLTFresh.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLTLaw.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLTLinear.lean
@@ -1617,6 +1614,7 @@ formal/TensorEngine/Proofs/Core/Memory.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
+formal/TensorEngine/Proofs/Core/MomentApi.lean
 formal/TensorEngine/Proofs/Core/Moments.lean
 formal/TensorEngine/Proofs/Core/Nest.lean
 formal/TensorEngine/Proofs/Core/NestLine.lean
@@ -2321,12 +2319,10 @@ formal/TensorEngine/Proofs/Norm.lean
 formal/TensorEngine/Proofs/NormAdam.lean
 formal/TensorEngine/Proofs/NormAdam/AdamLimit.lean
 formal/TensorEngine/Proofs/NormAdam/Cfg.lean
-formal/TensorEngine/Proofs/NormAdam/Congr.lean
 formal/TensorEngine/Proofs/NormAdam/Consistent.lean
 formal/TensorEngine/Proofs/NormAdam/Construction.lean
 formal/TensorEngine/Proofs/NormAdam/Defs.lean
 formal/TensorEngine/Proofs/NormAdam/Eps0.lean
-formal/TensorEngine/Proofs/NormAdam/IdealPL.lean
 formal/TensorEngine/Proofs/NormAdam/Layout.lean
 formal/TensorEngine/Proofs/NormAdam/LimOut.lean
 formal/TensorEngine/Proofs/NormAdam/Moments.lean
@@ -2453,8 +2449,6 @@ formal/TensorEngine/Proofs/Precision/Defs.lean
 formal/TensorEngine/Proofs/Programs.lean
 formal/TensorEngine/Proofs/Programs/Adam/AdamMap.lean
 formal/TensorEngine/Proofs/Programs/Adam/BatchRows.lean
-formal/TensorEngine/Proofs/Programs/Adam/CloseBase.lean
-formal/TensorEngine/Proofs/Programs/Adam/CloseInd.lean
 formal/TensorEngine/Proofs/Programs/Adam/Congr.lean
 formal/TensorEngine/Proofs/Programs/Adam/Consistent.lean
 formal/TensorEngine/Proofs/Programs/Adam/Defs.lean
@@ -2466,7 +2460,6 @@ formal/TensorEngine/Proofs/Programs/Adam/Eps0SignLimit.lean
 formal/TensorEngine/Proofs/Programs/Adam/Eps0SignProg.lean
 formal/TensorEngine/Proofs/Programs/Adam/Eps0SignStab.lean
 formal/TensorEngine/Proofs/Programs/Adam/Exec.lean
-formal/TensorEngine/Proofs/Programs/Adam/Exist.lean
 formal/TensorEngine/Proofs/Programs/Adam/FrzNull.lean
 formal/TensorEngine/Proofs/Programs/Adam/IdealPL.lean
 formal/TensorEngine/Proofs/Programs/Adam/IdealPW.lean
@@ -2475,7 +2468,6 @@ formal/TensorEngine/Proofs/Programs/Adam/LimOut.lean
 formal/TensorEngine/Proofs/Programs/Adam/Limit.lean
 formal/TensorEngine/Proofs/Programs/Adam/Meas.lean
 formal/TensorEngine/Proofs/Programs/Adam/NetBridge.lean
-formal/TensorEngine/Proofs/Programs/Adam/OuterClose.lean
 formal/TensorEngine/Proofs/Programs/Adam/OuterDefs.lean
 formal/TensorEngine/Proofs/Programs/Adam/OuterRec.lean
 formal/TensorEngine/Proofs/Programs/Adam/Pivots.lean
@@ -2874,6 +2866,7 @@ formal/TensorEngine/Proofs/Programs/Resampling/RankRelations.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Readouts.lean
 formal/TensorEngine/Proofs/Programs/Resampling/RowRegularity.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Spec.lean
+formal/TensorEngine/Proofs/Programs/Resampling/SpecPiv.lean
 formal/TensorEngine/Proofs/Programs/Resampling/StageKernel.lean
 formal/TensorEngine/Proofs/Programs/Resampling/StageLaws.lean
 formal/TensorEngine/Proofs/Programs/Resampling/StageRegularity.lean
@@ -4961,9 +4954,9 @@ tests/golden/derivation/replica_deepseek_v41_dual.txt
 tests/golden/derivation/replica_deepseek_v41_headwise_deepseek_v41.txt
 tests/golden/derivation/replica_deepseek_v41_muon.txt
 tests/golden/derivation/replica_kimi_k3_adam.txt
+tests/golden/derivation/replica_kimi_k3_block_unit_rms.txt
 tests/golden/derivation/replica_kimi_k3_dual.txt
 tests/golden/derivation/replica_kimi_k3_hyperp.txt
-tests/golden/derivation/replica_kimi_k3_moonlight.txt
 tests/golden/derivation/replica_kimi_k3_muon.txt
 tests/golden/derivation/transformer.txt
 tests/golden/derivation/transformer_heads_qk_glu.txt

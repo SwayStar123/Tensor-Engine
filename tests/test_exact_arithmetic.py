@@ -15,7 +15,7 @@ import torch
 from experiments.exact_arithmetic import derived
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint
 from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER,
-                                       NORM_EPS_NEGLIGIBLE, ZERO_PRODUCTS, Decision)
+                                       NORM_EPS_NEGLIGIBLE, ZERO_GRADIENT_FULL_STEP, ZERO_PRODUCTS, Decision)
 from tensor_engine.calculus import Elementwise, ManifoldStep, Sphere
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.param_geometry import param_geometry
@@ -182,12 +182,13 @@ def test_coupled_l2_steps_a_zero_gradient_parameter_from_step_one():
     """Before the zero-init readout moves, ``first``'s gradient is exactly 0. With L2 coupled into Adam's gradient,
     lambda W alone feeds the normaliser: a full sign step. With lambda > 0 declared the descriptor says so
     (`steps_at_zero_gradient`): onset moves it from step 1 and its step-1 update order is the full step mu. The gradient
-    is still an exact zero product a normaliser reads, so `ZERO_PRODUCTS` stays stated (eps must not vanish there). An
-    undeclared or zero lambda decides nothing. Control: decoupled decay leaves Adam's part 0 / (0 + eps) = 0, and the
-    claim is stated."""
+    is still an exact zero product a normaliser reads, so `ZERO_PRODUCTS` stays stated (eps must not vanish there), and
+    that full step needs eps <= lambda |W| (`ZERO_GRADIENT_FULL_STEP`, H5). An undeclared or zero lambda decides
+    nothing. Control: decoupled decay leaves Adam's part 0 / (0 + eps) = 0, and only the zero-product claim is
+    stated."""
     graph, optimizer, d = _coupled_readout(True)
     assert orders(d, optimizer).at("update", "first", 1) == d.params["first"].mu
-    assert ZERO_PRODUCTS in d.param_stated["first"]
+    assert {ZERO_PRODUCTS, ZERO_GRADIENT_FULL_STEP} <= set(d.param_stated["first"])
     geometry = param_geometry(graph)
     stepping = [n for n, p in graph.params.items() if optimizer.steps_at_zero_gradient(p, geometry[n])]
     assert stepping == ["first"]
@@ -196,7 +197,8 @@ def test_coupled_l2_steps_a_zero_gradient_parameter_from_step_one():
     for weight_decay in (None, 0.0):
         silent = _readout_optimizer(True, weight_decay)
         assert not silent.steps_at_zero_gradient(graph.params["first"], geometry["first"])
-    assert ZERO_PRODUCTS in _coupled_readout(False)[2].param_stated["first"]
+    decoupled = _coupled_readout(False)[2].param_stated["first"]
+    assert ZERO_PRODUCTS in decoupled and ZERO_GRADIENT_FULL_STEP not in decoupled
 
 
 # ----- (b) cancellations --------------------------------------------------------------------------------------------

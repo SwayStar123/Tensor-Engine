@@ -1093,8 +1093,8 @@ def test_an_envelope_is_read_off_the_sign_crossover_only_as_its_two_branches():
     chosen, why = finite_width.branch(declared_d, "down.weight", flipped, {"width": 2, "granularity": 1}, "width",
                                       "down.weight.lr")
     assert chosen is None and "not the min of its sign-coherence crossover's two branches" in why
-    assert rules["down.weight"].lr_crossovers == (SIGN_UPDATE_COHERENCE.name,)
-    assert is_envelope(rules["norm.weight"].lr) and rules["norm.weight"].lr_crossovers == ()
+    assert rules["down.weight"].crossovers == (("lr", SIGN_UPDATE_COHERENCE.name),)
+    assert is_envelope(rules["norm.weight"].lr) and rules["norm.weight"].crossovers == ()
     table = format_table(rules)
     assert "down.weight: its lr's branch depends on the build's sizes (sign_update_coherence crossover); declare P_eff" \
         in table

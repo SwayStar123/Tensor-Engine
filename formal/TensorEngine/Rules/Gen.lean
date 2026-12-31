@@ -257,9 +257,13 @@ def groupedActive : Expr :=
 def linearFanOut : Expr :=
   (.ite (.flag .transpose) (.var .paramFanIn) (.var .paramFanOut))
 
+/-- `primitives.grouped.STACK_FAN_OUT` -/
+def groupedStackFanOut : Expr :=
+  (.ite (.flag .batched) linearFanOut (.sum groupedActive (.var .paramFanOut)))
+
 /-- `primitives.grouped.PROPAGATION_FAN_OUT` -/
 def groupedPropagationFanOut : Expr :=
-  (.ite (.flag .batched) linearFanOut (.sum groupedActive (.var .paramFanOut)))
+  (.ite (.and (.not (.absent (.var .routedOutput))) (.not (.absent (.attr .support)))) (.under ["selected built rows"] .none false (.sum (.sub groupedStackFanOut (.var .routedOutput)) (.attr .support))) groupedStackFanOut)
 
 /-- `primitives.linear._USED_FAN_IN` -/
 def linearUsedFanIn : Expr :=
@@ -367,15 +371,19 @@ def hyperResidualDepthBound : Expr :=
 
 /-- `primitives.linear.BACKWARD` -/
 def linearBackward : Expr :=
-  (.cat (.ite (.absent (.var .sigma)) .none (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" linearFanOut (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.ite (.not (.absent (.var .routedOutput))) (.under ["per-block grown action"] (.sub (.var .routedOutput) (.attr .support)) false (.sum (.sum (.sum (.claim Claims.SPARSE_ALIGNED_SUM (.cons "active" (.attr .support) (.cons "total" (.var .routedOutput) (.cons "x" (.var .grad) .nil))) false) (.var .grown)) (.var .factor)) (.under ["backward alignment"] (.sub linearFanOut (.var .routedOutput)) false (.testedUse (.var .structure) (.sub linearFanOut (.var .routedOutput)) linearBackwardPositions (.and (.absent (.attr .backwardActionPositions)) (.and (.absent (.attr .actionPositions)) (.and (.not (.absent (.var .supportOverSize))) (.not (.absent (.attr .support)))))) (.updateGains (.sub linearFanOut (.var .routedOutput)) linearFanIn (.var .structure) linearBackwardPositions (.var .rank) "whole"))))) (.ite (.strIn (.var .structure) ["aligned"]) (.claim Claims.LINEAR_BACKWARD_ALIGNED (.cons "grown" (.var .grown) (.cons "fan_out" linearFanOut (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false) (.sum (.sum (.sum (.var .grad) (.var .factor)) (.var .grown)) (.under ["backward alignment"] linearFanOut false (.testedUse (.var .structure) linearFanOut linearBackwardPositions (.and (.absent (.attr .backwardActionPositions)) (.and (.absent (.attr .actionPositions)) (.and (.not (.absent (.var .supportOverSize))) (.not (.absent (.attr .support)))))) (.updateGains linearFanOut linearFanIn (.var .structure) linearBackwardPositions (.var .rank) "whole")))))) .none))
+  (.cat (.ite (.absent (.var .sigma)) .none (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" linearFanOut (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.ite (.and (.not (.absent (.var .routedOutput))) (.not (.strIn (.var .structure) ["flat"]))) (.under ["per-block grown action"] (.sub (.var .routedOutput) (.attr .support)) false (.sum (.sum (.sum (.claim Claims.SPARSE_ALIGNED_SUM (.cons "active" (.attr .support) (.cons "total" (.var .routedOutput) (.cons "x" (.var .grad) .nil))) false) (.var .grown)) (.var .factor)) (.under ["backward alignment"] (.sub linearFanOut (.var .routedOutput)) false (.testedUse (.var .structure) (.sub linearFanOut (.var .routedOutput)) linearBackwardPositions (.and (.absent (.attr .backwardActionPositions)) (.and (.absent (.attr .actionPositions)) (.and (.not (.absent (.var .supportOverSize))) (.not (.absent (.attr .support)))))) (.updateGains (.sub linearFanOut (.var .routedOutput)) linearFanIn (.var .structure) linearBackwardPositions (.var .rank) "whole"))))) (.ite (.strIn (.var .structure) ["aligned"]) (.claim Claims.LINEAR_BACKWARD_ALIGNED (.cons "grown" (.var .grown) (.cons "fan_out" linearFanOut (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false) (.sum (.sum (.sum (.var .grad) (.var .factor)) (.var .grown)) (.under ["backward alignment"] linearFanOut false (.testedUse (.var .structure) linearFanOut linearBackwardPositions (.and (.absent (.attr .backwardActionPositions)) (.and (.absent (.attr .actionPositions)) (.and (.not (.absent (.var .supportOverSize))) (.not (.absent (.attr .support)))))) (.updateGains linearFanOut linearFanIn (.var .structure) linearBackwardPositions (.var .rank) "whole")))))) .none))
+
+/-- `primitives.linear.PROPAGATION_FAN_OUT` -/
+def linearPropagationFanOut : Expr :=
+  (.ite (.and (.not (.absent (.var .routedOutput))) (.not (.absent (.attr .support)))) (.under ["selected built rows"] .none false (.sum (.sub linearFanOut (.var .routedOutput)) (.attr .support))) linearFanOut)
 
 /-- `primitives.linear.BUILT` -/
 def linearBuilt : Expr :=
-  (.ite (.not (.absent (.var .share))) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "built")) (.change 0)) (.var .factor)) .none)
+  (.ite (.not (.absent (.var .share))) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearPropagationFanOut (.var .share) "built")) (.change 0)) (.var .factor)) .none)
 
 /-- `primitives.linear.CLT` -/
 def linearClt : Expr :=
-  (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "clt")) (.change 0)) (.var .factor))
+  (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearPropagationFanOut (.var .share) "clt")) (.change 0)) (.var .factor))
 
 /-- `primitives.linear.SPLIT_DELTA` -/
 def linearSplitDelta : Expr :=
@@ -383,7 +391,7 @@ def linearSplitDelta : Expr :=
 
 /-- `primitives.linear.DELTA` -/
 def linearDelta : Expr :=
-  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) linearSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "whole")) (.change 0)) (.var .factor)) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
+  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) linearSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearPropagationFanOut (.var .share) "whole")) (.change 0)) (.var .factor)) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
 
 /-- `primitives.linear.FORWARD` -/
 def linearForward : Expr :=
@@ -700,6 +708,13 @@ def sinkSoftmaxWeight : Expr :=
   backward := .inputs [(.under ["uncorrelated summed coordinates"] mixSummed true (.under ["coefficient-gradient independence"] mixSummed false (.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" mixSummed (.cons "mean" (.sum (.input 1) (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount mixSummed (.var .gradientCoherence)))) (.cons "noise" (.input 1) (.cons "factor" (.var .factor) .nil))))) false))), (.under ["values-gradient independence"] (.var .targetsSize) false (.sum (.claim Claims.WEIGHTED_SUM_VJP (.cons "grad" (.var .grad) (.cons "weight" (.input 0) (.cons "factor" (.var .factor) .nil))) false) (.maxOf (.sumGains (.var .targetsSize) (.var .gradientCoherence)))))]
   paramActivation := none
 
+/-- `moment_ratio` -/
+@[simp] def moment_ratio : RuleSet where
+  forward := (.seq (.regime (.input 0) .unit false "input") (.under ["nonzero norm rows", "homogeneous row moments"] .none false (.ite (.flag .floorBound) (.input 0) .unit)))
+  delta := (.under ["nonzero norm rows", "homogeneous row moments"] .none false (.ite (.absent (.change 0)) .none (.saturate (.sub (.change 0) (.ite (.flag .floorBound) .unit (.input 0))) .unit)))
+  backward := .inputs [(.under ["nonzero norm rows", "homogeneous row moments"] .none false (.sub (.var .grad) (.ite (.flag .floorBound) .unit (.input 0))))]
+  paramActivation := none
+
 /-- `mul` -/
 @[simp] def mul : RuleSet where
   forward := (.ite (.strIn (.var .moment) ["independent product factors", "unread"]) (.claim Claims.MUL_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false) (.claim Claims.MONOMIAL_EXPONENT (.cons "partial" (.input 0) (.cons "factor" (.input 1) .nil)) false))
@@ -870,7 +885,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `zero` -/
 @[simp] def zero : RuleSet where
-  forward := (.input 0)
+  forward := (.saturate (.input 0) .unit)
   delta := .none
   backward := .inputs []
   paramActivation := none
@@ -885,13 +900,13 @@ def pullback : Expr :=
    ("delta_rule", delta_rule), ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack",
    depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("feature_softmax",
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
-   keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("pointwise", pointwise), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape),
-   ("residual", residual), ("rope", rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias",
-   score_bias), ("shortconv", shortconv), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax",
-   softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("step", step),
-   ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map", stream_map), ("unfold", unfold), ("zero",
-   zero)]
+   keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("moment_ratio", moment_ratio), ("mul", mul),
+   ("norm", norm), ("offset", offset), ("pointwise", pointwise), ("pool", pool), ("position_reduce",
+   position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("route", route), ("scale",
+   scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv), ("sink_softmax", sink_softmax),
+   ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform",
+   spatial_transform), ("step", step), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
+   stream_map), ("unfold", unfold), ("zero", zero)]
 
 @[simp] def forwardRules (kind : String) : Option RuleSet := forwardTable.lookup kind
 
@@ -901,13 +916,13 @@ def pullback : Expr :=
    ("delta_rule", delta_rule), ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack",
    depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("feature_softmax",
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
-   keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("pointwise", pointwise), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape),
-   ("residual", residual), ("rope", rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias",
-   score_bias), ("shortconv", shortconv), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax",
-   softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("step", step),
-   ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map", stream_map), ("unfold", unfold), ("zero",
-   zero)]
+   keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("moment_ratio", moment_ratio), ("mul", mul),
+   ("norm", norm), ("offset", offset), ("pointwise", pointwise), ("pool", pool), ("position_reduce",
+   position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("route", route), ("scale",
+   scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv), ("sink_softmax", sink_softmax),
+   ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform",
+   spatial_transform), ("step", step), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
+   stream_map), ("unfold", unfold), ("zero", zero)]
 
 @[simp] def deltaRules (kind : String) : Option RuleSet := deltaTable.lookup kind
 
@@ -917,13 +932,13 @@ def pullback : Expr :=
    ("delta_rule", delta_rule), ("depth_push", depth_push), ("depth_read", depth_read), ("depth_stack",
    depth_stack), ("dropout", dropout), ("expand", expand), ("feature_reduce", feature_reduce), ("feature_softmax",
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
-   keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
-   ("pointwise", pointwise), ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape),
-   ("residual", residual), ("rope", rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias",
-   score_bias), ("shortconv", shortconv), ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax",
-   softmax), ("spatial_pool", spatial_pool), ("spatial_transform", spatial_transform), ("step", step),
-   ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map", stream_map), ("unfold", unfold), ("zero",
-   zero)]
+   keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("moment_ratio", moment_ratio), ("mul", mul),
+   ("norm", norm), ("offset", offset), ("pointwise", pointwise), ("pool", pool), ("position_reduce",
+   position_reduce), ("reshape", reshape), ("residual", residual), ("rope", rope), ("route", route), ("scale",
+   scale), ("scan", scan), ("score_bias", score_bias), ("shortconv", shortconv), ("sink_softmax", sink_softmax),
+   ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool), ("spatial_transform",
+   spatial_transform), ("step", step), ("stop_gradient", stop_gradient), ("stream", stream), ("stream_map",
+   stream_map), ("unfold", unfold), ("zero", zero)]
 
 @[simp] def backwardRules (kind : String) : Option RuleSet := backwardTable.lookup kind
 

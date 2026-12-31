@@ -667,6 +667,7 @@ def survey(name: str) -> list:
 SCAN_UNBOUNDED = ("no bound derived: its constant is a power of its axis's fixed extent (K for a sum, a power of the "
                   "factors' bound for a product), which the certificate's context does not carry")
 UNBOUNDED = {
+    "conformance:moment_ratio": {"moment_ratio ratio: no bound derived: its denominator has no floor"},
     "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
     "conformance:feature_softmax": {"route routed: no finite bound: the top-k selection jumps where the biased scores "
                                     "tie"},

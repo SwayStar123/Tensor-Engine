@@ -23,8 +23,11 @@ def _param_part(part: str):
 
 
 def _routed_output(env):
+    return routed_output(env.op)
+
+
+def routed_output(op):
     """The size of the routed dim (`Graph.route`'s ``support_over``) when it is one of the output dims of the use."""
-    op = env.op
     over = op.attrs.get("support_over")
     p = op.param
     return over.size if over is not None and over in (p.in_dims if op.attrs.get("transpose") else p.out_dims) else None

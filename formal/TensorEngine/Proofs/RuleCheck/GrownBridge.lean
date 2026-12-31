@@ -1,6 +1,8 @@
 /- A pretrained weight's grown part in the forward rule: the delta rule's soundness for it (`GrownDelta`, Bridge.lean),
    derived from the per-op delta theorems of the weight-reading ops (linear, bias, gain, lerp, norm, and a normalized
-   residual's learned step). Concat ignores parameters, so its grown contribution is identically zero.
+   residual's learned step). Concat ignores parameters and `FwdHyp.grown` excludes it. Not derived:
+   pool, score_bias, sink_softmax, depth_read, grouped, shortconv, the unnormalised residual with a parameter and a
+   floored norm, whose delta rules read the weight.
 
    `rules.forward` adds, for a weight with a random part, a grown part and no update (`Param.pretrained`), the
    primitive's change rule for a live update of the grown part's size with no input changing. The grown part G is an
@@ -88,7 +90,7 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
     {rk : Option RankSetting} {gs : List Exp} {pg k : Exp} (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : linearUpdateGains op st rk = pure gs) (hf : ctx.factor = some k)
-    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
+    (hpg : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg) {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
     {qmu kk Gq qg : ℝ → ℝ} (hmu : Upper A r qmu g) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
     (h0 : Nonneg qx ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (Gq N * (kk N * qmu N * qx N))) :
@@ -104,8 +106,8 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
       mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nx N hN))
     cases hso : op.supportOver with
     | none =>
-      rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ (some g) none
-        none xr _ s (.inl hso)] at hd
+      rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x (some σ) (some g)
+        none none xr _ s (.inl hso)] at hd
       simp [sumOpt_none3, linearUpdates, linearInit, linearGrown, List.map_map] at hd
       obtain ⟨rfl, rfl⟩ := hd
       simp only [List.drop_length, List.map_nil, List.append_nil]
@@ -231,19 +233,5 @@ theorem grownDelta_residual_normalized {op : OpInfo} {σ g : Exp} {ctx : Ctx} (h
         _ rfl ods hsg x y none none (some g) none [] s ts s' h qg
         (fun _ => 0) (fun _ => 0) qx qy qmu kk qa D (fun _ _ => rfl) (fun _ _ => rfl) hx hy hmu hkk hqa hD
         ⟨fun _ _ => le_rfl, fun _ _ => le_rfl, nx, ny, nmu, nkk, nqa, nD⟩ K (fun N hN => by simpa using hid N hN)
-
-/-- Concat ignores parameters; absent input changes give a zero grown contribution. -/
-theorem grownDelta_concat {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "concat") (q : ℝ → ℝ)
-    (qIn : List (ℝ → ℝ)) : GrownDelta A r op σ g ctx (q :: qIn) (fun _ => 0) := by
-  intro es hes s ts s'' h
-  obtain ⟨s', h⟩ := withEmits_delta_ke (by rw [hk]; decide) h
-  cases hes with
-  | @cons _ x _ xr _ _ =>
-    rw [delta_concat_eval op hk, concat_delta_absent _ (by simp)] at h
-    split at h
-    swap
-    · cases h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact upperSum_nil fun _ _ => by norm_num
 
 end TensorEngine.Rules

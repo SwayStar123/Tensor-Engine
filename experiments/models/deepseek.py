@@ -11,7 +11,7 @@ single shared K = V head, compression ratios, window, top-k counts, n = 4 stream
   head_dim^-1/2; a grouped low-rank output projection (`grouped_linear` per group, then a dense projection);
   - V4 CSA: ratio 4 with overlap and a positional bias, top-k compressed entries chosen by a lightning indexer
     (ReLU scores over indexer heads summed with token-dependent weights, `mix`; its input detached and its scores fed
-    to an objective of their own, `keymask.objective`, as V3.2's KL warm-up / training signal);
+    to an objective of their own, `frontend.objective`, as V3.2's KL warm-up / training signal);
   - V4 HCA: ratio 16, no overlap, every visible compressed entry (dense);
   - V4.1 CSA2: ratio 2 (encoder) / 1 (decoder), no overlap, no positional bias, the indexer's keys a projection of the
     main compressed KV; the decoder's global KV projected ONCE from the final encoder state and reused by every
@@ -37,7 +37,8 @@ import torch.nn.functional as F
 
 from tensor_engine.activations import sqrt_softplus
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.keymask import keymask, objective
+from tensor_engine.primitives.keymask import keymask
+from tensor_engine.frontend import objective
 from tensor_engine.primitives.mix import mix
 from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.route import route

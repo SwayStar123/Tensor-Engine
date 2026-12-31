@@ -382,16 +382,17 @@ class Stated:
         return replace(self, at=self.at + sites, reasons=self.reasons + (f"{', '.join(sites)}: {why}",))
 
 
-def format_stated(stated) -> str:
+def format_stated(stated, issues=()) -> str:
     """One line per assumption, those stated at several ops merged by (family or name, statement, evidence) with the
-    ops listed, and how to check it."""
+    ops listed, and how to check it; then one per unresolved issue (`Derivation.unresolved`)."""
     groups: dict[tuple[str, str, str], tuple[list[str], list[str]]] = {}
     for item in stated:
         ops, reasons = groups.setdefault((item.family or item.name, item.statement, item.evidence), ([], []))
         ops += [op for op in item.at if op not in ops]
         reasons += [reason for reason in item.reasons if reason not in reasons]
-    return "\n".join(f"{name}{_at(ops)}: {statement}{_why(reasons)} [{how}]"
-                     for (name, statement, how), (ops, reasons) in groups.items())
+    return "\n".join([*(f"{name}{_at(ops)}: {statement}{_why(reasons)} [{how}]"
+                        for (name, statement, how), (ops, reasons) in groups.items()),
+                      *(f"unresolved: {issue}" for issue in issues)])
 
 
 def _at(ops) -> str:
@@ -1232,10 +1233,9 @@ SUM_TERM_MOMENTS = Stated(
 PER_BLOCK_ACTION = Stated(
     "per-block grown action",
     "A grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "
-    "block's grown rows act on its own gradient as an update with the fans swapped (`linear.routed_grown`). For a flat "
-    "(Muon) update this is (N / k)^1/2 below the whole matrix's spectral bound: its top singular directions are taken "
-    "to spread over every block, so a gradient on k of them overlaps them by (k / N)^1/2. A later step's gradient on "
-    "the same rows can exceed this spread reading, an open under-read (`polar router rows`).")
+    "block's grown rows act on its own gradient as an update with the fans swapped (`linear.routed_grown`), its top "
+    "singular directions spread over every block. Not read for one matrix's flat update, whose whole-matrix operator "
+    "norm bounds the blocks' sum; read for separate members (`grouped`).")
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
@@ -1369,6 +1369,14 @@ ZERO_PRODUCTS = Stated(
     "With L2 coupled into a normalised step, lambda W alone reaches the normaliser: a full step from step 1 "
     "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "
     "vanish in the state dtype.")
+
+# H5 of the onset recurrence (`Proofs/Core/TimeStep.lean`): it reads a stepping parameter's zero-gradient step as mu.
+ZERO_GRADIENT_FULL_STEP = Stated(
+    "full step on a zero gradient",
+    "With L2 coupled into a normalised step, lambda W alone reaches the normaliser on an exactly zero gradient "
+    "(`Optimizer.steps_at_zero_gradient`); the onset recurrence reads that step as the full, attained update mu from "
+    "step 1, which holds only while eps <= lambda |W| at the init's scale in the executed step (an Adam step is "
+    "lr lambda W / (lambda |W| + eps)). Stated, not checked against the base eps, lambda or init.")
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
@@ -1581,6 +1589,24 @@ EXP_CHANGE_MOMENTS = Stated(
     "For exp on a sub-Gaussian input x, the changed input x + d also has E exp(±4(x + d)) <= exp(8v) and "
     "E d^4 <= k^2 (E d^2)^2 for nonnegative v, k bounded uniformly in size.")
 
+MOMENT_SUM_DISPERSION = Stated(
+    "absolute-moment summand dispersion",
+    "The accumulation gain of a p-moment sum uses mean |x|^(2p) = O((mean |x|^p)^2) on each row. "
+    "One-signed summands alone give only an upper bound on the sum relative to their RMS.")
+
+
+HOMOGENEOUS_ROW_MOMENTS = Stated(
+    "homogeneous row moments",
+    "For m = mean |x|^p: at init and in training each row's RMS and m^(1/p) are comparable to "
+    "its nonzero input scale s, with mean |x|^(2p-2) = O(s^(2p-2)); finite changes have comparable Lp "
+    "and RMS. These bounds (including inverse moments) hold jointly with the changes and cotangents "
+    "weighting rows. On signal reads a live cotangent keeps a nonvanishing share outside the span "
+    "of the divisor gradient; changes read as attained stay separated from radial cancellation. "
+    "On floor-bound reads eps/(m+eps) is bounded below, retaining even the radial derivative. "
+    "All forward and adjoint intermediates stay finite and rounding preserves these "
+    "comparisons. RMS prediction alone replaces m by its Gaussian expectation; no unit RMS is implied.")
+
+
 NONZERO_NORM_ROWS = Stated(
     "nonzero norm rows",
     "Every normalising denominator is positive: with zero epsilon every row has nonzero energy, after "
@@ -1644,9 +1670,15 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "which read no constant, still hold M = O(1).")
 
 
-def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
-    """A floored activation's input (`Activation.floored`) whose entries the graph bounds below by a positive constant
-    (`primitives.base.entry_floor`); ``claims``: its forward, Lipschitz and backward claims."""
+def positive_input_floor(op: str, fn: str, claims: tuple[str, ...], *, reduction: bool = False) -> Stated:
+    """A floored activation's domain, structural or assumed under the input law for a nonnegative reduction."""
+    if reduction:
+        return per_op(
+            "positive input floor", op,
+            f"For {fn} ({', '.join(claims)}), the graph certifies nonnegative summands only. Assume every "
+            "reduction is nonempty and the input law bounds every resulting entry below by one fixed m > 0 "
+            "across all sizes, draws and steps, including both endpoints of every change and after rounding. "
+            "Nonzero energy almost surely is not enough: a fixed number of Gaussian samples has no such floor.")
     return per_op(
         "positive input floor", op,
         f"Each {fn} activation's claims ({', '.join(claims)}) hold on inputs at least a positive m. The graph floors "
@@ -2105,8 +2137,15 @@ POLAR_ROUTER_ROWS = Stated(
     "(claims.SELECTED_RMS: all its energy on them), an upper bound at every reading. Attained at init where its R "
     "positions per step are at most about min(fan_in, N) (each position's own descent times a common factor) and in "
     "training where routed inputs align with its row space; with more positions at isotropic init it is max(fan_in - m "
-    "/ 2, fan_in / 2), m = R k / N, so the router's lr there is below its maximal one. The grown part's backward still "
-    "reads spread rows (`per-block grown action`), which a later gradient on the same rows can exceed.")
+    "/ 2, fan_in / 2), m = R k / N, so the router's lr there is below its maximal one. The grown part's backward reads "
+    "the same operator norm on the selected rows' gradient, whose sum over them it bounds.")
+
+SELECTED_BUILT_ROWS = Stated(
+    "selected built rows",
+    "On a routed output the part of the input change built through W^T is read on the k selected rows at its coherent "
+    "gain fan_in - k/2 (claims.SELECTED_RMS on claims.PROPAGATION_SPLIT's built term): the change backpropagation "
+    "builds, W^T v with v on those rows, puts W W^T v there and spreads its cross terms over every row at the CLT gain. "
+    "Where N > fan_in the same gain bounds the k x fan_in rows' operator norm (sqrt(fan_in) + sqrt(k)).")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
@@ -2166,9 +2205,16 @@ SPREAD_POOLING_DERIVATIVE = Stated(
     "Under spread pooling's weight bounds, each signal the pooling weights' derivative maps (the values, the logits' "
     "change, the positional bias's update) is not concentrated on its mean over the live slots (|v - mean v| >= eps "
     "|v|, eps fixed; not derived from the graph): then |J v| >= (a/n) |v - mean v|.")
+CLOSED_ARITHMETIC = Stated(
+    "closed scalar arithmetic",
+    "A closed exp/log composition of literals is computed finitely and within rounding of its proved exact value "
+    "(`Closed.literals_sound`), which replaces it; e.g. log(exp(20)) overflows in float16 and is still folded.")
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
     "Each of the N weights is in [a/N, b/N], a, b > 0 fixed.")
+ROW_SLOPE_ARITHMETIC = Stated(
+    "row-slope arithmetic",
+    "The lowered kernel evaluates the source in real arithmetic; source rounding, overflow and underflow are not reproduced.")
 SPREAD_MEMBERS_DERIVATIVE = Stated(
     "spread feature softmax derivative",
     "Under spread feature softmax's weight bounds, the weights' cotangent (the backward row's) is not concentrated on "
@@ -2462,7 +2508,7 @@ def floor_branch(name: str, bound: bool, bases: str) -> Stated:
     rules read the floor (`floor_read`); ``bases``: what it is read from. The core keys it by the rules' reading
     (`floor_reading`, `claims.rests.by_reading`)."""
     side, branch = ("at most", "floor-bound") if bound else ("above", "eps-free")
-    statement = (f"At the base build the mean of its rows' normalising second moment is {side} its epsilon: the "
+    statement = (f"At the base build the mean of its rows' normalising moment is {side} its epsilon: the "
                  f"rules read the {branch} branch, along the axes the moment moves on up to its recorded crossover "
                  f"(past it undetermined). Read from {bases}, with the data's scale, the init constants and every "
                  "other base constant the rules leave open at 1.")
@@ -2481,9 +2527,16 @@ def floor_reading(bound: bool) -> str:
 NORM_EPS_NEGLIGIBLE = Stated(
     "norm eps negligible",
     "On every row this reading uses, at init and in training, the normaliser's floor is negligible beside its "
-    "normalising second moment m. An added epsilon passes the share rho = eps / (m + eps) of a rescaling of its input "
+    "normalising moment m. An added epsilon passes the share rho = eps / (m + eps) of a rescaling of its input "
     "(x. dF/dx = rho F(x)); a clamp is degree 0 only on rows strictly above it. The reading takes rho = 0: the output "
     "unchanged by the rescaling, the gradient along it zero (m >= eps would only bound rho by 1/2).")
+ZERO_SLICES_TRACKED = Stated(
+    "zero slices tracked",
+    "At a zero input these ops' normalisers are read as not set by their epsilon (renormalising, scale-invariant), on "
+    "the word of `Primitive.eps_dominated`: the scalar core's zero-slice tracking (or, for an interpolation, a zero "
+    "numerator jet). The tracking is partial: it carries the slices of zero inputs through the transfer rules, but a "
+    "slice an op creates (x - x, a function of a nonzero input that hits zero) is missed, and none of it is proved "
+    "against executions. A missed zero slice would leave the normaliser at its eps.")
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",
@@ -2690,6 +2743,12 @@ ATTAINED_GATE_CHANGE = Stated(
     "claims.act_lipschitz) up to a constant, uniformly along the ray: a fixed fraction of the input change's mean "
     "square sits on entries where x and x + dx lie in [-2, 2], where the gate's slope is at least 5 e^-5 / 11 "
     "(act_bounded_decay_backward_lower's bound; mean value theorem)")    # read on the gate's change row (READINGS)
+
+BOUNDED_INPUT_GRADIENT_MASS = Stated(
+    "gradient mass on bounded inputs",
+    "At every backward read, a fixed fraction ρ > 0 of the incoming gradient's squared mass lies on entries "
+    "whose activation input is at most M, with M > 0 fixed across sizes, draws and steps. For a square root "
+    "on positive inputs this retains at least ρ/(4 M) of the mean square without gradient independence.")
 
 ATTAINED_GATE_GRADIENT = Stated(
     "attained gate gradient",

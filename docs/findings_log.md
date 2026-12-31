@@ -15,6 +15,87 @@ rules (`test_frontend.py::test_linear_through_a_layout_view_traces_as_the_stored
 the premise as a built lookup does; no coefficient moved on the cases run. Its check on a module
 (`validate.dense_gradient_support`) then met a lookup read from held ids, which `_ModuleRecorder.rerun` held
 detached; the use's own node now reruns.
+## 2026-12-31 — A crossed fan's init envelope is decided at the base build
+
+The open router-init envelope of the entry below, min(g^1/2 n^-1, n^-1/2), is its use's crossed-fan bound
+min(fan_in^-1/2, fan_out^1/2 / fan_in) (`solve._built_fans`, fan_out the k selected rows). Its branch is now decided as an
+open lr's is (`finite_width.decide`, one reader per coefficient: an lr's off its sign-coherence crossover, an init's off
+its crossed fans): the bounds' unit constants (`CROSSED_FAN_CONSTANTS`, stated, their ratio open) place the meeting at
+fan_in = fan_out at the base build's counts, and init_ executes the branch its builds sit on, refusing a straddle
+(`StraddledCrossover`). Kimi K3 at n = 64, k = 2 sits past it (fan_in / fan_out 32x), so its 8-32x width targets
+execute √k / n. `moe` (and hourglass's / readout_stack's merge and split) name the crossover; their untraced graphs have no
+base counts, so it stays unlocated there.
+
+## 2026-12-31 — A flat router's grown backward is its operator norm; a routed output's built change sits on its selected rows
+
+On the DeepSeek V4.1 and Kimi K3 replicas the coupled (experts, granularity, width) evaluation diverged: the routed
+grown backward (`linear.routed_grown`, `PER_BLOCK_ACTION`) summed the router update's k selected rows aligned, so each
+sweep multiplied the stream gradient by L^-1 n mu_router (L^-1 g^1/2 at the coupled mu) and the router kept the per-axis
+product, up to √N below the coupled lr (N ≤ n). Under Muon the update is U Vᵀ: for N ≤ n its rows are orthonormal and
+‖ΔWᵀ dz‖ = η‖dz‖ exactly, which the whole matrix's operator norm bounds (`FLAT_UPDATE_ACTION`), √k below the aligned row
+sum. The width contraction of the routing-weight gradient is CLT at init and aligned after one step, as the engine
+reads it; at the forward's `POLAR_ROUTER_ROWS` lr the loop gain is L^-1 O(1). A flat update's grown backward is now
+read whole; other structures keep the per-block reading.
+
+Measured through the shipped path (`REDUCED["deepseek_v41"]`, depth 2, Muon, 3 steps, 3 seeds; k = g active of
+N = 4g): ‖ΔWᵀ dz‖ / (‖ΔW‖₂‖dz‖) is 0.79 ± 0.03 at k = 1 and 0.77 ± 0.01 at k = 2, while ‖ΔWᵀ dz‖ / Σ_e ‖ΔW_e‖‖dz_e‖
+falls from 0.69 to 0.57. At n = 256, g = 2 the coupled lr (√2 the product's) leaves the stream gradient unchanged
+(n·rms 0.01027 vs 0.01028) and the router path's share of the routed output's gradient (0.0577 vs 0.0578); the grown
+part is 0.0019 of the value path (0.0013 at the product lr). Along width at g = 2 and the coupled lr (n = 64, 256,
+1024) the stream gradient stays flat (n·rms 0.0102, 0.0103, 0.0100) and the grown part's share falls (0.0025, 0.0019,
+0.0010): no sweep gain (values after step 1).
+
+The coupled solve now certifies `moe`'s and Kimi K3's router mu, min(e^-1/2 n^-1/2, g^1/2 n^-1) (Muon lr
+g^1/2 n^-1/2).
+
+A routed output's built change is read on its selected rows. dz is k-sparse, so the coherent part W0 W0ᵀ v of a change
+built through W0ᵀ sits on the k selected rows at σ n / √k, not at σ n / √N over all N (`SELECTED_BUILT_ROWS`,
+claims.SELECTED_RMS). The all-rows reading had floated `moe`'s router init to min(e^1/2 g^1/2 n^-1, n^-1/2), √(N/k)
+too large along experts; it is now min(g^1/2 n^-1, n^-1/2) under every optimizer (amended in
+`test_propagation_prereg.AMENDED`), and Kimi K3's coupled evaluation, which had diverged at the floated shares, settles
+there too: its routers float to the same init, router rows only. That init is an envelope whose branches move
+differently along width, so Kimi K3's width transfer refuses it (`exponents.joint`,
+`test_conformance_coverage_replica`'s kimi_k3 cases): with the theory's unit constants (forward RMS σ√n, selected
+built change σ n / √k) the √k / n branch binds wherever k < n (by 5.7x at the reduced base, n = 64, k = 2), but the
+engine resolves no init envelope at a base build yet (open). The same holds for every model whose router init floats
+there (`moe` under every optimizer, where Adam's and SGD's had been the transferable n^-1). V4.1's router init stays held at n^-1 and its
+values do not move, but its router mu is now composed from samples on budget (dual, Muon, headwise: no longer
+certified), and under Muon one router's built share passes the tractability bound and is read whole (more `*` rows).
+Where the router's share had inflated the stream gradient to a max(..., n^-1) (`moe` under Muon and HyperP,
+`moe_unnormalized` under Adam, nGPT, Muon and HyperP) it settles at n^-1, as under SGD (`moe_unnormalized`'s
+previous-solve fixed point stated 3 times, now 2); the experts' gradients and W_down's lr follow. With experts growing at fixed k
+the router init is now n^-1, not the hidden-like n^-1/2: its logits' init vanishes against their trained scale, so
+that margin read is degenerate (two-scale selection stated), and Complete-μE, which gives the router the
+backbone-width rule only, now disagrees on its init there as well.
+
+Measured on `moe` (Muon, one step, k = 2, 10 seeds, N = 32): Δx's cosine with W0ᵀ dz stays -0.006 from n = 256 to 1024, and the selected rows' built change has a coherent component (cosine with
+their gradient -0.067 → -0.129) growing like √n relative to its CLT part σ√n, which still dominates at these sizes
+(built per unit Δx 0.99 → 0.55); at a flat cosine it overtakes near n ≈ k / cos² ≈ 5·10⁴. At σ = √k / n the built
+change per unit-RMS W0ᵀ v has RMS 0.99-1.01 on the selected rows (n = 256, 1024; N = 8 to 4096), 0.05-0.5 over all.
+## 2026-12-30 — A rank reading's crossover reaches the rules whose step reads the rank
+
+Kimi K3 under HyperP: hidden lr n^-1/2 rests on r = R = 128 trace positions, fixed in width; its crossover (width R)
+sat only in `Derivation.crossovers`, so no table marker and `param_groups` took any build. Now `rank_crossovers` puts
+each rank-reading crossover on the step fields whose exponent reads the rank, probed at rank one against full rank
+(`rank_moves`): lr (and its decay) where the step's action per unit lr, entry plus a flat update's gain, moves (a
+normalised sphere step); eps where its eps moves (Shampoo). Muon, UnitRMS and Adam get none: their entry cancels the
+gain. A located branch the base lies off (the limit term above the trace sizes) transfers to no other build
+(`PastCrossover.base_off`). Measured (one MuonH step through `param_groups` -> `EngineOptimizer`, y = W x, R = 64,
+3 seeds): RMS(dW x) / lr 0.90-1.04 at n = 16-64 (theory 1); 1.33-1.37, 1.97-2.00, 2.83-2.86, 4.08-4.09 at
+n = 128-1024 (theory sqrt(n / R): 1.41, 2, 2.83, 4). HyperP's Table 1 (no width factor) is the full-rank side's
+exponent (`HYPERP_TABLE1`; its rule still carries the onset its base lies off), the fixed-rank side a known
+disagreement. Open: a real run's R (tokens per step >> width) puts it on the full-rank side, which a trace at a small
+example batch does not read.
+## 2026-12-31 — The replica gate reads the open MoE lrs past their meeting; a release run's tokens put every release width before it
+
+The open lrs of the replicas' routed down maps (Kimi K3 `moe.w_out`, DeepSeek-V4.1 `moe.body.w_down`) meet at 3.11x
+the base width at the gate's P_eff (128 positions per step, `tests.coverage_replica.counted`), so the gate executes and
+reads their coherent (after) branch. Shrinking P_eff by 2 and 4 moves the meeting to 1.54x and 0.75x (slope 1.02 in
+log P_eff), so at the demos' 256 x 1024 positions per step it sits near 7.5e3x: every release width (4x .. 32x the
+replica base) is on the before branch, which the gate never measures. `finite_width.declare` refuses a release P_eff on
+the replica's trace (it exceeds the traced uses per step), so the side a release run reads is extrapolated, not derived.
+Open: measure the release side (a trace whose positions per step put the meeting past the measured widths, or the
+release config's own trace) before the gate can clear these lrs.
 ## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
 
 `context_count` (refereed corrections to F200-V13, `fleet/V13`). One sequence's gradient G = Σ_u g_u x_uᵀ has P_eff = T

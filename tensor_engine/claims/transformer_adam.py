@@ -191,7 +191,7 @@ TRANSFORMER_ADAM_SPEC = Claim(
 
 
 def _limit_program() -> str:
-    to_const = "Programs.InProb.ToConst"
+    to_const = "Programs.CvP (Programs.matsLaw _)"
     arr = f"(x : ℕ) (Ws : Programs.Idx ({_NET}.nMat T) x → ℝ)"
     return f"""
 ∀ {{c : {X}.Cfg}}, {X}.Reg c → ∀ (T : ℕ),
@@ -279,13 +279,13 @@ TRANSFORMER_ADAM_QK_STEP1 = Claim(
     terms=(),
     lean_identity=f"""
 ∀ {{c : {X}.Cfg}}, {X}.Reg c → ∀ {{T : ℕ}}, 1 ≤ T → ∀ (l : Fin c.L) (h : Fin c.H),
-  Programs.InProb.ToConst (fun {_QK_ARR} => ∑ p : Fin c.S, Programs.Stab.ms
+  Programs.CvP (Programs.matsLaw _) (fun {_QK_ARR} => ∑ p : Fin c.S, Programs.Stab.ms
     ({X}.own1 c T ({X}.Mat.q l h) ({_RE}.row ({_FW} ({X}.FTag.a l p))) Ws)) 0 ∧
-  Programs.InProb.ToConst (fun {_QK_ARR} => ∑ p : Fin c.S, Programs.Stab.ms
+  Programs.CvP (Programs.matsLaw _) (fun {_QK_ARR} => ∑ p : Fin c.S, Programs.Stab.ms
     ({X}.own1 c T ({X}.Mat.k l h) ({_RE}.row ({_FW} ({X}.FTag.a l p))) Ws)) 0 ∧
   ∀ (p q : Fin c.S),
-    Programs.InProb.ToConst (fun {_QK_ARR} => {_QK_MOM} ({_FW} ({X}.FTag.s l h p q))) 0 ∧
-    Programs.InProb.ToConst (fun {_QK_ARR} => Ops.causalSoftmaxRow p
+    Programs.CvP (Programs.matsLaw _) (fun {_QK_ARR} => {_QK_MOM} ({_FW} ({X}.FTag.s l h p q))) 0 ∧
+    Programs.CvP (Programs.matsLaw _) (fun {_QK_ARR} => Ops.causalSoftmaxRow p
       (fun r : Fin c.S => {_QK_MOM} ({_FW} ({X}.FTag.s l h p r))) q) (if q ≤ p then 1 / ((p : ℝ) + 1) else 0)
 """,
 )

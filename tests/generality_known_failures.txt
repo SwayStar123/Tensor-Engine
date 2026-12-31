@@ -1,11 +1,1 @@
-mean_abs_norm: Co(div)[b, p]: need a uniform-input onset certificate for the value and derivative
-powermean4: Co(div)[b, p]: need a uniform-input onset certificate for the value and derivative
-rms_pool: Co(sqrt)[b, d]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
-softmax_live_max: Red[b, p]: need a max reduction moment bound and a bound on its adjoint
-softmax_mean_shift: probe_4: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input probe_3 (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are infinite at small sizes, at every size for three), of a tied linear map, of a product of two unbounded factors, of a loaded buffer or a fixed projection by one, or of a growing sum of entries not independent along it: bounded data, a random parameter broadcast over the summed dims, or a sum or product of operands that share a random source), nor entries kept nonpositive at every step (`primitives.base.entry_ceiling`), so no rule reads it; bound the input first (e.g. through a tanh or a sigmoid) or keep it nonpositive (e.g. exp(-softplus(x)))
-softmax_noshift: Co(div)[b, p]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
-softmax_temp_hand: Red[b, p]: need a max reduction moment bound and a bound on its adjoint
 softmax_two_axes: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-temp_extra_exp: Red[b, p]: need a max reduction moment bound and a bound on its adjoint
-temp_inner_simplex: Red[b, p]: need a max reduction moment bound and a bound on its adjoint
-temp_reordered: Red[b, p]: need a max reduction moment bound and a bound on its adjoint

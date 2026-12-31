@@ -20,7 +20,7 @@ def adam_net_exec_eq_identity : Prop :=
 def adam_net_mom_limit_identity : Prop :=
   ∀ {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Programs.AdamNet.Net Tag Mat Vec} {T : ℕ},
     net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {t : ℕ} (hd_step_index : t ≤ T), ∀ a : Tag,
-      Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a)
+      Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a)
         (net.momR (net.mStar T (net.Ostar T)) t a)
 
 /-- Probabilistic. For every horizon T and a well-formed net under `Net.RegPW` (0 < β₂ < 1 (β₁ any real: where β₁^t = 1, Lean's bias correction divides by 0 and the update is 0, outside the shipped range), every group epsilon positive and every map of every row expression regular (Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings), except that a `bmul` kernel may be piecewise with unit steps, e.g. relu'; the lrs are arbitrary) and `Net.NoAtom T (Ostar T)` (along the limit rows of `Ostar`, for every step 1[κ > 0] of every `bmul` kernel of the net's instructions at steps ≤ T and of its gradients at steps < T, κ(argument) = 0 has probability 0), every finite family of step-free regular (`RE.Reg`) row expressions at steps ≤ T, each degree-1 pseudo-Lipschitz average (1/n) Σ_i f(row expressions at i) of the executed run converges in probability (the program's arrays iid N(0, 1), n → ∞) to its expectation over the limit rows (`reR` at `uStar`, `zStar` of `Ostar`, ξ ~ N(0, I_K)). Not covered: test functions of degree > 1.
@@ -30,7 +30,7 @@ def adam_net_avg_limit_identity : Prop :=
     net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {D : ℕ} (sel : Fin D → Programs.AdamNet.RE Tag Vec × ℕ),
       (∀ d : Fin D, Programs.AdamNet.RE.Reg net.Bdd (sel d).1 ∧ (sel d).2 ≤ T) →
       ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, Limits.PseudoLipschitz f L 1 →
-        Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => (∑ i : Fin n, f fun d : Fin D =>
+        Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => (∑ i : Fin n, f fun d : Fin D =>
             net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
           (∫ ξ : Fin (net.K T) → ℝ, f (fun d : Fin D => net.reR (net.uStar T (net.Ostar T) ξ)
             (net.zStar T (net.Ostar T) ξ) (sel d).2 (sel d).1) ∂Programs.stdPi (net.K T))
@@ -42,7 +42,7 @@ def adam_net_own_limit_identity : Prop :=
     net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {t : ℕ} (hd_step_index : t + 1 ≤ T),
       ∀ {a : Tag} {k : Mat} {e : Programs.AdamNet.RE Tag Vec},
       ∀ (hd_matrix_instruction : net.ins a = Programs.AdamNet.Ins.fwd k e),
-        Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => (∑ i : Fin n, (Ops.linear (1 / Real.sqrt n) (fun i j : Fin n => (net.exRun T Ws (t + 1)).W k i j - (net.exRun T Ws t).W k i j) (net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w e) i) ^ 2) / n) (net.ownStar T k e t)
+        Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => (∑ i : Fin n, (Ops.linear (1 / Real.sqrt n) (fun i j : Fin n => (net.exRun T Ws (t + 1)).W k i j - (net.exRun T Ws t).W k i j) (net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w e) i) ^ 2) / n) (net.ownStar T k e t)
 
 /-- Probabilistic. For every horizon T and a well-formed net under `Net.RegPW` (0 < β₂ < 1 (β₁ any real: where β₁^t = 1, Lean's bias correction divides by 0 and the update is 0, outside the shipped range), every group epsilon positive and every map of every row expression regular (Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings), except that a `bmul` kernel may be piecewise with unit steps, e.g. relu'; the lrs are arbitrary) and `Net.NoAtom T (Ostar T)` (along the limit rows of `Ostar`, for every step 1[κ > 0] of every `bmul` kernel of the net's instructions at steps ≤ T and of its gradients at steps < T, κ(argument) = 0 has probability 0), t + 1 ≤ T, vector parameters v_d and step-free regular (`RE.Reg`) row expressions r_d (d < D): the mean square over i of Σ_d Δw_(v_d,i) r_d,i (Δw the change of Adam step t + 1, r_d read at step t + 1) converges in probability (the program's arrays iid N(0, 1), n → ∞) to `vownStar`, and its mean over i to `vownMean`. That the limits are nonzero is not stated here.
     Used by: the engine's maximal-update desideratum (recipe step 3) for vector parameters (embedding, gains, readout): the limits of their own-update size and mean exist. -/
@@ -51,9 +51,9 @@ def adam_net_vown_limit_identity : Prop :=
     net.RegPW → net.WF → net.NoAtom T (net.Ostar T) → ∀ {t : ℕ} (hd_step_index : t + 1 ≤ T),
       ∀ {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → Programs.AdamNet.RE Tag Vec},
       (∀ d : Fin D, Programs.AdamNet.RE.Reg net.Bdd (rs d)) →
-        Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => (∑ i : Fin n, (∑ d : Fin D, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) * net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) ^ 2) / n)
+        Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => (∑ i : Fin n, (∑ d : Fin D, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) * net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) ^ 2) / n)
           (net.vownStar T vs rs t) ∧
-        Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => (∑ i : Fin n, ∑ d : Fin D, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) * net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) / n)
+        Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => (∑ i : Fin n, ∑ d : Fin D, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) * net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) / n)
           (net.vownMean T vs rs t)
 
 /-- For independent ξ ~ μ, ξ' ~ μ' (probability measures), square-integrable L(ξ), R(ξ') ∈ ℝ^P, G = Σ_p L_p(ξ) R_p(ξ') and Adam's step-1 update adS₁(g) = g/(|g| + ε) (β's in [0, 1), ε > 0, `StepReg`): E[adS₁(G) G] > 0 iff Σ_pq E[L_p L_q] E[R_p R_q] > 0, and then the own-update vector D(ξ) = E_ξ'[adS₁(G) R(ξ')] has E‖D‖² > 0. The laws are arbitrary; the limit laws `stdPi k` are instances. Not covered: later steps (a non-constant history).
@@ -97,7 +97,7 @@ def adam_net_parity_identity : Prop :=
       ∀ {a : Tag} {k : Mat} {e : Programs.AdamNet.RE Tag Vec} {t : ℕ} (hd_program_index : net.slot a t < J)
         (hd_matrix_instruction : net.ins a = Programs.AdamNet.Ins.fwd k e),
         net.OwnPar ρ ρv k false t 0 →
-          Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => Programs.Stab.ms (Ops.linear (1 / Real.sqrt n)
+          Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (net.nMat T) n → ℝ) => Programs.Stab.ms (Ops.linear (1 / Real.sqrt n)
             (fun i j : Fin n => (net.exRun T Ws t).W k i j - net.W0 T Ws k i j)
             (net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e))) 0
 

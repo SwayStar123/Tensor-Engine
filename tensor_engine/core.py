@@ -40,9 +40,10 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
                      "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
-                     "update rank, so a flat or sign-like update's coefficients can differ from the core's, and "
-                     "a normalising term outside `norm` as having no floor. Where desiderata were requested, "
-                     "the returned order is stability-only: desiderata unchecked, not shown to hold.")
+                     "update rank, so a flat or sign-like update's coefficients can differ from the core's, "
+                     "a normalising term outside `norm` as having no floor, and no meeting of operands as a sum "
+                     "(`defn.scalar.additive`). Where desiderata were requested, the returned order is "
+                     "stability-only: desiderata unchecked, not shown to hold.")
 REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 
@@ -249,6 +250,22 @@ def degrees(op, defn) -> Degrees | None:
     return Degrees(tuple(slot() for _ in op.inputs), slot())
 
 
+@verified(lambda op, defn, allowed: ())
+def joint(op, defn, allowed) -> tuple[tuple[tuple[Fraction, ...], Fraction], ...]:
+    """Rays along which the value is exactly homogeneous (`Degree.joint_sound`): weights over the inputs then the
+    parameter (``allowed`` slots only, by that index), each with its degree. Same domain as degrees. Every positive
+    combination of them holds too. Empty without the core."""
+    from .defn.reads import valued
+
+    wire, _ = valued(op, defn, "degrees")
+    tokens = iter(ask(f"degrees.joint {wire.partition(' ')[2]} {len(allowed)} {' '.join(map(str, allowed))}").split())
+
+    def number():
+        return Fraction(int(next(tokens), 0), int(next(tokens), 0))
+
+    return tuple((tuple(number() for _ in range(len(op.inputs) + 1)), number()) for _ in range(int(next(tokens))))
+
+
 @verified(lambda op, defn, slot, keep: False)
 def ray(op, defn, slot, keep) -> bool:
     """Value invariant under independent positive dilations per fibre of keep.
@@ -332,7 +349,7 @@ def _ray(answer: str) -> tuple | None:
     return None if answer == "none" else read_mono(iter(answer.split()))._powers
 
 
-_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
+_READ = {"le": _truth, "witness": _ray}
 
 
 @lru_cache(maxsize=1 << 16)
@@ -394,26 +411,6 @@ def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None | Unknown:
     return None if ray is None else dict(ray)
 
 
-def _exact_max(x: Scale, y: Scale) -> Scale:
-    """`Scale.max`'s construction (both scales' groups), in normal form."""
-    return normal(representation(x) + representation(y))
-
-
-def _exact_sum(x: Scale, y: Scale) -> Scale:
-    """`Scale.add`'s construction (a group per pair of groups, of the pairwise sums), in normal form."""
-    return normal([[m + n for m in f for n in g] for f in representation(x) for g in representation(y)])
-
-
-@verified(_exact_max)
-def scale_max(x: Scale, y: Scale) -> Scale:
-    return _answer("max", representation(x), representation(y))
-
-
-@verified(_exact_sum)
-def scale_add(x: Scale, y: Scale) -> Scale:
-    return _answer("add", representation(x), representation(y))
-
-
 def unit_shift(x: Mono, e: Mono) -> Mono:
     """A shrinking exposure can revive terms dropped from a normalized envelope. Shift only monomials."""
     if not is_mono(x) or not is_mono(e):
@@ -467,8 +464,8 @@ def _exp_mono(text: str, what: str) -> Mono:
 @verified(_no_rank)
 def update_rank(descriptor: str) -> Mono | str | None:
     """The update rank of a transform of ``descriptor`` (`Optimizer.rank_for`): a flat step's cap, `EXACT` for its
-    exact rank, None for no cap or no flat step (`Core/Rank.lean`, `Proofs/Core/Rank.lean`: `rank_sound`,
-    `RankSpec.deterministic`)."""
+    exact rank, None for no cap or no flat step. `Desc.rank_sound` and `RankSpec.deterministic` prove only that it is
+    the descriptor's table entry (`RankSpec`); what the cap means for the executed step rests on stated rank premises."""
     answer = _descriptor_reply("rank", descriptor)
     return None if answer == "_" else EXACT if answer == EXACT else _exp_mono(answer, "rank")
 
@@ -487,8 +484,9 @@ def _no_overlaps(lines: str) -> dict:
 def overlaps(lines: str) -> dict[str, tuple[Mono | None, Mono | None]]:
     """The overlap the core decides for each average and pairwise contraction of a bound graph's lines
     (`certificate.overlap_lines`): output name to the exponent of P^1/2 and the shared lookup's collision floor, None
-    where not derived; an op it cannot decide has no entry (`Core/Overlap.lean`, `Proofs/Core/Overlap.lean`:
-    `decide_sound`, `grams_sound`)."""
+    where not derived; an op it cannot decide has no entry. `decide_sound` and `grams_sound` prove only that each value
+    is the Gram and collision table of the shared input whose graph shape `shared_sound` / `pairShared_sound` give,
+    not an overlap of executed tensors."""
     def read(text: str) -> Mono | None:
         return None if text == "_" else _exp_mono(text, "overlap")
     return {_unname(name): (read(value), read(floor))
@@ -733,7 +731,7 @@ def _filter_report(clocks, betas, filt):
 @dataclass(frozen=True)
 class StepBound:
     """Whether a step's numerator is bounded by its denominator: (sum_k a_k x_k)^2 <= constant sum_k b_k x_k^2 for every
-    history. ``verdict``: ``bounded`` (with ``constant``), ``unsupported`` (a_lag != 0 = b_lag), ``growing`` (``ratios``:
+    history. ``verdict``: ``bounded`` (with ``constant``), ``unsupported`` (a_lag != 0 = b_lag, some b_j > 0), ``growing`` (``ratios``:
     a numerator ratio r and the denominator's rho with r^2 >= rho), ``undecided``, ``pole`` or ``unavailable`` (no
     compiled core)."""
     verdict: str
@@ -782,9 +780,10 @@ def _number(x) -> str:
     return _fraction(Fraction(x))
 
 
-def _demand(scale) -> str:
+def _demand(scale, exposure) -> str:
     ranges = [f"{_name(a)} {_number(lo)} {_number(hi)}" for a, lo, hi in scale.axis_ranges]
-    return " ".join([_mono(scale.mean_gradient), _optional(scale.mean_noise_ratio, _number), str(len(ranges)), *ranges])
+    return " ".join([_mono(scale.mean_gradient), _optional(scale.mean_noise_ratio, _number), str(len(ranges)), *ranges,
+                     _fraction(exposure.constant), _mono(exposure.scale)])
 
 
 def read_names(tokens) -> str:
@@ -801,11 +800,11 @@ def clip_binds(bounded: bool, rms: Mono | None) -> bool:
     return _truth(next(_time_reply(f"time.clip {int(bounded)} {_optional(rms, _mono)}")))
 
 
-def dominant(scale, noise: Mono, axis: Mono):
+def dominant(scale, noise: Mono, axis: Mono, exposure):
     from .claims.core import log_computed
     from .claims.schedules import SDE_MOMENT_CANDIDATE
     log_computed((SDE_MOMENT_CANDIDATE.name,))
-    return _time_reply(f"time.dominant {_demand(scale)} {_mono(noise)} {_mono(axis)}")
+    return _time_reply(f"time.dominant {_demand(scale, exposure)} {_mono(noise)} {_mono(axis)}")
 
 
 def _step_bounds(data) -> tuple[tuple[str, str], ...]:
@@ -837,8 +836,8 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
     damped = [g for quantity in data.damping or () for g in quantity.grades]
     skew = (scale.rho3, scale.eps_bias)
     text = " ".join([
-        "time.schedule", _demand(scale), _mono(scale.token_noise), _mono(scale.displacement), _mono(batch),
-        _mono(tokens), _mono(exposure.scale), _optional(unit, _mono), str(data.memory_class),
+        "time.schedule", _demand(scale, exposure), _mono(scale.token_noise), _mono(scale.displacement),
+        _mono(batch), _mono(tokens), _optional(unit, _mono), str(data.memory_class),
         _mono(clocks.first), _mono(clocks.second),
         _optional(betas, _base_gaps), *filters, str(len(bounds)), *(" ".join(pair) for pair in bounds),
         flags(t.separate_damping, data.second_moment_bias_corrected, eps == 0,
@@ -851,7 +850,7 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
               entries, gaussian, window, scale.regime_change, t.weight_relative,
               None if t.clip_premise is None else t.gradient_free_step),
         _optional(scale.duration_exponent, _fraction), _optional(parameter, _mono),
-        flags(zero_init, bool(data.centring_claims), data.entrywise), _fraction(exposure.constant),
+        flags(zero_init, bool(data.centring_claims), data.entrywise),
         "_" if None in skew else pair(skew), _optional(sums, pair),
     ])
     log_computed(c.name for c in PROGRAM_FORMS)
@@ -945,6 +944,7 @@ class Chart:
     growth: Fraction
     positive: bool
     negative: bool
+    nonnegative: bool   # Good.sign on every input, not a supported half-line
     tail: tuple[Patch, Patch]
     germ: tuple[Patch | None, Patch | None]
 
@@ -1109,7 +1109,7 @@ def chart(expr, s, side=None) -> Chart | None:
         return None
     tokens = iter(answer.split())
     result = Chart(_read_fraction(tokens), _read_fraction(tokens), _read_fraction(tokens),
-                   _truth(next(tokens)), _truth(next(tokens)),
+                   _truth(next(tokens)), _truth(next(tokens)), _truth(next(tokens)),
                    (_patch(tokens), _patch(tokens)), (_patch(tokens), _patch(tokens)))
     if next(tokens, None) is not None or None in result.tail:
         raise CoreError("invalid chart reply")
@@ -1125,8 +1125,8 @@ def _parse_request(text: str) -> tuple[str, Scale, Scale]:
 
 # each op's answer, compared by meaning (a witness by whether there is one: rays can differ), from a reply and from
 # `exponents`
-_MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "max": decode, "add": decode}
-_EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "max": lambda x, y: x.max(y), "add": lambda x, y: x + y}
+_MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "add": decode}
+_EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "add": lambda x, y: x + y}
 
 
 def replay(log: Path) -> int:

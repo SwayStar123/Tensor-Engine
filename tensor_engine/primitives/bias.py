@@ -8,9 +8,8 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
-                   passes, rescaled, scaled_tail)
+from .base import (ALL, Sums, KEYS, POSITION, SHIFTS, SUBGAUSSIAN, Primitive, Tail, heavier, pairwise_contractions,
+                   param_along, passes, scaled_tail)
 from ..defn.extents import crop_bounds
 
 
@@ -34,15 +33,6 @@ class AddedParameter(Primitive):
 
     rule_set, assumes, _ = exponents.arithmetic("bias", shifted_parameter, term.Input((), 0), term.Param(()))
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 0}, equal(0, PARAM))     # x + b
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        # its input plus its own parameter: no operand pair (a random bias is no lineage source)
-        return Dependence()
 
     limit_masked = True
 

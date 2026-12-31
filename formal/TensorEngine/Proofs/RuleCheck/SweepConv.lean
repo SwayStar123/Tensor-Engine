@@ -1,5 +1,5 @@
-/- Convergence of `evaluate`'s stream loop (`Rules/Sweep.lean`: at most `MAX_STREAM_ITERATIONS` = 20 sweeps; solve
-   reports the non-converged case as "residual stream change grows without bound over depth").
+/- Convergence of the model's plain stream iteration (`Rules/Sweep.lean`: at most `MAX_STREAM_ITERATIONS` = 20 sweeps; solve
+   itself solves the least fixed point after `SOLVE_AFTER` sweeps).
 
    * The exact condition (`evaluateStreams_converges_iff`): the loop reports convergence iff the iterates of the sweep
      (`iterFrom`: the streams after m sweeps) reach a fixed point within the fuel, i.e. some iterate m < fuel exists

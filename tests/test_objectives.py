@@ -325,6 +325,25 @@ def test_finite_execution_binds_the_law_and_seed():
         validate.mean_loss(undeclared, [y], targets, 2, mean.shape.ratios)
 
 
+def test_synthetic_classes_follow_the_loss_grid_without_redrawing_shorter_prefixes():
+    g = _hand_built(CROSS_ENTROPY)
+    boundary, = g.loss_inputs
+    with torch.random.fork_rng(devices=[]):
+        state = torch.get_rng_state()
+        reserved = torch.randint(0, 5, (2, 4))
+        after = torch.get_rng_state()
+        torch.set_rng_state(state)
+        shortened = torch.randn(2, 2, 5, generator=torch.Generator())
+        labels = validate.draw_targets(g, None, [shortened], 2, 4)[boundary]
+        assert torch.equal(labels[:, :2], reserved[:, :2]) and torch.equal(torch.get_rng_state(), after)
+        for shape in ((2, 5), (2, 6, 5)):
+            logits = torch.ones(shape)
+            targets = validate.draw_targets(g, None, [logits], 2, 4)[boundary]
+            assert targets.shape == logits.shape[:-1]
+            with pytest.raises(ValueError, match="cannot label logits"):
+                validate.mean_loss(g, [logits], reserved, 2)
+
+
 def test_the_recorded_backward_and_the_tp_finite_trace_carry_the_seed():
     """`measure_signals_batched` (MSE) runs the mean boundary in absolute counts, as the sum's over n = 32
     (`validate._shape_seed`, torch's MSELoss); `finite_trace` relative to the base, as the sum's over n / n0 = 4."""

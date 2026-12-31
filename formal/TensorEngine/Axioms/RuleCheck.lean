@@ -357,7 +357,6 @@ namespace TensorEngine
 #print axioms Rules.upper_count_c
 #print axioms Rules.EQ_softmax_row_le_c
 #print axioms Rules.EQ_softmaxBack_le_c
-#print axioms Rules.sizeTheta_of_exact
 #print axioms Rules.sizeTheta_ceil
 #print axioms Rules.sizeTheta_ceil_mul
 #print axioms Rules.sizeTheta_const
@@ -416,7 +415,6 @@ namespace TensorEngine
 #print axioms Rules.grownDelta_lerp
 #print axioms Rules.grownDelta_norm
 #print axioms Rules.grownDelta_residual_normalized
-#print axioms Rules.grownDelta_concat
 #print axioms Rules.GrownWitness.head_forward_terms
 #print axioms Rules.GrownWitness.head_prim_terms
 #print axioms Rules.GrownWitness.head_forward_exponent

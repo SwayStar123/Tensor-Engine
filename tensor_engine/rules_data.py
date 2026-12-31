@@ -20,7 +20,8 @@ from .decay_reading import DecayReading, DecayRun, Reading
 from .parameterization import (PRODUCT_COEFFICIENTS, FactorBranch, Gauge, MultiplierFree, PastCrossover, Rule, Status,
                                coefficient_premises, factor_branches, parameterize, unit_rules)
 from .roles import ParamRole
-from .sde import BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
+from .sde import (BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure, MixedExposure, TrainingScale,
+                  Undetermined)
 from .errors import CoherentCopySum, CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, coherent_at_init, memoized, scoped, zero_set
 from .crossover import BaseCount, Crossover
@@ -58,7 +59,7 @@ class LoadedRules:
     factor_verification: dict[str, Verification]    # `verification.verified`, by factor
     base_gains: dict[str, float]            # a unit gauge's: each parameter use's base gain, by op (`base_gains`)
     ray_limits: tuple[RayLimit, ...]
-    factor_branches: dict[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined]   # `factor_branches`
+    factor_branches: dict[str, FactorBranch | Undetermined]
 
 
 def _mono_data(value: Mono) -> dict:
@@ -242,6 +243,28 @@ def _decode_expression(value, field: str) -> Mono | Envelope:
 
 def _axes(value: Mono | Envelope | None) -> set[str]:
     return set() if value is None or isinstance(value, Undetermined) else value.axes
+
+
+def _exposure_axes(exposure: Exposure | MixedExposure) -> set[str]:
+    candidates = exposure.exposures if isinstance(exposure, MixedExposure) else (exposure,)
+    return set().union(*(e.scale.axes for e in candidates))
+
+
+def _exposure_data(exposure: Exposure | MixedExposure) -> dict:
+    if isinstance(exposure, MixedExposure):
+        return {"undetermined": exposure.reason,
+                "candidates": sorted((_exposure_data(e) for e in exposure.exposures), key=repr)}
+    return {"scale": _mono_data(exposure.scale), "constant": _rational_data(exposure.constant)}
+
+
+def _load_exposure(data: Mapping, name: str) -> Exposure | MixedExposure:
+    if "undetermined" in data:
+        candidates = frozenset(_load_exposure(e, name) for e in data["candidates"])
+        return MixedExposure(data["undetermined"], exposures=candidates)
+    constant = _load_rational_data(data["constant"], f"{name}.exposure.constant")
+    if constant <= 0:
+        raise ValueError(f"{name}.exposure.constant: expected a positive rational")
+    return Exposure(_decode_monomial_expression(data["scale"], f"{name}.exposure.scale"), constant)
 
 
 def _validate_base_sizes(sizes: Mapping, used: set[str]) -> dict[str, int | float]:
@@ -574,7 +597,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them)."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
-    used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
+    used |= {axis for rule in rules.values() for axis in _exposure_axes(rule.exposure)}
     used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
     used |= {axis for factor in derivation.factors.values() for axis in _axes(factor)}
     used |= {axis for limit in derivation.ray_limits for axis in limit.growth.axes}
@@ -641,7 +664,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             # the rendered contract: the rule's update (checked above), labelled by the exported optimizer
             "contract": None if (contract := rendered[name].contract) is None else {
                 "optimizer": contract.optimizer, "update": list(contract.update)},
-            "exposure": {"scale": _mono_data(rule.exposure.scale), "constant": _rational_data(rule.exposure.constant)},
+            "exposure": _exposure_data(rule.exposure),
             "step_positions": None if rule.step_positions is None else sorted(rule.step_positions),
             "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [_stated(item) for item in rule.assumes],
@@ -663,7 +686,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "step_share": _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
-            "lr_crossovers": list(rule.lr_crossovers),
+            "crossovers": [list(pair) for pair in rule.crossovers],
             "verification": _links(rule.verification),
             "refused": list(rule.refused),
             "step_limits": [{"output": limit.output, "growth": _expression(limit.growth), "reason": limit.reason}
@@ -686,8 +709,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if derivation.ray_limits:
         domains = {"ray_limits": [{"output": limit.output, "growth": _expression(limit.growth), "reason": limit.reason}
                                   for limit in derivation.ray_limits]}
-    past = {name: branch.past if isinstance(branch, FactorBranch) else branch
-            for name, branch in factor_branches(derivation).items() if not isinstance(branch, Undetermined)}
+    branches = factor_branches(derivation)
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes, **domains,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
@@ -704,7 +726,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                "level": (Level.UNDETERMINED if isinstance(factor, Undetermined)
                                          else factors[name].level).value,
                                "verification": _links({name: factors[name]}),
-                               **({"past_crossover": [_past_data(c) for c in past[name]]} if name in past else {})}
+                               **({"past_crossover": [_past_data(c) for c in branches[name].past]}
+                                  if isinstance(branches.get(name), FactorBranch) else {})}
                         for name, factor in sorted(derivation.factors.items())}}
 
 
@@ -758,10 +781,11 @@ def _load_stock(value, name: str, coupled_l2: bool, lr, eps, update: tuple[str, 
     return value
 
 
-def _load_claims(data, where: str) -> tuple[str, ...]:
-    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
-        raise ValueError(f"{where}: expected a list of claim names")
-    return tuple(data)
+def _load_branch_crossovers(data, where: str) -> tuple[tuple[str, str], ...]:
+    if not isinstance(data, list) or not all(isinstance(item, list) and len(item) == 2
+                                             and all(isinstance(x, str) for x in item) for item in data):
+        raise ValueError(f"{where}: expected a list of [coefficient, crossover] pairs")
+    return tuple(tuple(item) for item in data)
 
 
 def _load_refused(value, name: str) -> tuple[str, ...]:
@@ -914,8 +938,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                                    "one_minus_beta2")
                                                  or coefficient == "init_std" and rule_status is Status.UNREACHED):
                 values[coefficient] = None
-            elif status == "undetermined" and (coefficient in ("lr", "eps", "weight_decay")
-                                                or EXCLUDED_RULE_DIRECTIONS in kinds and parameter["refused"]):
+            elif status == "undetermined":      # every coefficient's `Rule` type admits it, as `export_rules` writes
                 reason = entry["reason"]
                 if not isinstance(reason, str) or not reason:
                     raise ValueError(f"{name}.{coefficient}: undetermined reason must be a nonempty string")
@@ -934,11 +957,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                     undetermined=isinstance(values[coefficient], Undetermined)),
                     conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
             provenance[name][coefficient] = tuple(entry["depends_on"])
-        exposure_data = parameter["exposure"]
-        constant = _load_rational_data(exposure_data["constant"], f"{name}.exposure.constant")
-        if constant <= 0:
-            raise ValueError(f"{name}.exposure.constant: expected a positive rational")
-        exposure = Exposure(_decode_monomial_expression(exposure_data["scale"], f"{name}.exposure.scale"), constant)
+        exposure = _load_exposure(parameter["exposure"], name)
         positions = parameter.get("step_positions", ...)
         if positions is not None and (not isinstance(positions, list) or not all(isinstance(a, str) for a in positions)):
             raise ValueError(f"{name}.step_positions: expected null or a list of axis names")
@@ -1000,7 +1019,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                                            else DecayReading(parameter["decay_reading"])),
                             decay_readings=tuple(_load_reading(item, f"{name}.decay_readings[{i}]")
                                                  for i, item in enumerate(parameter["decay_readings"])),
-                            lr_crossovers=_load_claims(parameter["lr_crossovers"], f"{name}.lr_crossovers"))
+                            crossovers=_load_branch_crossovers(parameter["crossovers"], f"{name}.crossovers"))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"
@@ -1013,7 +1032,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         numeric_scales[key] = (_decode_monomial_expression(entry["expression"], field + ".expression"), reason)
     used = {axis for rule in result.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
-    used |= {axis for rule in result.values() for axis in rule.exposure.scale.axes}
+    used |= {axis for rule in result.values() for axis in _exposure_axes(rule.exposure)}
     used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
     factors = {name: (_load_share(expr, f"factors.{name}.expression") if isinstance(expr, Mapping)
                       and "undetermined" in expr else _decode_expression(expr, f"factors.{name}.expression"))
@@ -1053,7 +1072,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         if "past_crossover" not in data["factors"][name]:
             raise ValueError(f"factors.{name}: missing past_crossover")
         past = tuple(map(_load_past, data["factors"][name]["past_crossover"]))
-        branches[name] = FactorBranch(limits, past) if limits else past
+        branches[name] = FactorBranch(limits, past)
     factor_verification = {name: _load_verification(entry.get("level"), entry.get("verification"), f"factors.{name}",
                                                     undetermined=isinstance(factors[name], Undetermined))
                            for name, entry in data["factors"].items()}

@@ -128,7 +128,7 @@ traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"}, objective=MSE) 
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
-print(format_stated(derivation.stated))         # what the coefficients rest on, and how to check each
+print(format_stated(derivation.stated, derivation.unresolved))   # what the coefficients rest on, how to check
 print(format_stated(derivation.conventions))    # the engine's conventions it read: no premises on the model
 
 model, scale = MLP(64), {"width": 64}           # the target, built at its scale
@@ -310,9 +310,13 @@ copy of the descriptor taken when it is built. A stock `torch.optim` class runs 
 optimizer they were derived for (Adam groups with `AdamW`); for any other descriptor use `EngineOptimizer`, which
 refuses groups derived for different optimizers.
 
-`apply_multipliers` comes first, and only once: `init_` and `param_groups` refuse a model without it where the plan
-has multipliers, factors or numeric writes, and a model with `multiplier(...)` markers also needs
-`traced.set_multipliers` at this scale first. PyTorch parametrization changes state-dict keys (for example,
+`apply_multipliers` comes first, and only once: it registers each parameter use's multiplier (a tied use's free
+factor in it), writes numeric constants and scopes the `multiplier(...)` markers' values to that model's modules'
+`forward` calls (also called directly), so one model's setup never moves another's; outside them a marker a live
+set-up model declares is refused (another method, a closure: wrap it in `markers.marker_scope(model)`), as is a
+checkpointed plain function's recompute (checkpoint module calls);
+`init_` and `param_groups` refuse a model whose applied values are not what their rules make of its inputs, or that
+lacks them where the plan has any. PyTorch parametrization changes state-dict keys (for example,
 `fc.weight` becomes `fc.parametrizations.weight.original`), so save and load checkpoints in the same
 parametrization state. A pretrained checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported
 operations and parameter applications fail explicitly with the operation or parameter name; there are no silent skips.
@@ -341,7 +345,7 @@ Nesterov step has no first-step certificate (its first step is (1 + mu) lr G).
 `tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
 premises=coefficient_premises(derivation))` renders the same setup plan (initialization,
 multipliers, numeric op constants, parameter groups) as standalone Python importing only torch (and, for a model with
-`multiplier` markers, `tensor_engine.frontend`), with
+`multiplier` markers, `tensor_engine.markers`), with
 `optimizer(model)` building the stock class and each coefficient's premises.
 `validate.conformance` performs the corresponding checks on a hand-built `Graph`.
 
@@ -455,8 +459,9 @@ stopped early) and the rows it refused; the limit is never run by lint.
 
 `lint(..., precision=Precision(weights=BF16, tensors=FP16, accumulator=BF16))` (formats from `tensor_engine.formats`)
 adds the precision analyses' base-free findings: steps that stall against the weight, stored tensors drifting out of a
-fixed scale or a shared loss scale, growing sums in a low-precision accumulator, stochastic-rounding noise growing
-against the batch noise. They rank below every structural finding, and `Precision.gauge` must be the gauge the
+fixed scale or a shared loss scale (weights also in the format autocast reads them in), eps vanishing in the optimizer
+state (`state=`, `eps=`), growing sums in a low-precision accumulator, stochastic-rounding noise growing against the
+batch noise. They rank below every structural finding, and `Precision.gauge` must be the gauge the
 user's code stores weights in. Crossing sizes need base values, which lint does not take.
 
 **Demo** (`python -m experiments.lint_demo`, asserted by `tests/test_lint_demo.py`; small CPU traces at the versions of
@@ -725,7 +730,7 @@ CompleteP's reference code agrees.
 from, not the coefficients themselves ("What is ready").
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
-- **The rule model:** 46 of the 46 primitives write their rules once in a small rule language
+- **The rule model:** 47 of the 47 primitives write their rules once in a small rule language
   (`tensor_engine/rulelang`), run in Python and generated into the Lean model, checked differentially against the
   Python on every rule call of the test derivations. The solver's LP and its symbolic affine minimum are Python-only.
 - **Infinite-width limits:** Tensor Programs master-theorem instances for MLPs, batches, SGD / Adam / Muon, relu, RMS

@@ -26,7 +26,7 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
     KL divergence from the main attention's distribution over the selected compressed keys (summed over heads,
     renormalised, detached) to the softmax of the index scores restricted to the same keys. It is added to the LM
     loss. The indexer's inputs are detached, so the indexer receives only this signal and the rest of the model only
-    the LM loss. This is the auxiliary objective the traced graph declares (`keymask.objective`).
+    the LM loss. This is the auxiliary objective the traced graph declares (`frontend.objective`).
   - Deviation from V3.2: there is no dense warm-up phase; the indexer trains jointly from step 0.
   - Training sets `indexer_loss=True`. The trace runs without it, and the logits are identical either way.
 - Both models: vocabulary 50304 (GPT-2 BPE, 50257, padded), sequence 1024, bf16 autocast, fp32 master weights and
@@ -899,7 +899,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   norm gains against the weights they feed, q/k under qk-norm, ...) or, for DeepSeek, the routed experts and routers
   `starved` (exposure E ∝ 1/experts at fixed top-k, carried by the rules' batch / duration clocks). The arm executes
   each gauge's fix: every parameter a gauge names has weight decay > 0. No dead, lazy, vanishing or undetermined
-  findings; DeepSeek's indexer is live through `keymask.objective` (its KL loss).
+  findings; DeepSeek's indexer is live through `frontend.objective` (its KL loss).
 - `arms.make_groups` refuses rules AdamW cannot execute (non-plain steps, ungrouped parameters, missing
   coefficients).
 

@@ -894,6 +894,7 @@ def run : Parser String := do
   let k := r.witness
   let x := r.charts
   return " ".intercalate [showRat r.value, showRat k.degree, showRat k.growth, toString k.pos, toString k.neg,
+    toString x.sign.nn,
     showPatch x.tail.pos, showPatch x.tail.neg, showPatch x.germ.pos, showPatch x.germ.neg]
 
 end TensorEngine.Core.Chart

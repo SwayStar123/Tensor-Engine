@@ -42,7 +42,7 @@ from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_
                                DOMINANT_EPS, PER_SAMPLE_NOISE, NO_JOINT_DRIFT_DIFFUSION_SCALING, EXPOSURE_UNITS,
                                EpsilonResponse,
                                FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
-                               HYBRID_LIMIT, ISO_HORIZON,
+                               HYBRID_LIMIT, ISO_HORIZON, OWN_BATCH,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined,
                                eps_premise, matched_horizon, parameter_exposures, parameter_schedules,
@@ -587,8 +587,9 @@ def test_expert_exposure_reaches_moments_steps_clocks_and_decay():
     h = Mono.of(batch=1, tokens=-1)
     clocks = MemoryClocks(Mono.of(tokens=-1), h)
     data = _clock_data(Elementwise(), MemoryClass.SLOW, clocks)
+    # noise-dominated at the expert's own data too: A / sigma_step = 0.1 (c B E)^-1 = 0.4 at c = 1/4
     declared = replace(scale, stationary_mean_response=Mono(), integrated_covariance=-h,
-                       axis_ranges=ROUTED.axis_ranges, mean_noise_ratio=0.5)
+                       axis_ranges=ROUTED.axis_ranges, mean_noise_ratio=0.1)
     lr, decay = Mono.of(batch=2, tokens="-3/2"), Mono.of(batch=-1, tokens="1/2")
     for exposure, first in ((Exposure(), Mono.of(tokens=-1)), (expert, Mono.of(tokens=-1, experts=1))):
         heavy = schedule(Identity(), ROUTED, exposure=exposure)
@@ -676,6 +677,9 @@ def test_declared_clocks_scale_only_with_batch_and_tokens():
     (MemoryClass.SLOW, lambda h: MemoryClocks(Mono(), h)),
     (MemoryClass.HYBRID, lambda h: MemoryClocks(h, h)),
     (MemoryClass.HYBRID, lambda h: MemoryClocks(Mono(), Mono())),
+    (MemoryClass.SLOW, lambda h: MemoryClocks(h, Mono())),      # beta1 moving, beta2 fixed: no class (`valid`)
+    (MemoryClass.FIXED, lambda h: MemoryClocks(h, Mono())),
+    (MemoryClass.HYBRID, lambda h: MemoryClocks(h, Mono())),
 ])
 def test_declared_clocks_must_match_memory_class(memory, clocks):
     h = Mono.of(batch=1, tokens=-1)
@@ -960,7 +964,7 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
     for gap in ("beta-clock exponents", "frozen model is indifferent to the clocks", "moving-parameter SDE limit",
                 "non-Gaussian innovations"):
         assert gap in scope.gaps, gap
-    window = "uniform over the window when beta2 > 0 (betas not given, so not checked)"
+    window = "uniform over the window when beta2 > 0 (betas not given: `param_groups` checks it at the rendered betas)"
     assert window in response.statement.lower()
     assert scope.window_why in response.statement and "adam_sde_ema_linear_response_efree" in scope.window_why
     assert not assumption(gaussian, "Gaussian response not derived")
@@ -1252,6 +1256,27 @@ def test_a_shared_eps_states_its_degrees_and_no_rescaling(scale):
     assert f"gradient degrees {', '.join(map(str, degrees))}: no rescaling" in statement and "g -> c g" not in statement
     dominant = schedule(graft, replace(scale, epsilon_response="fixed_dominant"))
     assert f"fixes only lr * {Mono.of(eps=power)} (" in _premise(dominant.assumes, DOMINANT_EPS)
+
+
+def test_a_shared_eps_orders_its_quantities_on_the_schedule_domain():
+    """Slow Muon grafted on slow Adam: one eps on B^-1 D^1/2 (the first moment's, own eps) and B^-1/2 (sqrt(v)). They
+    cross componentwise but B^-1 D^1/2 = B^-1/2 K^1/2 >= B^-1/2 wherever K >= 1, so eps tracks B^-1/2 (`ownLe`)."""
+    parts = [schedule(t, WEAK).eps for t in (Orthogonal(memory_class="slow"), Elementwise(memory_class="slow"))]
+    assert parts == [Mono.of(batch=-1, tokens="1/2"), Mono.of(batch="-1/2")]
+    graft = Grafted(Orthogonal(memory_class="slow"), Elementwise(memory_class="slow"))
+    assert schedule(graft, WEAK).eps == Mono.of(batch="-1/2")
+
+
+def test_a_clip_binds_by_its_step_rms_on_the_schedule_domain():
+    """A step RMS B^1/2 D^-1/2 = K^-1/2 falls wherever K >= 1, though it grows along batch at fixed tokens: the clip
+    cannot bind, so the clipped step keeps its inner rules under its premise (`clipBinds`)."""
+    h = Mono.of(batch=1, tokens=-1)
+    scale = TrainingScale(Mono.of(batch="1/2", tokens="-1/2"), Mono(), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
+                          mean_noise_ratio=4, stationary_mean_response=Mono(), integrated_covariance=-h)
+    inner, clipped = (schedule(t, scale) for t in (Identity(memory_class="fixed"),
+                                                   Clipped(Identity(memory_class="fixed"))))
+    assert inner.update - inner.lr == Mono.of(batch="1/2", tokens="-1/2")
+    assert (clipped.lr, clipped.update) == (inner.lr, inner.update)
 
 
 def _eps_premises(assumes):
@@ -1731,6 +1756,27 @@ def _family_mean(scale: TrainingScale) -> Mono:
     return scale.token_noise + B * Fraction(-1, 2) + (B - D) * Fraction(1, 2)
 
 
+def test_dominance_reads_the_ratio_at_the_own_batch_constant_included():
+    """A/sigma_step = 1.5 (c B E)^1/2 over B in [1, 16]: above 1 at c = 1, crossing 1 at the expert's c = 1/4."""
+    scale = TrainingScale(Mono(), axis_ranges=(("batch", 1, 16), ("tokens", 1, 1), ("experts", 1, 1)),
+                          mean_noise_ratio=1.5, stationary_mean_response=Mono(),
+                          integrated_covariance=Mono.of(batch=1, tokens=-1))
+    whole, quarter = (schedule(Identity(), scale, exposure=Exposure(Mono.of(experts=-1), c)).lr
+                      for c in (Fraction(1), Fraction(1, 4)))
+    assert "cross inside the stated axis ranges" not in whole.reason
+    assert quarter == Undetermined("root second moment b: A and noise cross inside the stated axis ranges")
+
+
+def test_dominance_reads_the_constant_at_the_raw_power_of_data():
+    """Exposure B^-1/2 c: own batch c B^1/2, so A/sigma_step = 1.5 (c B^1/2)^1/2 = 1.5 c^1/2 B^1/4 over B in [1, 16]:
+    0.75 to 1.5 at c = 1/4 (crossing), not the shifted monomial's c^1/4 (1.06 to 2.12)."""
+    scale = TrainingScale(Mono(), axis_ranges=(("batch", 1, 16), ("tokens", 1, 1)), mean_noise_ratio=1.5)
+    exposure = Exposure(Mono.of(batch="-1/2"), Fraction(1, 4))
+    assert scale.moments(exposure, require_first=False)[3] == ("root second moment b: A and noise cross inside the "
+                                                               "stated axis ranges")
+    assert scale.moments(replace(exposure, constant=Fraction(1)), require_first=False)[3] is None
+
+
 @pytest.mark.parametrize("transform", FAMILY_TRANSFORMS, ids=str)
 def test_a_fixed_force_has_no_iso_horizon_family_on_every_memory_class(transform):
     """Fuzzer A3: at a fixed mean force A the SGD optimum is eta* ~ A Delta / (K A^2 + sigma^2 / B), which is no
@@ -1781,19 +1827,24 @@ def test_a_displacement_scales_lr_and_keeps_the_family_clocks_and_eps(transform)
     assert set(moved.assumes) == set(unit.assumes) | {DISPLACEMENT_READING}
 
 
-def test_decay_at_an_expert_refuses_where_the_displacement_crosses_the_init():
-    """At an expert's data Delta grows with experts at fixed tokens, so it crosses the init's scale."""
+def test_decay_at_an_expert_reads_the_displacement_on_its_own_data():
+    """At the expert's data Delta = (D E)^-1/2 = (B E)^-1/2 K^-1/2 <= 1 on the domain (B E, K >= 1), so the trained
+    size is the init's: per-step decay H Delta, wd = H Delta / lr (`ownLe`)."""
     _, moved = _displaced(Identity(), zero_init=False)
-    assert isinstance(moved.weight_decay, Undetermined) and "cross" in moved.weight_decay.reason
+    assert moved.weight_decay_decoupled == Mono.of(batch=1, tokens="-3/2", experts="1/2")
+    assert moved.weight_decay == Mono.of(batch=-1, tokens="1/2")
+    assert OWN_BATCH in moved.assumes       # the order reads B E >= 1
 
 
-def test_decay_under_a_displacement_needs_the_init_and_comparable_scales():
+def test_decay_under_a_displacement_needs_the_init_and_orders_on_its_domain():
     no_init = schedule(Identity(), replace(WEAK, displacement=DISPLACEMENT))
     assert isinstance(no_init.lr, Mono) and isinstance(no_init.weight_decay, Undetermined)
     assert "whether the parameter starts at zero" in no_init.weight_decay_decoupled.reason
-    crossing = schedule(Identity(), replace(WEAK, displacement=Mono.of(batch="1/4", tokens="-1/2")),
-                        zero_init=False)
-    assert "cross" in crossing.weight_decay.reason
+    below = schedule(Identity(), replace(WEAK, displacement=Mono.of(batch="1/4", tokens="-1/2")), zero_init=False)
+    assert (below.weight_decay_decoupled, below.weight_decay) == (Mono.of(batch="5/4", tokens="-3/2"),
+                                                                  Mono.of(batch=-1, tokens="1/2"))   # B^-1/4 K^-1/2
+    crossing = schedule(Identity(), replace(WEAK, displacement=Mono.of(batch=-1, tokens="1/2")), zero_init=False)
+    assert "cross" in crossing.weight_decay.reason      # B^-1/2 K^1/2
     unit = WEAK       # at Delta = 1 the init is not read
     assert schedule(Identity(), unit).weight_decay == schedule(Identity(), unit, zero_init=False).weight_decay
 
@@ -1811,7 +1862,8 @@ def test_parameterize_reads_each_parameters_init_for_its_decay():
         assert lr_wd * trained == pytest.approx(DISPLACEMENT.value(point)), name
 
 
-@pytest.mark.parametrize("displacement, determined", [(DISPLACEMENT, True), (Mono.of(tokens="1/2"), False)])
+@pytest.mark.parametrize("displacement, determined", [(DISPLACEMENT, True), (Mono.of(batch="1/4", tokens="-1/2"), True),
+                                                      (Mono.of(tokens="1/2"), False)])
 def test_a_weight_relative_step_needs_the_displacement_below_its_init(displacement, determined):
     """`RELATIVE_WEIGHT_SCALE` reads RMS(W) at the init's scale: a displacement above it would move RMS(W)."""
     relative = Relative(Elementwise(memory_class="fixed"), normalised=False)
@@ -2253,7 +2305,7 @@ def test_a_non_executed_variant_derives_its_executed_siblings_schedule(variant, 
 
 
 def test_clock_domains_and_memory_are_checked_on_the_wire():
-    from tensor_engine.sde import B, D, CUSTOM_LIMIT, OWN_BATCH
+    from tensor_engine.sde import B, D, CUSTOM_LIMIT
 
     def scaled(first):
         return schedule(transform_rule_data(Identity(), memory_clocks=MemoryClocks(first, DRIFT)), WEAK)

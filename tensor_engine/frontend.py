@@ -69,7 +69,7 @@ from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
-from . import aten_lowering, certified
+from . import aten_lowering, certified, finite_width
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
@@ -79,11 +79,11 @@ from .checks import Fired
 from .defn import memo as structural
 from .defn import term
 from .defn.surface import numeric_args
-from .errors import DerivationError, FrontendError
+from .errors import DerivationError, FrontendError, OpenBranchConstants
 from .read_log import REGISTRIES, Reads, kind_of
 from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
                             rounds_power_law)
-from .exponents import ONE, Envelope, Mono, joint, moved, same_type
+from .exponents import ONE, Envelope, Mono, Scale, joint, moved, same_type
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      VARYING_READS, Recorded, Written, attribute, call_key, identity_root, node_argument, op_key,
@@ -114,11 +114,10 @@ from .roles import maps_stream
 from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
-from .setup_plan import Groups, Multipliers, SetAt, setup_plan
+from .setup_plan import Groups, Multipliers, setup_plan
+from .markers import marker_scope, marker_value, runs_unscaled, scope_markers, user_class
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
-
-_MULTIPLIERS: dict[str, float] = {}
 
 
 TRANSPOSED_CONVOLUTION_UNSUPPORTED = (
@@ -157,16 +156,20 @@ def _expression(value) -> str:
 
 
 def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
-    """Mark a multiplier for the engine to derive (identity until `Traced.set_multipliers`). It is one graph node under
-    FX tracing, however the caller references it, and under Dynamo export."""
+    """Mark a multiplier for the engine to derive: within a model `Traced.apply_multipliers` set up (its modules'
+    `forward` calls, `markers.marker_scope`), its derived value there (`markers.marker_value`). It is one graph node
+    under FX tracing, however the caller references it, and under the engine's Dynamo export."""
     if isinstance(x, fx.Proxy):
         return x.tracer.create_proxy("call_function", multiplier, (x, name), {})
-    return x * float(_MULTIPLIERS.get(name, 1.0))
+    value = marker_value(name)
+    return x * (1.0 if value is None else value)
 
 
-def set_multiplier_values(values: Mapping[str, float], ratios: Mapping[str, Fraction]) -> None:
-    """Set values read by public :func:`multiplier` markers, derived at ``ratios`` (`SetAt`)."""
-    _MULTIPLIERS.update({name: SetAt(value, ratios) for name, value in values.items()})
+def objective(x):
+    """Mark ``x`` as feeding an auxiliary objective with O(1) sensitivity per entry (the identity; the frontend adds it
+    to the graph's loss inputs, `Graph.loss`), e.g. a top-k selector's own training signal (DeepSeek-V3.2's indexer
+    KL loss), which the language-model loss cannot give it through the selection."""
+    return x
 
 
 @dataclass
@@ -861,7 +864,6 @@ class Traced:
     # name -> ("const", value) | ("normal", std) | ("rescaled", rms) (`init_law.base_law`)
     base_init: dict[str, tuple[str, float]] = field(default_factory=dict)
     multiplier_names: list[str] = field(default_factory=list)
-    free_modules: list[str] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
     stacks: dict[str, str] = field(default_factory=dict)    # stack container -> depth axis
     # stack container -> the names on it that are not blocks: other children, its own parameters and buffers
@@ -1098,10 +1100,12 @@ class Traced:
         self.check_forward(model, scale)
         return built, ratios
 
+    @runs_unscaled
     def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
         """Raise unless ``model``'s forward, before setup, is the traced graph at ``scale`` (`forward_check.check`,
         `_check_folds`), on a copy (`_isolated`); rechecked when its state (`_forward_state`) or ``scale`` changes,
-        reusing a passed verdict (`passed`) for an equal trace, record and reads."""
+        reusing a passed verdict (`passed`) for an equal trace, record and reads; its runs are of copies no setup moved
+        (`markers.runs_unscaled`)."""
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
         self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
@@ -1280,8 +1284,8 @@ class Traced:
         `parameterization.require_branch`). Refused as `init_` is where `apply_multipliers` has not run."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
-            stock, moving), markers=_MULTIPLIERS)
-        return setup_runtime.param_groups(model, plan.groups)
+            stock, moving))
+        return setup_runtime.param_groups(model, plan.groups, plan.shapes)
 
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
                 confirmed: frozenset[str]) -> list[dict]:
@@ -1303,7 +1307,8 @@ class Traced:
                             optimizer=spec.optimizer, graph=self.graph, engine_name=self.engine_name,
                             transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
                             base_betas=spec.base_betas, base_steps=base_steps,
-                            member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
+                            member_shapes=member_shapes, built_sizes=built, moving=spec.moving, confirmed=confirmed,
+                            branch_ratios=at,
                             branch_reference=tuned, stock=spec.stock)
 
     def kept_init(self) -> dict[str, str]:
@@ -1350,8 +1355,8 @@ class Traced:
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-              init_law: InitLaw | str = InitLaw.GAUSSIAN,
-              confirmed: frozenset[str] = frozenset()) -> tuple[Stated, ...]:
+              init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(),
+              branches: dict[str, finite_width.Branch] | None = None) -> tuple[Stated, ...]:
         """Re-initialise fresh parameters with the scaled base-model init, zero-mean random ones drawn from
         ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants, the plan
         and the rules' coefficients assume (`init_law.stated`, `init_law.plan_stated`, `qualified_stated`: the
@@ -1359,22 +1364,26 @@ class Traced:
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
         unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised. ``confirmed``: as
-        `torch_bridge.param_groups` takes it. Refused on a model whose plan has multipliers, factors or numeric
-        writes that `apply_multipliers` has not set: call it first.
+        `torch_bridge.param_groups` takes it; ``branches``: as `init_plan` takes it. Refused on a model whose applied
+        multipliers, markers and numeric writes are not what ``rules`` (and ``init_law``) make of the inputs
+        `apply_multipliers` was given, or that lacks them where the plan has any: call it first.
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True,
-                          markers=_MULTIPLIERS)
-        setup_runtime.init_(model, plan.init)
+                          branches={} if branches is None else branches)
+        setup_runtime.init_(model, plan.init, plan.shapes)
         return plan.stated
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-                  init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset()
+                  init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(),
+                  branches: dict[str, finite_width.Branch] | None = None
                   ) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal`` ones
         carry (std, members, rows) (`setup_runtime.orthogonal_`), ``uniform`` ones the std (`setup_runtime.uniform_`),
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
         non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
-        ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it."""
+        ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it. An init
+        envelope whose branches move apart executes the branch its crossed fans decide (`finite_width.init_branch`),
+        recorded in ``branches`` by parameter (`init_` states their premises)."""
         law = InitLaw(init_law)
         unit = unit_rules(rules)
         built, ratios = self._check_built_at(model, scale, frozenset())
@@ -1397,7 +1406,8 @@ class Traced:
                 plan.append((name, "zero", 0.0))
                 continue
             require_branch(rule, ratios, ("init_std",), confirmed)
-            scaled = moved(rule.init_std, ratios, f"{engine}.init_std", 1.0 if unit else value)
+            scaled = self._scaled_init(rule.init_std, ratios, engine, 1.0 if unit else value,
+                                       {} if branches is None else branches)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
@@ -1410,6 +1420,18 @@ class Traced:
             else:
                 plan.append((name, kind, scaled))
         return plan
+
+    def _scaled_init(self, init: Scale, ratios: Mapping[str, float], engine: str, base: float,
+                     branches: dict[str, finite_width.Branch]) -> float:
+        """``base`` moved by ``init``'s factor (`exponents.joint`), or by its crossed fans' branch where its branches
+        move apart (`finite_width.init_branch`), recorded in ``branches``."""
+        what = f"{engine}.init_std"
+        try:
+            return moved(init, ratios, what, base)
+        except OpenBranchConstants:
+            found = finite_width.init_branch(self.graph, engine, init, ratios, what)
+            branches[engine] = found
+            return found.value.value(ratios, base)
 
     def check_multiplier(self, name: str, value: float) -> None:
         """Raise for a non-unit multiplier on a parameter the module must read as stored: a pretrained checkpoint, a
@@ -1511,24 +1533,29 @@ class Traced:
                           scale: Mapping[str, float],
                           factors: Mapping[str, Mono | Envelope] | None = None, *, branches=None, derivation=None,
                           seq_len: int | None = None, init_law: InitLaw | str = InitLaw.GAUSSIAN,
-                          confirmed: frozenset[str] = frozenset()) -> list:
-        """Apply gauge multipliers to every parameter use and derived ``free`` module factors (``scale``: the one the
-        model is built at); free factors need ``branches`` (their derivation's `parameterization.factor_branches`), a
-        unit gauge's rules the ``derivation``, the ``seq_len`` its op constants are computed at and the ``init_law``
-        given to `init_` (not checked: another law's own-row constants differ).
+                          confirmed: frozenset[str] = frozenset()) -> None:
+        """Apply gauge multipliers to every parameter use, derived ``free`` factors (each on its tied use: a factor of
+        that use's parametrization) and the `multiplier` markers' derived values (scoped to this model's forward)
+        (``scale``: the one the model is built at); factors need ``branches`` (their derivation's
+        `parameterization.factor_branches`), a unit gauge's rules the ``derivation``, the ``seq_len`` its op constants
+        are computed at and the ``init_law`` given to `init_`.
 
         Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
-        Call it before :meth:`init_` and :meth:`param_groups` (they refuse a model without it where the plan has
-        multipliers, factors or numeric writes), and only once. Parametrization
+        Call it before :meth:`init_` and :meth:`param_groups`, once: they refuse a model whose applied multipliers are
+        not the ones their rules make of these inputs (none where the plan has some). Parametrization
         changes state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``; save and load
-        checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
-        module factors (parameterizations live with ``model``). ``confirmed``: as `torch_bridge.param_groups`.
+        checkpoints in the same parametrization state. ``confirmed``: as `torch_bridge.param_groups`.
         """
-        plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed,
-                          multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len),
-                          markers=_MULTIPLIERS)
-        return setup_runtime.apply_multipliers(model, plan.parameter_multipliers, plan.factors, plan.writes)
+        spec = Multipliers(dict(factors or {}), branches, derivation, seq_len)
+        plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, multipliers=spec)
+        def apply():
+            setup_runtime.apply_multipliers(model, plan.shapes, plan.parameter_multipliers, plan.writes,
+                                            plan.multipliers, (spec, dict(rules), dict(scale), InitLaw(init_law)))
+        if plan.multipliers:
+            scope_markers(model, apply)
+        else:
+            apply()
 
     def numeric_writes(self, model: nn.Module, values: Mapping[tuple[str, str], float]) -> tuple[tuple, ...]:
         """Where setup writes each numeric constant the forward holds at its traced value, ``values``: (op,
@@ -1593,20 +1620,6 @@ class Traced:
                                 "derivation moves apart): hold each in a setting of its own")
         return tuple(writes)
 
-    def set_multipliers(self, factors: Mapping[str, Mono | Envelope], scale: Mapping[str, float], branches,
-                        confirmed: frozenset[str] = frozenset()) -> None:
-        """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale; ``branches``:
-        their derivation's `parameterization.factor_branches`, checked (`require_factor_branch`, with
-        ``confirmed``). `init_` and `param_groups` refuse markers not set at their scale."""
-        reached = self.reached.tensors
-        missing = [name for name in self.multiplier_names if name in reached and name not in factors]
-        if missing:
-            raise ValueError(f"derived factors are missing marker multipliers: {missing}")
-        names = [name for name in self.multiplier_names if name in factors]
-        ratios = self.ratios(scale, set())
-        require_factor_branch(branches, names, ratios, confirmed)
-        set_multiplier_values({name: moved(factors[name], ratios, name) for name in names}, ratios)
-
 
 def _manual_seed(seed: int) -> None:
     """Seed torch's default CPU generator and, where CUDA is present, its generators (`torch.manual_seed`, which on a
@@ -1624,6 +1637,7 @@ def _fixed_rng(seed: int):
 
 
 @_fixed_rng(0)
+@runs_unscaled
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
@@ -1683,7 +1697,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         A :class:`Traced` bridge containing the structural graph, base sizes, and
         methods that apply rendered rules. The trace assumes the builds differ
         only along the declared axes; unsupported or inconsistent operations raise
-        :class:`FrontendError` rather than being skipped.
+        :class:`FrontendError` rather than being skipped. Its builds run unscaled (`markers.runs_unscaled`).
     """
     if (widths is None) == (axes is None):
         raise TypeError("pass widths=(low, high) for one width axis, or widths=None and axes={axis: (low, high)}")
@@ -2027,9 +2041,11 @@ def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[s
 def canonical_graph(model: nn.Module, inputs: tuple, *,
                     use_export: bool = False) -> tuple[fx.GraphModule, dict[str, Any]]:
     """The FX graph of ``model`` on ``inputs`` with every value-identical rewrite the trace applies, and its node
-    values (`_canonical`). The trace and the module measurements execute this one graph."""
+    values (`_canonical`, ``model``'s marker values in scope). The trace and the module measurements execute this one
+    graph."""
     gm = _symbolic_trace(model, inputs, use_export=use_export)
-    return gm, _canonical(gm, model, inputs)
+    with marker_scope(model):
+        return gm, _canonical(gm, model, inputs)
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:
@@ -2700,10 +2716,11 @@ def _testing_overrides() -> dict:
 
 
 def _leaf_functions() -> dict:
-    """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`) and
-    activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router score)."""
+    """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`), the
+    `objective` marker and activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router
+    score)."""
     import types
-    leaves = dict(traced_functions())
+    leaves = dict(traced_functions()) | {objective: None}
     for fn in ACTIVATION_FUNCTIONS:
         if isinstance(fn, types.FunctionType):
             leaves.setdefault(fn, None)
@@ -2772,6 +2789,17 @@ def restore_generators(states: list) -> None:
 def drew(states: list) -> Fired:
     """Whether a generator of ``states`` (`generator_states`) has moved since."""
     return _fingerprint([now for *_, now in generator_states(states)]) != _fingerprint([then for *_, then in states])
+
+
+@contextlib.contextmanager
+def _marker_node():
+    """`multiplier` one graph node under Dynamo while it runs, and inlined after: a compiled set-up model reads its
+    values while tracing its scoped forward (`markers.scope_markers`), an opaque node outside it."""
+    torch._dynamo.allow_in_graph(multiplier)
+    try:
+        yield
+    finally:
+        torch._dynamo.trace_rules._allowed_callable_ids.remove(id(multiplier))     # allow_in_graph has no inverse
 
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
@@ -2896,7 +2924,8 @@ def _closure_copied(function, memo: dict):
 def _isolated(model: nn.Module) -> nn.Module:
     """A copy of ``model`` to trace and run without changing it: every tensor and attribute copied (a function's
     closure too: deepcopy shares functions), setup's own multipliers (`setup_runtime.is_setup`) removed and its
-    numeric constants back at their traced values (`_setup_writes`); any other parametrization is refused."""
+    numeric constants back at their traced values (`_setup_writes`) and its marker scope (`markers.scope_markers`)
+    removed; any other parametrization is refused."""
     memo = {id(p): nn.Parameter(p.detach().clone(), requires_grad=p.requires_grad) for p in model.parameters()}
     memo.update((id(value), value.detach().clone()) for module in model.modules() for value in vars(module).values()
                 if isinstance(value, torch.Tensor) and not value.is_leaf)      # deepcopy refuses a non-leaf
@@ -2911,15 +2940,14 @@ def _isolated(model: nn.Module) -> nn.Module:
                                     "freshly built target")
             originals = {name: steps.original for name, steps in module.parametrizations.items()}
             # by hand: torch's remove_parametrizations deletes the property from the class the model shares
-            module.__class__ = parametrize.type_before_parametrizations(module)
+            module.__class__ = user_class(module)
             del module._modules["parametrizations"]
             for name, original in originals.items():
                 module.register_parameter(name, original)
     for path, name, traced in _setup_writes(isolated):
         setattr(isolated.get_submodule(path), name, traced)
     for module in isolated.modules():
-        for key in [key for key, hook in module._forward_hooks.items() if is_setup(hook)]:
-            del module._forward_hooks[key]
+        module.__class__ = user_class(module)
     isolated.__dict__.pop(APPLIED, None)
     return isolated
 
@@ -3228,7 +3256,7 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
                    for name, chain in attached["parametrizations"].items()}
         if any(foreign.values()):     # setup's own `Scale` leaves the state as it was
             state["parametrizations"] = foreign
-        kind = parametrize.type_before_parametrizations(module)
+        kind = user_class(module)
         methods = [(qualified(cls), _class_members(cls))       # each class's own: `super()` reads it
                    for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]]
         digest.update(repr((path, qualified(kind), encode(methods), encode(state))).encode())
@@ -3481,10 +3509,10 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
     if not hasattr(torch.fx.experimental._config, "use_duck_shape"):
         raise FrontendError("torch.fx.experimental._config.use_duck_shape is missing in this torch: Dynamo export "
                             "would give equal input extents one symbol")
-    torch._dynamo.allow_in_graph(multiplier)           # a no-op once registered
     try:
-        # equal extents keep their own symbols
-        with torch.fx.experimental._config.patch(use_duck_shape=False), _state_restored(m):
+        # equal extents keep their own symbols; markers read ``m``'s values, as in its forward
+        with torch.fx.experimental._config.patch(use_duck_shape=False), _state_restored(m), _marker_node(), \
+                marker_scope(m):
             exported, guards = torch._dynamo.export(m, aten_graph=False)(*inputs)
     except Exception as export_error:
         branch = _data_dependent_branch(export_error)
@@ -3544,7 +3572,7 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
     are that module's (Dynamo inlines modules into functional calls), so the module rule applies."""
     defaults = (None, 1, 0, 1, 1)
     owners = {id(module.weight): (path, module) for path, module in model.named_modules()
-              if type(module) in CONVOLUTION_MODULES}
+              if user_class(module) in CONVOLUTION_MODULES}
     parameters = dict(model.named_parameters(remove_duplicate=False))
     refolded = False
     for node in list(gm.graph.nodes):
@@ -7292,6 +7320,7 @@ class _Builder:
                                     param_name=bias_name, uses=self.parameter_uses(trace_nodes[i], -1),
                                     param_slice=(Fraction(i, 3), Fraction(i + 1, 3)) if separate else None,
                                     param_dims=(packed,) if separate else None)
+                    self.g.params[bias_name].kernel_bias = True     # the in-projection's own F.linear bias
             part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
                                  {0: (Fraction(i, 3), Fraction(i + 1, 3))})
                     if not separate else y)
@@ -7387,8 +7416,6 @@ class _Builder:
         # tied weight: the same tensor used again (e.g. output head = input embedding)
         alias = f"{module}.{name.rsplit('.', 1)[-1]}" if use_module is not None else name
         self.traced.aliases[alias] = owner
-        if free is not None:
-            self.traced.free_modules.append(module)
         stored_orientation = self.param_orientation[owner]
         if orientation == stored_orientation:
             parameter_transpose = False
@@ -7498,9 +7525,18 @@ class _Builder:
             return y                                    # identically zero: adds nothing
         output = self.g.bias(y, self.use_name(name, f"{y.name}_bias"), dims=dims, zero_init=self.is_zero(name),
                              param_name=name, uses=self.parameter_uses(node, feature_axis), channel_axis=channel_axis)
+        self.mark_kernel_bias(y, name)
         if role := op_roles(n, usable_roles(n)[0]).get(y.producer.kind):
             self.traced.internal_nodes[y.name] = (n.name, role)
         return output
+
+    def mark_kernel_bias(self, y: Tensor, name: str) -> None:
+        """Whether the bias ``name`` added to ``y`` is fused into the kernel making ``y`` (`Param.kernel_bias`)."""
+        source = y.producer
+        while source.kind == "reshape":     # a grouped convolution's merged groups
+            source = source.inputs[0].producer
+        if of(source).casts_param(source):
+            self.g.params[name].kernel_bias = True
 
     def parameter_bias(self, n, y: Tensor, value: Value, node: str, feature_axis: int | tuple[int, ...],
                        dims: tuple[Dim, ...] | None = None, channel_axis: int | None = None) -> Tensor:
@@ -7523,6 +7559,13 @@ class _Builder:
             # free along every traced axis: the width-like builds' and the stacks' depth axes
             free_axes = (*self.axes, *dict.fromkeys(self.stacks.values()))
             return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=free_axes))
+        if t is objective:              # a cross-entropy over the keys per query row (`validate._objective`)
+            x = args[0]
+            self.g.loss(x.tensor, Objective("cross_entropy", "sum" if x.tensor.dims else None, "mean", "mean"))
+            self.traced.objective_tensors[n1.name] = x.tensor.name
+            if (roles := x.loss_roles()) is not None:
+                self.traced.loss_roles[n1.name] = roles
+            return x
         primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)

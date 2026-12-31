@@ -690,7 +690,10 @@ CALCULUS = {
         Plant(lambda: clip_binds(Clipped(Identity()), Mono.of(width=1)),
               lambda: clip_binds(Clipped(Identity()), Mono.of(width=-1))),
         Plant(lambda: clip_binds(Clipped(Identity()), Undetermined("not derived here")),
-              lambda: clip_binds(Clipped(Elementwise()), Mono.of(width=1)))),
+              lambda: clip_binds(Clipped(Elementwise()), Mono.of(width=1))),
+        # a static step has no K = D / B >= 1 premise: batch / tokens is not at most one there
+        Plant(lambda: clip_binds(Clipped(Identity()), Mono.of(batch=1, tokens=-1)),
+              lambda: clip_binds(Clipped(Identity()), Mono.of(batch=-1)))),
 }
 
 

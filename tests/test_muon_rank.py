@@ -34,7 +34,7 @@ from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, ORT
                                          newton_schulz_polynomial, orthogonal_saturated_branch, orthogonalise,
                                          spectrum_status)
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.sde import TrainingScale
+from tensor_engine.sde import TrainingScale, Undetermined, parameter_schedules
 from tensor_engine.update_norms import RANK_ONE_GRADIENT, UnitRMS
 from tensor_engine.model_zoo import models as M
 from .cached import cache
@@ -490,8 +490,9 @@ def test_momentum_history_rank_and_its_lifted_count():
 def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon(rank):
     """The betas do not scale with the graph's axes, so a slow memory's lag lift is a constant there: the derivation
     is the fixed one's. Along batch and duration the clocks move the lift (`LAG_LIFT`), which the schedule does not
-    derive: one shared refusal for every transform counting a rank under non-fixed memory, none at "full". A rank one
-    is given on undeclared uses (the 8 declared refuse it, `check_rank_one`)."""
+    derive: the coefficients reading the response (lr, step, diffusion, the decay against lr) are undetermined for
+    every transform counting a rank under non-fixed memory, its clocks and per-step decay kept, none refused at
+    "full". A rank one is given on undeclared uses (the 8 declared refuse it, `check_rank_one`)."""
     graph = _transformer_with_uses(base_uses=None if rank == "one" else 8)
     slow, fixed = Chain(Orthogonal(rank=rank, memory_class="slow")), Chain(Orthogonal(rank=rank))
     d = derive_for(graph, slow)
@@ -499,8 +500,15 @@ def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused
         n: (r.mu, r.structure) for n, r in derive_for(graph, fixed).params.items()}
     for counted in (slow, Chain(Kronecker(rank=rank)), Chain(Rotated(rank=rank))):
         assert counted.transform.memory_class == "slow"
-        with pytest.raises(DerivationError, match="counts a rank R under slow memory"):
-            parameterize(d if counted is slow else derive_for(graph, counted), counted, training=TrainingScale())
+        family = TrainingScale.noise_dominated(duration_exponent=F(-1, 2))
+        lifted = parameter_schedules(d if counted is slow else derive_for(graph, counted), counted, family)
+        matrices = {n for n, s in lifted.items() if isinstance(s.lr, Undetermined)}
+        assert {"W_q", "W_up", "unembed"} <= matrices
+        assert all(isinstance(lifted[n].lr, Mono) for n in ("ln_f", "q_norm"))
+        assert all("counts a rank R under slow memory" in getattr(lifted[n], f).reason for n in matrices
+                   for f in ("lr", "update", "step_diffusion", "weight_decay"))
+        assert all(isinstance(getattr(lifted[n], f), Mono) for n in matrices
+                   for f in ("one_minus_beta1", "one_minus_beta2", "weight_decay_decoupled"))
 
 
 def test_an_uncounted_full_rank_under_slow_memory_accepts_the_horizon():

@@ -20,10 +20,7 @@ theorem std_gaussian : Std (gaussianReal 0 1) where
   prob := inferInstance
   int := by simpa using (memLp_id_gaussianReal (μ := 0) (v := 1) 2).integrable_sq
   mean := integral_id_gaussianReal
-  var := by
-    have := variance_id_gaussianReal (μ := 0) (v := 1)
-    rw [variance_eq_integral measurable_id.aemeasurable] at this
-    simpa [integral_id_gaussianReal] using this
+  var := integral_sq_std
 
 /-! ### Sub-Gaussian laws -/
 

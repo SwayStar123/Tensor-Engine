@@ -15,6 +15,7 @@ from ..checks import Passed
 from ..exponents import Mono
 from ..formats import FP16
 from ..graph import total_size
+from ..steps import STEPS
 from . import term
 from .memo import dependent, fact, term_for
 from .scalar import _function, _list, _nonempty, _number
@@ -100,7 +101,7 @@ def scaled(op, out, floors=(), ceilings=()):
     base = op.attrs.get("base_factor", 1.)
     stats = _extrema(table)
     if not core.available() or stats is None or not all(map(math.isfinite, (base, *stats))):
-        return Scaled()
+        return None     # no statistics: the general sign analysis reads it
     lower = floors[i] if floors else None
     upper = bool(ceilings and ceilings[i])
     growth = lower == "positive" and op.factor is not None and core.le(-total_size(dims), op.factor)
@@ -291,9 +292,9 @@ def _events(out):
                 yield f"max 1 {len(t.args)}"
             elif t.fn == "clamp":
                 yield "clamp"
-            elif t.fn.partition("@")[0] in ACTIVATIONS:
-                a = ACTIVATIONS[t.fn]
-                yield f"image {len(a.flat)} {len(a.breakpoints)}"
+            elif t.fn in STEPS or t.fn.partition("@")[0] in ACTIVATIONS:    # a scalar leaf: its flats and kinks
+                flats, breaks = (STEPS.get(t.fn) or ACTIVATIONS[t.fn]).image
+                yield f"image {flats} {breaks}"
 
 
 @fact

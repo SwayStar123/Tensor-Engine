@@ -105,6 +105,13 @@ def hh (u z : ℕ → ℝ) : ℕ → Fin d → ℝ
 termination_by t => t
 decreasing_by all_goals first | exact Nat.lt_succ_self _ | exact Fin.isLt _
 
+lemma hh_zero (u z : ℕ → ℝ) (j : Fin d) : hh c u z 0 j = u j := by rw [hh]
+
+lemma hh_succ (u z : ℕ → ℝ) (t : ℕ) (j : Fin d) :
+    hh c u z (t + 1) j = hh c u z t j - c.η * adS c (fun r : Fin (t + 1) =>
+      (∑ b ∈ range c.B, d1 c u z r b * c.dact (h1of c (hh c u z r) b) * c.xs b j) / c.B) := by
+  rw [hh]
+
 /-- The first-layer pre-activation h1_(t,b) = U_t x_b. -/
 def h1 (u z : ℕ → ℝ) (t b : ℕ) : ℝ := h1of c (hh c u z t) b
 
@@ -164,6 +171,11 @@ def idealZ (u m : ℕ → ℝ) (e : ℕ) : ℝ :=
   evIdeal c Fs Gs u m (fun e' => if h : e' < e then idealZ u m e' else 0) e
 termination_by e
 decreasing_by exact h
+
+lemma idealZ_unfold (u m : ℕ → ℝ) (e : ℕ) :
+    idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (fun e' => if e' < e then idealZ c Fs Gs u m e' else 0) e := by
+  rw [idealZ]
+  simp only [dite_eq_ite]
 
 /-- The ideal program's inputs (NETSOR⊤+: moments m, row u). -/
 def idealPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m u =>

@@ -18,7 +18,7 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.AdamNet.Parity",
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 N = "Programs.AdamNet"
-_TO_CONST = "Programs.InProb.ToConst"
+_TO_CONST = "Programs.CvP (Programs.matsLaw _)"
 
 _NET = f"∀ {{Tag Mat Vec : Type}} [Fintype Tag] [Fintype Vec] [Fintype Mat] {{net : {N}.Net Tag Mat Vec}} {{T : ℕ}}"
 # `Zero` and `Parity` state `net` before the Fintype instances of Vec and Mat.

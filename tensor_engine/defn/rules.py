@@ -330,7 +330,9 @@ def stopped():
 
 @cache
 def zero():
-    return Transfer(r.X, r.NOTHING, lambda g: ())
+    # A shape-only zero is bounded both by its input and by one. It cannot
+    # transmit a growing scale to a fixed offset materialized on that shape.
+    return Transfer(r.Saturate(r.X, ONE_), r.NOTHING, lambda g: ())
 
 
 @cache
@@ -507,6 +509,7 @@ def _coordinate(t, visit, local, region, widen):
 
 
 def _instruction(t, visit, local, region, widen):
+    from .. import core
     match t:
         case term.Input():
             return Reading(t, transfer=_port(t.index))
@@ -514,16 +517,24 @@ def _instruction(t, visit, local, region, widen):
             return _coordinate(t, visit, local, region, widen)
         case term.Rec():
             from .chain import prefix_sum
-            from .scan import rank_one, unroll
+            from .scan import rank_one, translation, unroll
+            if not local and (axis := translation(t)) is not None:
+                return Reading(t, tuple(map(visit, t.args)), program.prefix(t, axis))
             transition = rank_one(t)
             if transition is None and prefix_sum(t):
-                return Reading(t, (visit(t.args[0]),), program.prefix(t))
-            require(transition, t, "a differentiated transition bound for this recurrence")
+                return Reading(t, (visit(t.args[0]),), program.cumsum(t))
+            if transition is None:
+                require(core.available(), t, core.UNAVAILABLE.name + ": cannot certify the transition")
+                require(False, t, "a differentiated transition bound for this recurrence\n"
+                        "A prefix sum requires an inclusive translation by one precomputed write stream; "
+                        "there is no execution law for hoisting a step-local write.")
             return Reading(t, tuple(map(visit, t.args)), program.unroll(t, transition), summary(unroll, 0),
                            domain=lambda op: transition.matches(op, t))
         case term.Stop(arg=x):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.stop_gradient(a, n), stopped())
-        case term.Const(value=0, like=term.Input() as x):
+        case term.Const(value=0, like=term.Term() as x):
+            require(isinstance(x, term.Input) or core.available(), t,
+                    core.UNAVAILABLE.name + ": cannot bind a compound shape witness")
             return Reading(t, (visit(x),), lambda g, n, k, a: g.zero(a, n), zero())
         case term.Const() | term.Buf():
             if local:
@@ -541,7 +552,6 @@ def _instruction(t, visit, local, region, widen):
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
         case term.Red(how="sum" | "mean", groups=1) if t.over:
-            from .. import core
             require(t.how == "sum" or core.available(), t,
                     core.UNAVAILABLE.name + ": cannot establish mean correspondence")
             return Reading(t, (visit(t.arg),), program.reduction(t))
@@ -679,16 +689,26 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
 
 
 def _read(t, local, declared):
-    from . import regions
+    from . import moment, regions
     regions.validate_inputs(t)
+    nodes = term.walk(t)
+    scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
+    premises = ()
+    if not local and not scoped and any(isinstance(x, term.Red) for x in nodes):
+        from ..assumptions import ROW_SLOPE_ARITHMETIC
+        from .row_slope import stable
+        proposal = stable(t)
+        if proposal is not t:
+            premises = (ROW_SLOPE_ARITHMETIC,)
+            t = proposal
+            nodes = term.walk(t)
     ports, paths = regions.registry_paths(t)
+    ratios = moment.cuts(t)
     known, sources = {}, {}
     carriers = set()
     bounded = set()
     # The correspondence wire can name only one stored weight. Never reorder across allocations.
-    nodes = term.walk(t)
     instructions = set(term.walk(t, bodies=False))    # those `_widened` can rewrite
-    scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
     if not scoped:
         proposal = canonical(t, sources=sources, port=_peer_source)
         regions.validate_inputs(proposal)  # reassociation can deepen a balanced product
@@ -714,6 +734,8 @@ def _read(t, local, declared):
 
     def region(node):
         original = sources.get(node, node)
+        if original in ratios:
+            return moment.reading(node, original, visit(ratios[original]))
         base = cuts.get(node)
         # The same joint-support obligation applies at any frontier with multiple graph operands.
         from .. import core
@@ -795,8 +817,8 @@ def _read(t, local, declared):
     if not local and any(isinstance(v, term.Param) for v in nodes):
         # Only ports visited by the arithmetic reader are free to allocate; opaque cuts own their internals.
         carriers.update(program.scaled_shifts(term.walk(t)).intersection(known))
-    if carriers:
-        result = replace(result, carriers=frozenset(carriers))
+    if carriers or premises:
+        result = replace(result, carriers=frozenset(carriers), premises=premises)
     if local and result.build is None:
         ports = {x.index: cell for x, cell in known.items() if isinstance(x, term.Input)}
         result = replace(result, operands=tuple(ports[i] for i in sorted(ports)))

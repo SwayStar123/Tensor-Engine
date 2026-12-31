@@ -16,7 +16,7 @@ from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, Orthogonal, Sph
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.update_norms import PostSecondMoment
 from tensor_engine.errors import DerivationError
-from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, ema_step,
+from tensor_engine.compounding import (Base, Execution, Holds, accumulation_path, constant_level, ema_step,
                                        exponents, flush_gradient, flushed_fraction, freezes, onsets, ratchet_path,
                                        residual_deviation, rise_band, rounded_mean, update_bias,
                                        vanishes)
@@ -500,8 +500,8 @@ def test_onsets_solve_their_conditions(gpt_adam, gpt_sgd):
     sizes = {"width": 64.0, "tokens": 1e6, "batch": 32.0}
     out = onsets(e, base, sizes, store, level=0.5)
     flush = flush_gradient(base.one_minus_beta2, store.min_subnormal)
-    assert out["freeze"]["width"] is None and out["freeze"]["tokens"] == pytest.approx(1e6 * 1e-2 / float(store.unit_roundoff / 2))
-    assert out["flush"]["batch"] is None
+    assert out["freeze"]["width"] is Holds.NEVER and out["freeze"]["tokens"] == pytest.approx(1e6 * 1e-2 / float(store.unit_roundoff / 2))
+    assert out["flush"]["batch"] is Holds.NEVER
     n = out["flush"]["width"]
     assert flush_gradient(base.one_minus_beta2, store.min_subnormal) / (base.gradient_rms * 64 / n) == pytest.approx(0.6744897)
     assert out["eps"]["width"] == pytest.approx(64 * base.eps / flush)
@@ -509,7 +509,7 @@ def test_onsets_solve_their_conditions(gpt_adam, gpt_sgd):
     assert base.update * (out["stall"]["width"] / 64) ** -0.5 == pytest.approx(u)
     assert base.update * (out["quantise"]["tokens"] / 1e6) ** -0.5 == pytest.approx(2 * u)
     assert out["accumulate"]["batch"] == pytest.approx(32 / (u * base.micro_batches))
-    assert out["accumulate"]["width"] is None
+    assert out["accumulate"]["width"] is Holds.NEVER
     sgd = exponents(gpt_sgd, SGD)["W_q0"]
     assert set(onsets(sgd, Base(update=1e-2, micro_batches=4), sizes, store, 0.5)) == {"stall", "quantise",
                                                                                       "accumulate"}
@@ -564,7 +564,7 @@ def test_a_condition_on_a_quantity_zero_at_the_base_holds_at_every_size(gpt_adam
     sizes = {"width": 64.0, "tokens": 1e6, "batch": 32.0}
     out = onsets(e, Base(update=0.0, micro_batches=4, one_minus_beta2=0.0, gradient_rms=0.0, eps=0.0), sizes, store,
                  level=0.5)
-    assert all(onset is None for name, axes in out.items() if name != "accumulate" for onset in axes.values()), out
+    assert all(onset is Holds.ALWAYS for name, axes in out.items() if name != "accumulate" for onset in axes.values()), out
 
 
 @pytest.mark.parametrize("base, level, message", [
@@ -583,7 +583,10 @@ def test_an_atom_zero_at_the_base_holds_everywhere_and_leaves_the_others_to_set_
     width = Mono.of(width=1)
     alone = _onset(((width, 0.25, 1.0),), "width", 64.0)        # (exponent, value^2, threshold^2)
     assert _onset(((width, 0.0, 1.0), (width, 0.25, 1.0)), "width", 64.0) == alone == 128.0
-    assert _onset(((width, 0.0, 1.0),), "width", 64.0) is None
+    assert _onset(((width, 0.0, 1.0),), "width", 64.0) is Holds.ALWAYS
+    # a condition no axis moves is told apart: value^2 below the threshold holds everywhere, above it nowhere
+    assert _onset(((Mono(), 0.25, 1.0),), "width", 64.0) is Holds.ALWAYS
+    assert _onset(((Mono(), 4.0, 1.0),), "width", 64.0) is Holds.NEVER
 
 
 def test_a_batch_summed_objective_moves_the_stored_gradient_by_its_loss_factor():

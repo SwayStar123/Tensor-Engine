@@ -235,3 +235,15 @@ def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():
     for optimizer in (ADAM, ADAMUON, ADAM_MINI, ADAM):
         assert repr(_default_rules(optimizer)) == fresh[optimizer.name]
     assert _default_rules(ADAM) is not _default_rules(ADAM)
+
+
+def test_hyperp_width_lr_at_full_rank_and_past_a_fixed_rank():
+    """Table 1's LR mult. has no width factor: the engine's where the per-step rank R outgrows the fans (R ~ n^2); with
+    R = 256 fixed below them its hidden lr reads r = R (n^-1/2), the recorded regime difference."""
+    from tensor_engine.geometry import HYPERP
+    from tests.derivation_grid import _rank_graph
+    roles = {"input": "W_in", "hidden": "W", "output": "head"}
+    for name, base, uses in (("HYPERP_TABLE1", 8, Mono.of(width=2)), ("HYPERP_TABLE1_FIXED_RANK", 256, Mono())):
+        rules = _rules(HYPERP, _rank_graph("dense", base, uses))
+        _compare(name, {(role, "lr"): rules[param].lr for role, param in roles.items()}, "HYPERP_TABLE1")
+    assert rules["W"].lr == Mono.of(width="-1/2")

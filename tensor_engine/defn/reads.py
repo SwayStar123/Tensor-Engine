@@ -71,6 +71,15 @@ def _literal(value):
     return type(value) in (int, Fraction) or type(value) is float and math.isfinite(value)
 
 
+def _finite(value) -> bool:
+    """A fixed numeric table, every entry finite."""
+    import torch
+    try:
+        return bool(torch.as_tensor(value, dtype=torch.float64).isfinite().all())
+    except (TypeError, ValueError, RuntimeError):
+        return False
+
+
 def _value(t, label, *, value_only=False) -> str:
     """A node's value data: a leaf's source (a scalar constant exactly), a reduction's kind, a zero-padded affine move's
     tap order, a predicate's expression (``label``: a label's wire index); `_` for none."""
@@ -151,15 +160,15 @@ def boundary(axis, fraction):
 VALUE_NODES = {term.Input, term.Param, term.Const, term.Fac, term.Buf, term.Draw, term.Sel,
                 term.Co, term.Red, term.Move, term.Ein, term.Stop}
 CONSTRUCTORS = VALUE_NODES | {term.Pred, term.Slot, term.Fold, term.Rec}
-_BUILTINS = ACTIVATIONS.copy()
+REGISTERED = ACTIVATIONS.copy()
 
 
 def _degree_kernel(fn) -> str | None:
-    """Use a validated family name; the degree theorem allows any fixed node-local slope."""
+    """The original scalar kernel, collapsing only genuine members to their registered family."""
     # Until torch_ops is loaded its table comes from the registry.
     table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
     family, member, _ = fn.partition("@")
-    original = _BUILTINS.get(family)
+    original = REGISTERED.get(family)
     if original is None:
         return fn if family not in ACTIVATIONS and fn not in ACTIVATIONS and fn not in table else None
     current = ACTIVATIONS.get(family)
@@ -261,6 +270,10 @@ def _wire(op, defn, query, tiles, values, axes=()):
 
     def node(t) -> str:
         own = ls(t.labels)
+        if query == "degrees" and isinstance(t, term.Fold) and t.labels == t.step.labels:
+            return f"stop {own} {ids[id(t.step)]}"     # its value is its step's (`run`); no derivative is read
+        if query == "degrees" and isinstance(t, term.Pred):
+            return f"leaf {own}"        # fixed data on its labels' coordinates
         if values and type(t) not in (VALUE_NODES if query == "degrees" else CONSTRUCTORS):
             return f"opaque {own} 0"
         if isinstance(t, term.Input):
@@ -280,7 +293,7 @@ def _wire(op, defn, query, tiles, values, axes=()):
                 and math.isinf(t.value) and t.value < 0):
             return "masked"
         if query == "degrees" and isinstance(t, (term.Const, term.Buf)):
-            if isinstance(t, term.Const) and not callable(t.value) and not _literal(t.value):
+            if isinstance(t, term.Const) and not callable(t.value) and not _literal(t.value) and not _finite(t.value):
                 return f"opaque {own} 0"
             return f"leaf {own}"
         if isinstance(t, term.Const) and t.like is not None:
@@ -385,7 +398,8 @@ def _wire(op, defn, query, tiles, values, axes=()):
     if query == "degrees":
         # Value-only: no graph-axis correspondence or key masks. Include the
         # product and grouped reductions outside the reverse-mode vocabulary.
-        vals = [_value(t, index, value_only=True) if type(t) in VALUE_NODES else "_" for t in nodes]
+        vals = [_value(t, index, value_only=True) if type(t) in VALUE_NODES else "b" if isinstance(t, term.Pred) else "_"
+                for t in nodes]
         extra = [f"pad {core._name(t.ix.mode)}" if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) else
                  "const" if isinstance(t, term.Const) else
                  "group" if isinstance(t, term.Red) and t.groups != 1 else

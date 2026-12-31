@@ -21,9 +21,7 @@ namespace TensorEngine
 
 theorem step_gaussian_atoms_identity_holds : step_gaussian_atoms_identity := by
   refine ⟨fun v hv => Updates.integral_abs_gaussianReal hv, fun v => ?_, fun v hv => ?_, fun v hv => ?_⟩
-  · have h := variance_id_gaussianReal (μ := 0) (v := v)
-    rw [variance_eq_integral aemeasurable_id] at h
-    simpa [integral_id_gaussianReal] using h
+  · exact integral_sq_gaussianReal_zero v
   · simp_rw [Updates.mul_real_sign]
     exact Updates.integral_abs_gaussianReal hv
   · have h0 : (gaussianReal 0 v) {0} = 0 := by

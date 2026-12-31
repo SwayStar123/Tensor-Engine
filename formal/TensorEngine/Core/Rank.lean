@@ -1,19 +1,13 @@
-/- Update rank (`Assumptions.update_ranks`, the rules' `rank`): a flat step's cap, decided from its transform's
-   descriptor (`Core/Structure.lean`, trusted as the transform's); `Optimizer.rank_for` takes it (`core.update_rank`),
-   and a certificate's replay reads it from the `xf` lines (`Core/Cert.lean`), an exact rank's value aside. Soundness:
+/- Update rank (`Assumptions.update_ranks`, the rules' `rank`): a flat step's cap (none for an entrywise normalised
+   one, whose inner `Desc.wf` leaves uncapped: `ENTRY_MOMENTS_SPREAD`), decided from its transform's descriptor
+   (`Core/Structure.lean`, trusted as the transform's); `Optimizer.rank_for` takes it (`core.update_rank`), and a
+   certificate's replay reads it from the `xf` lines (`Core/Cert.lean`), an exact rank's value aside. Soundness:
    `Proofs/Core/Rank.lean`. Lean core only. -/
 import TensorEngine.Core.Structure
 
 namespace TensorEngine.Core.Structure
 
 open TensorEngine.Rules
-
-/-- The rank cap of the descriptor's flat step: an orthogonalised or SOAP step's own, one for a rank-one gradient's
-    balanced step (`update_norms.Balanced.cap`), none for the others. -/
-def Desc.cap : Desc → Cap
-  | .spectral c | .rotated _ _ _ _ _ c => c
-  | .balanced true _ => Cap.one
-  | _ => .none
 
 /-- The update rank: the cap where the structure is flat, else none (only a flat update's gain reads one). -/
 def Desc.rank (d : Desc) : Cap := if d.decide == .flat then d.cap else .none

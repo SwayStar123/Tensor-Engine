@@ -40,7 +40,7 @@ from tensor_engine.finite_width import SignAction
 from tensor_engine.init_law import InitLaw
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import BASE_EPS, HeldSelection, _initialised
-from tests.coverage_replica import _example, derived
+from tests.coverage_replica import _example_of, derived
 
 ROUTERS = tuple(f"{stack}.{block}.moe.body.router" for stack in ("enc", "dec") for block in (0, 1))
 TERMS = ("own", "input", "total", "dx")
@@ -64,7 +64,7 @@ def _p_eff(action: float, fan_in: int) -> float:
 
 
 def measure(seeds: int, ratios, plant: float, init: float, seq: int | None, free: bool, planted=ROUTERS) -> dict:
-    traced, d, rules = derived()
+    traced, d, rules = derived("deepseek_v41")
     rules = _coherent({name: replace(r, past_crossover=()) for name, r in rules.items()})
     d = replace(d, crossovers={k: tuple(c for c in cs if c.claim != FLOORED_DIVISOR) for k, cs in d.crossovers.items()})
     replica = REPLICAS["deepseek_v41"]
@@ -75,7 +75,7 @@ def measure(seeds: int, ratios, plant: float, init: float, seq: int | None, free
         values = {**base, "width": round(base["width"] * ratio), "depth": 2}
         for seed in range(seeds):
             torch.manual_seed(seed)
-            model, (idx,) = _initialised(replica.build(**values), _example, traced, d, rules, {**fixed, **values},
+            model, (idx,) = _initialised(replica.build(**values), _example_of("deepseek_v41"), traced, d, rules, {**fixed, **values},
                                          "cpu", InitLaw.GAUSSIAN)
             groups = traced.param_groups(model, rules, {**fixed, **values}, 1e-3, BASE_EPS / replica.seq,
                                          optimizer=ADAM, base_betas=DEFAULT_BETAS, reference=traced.bases)

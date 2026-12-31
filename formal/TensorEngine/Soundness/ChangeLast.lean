@@ -1,6 +1,7 @@
 /- The last hidden activation's change from the readout's coherence: `|coh| ≤ rms(Z_out) rms(Δφ_{k-1})` (Cauchy-
    Schwarz), so Coherence k gives `rms Δφ_{k-1} ≳ 1`; for k ≤ 2 this leaves `ChangeLower k` vacuous. -/
 import TensorEngine.Soundness.Blocks
+import TensorEngine.Soundness.RatesBasic
 
 open MeasureTheory Filter
 
@@ -43,7 +44,7 @@ lemma changeLast_of_coherence (k : ℕ) (hC : Coherence k) : ∀ d (S : Setup k 
   intro d S hS δ hδ
   have hδ2 : 0 < δ / 2 := ENNReal.half_pos hδ.ne'
   obtain ⟨b, hb, hB⟩ := hC d S hS (δ / 2) hδ2
-  obtain ⟨B, hB'⟩ := tight_of_cvP (cvP_rms_out (k := k) (d := d)) (δ / 2) hδ2
+  obtain ⟨B, hB'⟩ := Programs.Tight.of_tendsto _ (cvP_rms_out (k := k) (d := d)) (δ / 2) hδ2
   refine ⟨b / (|B| + 1), by positivity, ?_⟩
   filter_upwards [hB, hB'] with n h1 h2
   refine measure_le_of_union h1 h2 fun z hz => ?_

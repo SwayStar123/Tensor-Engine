@@ -10,10 +10,9 @@ import Mathlib.Topology.Metrizable.Urysohn
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import TensorEngine.Proofs.CLT.JointGaussian
-import TensorEngine.Proofs.ProgramsAS.InitialCor
 import TensorEngine.Proofs.Programs.Training.Law
+import TensorEngine.Proofs.ProgramsAS.InitialCor
 import TensorEngine.Proofs.TP4Class.Analytic.Program
-import TensorEngine.Soundness.RatesBasic
 
 noncomputable section
 namespace TensorEngine.TP4Class.Analytic
@@ -710,7 +709,7 @@ private lemma BPSweep.pairSource_integral {D : ℕ} (S : BPSweep k D)
   unfold BPSweep.pairSource
   rw [integral_finsetSum _ (fun i _ => integrable_finsetSum _ fun j _ => term i j)]
   simp_rw [inner]
-  exact (IV.integral_sum_mul_sum u v (fun i x => (C *ᵥ x) i) (fun j x => (C *ᵥ x) j)
+  exact (Gram.integral_sum_mul_sum u v (fun i x => (C *ᵥ x) i) (fun j x => (C *ᵥ x) j)
     (fun i j => GenX.integrable_mul_plx (bp_linear_pl (C i)) (bp_linear_pl (C j)))).symm
 
 /-- A row test on a moment-free tape reads both the finite rows and their common Gaussian limit. -/
@@ -1147,8 +1146,8 @@ private lemma initial_bp_pair_encoding (hk : 0 < k) (hφ : Smooth N.act) (hi : N
     have hint (a b : Fin (d + 1 + S.H)) :
         Integrable (fun x : Fin (d + 1 + S.H) → ℝ => x a * x b) (stdPi _) :=
       GenX.integrable_mul_plx (GenX.plx_coord a) (GenX.plx_coord b)
-    have h := IV.integral_sum_mul_sum ((L * C) i) ((M * C) j)
-      (fun a x => x a) (fun b x => x b) hint
+    have h := Gram.integral_sum_mul_sum ((L * C) i) ((M * C) j)
+      (fun a (x : Fin (d + 1 + S.H) → ℝ) => x a) (fun b x => x b) hint
     simpa only [Matrix.mulVec, dotProduct, integral_coord_mul, mul_ite, mul_one, mul_zero,
       Finset.sum_ite_eq, Finset.mem_univ, if_true, Matrix.mul_apply, Matrix.transpose_apply] using h
   have source (L M : Matrix (Fin 2) (Fin (d + 1 + S.H)) ℝ) (i j : Fin 2) :
@@ -3159,7 +3158,7 @@ theorem tangent_linearization (hφ : Smooth N.act) (hp : N.param.Pseudostable) (
   have hK (x y : Input d) : Tight (drawLaw k d) (fun n z => |finiteTangent N x y n z|) := by
     have h := cvp_of_width_limit (finite_tangent_limit N hφ hp hr x y)
       (fun n => (continuous_finite_tangent N x y n hφ.1.continuous hd).measurable)
-    exact Soundness.tight_of_cvP (h.comp abs continuous_abs.continuousAt)
+    exact Programs.Tight.of_tendsto _ (h.comp abs continuous_abs.continuousAt)
   have htight (j : ℕ) : ∀ x, Tight (drawLaw k d) (fun n z => |logits N u j x n z|) := by
     induction j using Nat.strong_induction_on with
     | h j ih =>
@@ -3176,7 +3175,7 @@ theorem tangent_linearization (hφ : Smooth N.act) (hp : N.param.Pseudostable) (
         have hR : CvP (drawLaw k d) R 0 := linearization_of_tight_slopes N hφ hp hr u j x hχ
         have hP := ((hK x (u.sample j)).mul (hχ j le_rfl) (fun _ _ => abs_nonneg _)).const_mul
           (abs_nonneg u.η)
-        have herr := Soundness.tight_of_cvP (hR.comp abs continuous_abs.continuousAt)
+        have herr := Programs.Tight.of_tendsto _ (hR.comp abs continuous_abs.continuousAt)
         refine Tight.mono (Eventually.of_forall fun n z => ?_)
           (((ih j (Nat.lt_succ_self j) x).add hP).add herr)
         have heq : logits N u (j+1) x n z = (logits N u j x n z + -(P n z)) + R n z := by
@@ -3240,9 +3239,9 @@ theorem positive_r_residual (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hr
     | succ t ih =>
         intro ξ
         have hg := tight_continuous_abs (u.continuousGrad t) (ih (u.sample t))
-        have hk := Soundness.tight_of_cvP ((hK ξ (u.sample t)).comp abs continuous_abs.continuousAt)
+        have hk := Programs.Tight.of_tendsto _ ((hK ξ (u.sample t)).comp abs continuous_abs.continuousAt)
         have hstep := (hk.mul hg fun _ _ => abs_nonneg _).const_mul (abs_nonneg u.η)
-        have herr := Soundness.tight_of_cvP ((hR t ξ).comp abs continuous_abs.continuousAt)
+        have herr := Programs.Tight.of_tendsto _ ((hR t ξ).comp abs continuous_abs.continuousAt)
         refine Tight.mono (Eventually.of_forall fun n z => ?_) (((ih ξ).add hstep).add herr)
         let a := logits N u t ξ n z
         let b := u.η * finiteTangent N ξ (u.sample t) n z * predictionGradient N u t n z

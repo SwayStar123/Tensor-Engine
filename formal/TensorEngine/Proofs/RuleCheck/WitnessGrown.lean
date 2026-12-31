@@ -178,7 +178,7 @@ theorem qg_le (N : ℝ) (hN : 1 ≤ N) : qg N ≤ 1 * ((wn2 N : ℝ) ^ 2 * ((1 :
 theorem alignedGrownDelta {op : OpInfo} (hk : op.kind = "linear")
     (hst : structureOf op headCtx.assumptions = pure "aligned") (hrank : rankOf op headCtx.assumptions = pure none)
     (hug : updateGains (fans op).1 (fans op).2 "aligned" (positionsOf op) none = pure [Mlp2.width 1])
-    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op headCtx.assumptions) = pure (Mlp2.width 1)) :
+    (hpg : propagationGain (fans op).1 (propFanOut op) (shareOf op headCtx.assumptions) = pure (Mlp2.width 1)) :
     GrownDelta wA wr op (Mlp2.width (-1)) (Mlp2.width (-1)) headCtx [EQ WΩ wn2 X] qg :=
   grownDelta_linear (k := Exp.one) (qmu := fun N => gc N ^ 2) (kk := fun _ => (1 : ℝ) ^ 2)
     (Gq := fun N => (wn2 N : ℝ) ^ 2) hk hst hrank (by simpa [linearUpdateGains, selectedLinearGains] using hug)
@@ -226,7 +226,7 @@ theorem routed_ug (pv : Bool) : updateGains (fans (routedOp pv)).1 (fans (routed
     (positionsOf (routedOp pv)) none = pure [Mlp2.width 1] :=
   eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by cases pv <;> decide +kernel)
 
-theorem routed_pg (pv : Bool) : propagationGain (fans (routedOp pv)).1 (fans (routedOp pv)).2
+theorem routed_pg (pv : Bool) : propagationGain (fans (routedOp pv)).1 (propFanOut (routedOp pv))
     (shareOf (routedOp pv) headCtx.assumptions) = pure (Mlp2.width 1) :=
   eq_pure_of_run (pureLike_propagationGain _ _ _) (by cases pv <;> decide +kernel)
 

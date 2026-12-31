@@ -98,7 +98,7 @@ theorem delta_norm_rms (op : OpInfo) (hk : op.kind = "norm") (hfb : op.floorBoun
 def linearUpdates (gs : List Exp) (k x : Exp) (mu : Option Exp) : List (Option Exp) :=
   (gs.map (·.add k)).map fun u => sumOpt [mu, some u, some x]
 
-def linearInit (σ pg k : Exp) (dx : Option Exp) : Option Exp := sumOpt [some σ, some pg, dx, some k]
+def linearInit (σ : Option Exp) (pg k : Exp) (dx : Option Exp) : Option Exp := sumOpt [σ, some pg, dx, some k]
 
 def linearGrown (gs : List Exp) (k : Exp) (gr dx : Option Exp) : List (Option Exp) :=
   (gs.map (·.add k)).map fun u => sumOpt [gr, some u, dx]
@@ -109,9 +109,9 @@ def linearGrown (gs : List Exp) (k : Exp) (gr dx : Option Exp) : List (Option Ex
 theorem delta_linear_eq (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : linearUpdateGains op st rk = pure gs) (pg k : Exp)
-    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) (hun : Unsplit op ctx) :
-    delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx
+    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg)
+    (x : Exp) (σ mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) (hun : Unsplit op ctx) :
+    delta op (x :: xr) (dx :: dr) (some ⟨σ, mu, gr⟩) ctx
       = (do
         modify fun s => { s with emits := s.emits ++
           ((if ctx.channel = "shared" then (linearInit σ pg k dx).toList else []).map fun e => ("local", e)) ++
@@ -129,18 +129,18 @@ theorem delta_linear_eq (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st 
   simp [delta, hk, hst, hrank, hug, hf, hpg, hb, nth, need, ctxFactor, emitAll_eq, linearUpdates, linearInit,
     linearGrown]
   by_cases hsh : ctx.channel = "shared"
-  · cases mu <;> cases gr <;> cases dx <;>
+  · cases σ <;> cases mu <;> cases gr <;> cases dx <;>
       simp [hsh, emitAll_eq, keep, sumOpt, List.filterMap_map, ← List.map_eq_flatMap, List.map_map,
         Function.comp_def] <;> rfl
   by_cases hp : ctx.channel = "prop"
-  · cases mu <;> cases gr <;> cases dx <;>
+  · cases σ <;> cases mu <;> cases gr <;> cases dx <;>
       simp [hp, emitAll_eq, keep, sumOpt, List.filterMap_map, ← List.map_eq_flatMap, List.map_map,
         Function.comp_def] <;> rfl
   by_cases hg : ctx.channel = "prop_grown"
-  · cases mu <;> cases gr <;> cases dx <;>
+  · cases σ <;> cases mu <;> cases gr <;> cases dx <;>
       simp [hg, emitAll_eq, keep, sumOpt, List.filterMap_map, ← List.map_eq_flatMap, List.map_map,
         Function.comp_def] <;> rfl
-  · cases mu <;> cases gr <;> cases dx <;>
+  · cases σ <;> cases mu <;> cases gr <;> cases dx <;>
       simp [hsh, hp, hg, keep, sumOpt, List.filterMap_map, ← List.map_eq_flatMap, List.map_map, Function.comp_def] <;>
       rfl
 
@@ -148,9 +148,9 @@ theorem delta_linear_eq (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st 
 theorem delta_linear_run (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : linearUpdateGains op st rk = pure gs) (pg k : Exp)
-    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (hun : Unsplit op ctx) :
-    (delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s
+    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg)
+    (x : Exp) (σ mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (hun : Unsplit op ctx) :
+    (delta op (x :: xr) (dx :: dr) (some ⟨σ, mu, gr⟩) ctx).run s
       = .ok (keep (linearUpdates gs k x mu
           ++ [if ctx.channel = "shared" ∨ ctx.channel = "prop_grown" then none else linearInit σ pg k dx]
           ++ (if ctx.channel = "prop" then [] else linearGrown gs k gr dx)),
@@ -173,7 +173,7 @@ theorem delta_linear_split_shared_run (op : OpInfo) (hk : op.kind = "linear") (e
     (hcg : selectedLinearGains op st
       (updateGainsPart (fans op).1 (fans op).2 st (positionsOf op) rk "coherent") = pure cgs)
     (hog : updateGainsPart (fans op).1 (fans op).2 st (positionsOf op) rk "own" = pure ogs) (pg : Exp)
-    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) (k : Exp)
+    (hpg : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg) (k : Exp)
     (hf : ctx.factor = some k) (x σ g : Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) :
     (delta op (x :: xr) (none :: dr) (some ⟨some σ, some g, none⟩) ctx).run s
       = .ok (cgs.map (fun c => ((g.add c).add k).add x) ++
@@ -181,7 +181,7 @@ theorem delta_linear_split_shared_run (op : OpInfo) (hk : op.kind = "linear") (e
           { s with emits := s.emits ++ (if op.privateInput = true
               then ogs.map (fun o => ("local", ((g.add o).add k).add x)) else []) }) := by
   have hparts := propagationGainPart_split hpg
-  obtain ⟨cs, hc⟩ : ∃ cs, propagationGainPart (fans op).1 (fans op).2 (shareOf op ctx.assumptions) "clt" = pure cs := by
+  obtain ⟨cs, hc⟩ : ∃ cs, propagationGainPart (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) "clt" = pure cs := by
     rcases hparts with ⟨-, hc⟩ | ⟨_, _, _, -, -, hc, -⟩
     · exact ⟨_, hc⟩
     · exact ⟨_, hc⟩

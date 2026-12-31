@@ -29,7 +29,7 @@ lemma cvp_append {M r k : ℕ} {θ : ∀ n, (Idx M n → ℝ) → Fin r → ℝ}
 lemma tight_of_cvp {M r : ℕ} {θ : ∀ n, (Idx M n → ℝ) → Fin r → ℝ} {θ0 : Fin r → ℝ}
     (hθ : ∀ i, CvP (fun n => matsLaw M n) (fun n W => θ n W i) (θ0 i)) :
     Tight (fun n => matsLaw M n) fun n W => ‖θ n W‖ :=
-  Stab.bddInProb_of_tendsto ‖θ0‖ (GenX.cvp_comp_vec hθ (c := fun v => ‖v‖) continuous_norm.continuousAt)
+  Programs.Tight.of_tendsto ‖θ0‖ (GenX.cvp_comp_vec hθ (c := fun v => ‖v‖) continuous_norm.continuousAt)
 
 variable {M r : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   {φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}

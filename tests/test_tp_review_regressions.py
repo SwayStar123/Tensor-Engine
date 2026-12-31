@@ -1,5 +1,5 @@
 """Regression checks for parameter updates and unsupported TP readings."""
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 import dataclasses
 import math
 from fractions import Fraction
@@ -8,15 +8,18 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, TrainingScale, derive_for, limit_reference, parameterize
 from tensor_engine.tp.gaussian import Parts
-from tensor_engine.tp.program import GrownMatrix, LimitModel
+from tensor_engine.tp.program import CONTINUOUS_MAP, SUPPLIED_LAW_MAY_JUMP, GrownMatrix, LimitModel
 from tensor_engine.tp.claim_bridge import sum_power
 from tensor_engine.provenance import Parity, source
-from tensor_engine.tp.series import UNDETERMINED, Floor, Scalar, Series, Term, bilinear as series_bilinear, smooth
+from tensor_engine.sde import Undetermined
+from tensor_engine.tp.series import (UNDETERMINED, Floor, Kink, Scalar, Series, Term, bilinear as series_bilinear,
+                                     smooth)
+from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.tp.updates import Hyper
-from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
 from tensor_engine.errors import LimitRefusal
@@ -229,7 +232,7 @@ def test_adam_restart_discards_lower_order_gradient_dependencies(monkeypatch):
     fixed = graph.dim("fixed")
     graph.linear(graph.input("x", fixed, encoding="dense"), fixed, "weight")
     layout = Layout(graph, {"fixed": 2}, 1)
-    model = SimpleNamespace(graph=graph, layout=layout)
+    model = SimpleNamespace(graph=graph, layout=layout, stored_order=lambda p: (0, 1))
     rule = ADAM.transform.limit_rule()
     hyper = Hyper(ADAM.transform, Scalar(0.2), Scalar(1e-6), Scalar(1.0))
     state = rule.new_state()
@@ -259,7 +262,7 @@ def test_explicit_update_dependency_reaches_a_later_grown_matrix(optimizer):
     fixed = graph.dim("fixed")
     graph.linear(graph.input("x", fixed, encoding="dense"), fixed, "weight")
     layout = Layout(graph, {"fixed": 2}, 1)
-    model = SimpleNamespace(graph=graph, layout=layout)
+    model = SimpleNamespace(graph=graph, layout=layout, stored_order=lambda p: (0, 1))
     rule = optimizer.transform.limit_rule()
     hyper = Hyper(optimizer.transform, Scalar(0.2), Scalar(1e-6), Scalar(1.0))
     dependency = ("upstream", True)
@@ -1054,3 +1057,124 @@ def test_disjoint_decided_factors_with_floors_are_no_decided_zero_gradient():
     with pytest.raises(LimitRefusal, match="every product of its decided orders is zero"):
         leading_common([(d, x)])
     assert leading_common([(Series(d.terms), x)]) is None
+
+
+def test_a_kinked_map_is_floored_where_its_taylor_series_is_wrong():
+    """relu(x0 + r^-1/2 x1) misses a remainder of RMS r^-3/4 and relu'(x) one of RMS r^-1/4: neither is a decided zero
+    above those orders. A base point exactly on the kink holds it on a fixed share of coordinates: order r^-1/2."""
+    half = Fraction(-1, 2)
+    x0, x1 = torch.tensor([-1.0, 0.5, 2.0], dtype=torch.float64), torch.tensor([1.0, -1.0, 1.0], dtype=torch.float64)
+    x = Series.of(x0) + Series.of(x1).scale(1.0, half)
+    assert smooth(torch.relu, [x], [1], kink=Kink(1, (0.0,))).floor.order == Fraction(-3, 4)
+    atom = Series.of(x0 * torch.tensor([0.0, 1.0, 1.0], dtype=torch.float64)) + Series.of(x1).scale(1.0, half)
+    assert smooth(torch.relu, [atom], [1], kink=Kink(1, (0.0,))).floor.order == half
+    # a zero row is a structural zero: the unknown part does not move it off the kink
+    row = torch.tensor([0.0, 1.0, 1.0], dtype=torch.float64)
+    zero_row = Series.of(x0 * row) + Series.of(x1 * row).scale(1.0, half)
+    step = smooth(lambda a: (a > 0).double(), [zero_row.floored(Floor(Fraction(-3, 2)))], [None], kink=Kink(0, (0.0,)))
+    assert step.floor.order == Fraction(-1, 4)
+    unknown = Series(floor=Floor(half))      # nothing known: every coordinate may sit on the kink
+    base = [torch.zeros(3, dtype=torch.float64)]
+    assert smooth(torch.nn.functional.relu6, [unknown], [None], like=base, kink=Kink(0, (0.0,))).floor.order == 0
+    graph = Graph()
+    d = graph.dim("d")
+    layout = Layout(graph, {"d": 3}, 1)
+    tape = Tape(layout, torch.float64, False, Resolution())
+    node = Node.leaf(x, (d,), (3,), "x")
+    out = tape.smooth(torch.relu, [node], [1], (d,), name="relu", kink=Kink(1, (0.0,)))
+    tape.backward([(out, Series.of(torch.ones(3, dtype=torch.float64)))])
+    assert node.grad.floor.order == Fraction(-1, 4)
+
+
+def test_the_activation_limit_takes_its_kinks_from_the_registry():
+    graph = Graph()
+    d, n = graph.dim("d"), graph.dim("n", width=1)
+    hidden = graph.linear(graph.input("x", d, encoding="dense"), n, "W0")
+    graph.loss(graph.linear(graph.act(hidden, "relu", "a"), graph.dim("out"), "W_out"), CROSS_ENTROPY)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"d": 3, "n": 4, "out": 3},
+                       base_lr=0.1, virtual=16, sample=16)
+    x = torch.randn(1, 2, 3, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    tokens = torch.zeros(1, 2, dtype=torch.long)
+    trace = model.train(tokens, torch.tensor([[0, 1]]), 1, inputs={"x": x})
+    before, after = trace.values[0][("W0", 0)], trace.values[1][("W0", 0)]
+    moved = max(e for e in after.terms if e < before.lead)
+    assert trace.values[1][("a", 0)].floor.order == Fraction(3, 2) * moved
+
+
+def test_muon_on_a_storage_mapped_table_moves_only_the_looked_up_rows():
+    graph = Graph()
+    vocab, d, out = graph.dim("vocab"), graph.dim("d", width=1), graph.dim("out")
+    hidden = graph.linear(graph.input("ids", vocab), d, "E")
+    hidden.producer.attrs["parameter_map"] = ParameterMap(0.0, 1.0, torch.t, (), False, (vocab, d), (1, 0))
+    graph.loss(graph.linear(graph.act(hidden, "tanh", "a"), out, "W_out"), CROSS_ENTROPY)
+    derivation = derive_for(graph, MUON)
+    model = LimitModel(graph, derivation, parameterize(derivation, MUON), MUON, {"vocab": 10, "d": 8, "out": 8},
+                       virtual=32, base_lr=0.1)
+    table = model.params["E__0"]
+    before = table.value
+    model.train(torch.tensor([[0, 3, 5, 6]]), torch.tensor([[1, 2, 4, 7]]), 1)
+    delta = table.value - before
+    moved = delta.terms[delta.lead].coef.abs().sum(1) > 1e-9
+    assert moved.nonzero().flatten().tolist() == [0, 3, 5, 6]
+
+
+def test_limit_betas_are_the_finite_runs_at_a_batch_ratio():
+    graph = Graph()
+    d, n = graph.dim("d"), graph.dim("n", width=1)
+    hidden = graph.linear(graph.input("x", d, encoding="dense"), n, "W0")
+    graph.loss(graph.linear(graph.act(hidden, "tanh", "a"), graph.dim("out"), "W_out"), CROSS_ENTROPY)
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM, training=TrainingScale.noise_dominated(duration_exponent=Fraction(1)))
+    base, ratios = {"d": 3, "n": 4, "out": 3}, {"batch": 4.0}
+    model = LimitModel(graph, derivation, rules, ADAM, base, ratios=ratios, virtual=16, sample=16)
+    finite = GraphModel(graph, derivation, rules, Shape(base, AxisRatios(ratios), {}))
+    groups = _measuring_param_groups(finite, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
+    taken = {group["name"].rsplit("__", 1)[0]: group["betas"] for group in groups}
+    assert taken != {name: (0.9, 0.99) for name in taken}      # the clocks move with the batch
+    assert {name: model.hyper[name].betas for name in taken} == taken
+    undetermined = {name: dataclasses.replace(rule, weight_decay=Undetermined("off the family"))
+                    for name, rule in rules.items()}
+    with pytest.raises(LimitRefusal, match="weight_decay is undetermined"):
+        LimitModel(graph, derivation, undetermined, ADAM, base, ratios=ratios, virtual=16, sample=16)
+
+
+def test_a_convolution_by_a_grown_weight_is_refused_not_crashed():
+    graph = Graph()
+    c, n, kernel = graph.dim("in"), graph.dim("n", width=1), graph.dim("kernel")
+    hidden = graph.act(graph.linear(graph.input("x", c, encoding="dense"), n, "W0"), "tanh", "a0")
+    conv = graph.act(graph.conv(hidden, n, kernel, "C1"), "tanh", "a1")
+    graph.loss(graph.linear(conv, graph.dim("out"), "W_out"), CROSS_ENTROPY)
+    reference = limit_reference(derive_for(graph, SGD), {"in": 8, "n": 8, "kernel": 3, "out": 8}, lr=0.1, steps=1,
+                                robust=0, virtual=16, sample=64)
+    assert not reference.rows
+    assert any("shifted windows" in gap.reason for gap in reference.out_of_reach)
+
+
+def test_a_supplied_loss_law_and_a_traced_map_state_what_their_floors_assume():
+    graph = Graph()
+    d = graph.dim("d")
+    output = graph.gain(graph.input("x", d, encoding="dense"), "gain", (d,))
+    output.producer.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square(), value_changing=True)
+    graph.loss(output, Objective(law=lambda values, targets: values, batch="mean"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"d": 3}, virtual=8, sample=16)
+    model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 3, dtype=torch.float64)})
+    model.backward(torch.zeros(1, 1, dtype=torch.long))
+    assert [stated for _, stated in model.stated] == [CONTINUOUS_MAP, SUPPLIED_LAW_MAY_JUMP]
+
+
+def test_a_supplied_loss_law_that_may_jump_at_the_base_output_leaves_the_seed_at_order_one():
+    """A readout's output is all fluctuation (base 0, r^-1/2): sign(y - t) is +-1 at finite width, sign(0) in the
+    limit, so the seed's unknown part is order 1."""
+    graph = Graph()
+    hidden = graph.linear(graph.input("x", graph.dim("d"), encoding="dense"), graph.dim("n", width=1), "input")
+    objective = Objective(law=lambda values, targets: torch.sign(values - targets), batch="mean")
+    graph.loss(graph.linear(hidden, graph.dim("out"), "head"), objective)
+    derivation = derive_for(graph, SGD)
+    base = {"d": 3, "n": 4, "out": 2}
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, base, virtual=8, sample=16)
+    zeros = torch.zeros(1, 1, dtype=torch.long)
+    model.forward(zeros, inputs={"x": torch.ones(1, 1, 3, dtype=torch.float64)})
+    model.backward(zeros)
+    assert model.values[("head", 0)].grad.floor.order == 0

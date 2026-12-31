@@ -108,15 +108,23 @@ theorem keep_cons (o : Option Exp) (l : List (Option Exp)) : keep (o :: l) = o.t
 theorem keep_nil : keep [] = [] := rfl
 
 /-- The init part's action on a change dz (`linearInit`, none without one): kk s2 P qz. -/
-theorem upperSum_linearInit {σ pg k : Exp} {kk s2 P : ℝ → ℝ} (hkk : Upper A r kk k) (hs2 : Upper A r s2 σ)
+theorem upperSum_linearInit {σ : Option Exp} {pg k : Exp} {kk s2 P : ℝ → ℝ} (hkk : Upper A r kk k)
+    (hs2 : OptScale A r s2 σ)
     (hP : Upper A r P pg) (nkk : Nonneg kk) (ns2 : Nonneg s2) (nP : Nonneg P) (dz : Option Exp) (qz : ℝ → ℝ)
     (hz : OptScale A r qz dz) (nz : Nonneg qz) :
     UpperSum A r (fun N => kk N * s2 N * P N * qz N) (linearInit σ pg k dz).toList := by
-  cases dz with
-  | none => exact upperSum_nil fun N hN => by simp [(hz : ∀ N : ℝ, 1 ≤ N → qz N = 0) N hN]
-  | some e =>
-    exact upperSum_single (upper_of_val_eq (upper_mul (upper_mul (upper_mul hkk hs2 nkk ns2) hP (nonneg_mul nkk ns2)
-      nP) (hz : Upper A r qz e) (nonneg_mul (nonneg_mul nkk ns2) nP) nz) (by simp [linearInit, sumOpt]; ring))
+  cases σ with
+  | none =>
+    have h : (linearInit none pg k dz).toList = [] := by simp [linearInit, sumOpt]
+    rw [h]
+    exact upperSum_nil fun N hN => by simp [(hs2 : ∀ N : ℝ, 1 ≤ N → s2 N = 0) N hN]
+  | some σ =>
+    replace hs2 : Upper A r s2 σ := hs2
+    cases dz with
+    | none => exact upperSum_nil fun N hN => by simp [(hz : ∀ N : ℝ, 1 ≤ N → qz N = 0) N hN]
+    | some e =>
+      exact upperSum_single (upper_of_val_eq (upper_mul (upper_mul (upper_mul hkk hs2 nkk ns2) hP (nonneg_mul nkk ns2)
+        nP) (hz : Upper A r qz e) (nonneg_mul (nonneg_mul nkk ns2) nP) nz) (by simp [linearInit, sumOpt]; ring))
 
 /-- The grown part's action on a change dz (`linearGrown`): Gq kk qG qz. -/
 theorem upperSum_linearGrown {gs : List Exp} {k : Exp} {gr : Option Exp} {Gq kk qG : ℝ → ℝ} (hGq : UpperSum A r Gq gs)
@@ -133,14 +141,14 @@ theorem upperSum_linearGrown {gs : List Exp} {k : Exp} {gr : Option Exp} {Gq kk 
 theorem deltaChannels_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : linearUpdateGains op st rk = pure gs) (pg k : Exp)
-    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (x σ : Exp) (mu gr dS dL dP dG : Option Exp) (xr : List Exp) (dr1 dr2 dr3 dr4 : List (Option Exp)) (s : Effects)
+    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg)
+    (x : Exp) (σ mu gr dS dL dP dG : Option Exp) (xr : List Exp) (dr1 dr2 dr3 dr4 : List (Option Exp)) (s : Effects)
     (tS tL tP tG : List Exp) (s' : Effects)
-    (h : (deltaChannels op (x :: xr) (dS :: dr1) (dL :: dr2) (dP :: dr3) (dG :: dr4) (some ⟨some σ, mu, gr⟩) ctx).run s
+    (h : (deltaChannels op (x :: xr) (dS :: dr1) (dL :: dr2) (dP :: dr3) (dG :: dr4) (some ⟨σ, mu, gr⟩) ctx).run s
       = .ok ((tS, tL, tP, tG), s'))
     (qS qL qP qGr qx qdS qdL qdP qdG qmu qG s2 kk Gq P : ℝ → ℝ) (hx : Upper A r qx x) (hdS : OptScale A r qdS dS)
     (hdL : OptScale A r qdL dL) (hdP : OptScale A r qdP dP) (hdG : OptScale A r qdG dG) (hmu : OptScale A r qmu mu)
-    (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
+    (hG : OptScale A r qG gr) (hs2 : OptScale A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
     (hGq : UpperSum A r Gq gs)
     (h0 : Nonneg qx ∧ Nonneg qdS ∧ Nonneg qdL ∧ Nonneg qdP ∧ Nonneg qdG ∧ Nonneg qmu ∧ Nonneg qG ∧ Nonneg s2 ∧
       Nonneg kk ∧ Nonneg Gq ∧ Nonneg P) (K : ℝ)

@@ -100,7 +100,8 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
         chq q1 c N * chq q2 c N)) : DeltaHyp A r op p ctx (q1 :: q2 :: rest) qz
   | scale {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k : Exp} {q1 : ChangeQ} {rest : List ChangeQ}
       {qz : ChangeQ} {kk : ℝ → ℝ} (hk : op.kind = "scale") (hf : ctx.factor = some k) (hkk : Upper A r kk k)
-      (hn : Nonneg kk ∧ ∀ c, Nonneg (chq q1 c)) (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N = kk N * chq q1 c N) :
+      (hn : Nonneg kk ∧ ∀ c, Nonneg (chq q1 c)) (K : ℝ)
+      (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (kk N * chq q1 c N)) :
       DeltaHyp A r op p ctx (q1 :: rest) qz
   | gain {op : OpInfo} {σ mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ}
       {qw qmu qG : ℝ → ℝ} (hk : op.kind = "gain") (hw : OptScale A r qw σ) (hmu : OptScale A r qmu mu)
@@ -135,14 +136,15 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       (hnk : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (hn : ∀ c, Nonneg (chq q1 c)) (K : ℝ)
       (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N * n N ^ 2 ≤ K * chq q1 c N) : DeltaHyp A r op p ctx (q1 :: rest) qz
 
-  /-- The linear map's four channels (`deltaChannels_linear_sound`), for a use not under a route (`Plain`). -/
-  | linear {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ}
+  /-- The linear map's four channels (`deltaChannels_linear_sound`), for a use not under a route (`Plain`). `σ`
+      absent: a zero-initialised weight, whose `s2` is zero, so it has no init-map terms. -/
+  | linear {op : OpInfo} {σ mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ}
       {qz : ChangeQ} {st : String} {rk : Option RankSetting} {gs : List Exp} {pg k : Exp} {qmu qG s2 kk Gq P : ℝ → ℝ}
       (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
       (hrank : rankOf op ctx.assumptions = pure rk)
       (hug : linearUpdateGains op st rk = pure gs) (hf : ctx.factor = some k)
-      (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) (hmu : OptScale A r qmu mu)
-      (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
+      (hpg : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg) (hmu : OptScale A r qmu mu)
+      (hG : OptScale A r qG gr) (hs2 : OptScale A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
       (hGq : UpperSum A r Gq gs)
       (hn : Nonneg q1.1 ∧ (∀ c, Nonneg (chq q1 c)) ∧ Nonneg qmu ∧ Nonneg qG ∧ Nonneg s2 ∧ Nonneg kk ∧ Nonneg Gq ∧
         Nonneg P) (K : ℝ)
@@ -152,7 +154,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       (hidP : ∀ N : ℝ, 1 ≤ N → chq qz 2 N ≤ K * (kk N * s2 N * P N * (chq q1 2 N + chq q1 3 N)))
       (hidG : ∀ N : ℝ, 1 ≤ N → chq qz 3 N ≤ K * (Gq N * (kk N * qG N * (chq q1 2 N + chq q1 3 N))))
       (hplain : Plain op) :
-      DeltaHyp A r op (some ⟨some σ, mu, gr⟩) ctx (q1 :: rest) qz
+      DeltaHyp A r op (some ⟨σ, mu, gr⟩) ctx (q1 :: rest) qz
 
   | concat {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ}
       {tot : Exp} (hk : op.kind = "concat") (htot : dominantInputSize op = pure tot) (ns : List (ℝ → ℝ))

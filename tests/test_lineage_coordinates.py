@@ -390,3 +390,44 @@ def test_pair_projection_does_not_mix_the_other_occurrence_of_a_dim():
     read = of(op).lineage(op, [lineage.source("b", x.dims)], None)
     first, last = (lineage.sliced(read, {0: bounds}) for bounds in ((0, Fraction(1, 2)), (Fraction(1, 2), 1)))
     assert not any(lineage.read_overlap(p, q) for p in first["b"] for q in last["b"])
+
+
+def test_a_pick_keeps_only_plain_remaining_axes():
+    """`_moved` regroups a pick's kept digits as the remaining input axes: a feature broadcast among them is spread
+    (`AxisImage.pick_sound`); ops ``i 0; i 1; b; p 0 3 1`` keep a copy before input axis 1."""
+    from tensor_engine import core
+
+    wire = "transport.axes 4 i 0 i 1 b p 0 3 1 2 0 1 2 2 1 1 3 0 6 0 8 2 0 1 2 2 1 0"
+    assert core.ask(wire) == "spread"
+    assert core.ask(wire.replace("2 2 1 1 3", "1 1 1 3")) == "pick i 1 p 0 1 3 2 3"
+
+
+def test_an_offset_by_a_moving_buffer_is_not_delta_exact():
+    """`Transport.Path.bij` takes one offset for both runs: a buffer updated between steps is no offset."""
+    from tensor_engine.defn import term, transport
+
+    x = term.Input((term.B, term.P), 0)
+    fixed, moving = (transport.image(term.Defn(term.co("add", x, term.Buf((term.B, term.P), moving=m))))
+                     for m in (False, True))
+    assert "delta" in fixed.exact()
+    assert moving is None
+
+
+def test_a_concat_part_rolled_along_a_feature_axis_is_not_placed():
+    """`place_sound` gives each part's interval only: a part read at other feature coordinates is not placed."""
+    from tensor_engine.defn import images, term
+    from tensor_engine.defn.memo import term_for
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d, wide = g.dim("d", base_size=2), g.dim("wide", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    op = g.concat([x, x], (wide,), "cat").producer
+    defn = term_for(of(op), op)
+    out = defn.out
+    part = out.args[1]
+    feature, = (l for l in part.labels if l.sort == term.FEATURE)
+    rolled = term.Move(part.labels, (part,), term.Mod(feature, feature, shift=1))
+    assert images._placements(op, defn) is not None
+    assert images._placements(op, term.Defn(term.Move(out.labels, (out.args[0], rolled), out.ix))) is None

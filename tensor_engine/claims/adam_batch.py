@@ -67,9 +67,9 @@ ADAM_BATCH_OUTER_CONSISTENT = Claim(
     used_by=("the limit outer functions of `adam_batch_limit` and `adam_batch_pw_limit` exist (the ideal program is "
              "well defined); non-vacuity of their hypotheses on Fs, Gs"),
     statement=("For every configuration with act and ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamBatch.RegA`; B > 0 "
-               "is part of `Cfg`), act' bounded and equal to a piecewise expression e whose function nodes are "
-               "Lipschitz (`NonSmooth.PExpr.LipWF`: Lipschitz maps and unit steps, so act' may jump, e.g. relu' = "
-               "step(var 0); a Lipschitz act' is `fnE act' (var 0)`), and every T, the limit outer functions (`Fstar`, "
+               "is part of `Cfg`), act' equal to a well-formed piecewise expression e (`NonSmooth.PExpr.WF`: "
+               "pseudo-Lipschitz functions and unit steps, so act' may jump or be unbounded, e.g. relu' = step(var 0); "
+               "a Lipschitz act' is `fnE act' (var 0)`), and every T, the limit outer functions (`Fstar`, "
                "`Gstar`, indexed by the slot (t, b); the `AdamNet.Net.Ostar` of the batch net `AsNet.net`, with "
                "e = `fnE act' (var 0)`) are Lipschitz (`OuterPL`, sup norm on the flat history) and CONSISTENT "
                "(`Consistent`): for b < B, Fs_(t,b)(a) = E[Uf_t(P(a, X1_(<t))) X1_(t,b)] and "
@@ -79,11 +79,11 @@ ADAM_BATCH_OUTER_CONSISTENT = Claim(
                "the ideal NETSOR⊤+ program built from the same pair (`idealPhi`, `idealPsi`: the width averages "
                "(1/n) Σ_j (Adam update of W)_(ij) x1_(t,b,j) and (1/n) Σ_i (Adam update of W)_(ij) δh2_(t,b,i) replaced "
                "by Fs_(t,b) / Gs_(t,b) of the row). Consistency holds with no hypothesis on Fs, Gs or the "
-               "inputs. act need not be bounded."),
+               "inputs. act and act' need not be bounded."),
     terms=(),
     lean_identity=lean_ns("""
 ∀ {d : ℕ} (c : §Cfg d) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), §RegA c →
-  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
+  e.WF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
   §OuterPL (§Fstar c T) ∧ §OuterPL (§Gstar c T) ∧ §Consistent c T (§Fstar c T) (§Gstar c T)
 """),
 )
@@ -413,14 +413,14 @@ ADAM_BATCH_DEDUP = Claim(
 ∀ {d : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ) (s : ℕ → ℝ), §Dedup c c' σ s →
   (∀ {n : ℕ} (S0 : §Net n d) (t : ℕ), §run c' S0 t = §run c S0 t) ∧
   (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ) (hd_batch_index : b < c.B),
-    Programs.InProb.ToConst (M := §K c'.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c'.B d T + 1) n → ℝ) =>
+    Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (§K c'.B d T + 1) n → ℝ) =>
       """) + _OUT.format(act="c'.act", c="c'", x="c'.xs (σ b)") + lean_ns(""") L →
-    Programs.InProb.ToConst (M := §K c.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ) =>
+    Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ) =>
       """) + _OUT.format(act="c.act", c="c", x="c.xs b") + lean_ns(""") (s b * L)) ∧
   (c'.B ≤ c.B → ∀ (T t : ℕ) (F : ∀ n, §Net n d → ℝ) (L : ℝ),
-    Programs.InProb.ToConst (M := §K c'.B d T + 1)
+    Programs.CvP (Programs.matsLaw (§K c'.B d T + 1))
       (fun n Ws => F n (§run c' (§init c' T Ws) t)) L →
-    Programs.InProb.ToConst (M := §K c.B d T + 1)
+    Programs.CvP (Programs.matsLaw (§K c.B d T + 1))
       (fun n Ws => F n (§run c (§init c T Ws) t)) L)
 """),
 )
@@ -504,7 +504,7 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
   let ce := §expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < B) →
     ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
-    Programs.InProb.ToConst (M := §K B d T + 1)
+    Programs.CvP (Programs.matsLaw (§K B d T + 1))
       (fun n Ws => (∑ i, f fun e => §netQ ce T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n)
       (∫ ξ, f (fun e => §sCoef B B' σ mult s ys (sel e).2.2 (sel e).1
           * §trainQ c (§qIdx (s (sel e).2.2) (sel e).1) (sel e).2.1 (σ (sel e).2.2) """) + _STAR_W + lean_ns(""")

@@ -243,6 +243,14 @@ INIT: tuple[Open, ...] = (
           "A stream and a map's value v of it at the stream's exponent (the rule requires it both ways); executed "
           "as the identity on v.",
           "The rule gives v's scale, the executed tensor's exactly: v's certificate."),
+    _init("row_moment_init", "moment_ratio",
+          "For p ≥ 1 and input scale s, RMS(x) and m^(1/p) in [c s, C s] a.s. on every row; "
+          "m = mean |x|^p. The declared branch selects d = max(s, eps^(1/p)).",
+          "Output RMS between c s / ((1+C) d) and C s / (min(c,1) d).", needs="as_bound"),
+    _init("scalar_region_init", "pointwise",
+          "The chart input has supported annulus mass and the required growth moment, or positive "
+          "moment convergence at unit scale.",
+          "Bound both constants by the chart's envelope and annulus witnesses.", "CHART_TRANSFER"),
     _init("step_range", "step",
           "One input; executed entrywise as a step leaf phi(x) = slope x + r(x), r ∈ [low, high] (`Core/Step.lean`: "
           "slope 0 for the four indicators, 1 for floor, ceil, round, trunc).",
@@ -291,6 +299,14 @@ STEP: tuple[Open, ...] = (
           "Upper: average, |mean_win Δ|^k ≤ mean_win |Δ|^k (Jensen), so E dmom_k(Δout) ≤ hi_Δ; max, "
           "|max_win(x + Δ) − max_win x| ≤ max_win |Δ|, so E dmom_k(Δout) ≤ w hi_Δ. Lower (average) under the "
           "declared non-cancellation: lo = c₀ lo_Δ; else none.", needs="change_law"),
+    _step("row_moment_change", "moment_ratio",
+          "For p ≥ 1, the ratio of RMS to p-mean root is ≤ C a.s. at both endpoints, the change's "
+          "p-mean root ≤ C times its RMS, and the initial divisor ≥ c times its branch scale d.",
+          "Upper: row RMS change ≤ min(2 C, (1+C²) RMS(Δx) / (c d)).", needs="as_bound"),
+    _step("scalar_region_change", "pointwise",
+          "The change's law satisfies signed secant comparison and the slope chart's weighted moment bounds.",
+          "Multiply the slope chart's upper constant by the secant and change bounds.", "CHART_TRANSFER",
+          needs="change_law"),
     _step("step_step", "step",
           f"{STEP_INPUT}; the step leaf phi executed entrywise at init and at step t.",
           "Upper only: |phi(x + Δ) − phi(x)| ≤ |slope| |Δ| + (high − low) entrywise, so E dmom_k(Δout) ≤ 2^(k−1) "

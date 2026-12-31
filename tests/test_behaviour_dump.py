@@ -40,6 +40,27 @@ def test_derivation_behaviour_matches_golden(path, default_derivation_case):
     assert_matches_golden(path, dump)
 
 
+def _golden_field(text: str, parameter: str, field: str) -> str:
+    """A parameter's ``field`` in a derivation golden: ``struct`` from its param line, else its first table's column."""
+    if field == "struct":
+        (line,) = re.findall(rf"^  param {re.escape(parameter)}: .*$", text, re.M)[:1]
+        return line.rsplit("struct=", 1)[1]
+    header = next(line for line in text.splitlines() if line.startswith("param "))
+    starts = [m.start() for m in re.finditer(r"(?<!\S)\S+(?: \S+)*", header)]
+    names = [header[a:b].strip() for a, b in zip(starts, [*starts[1:], None])]
+    column = names.index(field)
+    row = next(line for line in text.splitlines() if re.match(rf"{re.escape(parameter)}[*+^]* ", line))
+    return row[starts[column]:(starts[column + 1] if column + 1 < len(starts) else None)].strip()
+
+
+def test_recorded_replica_departures_are_the_goldens():
+    """Each replica departure `tests/references.py` records shows as recorded in its frozen derivation golden."""
+    from tests.references import REPLICA_DEPARTURES
+    for key, (_, (golden, parameter, field, value)) in REPLICA_DEPARTURES.items():
+        text = (behaviour_dump.DERIVATION / golden).read_text(encoding="utf-8")
+        assert _golden_field(text, parameter, field) == value, key
+
+
 def test_every_derivation_golden_file_is_a_shard():
     assert set(behaviour_dump.DERIVATION.glob("*.txt")) == set(DERIVATION)
 

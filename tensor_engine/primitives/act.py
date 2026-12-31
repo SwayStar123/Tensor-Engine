@@ -12,7 +12,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (ALL, BOUNDED, POSITIVE,
-                   Dependence, Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
+                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes,
                    subgaussian, NONPOSITIVE, entry_ceiling)
 
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
@@ -101,10 +101,20 @@ def per_op_claims() -> tuple[tuple[str, str], ...]:
 def range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     """The premises an on-range activation's rules read its input under (`Activation.on_range`, `input_regime`): a
     bounded range or a sub-Gaussian law at init, with the data assumptions that rests on (`data_premises`), or entries
-    nonpositive at every step; a floored one's (`Activation.floored`): a positive floor (`entry_floor`). None for any
-    other input, which no rule reads (`unranged`)."""
+    nonpositive at every step; a floored one's: a structural floor or a stated floor on a nonnegative reduction.
+    None for any other input, which no rule reads (`unranged`)."""
     if ACTIVATIONS[fn].floored:
-        return (regime_premise(FLOORED, name, fn),) if entry_floor(x) == POSITIVE else None
+        from ..defn.correspondence import reduction_input, single_support
+        from ..defn.regions import floored_leaf
+        if not floored_leaf(fn):
+            return None
+        if entry_floor(x) == POSITIVE:
+            return (regime_premise(FLOORED, name, fn),)
+        source = reduction_input(x)
+        if (source is not None and entry_floor(source) is not None and entry_ceiling(source) is None
+                and single_support(source)):
+            return (positive_input_floor(name, fn, range_claims(fn), reduction=True),)
+        return None
     regime = input_regime(fn, x)
     if regime is None:
         return None
@@ -144,6 +154,12 @@ def _cap(fn: str) -> float | None:
 
 def unranged(name: str, fn: str, x: Tensor) -> str:
     if ACTIVATIONS[fn].floored:
+        from ..defn.correspondence import reduction_input, single_support
+        from ..defn.regions import floored_leaf
+        if not floored_leaf(fn):
+            return f"{name}: need the verified core and the original {fn} implementation for its floor contract"
+        if (source := reduction_input(x)) is not None and not single_support(source):
+            return f"{name}: need a reduction floor on each surviving slice of {x.name}"
         return (f"{name}: {fn} is Lipschitz only on inputs at least a positive constant (its derivative blows up at "
                 f"0), and the graph derives no positive floor for its input {x.name}: floor it, e.g. var + eps (a "
                 "nonnegative value plus a positive constant) or a strictly positive activation of a capped "
@@ -248,25 +264,37 @@ class Act(Primitive):
             return tails[0] if bounded(tails[0]) else None
         return tails[0]
 
+    def forward_value(self, op, values, pz):
+        x, = values
+        if x is not None and x.zero and ACTIVATIONS[executed(op)].floored:
+            raise DerivationError(f"{op.output.name}: a zero input at onset contradicts the positive input floor")
+        return super().forward_value(op, values, pz)
 
+    def post_solve_premises(self, op, d, readers):
+        from .. import core
+        from ..defn.correspondence import reduction_input, single_support
+        from ..defn.program import require
+        stated = super().post_solve_premises(op, d, readers)
+        x, = op.inputs
+        if ACTIVATIONS[executed(op)].floored and entry_floor(x) != POSITIVE:
+            source = reduction_input(x)
+            out = self.defn(op).out
+            require(source is not None and single_support(source, d), out,
+                    "a reduction floor through changes of support at onset")
+            require(core.le(ONE, d.forward[x.name]) is True, out,
+                    "a nonshrinking initial statistic for the positive floor")
+        return stated
 
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is
         return [passes(out, ALL if ACTIVATIONS[op.attrs["fn"]].preserves_values else ())]
 
-    def rescaling(self, op):
-        # a positively homogeneous activation (`activations.SCALE_CLASSES`): phi(c x) = c phi(x); the others pinned
-        return rescaled(op, {0: 1} if ACTIVATIONS[op.attrs["fn"]].scale == "homogeneous" else {})
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
-        return Dependence()
 
 
     def limit(self, op, model, xs, layer, name):
-        """The map expanded in r."""
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
+        """The map expanded in r, floored where it is not smooth (the registry's breakpoints)."""
+        from ..tp.series import Kink      # the limit's side: a derivation runs without torch
+        breakpoints = ACTIVATIONS[op.attrs["fn"]].breakpoints
+        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name,
+                            kink=Kink(1, breakpoints) if breakpoints else None)
 

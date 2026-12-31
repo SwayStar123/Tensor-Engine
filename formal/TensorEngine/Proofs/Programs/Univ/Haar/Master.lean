@@ -133,7 +133,7 @@ lemma weakTailUI_gauss (k : ℕ) {q : ℕ} (hq : q ≠ 0) :
   obtain ⟨j, hj⟩ := Nat.exists_eq_succ_of_ne_zero (mul_ne_zero two_ne_zero hq)
   refine StableDeg.weakTailUI_of_bdd_moment ?_
   rw [hj]
-  exact Stab.bddInProb_of_tendsto (∫ ξ, ‖mv (limStage mat σ φ k) ξ‖ ^ (j + 1) ∂stdPi k) fun ε hε =>
+  exact Programs.Tight.of_tendsto (∫ ξ, ‖mv (limStage mat σ φ k) ξ‖ ^ (j + 1) ∂stdPi k) fun ε hε =>
     netsor_master_reuse_free mat σ φ hφ k _ _ _ (StableDeg.pseudoLipschitz_normPow j) ε hε
 
 include hL
@@ -166,7 +166,7 @@ lemma msToZero_step {k : ℕ} (hk : k < K)
     simpa only [gvarsR_castLE] using ih (Fin.castLE hk.le s) s.isLt
   -- the Gaussian inputs are bounded
   have hY : BddInProb fun n W => σ k ^ 2 * ms (fun i => xG n W i) := by
-    exact Programs.Tight.const_mul (Stab.bddInProb_of_tendsto (∫ ξ, φ k (mv (limStage mat σ φ k) ξ) ^ 2 ∂stdPi k)
+    exact Programs.Tight.const_mul (Programs.Tight.of_tendsto (∫ ξ, φ k (mv (limStage mat σ φ k) ξ) ^ 2 ∂stdPi k)
       fun ε hε => netsor_master_reuse_free mat σ φ hφ k _ _ _ hLk.sq ε hε) (sq_nonneg _)
   -- the decomposition H − G = σ O (x^H − x^G) + σ (O x^G − W x^G/√n)
   set A1 := fun n (W : Idx M n → ℝ) (i : Fin n) =>

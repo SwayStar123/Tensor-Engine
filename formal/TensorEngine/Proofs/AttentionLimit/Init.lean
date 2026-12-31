@@ -19,39 +19,9 @@ open GenX
 lemma cvp_zero_of_odd {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → ℝ} {c : ℝ} (hX : CvP μ X c) (R : ∀ n, Ω n ≃ᵐ Ω n)
     (hR : ∀ n, MeasurePreserving (R n) (μ n) (μ n)) (hodd : ∀ n ω, X n (R n ω) = - X n ω) : c = 0 := by
-  by_contra hc
-  have hc' : 0 < |c| := abs_pos.2 hc
-  have h1 := hX (|c|) hc'
-  have h2 : ∀ n, μ n {ω | |c| ≤ |X n ω + c|} = μ n {ω | |c| ≤ |X n ω - c|} := by
-    intro n
-    have : {ω | |c| ≤ |X n ω + c|} = (R n) ⁻¹' {ω | |c| ≤ |X n ω - c|} := by
-      ext ω
-      simp only [Set.mem_setOf_eq, Set.mem_preimage, hodd]
-      rw [show -X n ω - c = -(X n ω + c) by ring, abs_neg]
-    rw [this, (hR n).measure_preimage_equiv]
-  have hcover : ∀ n, μ n Set.univ ≤ μ n {ω | |c| ≤ |X n ω - c|} + μ n {ω | |c| ≤ |X n ω + c|} := by
-    intro n
-    refine le_trans (measure_mono ?_) (measure_union_le _ _)
-    intro ω _
-    by_contra hω
-    simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_le] at hω
-    have h3 : |c + c| ≤ |X n ω - c| + |X n ω + c| := by
-      calc |c + c| = |(X n ω + c) - (X n ω - c)| := by ring_nf
-        _ ≤ |X n ω + c| + |X n ω - c| := abs_sub _ _
-        _ = |X n ω - c| + |X n ω + c| := add_comm _ _
-    have h4 : |c + c| = 2 * |c| := by
-      rw [← two_mul, abs_mul]
-      simp
-    linarith [hω.1, hω.2]
-  have hlim : Tendsto (fun n => μ n {ω | |c| ≤ |X n ω - c|} + μ n {ω | |c| ≤ |X n ω + c|}) atTop (𝓝 0) := by
-    have := h1.add h1
-    simp only [add_zero] at this
-    refine this.congr fun n => ?_
-    rw [h2 n]
-  have hone : ∀ n, (1 : ENNReal) ≤ μ n {ω | |c| ≤ |X n ω - c|} + μ n {ω | |c| ≤ |X n ω + c|} := fun n => by
-    simpa using hcover n
-  have := ge_of_tendsto' hlim hone
-  exact absurd this (by simp)
+  have h1 : CvP μ (fun n ω => X n (R n ω)) c := fun ε hε =>
+    (hX ε hε).congr fun n => ((hR n).measure_preimage_equiv _).symm
+  linarith [(h1.congr hodd).unique (hX.comp (fun x => -x) continuous_neg.continuousAt)]
 
 /-! ### The flip of matrix blocks -/
 

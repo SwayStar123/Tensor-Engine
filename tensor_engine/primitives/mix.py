@@ -39,8 +39,8 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, init_under, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
-from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums,
-                   UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, rescaled, weights_logits)
+from .base import (ALL, SCALE, Dependence, OwnGains, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
+                   grown_attr_axes, passes, weights_logits)
 from .base import ZERO, coherent_sum, visible_counts
 
 
@@ -183,7 +183,6 @@ class Mix(Primitive):
     kind = "mix"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (PRODUCT_CHANGE_MOMENTS,)
 
@@ -284,7 +283,12 @@ class Mix(Primitive):
         """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights
         rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with
         weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) the output does not depend on them."""
-        identical = set(range(len(op.attrs["over"]))) <= copies[1]          # the values: (*over, *rest)
+        summed = set(range(len(op.attrs["over"])))
+        # Either operand can be the normalized row in a lowered contraction.
+        for operand, other in zip(op.inputs, reversed(copies), strict=True):
+            if operand.pending_rows & summed & other:
+                raise DerivationError(f"{op.output.name}: need a simplex pull against repeated values")
+        identical = summed <= copies[1]          # the values: (*over, *rest)
         null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs["targets"]))
         return [ALL if null else passes(out), passes(out)]
 
@@ -323,12 +327,6 @@ class Mix(Primitive):
                 [] if part is None else [rules.backward(op, xs, part, p, factor, a)[1]])
             cen[1][axis] = mono_max(terms) if terms else None
         return grads, cen
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # bilinear in the weights and the values, times a fixed factor
-
-    def carried(self, op):
-        return op.inputs[1:]                # the values' other coordinates
 
     def dependence(self, op):
         # `predict`'s orthogonal terms, each of independent weight and value

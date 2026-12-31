@@ -103,8 +103,13 @@ def post_solve_premises(primitive, op, d, readers):
 
 
 def _local(out, primitive, op, d, readers):
-    from ..primitives.base import floor_read
+    from ..primitives.base import branch_stated, floor_read
     from ..solve import refute_premise
+    from . import moment
+    if ratio := moment.at(primitive, op):
+        ratio.require_room(op, d, readers)
+        branch = branch_stated(op, d)
+        return () if branch is None else (branch,)
     if projection := normalise.parts(out):
         if reason := normalise.centred_share_failure(op, d, projection):
             return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)

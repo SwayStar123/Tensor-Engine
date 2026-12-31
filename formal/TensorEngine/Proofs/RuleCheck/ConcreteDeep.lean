@@ -36,7 +36,8 @@ theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d
     (hc : ResidualClaims A r (q i) (q j) qz k d ods) :
     NodeHyp A r ⟨op, [i, j], none, ctx, some s⟩ [q i, q j] qz := by
   obtain ⟨qv, kk, L, D, Kv, K, hkk, hL, hD, ⟨nkk, nx, nb, nch⟩, hF, hv, ⟨nv, nzP, nzG⟩, hzero, hP, hG⟩ := hc
-  exact ⟨FwdHyp.prim (FwdHypPrim.residual hk hn hu hf hd hkk hL ⟨nx, nb, nkk⟩ hF) rfl, qv, K,
+  exact ⟨FwdHyp.prim (FwdHypPrim.residual hk hn hu hf hd hkk hL ⟨nx, nb, nkk⟩ 1
+    (fun N hN => by rw [one_mul, hF N hN])) rfl, qv, K,
     DeltaHyp.residual hk hn hf hd hsg hkk hD ⟨nkk, nch⟩ Kv hv, nv 0, nv 1, nv 2, nv 3, nzP, nzG, hzero, hP, hG⟩
 
 /-- A bounded activation (tanh, SiLU, GELU, ReLU6, hardswish): claims.ACT_BOUNDED_FORWARD and the change claim

@@ -53,7 +53,7 @@ def _metadata(x):
 def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.source
-    if isinstance(source, (term.Ein, term.Red)) and "base_factor" not in op.attrs:
+    if isinstance(source, (term.Ein, term.Red)):
         actual = _checked_unscaled(actual, op)
     labels, inverse, slots = {}, {}, {}
     seen = set()
@@ -157,19 +157,22 @@ def agrees(cell, actual, op):
         actual = _local(actual, {x: term.Const((), base) if isinstance(x, term.Fac) else x
                                  for x in term.walk(actual)
                                  if isinstance(x, (term.Input, term.Fac))})
-    return _verified(op, actual, local, labels)
+    from . import moment
+    return _verified(op, actual, local, labels) or moment.equivalent(op, actual, local)
 
 
 def _checked_unscaled(actual, op):
     """A sum builder's emission without its multiplier, else ``actual`` unchanged: its ``Fac`` (at ``op.factor``) times
     its count correction is 1, or exactly 1 / (the executed count of what a sum sums), which makes the sum a mean."""
+    if "base_factor" in op.attrs:
+        return actual
     body, leaves = actual, []
     while isinstance(body, term.Co) and body.fn == "mul" and isinstance(body.args[1], (term.Fac, term.Const)):
         body, leaf = body.args
         leaves.append(leaf)
     facs = [x for x in leaves if isinstance(x, term.Fac)]
     corrections = [x for x in leaves if isinstance(x, term.Const)]
-    if len(facs) != 1 or len(corrections) > 1 or not isinstance(body, (term.Ein, term.Red)):
+    if len(facs) != 1 or len(corrections) > 1 or not isinstance(body, (term.Ein, term.Red)) or not op.has_factor:
         return actual
     if not corrections:
         return body if op.factor == ONE else actual
@@ -186,15 +189,61 @@ def _checked_unscaled(actual, op):
     return replace(body, how="mean") if op.factor == -count and body.how == how and over else actual
 
 
-def _local(node, ports, leaves=None):
+def reduction_input(x):
+    """The actual summand tensor of an unscaled sum or mean, including count-corrected kernels."""
+    from ..primitives import of
+    from .memo import term_for
+    op = x.producer
+    if op is None or (definition := term_for(of(op), op)) is None:
+        return None
+    y = _checked_unscaled(definition.out, op)
+    if (isinstance(y, term.Red) and y.how in ("mean", "sum") and y.over and y.groups == 1
+            and y.first is None and isinstance(y.arg, term.Input)):
+        return op.inputs[y.arg.index]
+    return None
+
+
+def single_support(x, derivation=None):
+    """Send the actual producer cone, including the encoding of every external port, to Core.Premises."""
+    from .. import provenance
+    from ..primitives import of
+    from ..primitives.base import _upstream, scoped_memo
+    from . import evidence
+    from .memo import term_for
+    from .reads import valued
+    if not core.available():
+        return False
+    known = (scoped_memo("unpartitioned reductions") if derivation is None else
+             provenance.once_in_scope("single onset", id(derivation), derivation, dict))
+    if x not in known:
+        indices = {op: i for i, op in enumerate(_upstream(x))}
+        stages = []
+        for op in indices:
+            definition = term_for(of(op), op)
+            if definition is None:
+                return False
+            dormant = op.param is not None and (provenance.zero_at_init(op.param) if derivation is None else
+                                                derivation.scales[op.param.name].sigma is None)
+            inputs = (f"1 {indices[t.producer]}" if t.producer is not None else f"0 {core._name(t.encoding or '_')}"
+                      for t in op.inputs)
+            stages.append(" ".join((str(int(dormant)), valued(op, definition, "")[0], *inputs)))
+        known[x] = evidence.proves("single", evidence.sequence(stages))
+    return known[x]
+
+
+def _local(node, ports, leaves=None, *, limit=None):
     if node not in ports:
+        if limit is not None:
+            if len(ports) >= limit or len(node.operands) > limit:
+                return None
+            limit -= 1
         if isinstance(node, term.Input) and leaves:
             ports[node] = leaves.get((node.index, node.labels, node.one_hot))
             return ports[node]
         if isinstance(node, (term.Input, term.Param)):
             return None
         for child in term.children(node, auxiliary=True):
-            if _local(child, ports, leaves) is None:
+            if _local(child, ports, leaves, limit=limit) is None:
                 return None
         ports[node] = rebuild(node, ports)
     return ports[node]
@@ -230,6 +279,8 @@ def labelled(t):
         return t.labels == tuple(dict.fromkeys(l for arg in t.args for l in arg.labels))
     if isinstance(t, term.Red):
         if len(set(t.over)) != len(t.over) or not set(t.over) <= set(t.arg.labels):
+            return False
+        if t.groups != 1 and not any(l.dim is not None for l in t.over):
             return False
         if t.axes and reduction_axes(t) != t.axes:
             return False

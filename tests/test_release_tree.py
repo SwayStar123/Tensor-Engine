@@ -221,3 +221,26 @@ def test_main_refuses_while_a_release_model_has_a_known_miss(tmp_path, monkeypat
     miss = known_misses.Miss("g", "ln_f", "0.44 of the executed step", "undiagnosed", "an owner", model="llama dense")
     monkeypatch.setattr(known_misses, "MISSES", (miss,))
     assert release_tree.main(tmp_path) == 1 and not any(tmp_path.iterdir())
+
+
+def test_main_requires_a_passing_release_gate_run_on_its_tree(tmp_path, monkeypatch):
+    """Each release model's gate must have run on the exported tree and passed: never run, run on another tree or
+    failed refuses; passing on this tree exports."""
+    from experiments.release import replica_gate
+    files = {"README.md": (0o644, b"readme\n"), ".gitignore": (0o644, b"build/"),
+             **_manifest("README.md", ".gitignore")}
+    monkeypatch.setattr(release_tree, "private", lambda: Rules)
+    monkeypatch.setattr(release_tree, "head_files", lambda: files)
+    monkeypatch.setattr(known_misses, "MISSES", ())
+    monkeypatch.setattr(replica_gate, "RECORDS", tmp_path / "records")
+    monkeypatch.setattr(replica_gate, "ROOT", tmp_path)
+    monkeypatch.setattr(replica_gate, "tree", lambda: "t1")
+    runs = (None, ("t0", []), ("t1", ["unlisted miss: w lr"]), ("t1", []))
+    for k, run in enumerate(runs):
+        if run is not None:
+            for model in known_misses.RELEASE_MODELS:
+                replica_gate.record(model, run[1], 8, None, run[0])
+        out = tmp_path / f"out{k}"
+        out.mkdir()
+        assert release_tree.main(out) == (0 if k == len(runs) - 1 else 1), run
+        assert any(out.iterdir()) == (k == len(runs) - 1)

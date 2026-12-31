@@ -1,4 +1,4 @@
-"""Rank-one writes and a bilinear read of a recurrent state, with optional decay and erasure."""
+"""Recurrent writes: translations and rank-one updates with bilinear readout."""
 from dataclasses import dataclass
 
 from .. import claims as claim_registry, coordinates
@@ -13,6 +13,59 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
 from . import chain, evidence, term
 from .memo import fact, term_for
 from .rules import JointCapture, Transfer
+
+
+def translation(t):
+    """The axis of a forward, inclusive translation by a stream, or None.
+
+    Give the bound slots distinct TermEval inputs and encode both complete body DAGs.
+    No lifting or constant folding: arithmetic computing the write belongs on the stream,
+    where its ordinary graph and execution-precision checks apply.
+    """
+    from types import SimpleNamespace
+    from .. import core
+    from ..exponents import ONE
+    from .reads import valued
+
+    if not core.available() or t.reverse or t.memory != ONE or len(t.args) != 1 or len(t.at) != 1:
+        return None
+    stream, = t.args
+    at, = t.at
+    # The scan's prefix read is over one position grid, immediately after the example axis.
+    if (stream.labels != t.labels or t.state is at or len(set(t.labels)) != len(t.labels)
+            or tuple(l.sort for l in t.labels[:2]) != (term.BATCH, term.POSITION)
+            or any(l.sort != term.FEATURE for l in t.labels[2:])):
+        return None
+    axis = 1
+    row = t.labels[:axis] + t.labels[axis + 1:]
+    if (type(t.state) is not term.Slot or type(at) is not term.Slot or t.state.labels != row
+            or at.labels != row or any(l.packed or l.width not in (None, 1)
+                                       or l.sort == term.FEATURE and (l.dim is None or not l.dim.name)
+                                       for l in t.labels)):
+        return None
+
+    state, write = term.Input(row, 0), term.Input(row, 1)
+    ports = {t.state: state, at: write}
+    body = {}
+    for y in (t.next, t.out):
+        # A step instruction on the slots, not a separately executed subprogram. Moving the
+        # latter to the stream can change kernel rounding or merge distinct nonlinear pulls.
+        if (type(y) is not term.Co or y.attr is not None or not y.fn or y.labels != row
+                or any(x not in ports for x in y.args)):
+            return None
+        body[y] = term.Co(row, y.fn, tuple(ports[x] for x in y.args))
+
+    port = SimpleNamespace(dims=tuple(l.dim for l in row if l.sort == term.FEATURE))
+    op = SimpleNamespace(inputs=(port, port), output=port, attrs={})
+
+    def wire(y):
+        return valued(op, term.Defn(y), "", axes=row)[0]
+
+    # Canonical.equivalent_sound: value and VJP for every incoming state and write.
+    target = wire(term.co("add", state, write))
+    if all(core.equivalent(wire(body[y]), target) for y in {t.next, t.out}):
+        return axis
+    return None
 
 
 @dataclass(frozen=True)

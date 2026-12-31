@@ -21,7 +21,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine._parametric_affine import WorkBudgetExceeded
 from tensor_engine.assumptions import Assumptions, Checked, NotMaximal, Verdict, previous_solve_fixed_point
 from tensor_engine.calculus import SGD
-from tensor_engine.exponents import Affine, Envelope, Var, _steps
+from tensor_engine.exponents import Affine, Envelope, Var, _steps, mono_min
 from tensor_engine.graph import Param
 from tensor_engine import lp as lp_module
 from tensor_engine.lp import (Inexact, Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational,
@@ -1449,16 +1449,11 @@ def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
 
 
 def test_moe_block_derives_under_sgd():
-    """The router is a crossed fan (width -> experts). Under SGD the coupled derivation does not verify (an open defect:
-    envelope-valued shares need not commute with the projection to an axis), so it derives again with the
-    crossed fans' inits held: the derivation completes, with the router at its per-axis rule. Its one issue is a lower
-    bound: the held init below its joint bound (recorded bounded)."""
+    """The router is a crossed fan (width -> experts). Under SGD its coupled init settles with no issue: sqrt(k) / n,
+    its built change read on the k selected logits (`SELECTED_BUILT_ROWS`), capped by the CLT n^-1/2."""
     d = derive_for(moe_block("sqrt_softplus"), SGD)
-    assert d.params["W_router"].sigma == Mono.of(width=-1)
-    (held,) = d.issues
-    assert isinstance(held, NotMaximal) and "init is held" in held
-    assert held.params == ("W_router",)
-    assert ("crossed-fan inits held", "bounded") in {(o.name, o.outcome.value) for o in d.decided}
+    assert d.params["W_router"].sigma == mono_min([Mono.of(granularity=F(1, 2), width=-1), Mono.of(width=F(-1, 2))])
+    assert not d.issues and "sigma[W_router]" in d.coupled
 
 
 def test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step():

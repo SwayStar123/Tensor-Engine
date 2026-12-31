@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cache, cached_property
 from fractions import Fraction
 from typing import NamedTuple
 
@@ -654,6 +654,47 @@ class Symbolic:
         (rec.gains if gain else rec.claims)[axis] = (factors, call)
         return v + Mono.of(**{axis: 1})
 
+    def _orders(self, program):
+        """A declared order applies to every branch of an arithmetic root.
+        Union roles across choices and caps; identical roles need the same premises only once."""
+        from .. import rulelang as r
+
+        @cache
+        def terms(node):
+            match node:
+                case r.Do(then=y):
+                    return terms(y)
+                case r.If(then=a, orelse=b) | r.Saturate(a=a, b=b):
+                    return terms(a) | terms(b)
+                case r.Cat(parts=parts):
+                    return set().union(*map(terms, parts))
+                case r.Sub(a=a, b=b):
+                    return {x - y for x in terms(a) for y in terms(b)}
+                case r.Unit():
+                    return {Mono()}
+                case r.Input(index=i):
+                    return {sym(f"x{i}")}
+                case r.Change(index=i):
+                    return {sym(f"dx{i}")}
+                case r.Var(name="grad"):
+                    return {sym("g")}
+            raise TypeError("expected an arithmetic expression for a stated order")
+
+        entries = {}
+        for direction, roots in program.roots():
+            for i, root in enumerate(roots):
+                while isinstance(root, r.Do):
+                    root = root.then
+                if not isinstance(root, r.Under) or root.attained is None:
+                    continue
+                status = ("exact: given " + "; ".join(p.name for p in root.stated) if root.attained else
+                          "upper_only: no matching lower bound for each branch of this change")
+                slot = f"in{i}: " if direction == "backward" else ""
+                for term in terms(root.e):
+                    for source, index in PASSTHROUGH:
+                        entries[direction, source, index, slot + self._role(term, {})] = status, None
+        return entries
+
     def arithmetic_entries(self, program):
         """Attribute the composed paths with every scale live. Absent updates only remove terms.
 
@@ -664,7 +705,7 @@ class Symbolic:
         from ..rulelang import semantics
         from .positivity import SIGNED_CHANGE, SUM_SEPARATION
         if not isinstance(program, (SignedPaths, SumRules)):
-            return {}
+            return self._orders(program)
         ports = range(len(program.backward))
         xs = [sym(f"x{i}") for i in ports]
         dxs = [sym(f"dx{i}") for i in ports]

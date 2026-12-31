@@ -37,19 +37,20 @@ theorem nodeHyp_linear_trained {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ct
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : linearUpdateGains op st rk = pure gs)
-    (hpgc : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
+    (hpgc : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg)
     (hsh : shareOf op ctx.assumptions = some Exp.one) (hr : ∀ a, 0 ≤ r a)
     (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (hop : ∀ N, ∀ ω ∈ E N, OpBound (m N) (nn N) (64 * L.sd N ^ 2) (fun i j => L.W0 N i j ω))
     (hDz : ∀ c N ω, ω ∉ E N → DX c N ω = 0)
     (hL : TClaims L A r E X DX σ μ gr k (fans op).1 (fans op).2 gs)
-    (hplain : Plain op) :
+    (hplain : Plain op) (hunrouted : op.routedOutput = none) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [CQ Ω nn X DX]
       (CQ Ω m (L.out X) (L.chg X DX)) := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, ⟨nmu, nG, nGq⟩, iUA, iUA2, iGA, iPA, hUA, hUA2, hGA⟩ := hL.actions
+  have hpg1 := hpgc
+  rw [propFanOut_of_unrouted hunrouted, hsh] at hpg1
   have hP : Upper A r (fun N => 64 * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N)) pg :=
-    upper_spectral_gain hr hL.hn hL.hmN (propagationGain_ge_one (by rw [hsh] at hpgc; exact hpgc)).1
-      (propagationGain_ge_one (by rw [hsh] at hpgc; exact hpgc)).2
+    upper_spectral_gain hr hL.hn hL.hmN (propagationGain_ge_one hpg1).1 (propagationGain_ge_one hpg1).2
   have hP0 : Nonneg (fun N => 64 * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N)) := fun N _ => by positivity
   refine ⟨FwdHyp.prim (fwdHyp_linearInit_theta hk hf hcoh m nn hL.hm L.kf L.sd L.W0 X hL.hW2 hL.hX2 hL.horth hL.hsd
     hL.hind hL.hn hL.hs hL.hk2) rfl, ?_, CQ_nonneg m _ _ 0, CQ_nonneg m _ _ 1, CQ_nonneg m _ _ 2, CQ_nonneg m _ _ 3⟩

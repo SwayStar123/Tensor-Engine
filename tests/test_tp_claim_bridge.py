@@ -295,6 +295,13 @@ def test_unbridged_mathematics_inventory_covers_audited_rules():
     assert all("unclaimed; unproved" in entry for entry in claim_bridge.NOT_BRIDGED)
 
 
+def test_rectangular_matrices_are_not_listed_as_unproved():
+    """The VarDim master theorems cover rho != 1: the two Gaussian entries name them and no longer list it as open."""
+    entries = [e for e in claim_bridge.NOT_BRIDGED if e.startswith("gaussian.py:")]
+    assert "CDC_MASTER_REAL_RATIOS / NETSOR_MASTER_VARDIM_REAL_PL" in entries[0]
+    assert not any("!= 1" in e for e in entries)
+
+
 def test_the_particle_fluctuation_contraction_is_applied_after_step_zero(monkeypatch):
     """The `NOT_BRIDGED` statement that the contraction runs at every step (fresh-reader theorem: step 0 only): at
     each forward pass some odd pair's CLT contraction adds a nonzero term the LLN-only product lacks."""

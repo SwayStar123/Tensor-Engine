@@ -19,17 +19,6 @@ section Prod
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)]
 
-omit [∀ n, IsProbabilityMeasure (μ n)] in
-private lemma cvP_prod_fst {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) :
-    CvP (fun n => (μ n).prod (stdG (Fin n))) (fun n p => X n p.1) c :=
-  h.transport (fun _ => measurable_fst) fun n => by
-    rw [Measure.map_fst_prod, measure_univ, one_smul]
-
-private lemma cvP_prod_snd {X : ∀ n, (Fin n → ℝ) → ℝ} {c : ℝ} (h : CvP (fun n => stdG (Fin n)) X c) :
-    CvP (fun n => (μ n).prod (stdG (Fin n))) (fun n p => X n p.2) c :=
-  h.transport (fun _ => measurable_snd) fun n => by
-    rw [Measure.map_snd_prod, measure_univ, one_smul]
-
 /-- An L² Lipschitz bound suffices for random vector parameters and fresh Gaussian samples. -/
 theorem lln_paramProd {r : ℕ} (Ψ : (Fin r → ℝ) → ℝ → ℝ) (θs : Fin r → ℝ) (K : ℝ → ℝ)
     (hΨ : MemLp (Ψ θs) 2 (gaussianReal 0 1)) (hK : MemLp K 2 (gaussianReal 0 1))
@@ -39,15 +28,15 @@ theorem lln_paramProd {r : ℕ} (Ψ : (Fin r → ℝ) → ℝ → ℝ) (θs : Fi
       (∫ x, Ψ θs x ∂(gaussianReal 0 1)) := by
   let ν := fun n => (μ n).prod (stdG (Fin n))
   have hs : ∀ a, CvP ν (fun n p => θ n p.1 a) (θs a) :=
-    fun a => cvP_prod_fst μ (X := fun n ω => θ n ω a) (hθ a)
+    fun a => Programs.CvP.prod_fst (μ := μ) (ν := fun n => stdG (Fin n)) (X := fun n ω => θ n ω a) (hθ a)
   have avg {g : ℝ → ℝ} (hg : MemLp g 2 (gaussianReal 0 1)) :
       CvP ν (fun n p => (∑ i, g (p.2 i)) / n) (∫ x, g x ∂gaussianReal 0 1) :=
-    cvP_prod_snd μ (X := fun n z => (∑ i, g (z i)) / n) (CvP.pi_mean _ hg)
+    Programs.CvP.prod_snd (μ := fun n => stdG (Fin n)) (ν := μ) (Y := fun n z => (∑ i, g (z i)) / n) (CvP.pi_mean _ hg)
   let a := fun j : ℕ => 1 / ((j : ℝ) + 1)
   have hd : Tendsto (fun j => a j * ∫ x, |K x| ∂gaussianReal 0 1) atTop (𝓝 0) := by
     simpa only [a, zero_mul] using tendsto_one_div_add_atTop_nhds_zero_nat.mul_const (∫ x, |K x| ∂gaussianReal 0 1)
   refine Rate.lln_envelope Rate.rateClosed_probRate (μ := ν) (F := Ψ) (θ₀ := θs)
-    (D := fun j x => a j * |K x|) ?_ hd (fun _ p => p.2) (fun n p => θ n p.1) (avg hΨ) ?_
+    (D := fun j x => a j * |K x|) (Filter.Eventually.of_forall ?_) hd (fun _ p => p.2) (fun n p => θ n p.1) (avg hΨ) ?_
     (fun _ hδ => tendsto_norm_of_cvP hs hδ)
   · intro j t x ht
     exact (hlip t x (ht.trans (inv_succ_le_one j))).trans

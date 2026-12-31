@@ -29,9 +29,9 @@ lemma fLim_eq {t : ℕ} (ht : t ≤ T) : fLim c T (Fstar c T) (Gstar c T) t = ou
   have h : mStar c T (Fstar c T) (Gstar c T) (oI t) = outStar c T (Fstar c T) (Gstar c T) t :=
     AsNet.mStar_out hc hdb hl hde ht
   rw [← h]
-  show eg (fun i : Fin (bI t) => GenX.pg (pTh c T (Fstar c T) (Gstar c T) (bI t)) 4 i i) _ =
+  show eg (fun i : Fin (bI t) => GenX.pg ((limP c T (Fstar c T) (Gstar c T)).star (bI t)) 4 i i) _ =
     GenX.pg (thStar c T (Fstar c T) (Gstar c T)) 4 _ _
-  rw [AdamMlp.eg_fin (fun j => GenX.pg (pTh c T (Fstar c T) (Gstar c T) (bI t)) 4 j j) hkb, thStar,
+  rw [AdamMlp.eg_fin (fun j => GenX.pg ((limP c T (Fstar c T) (Gstar c T)).star (bI t)) 4 j j) hkb, thStar,
     GenX.momStar_eq _ _ _ _ _ (oI_lt_K ht), GenX.momStar_eq _ _ _ _ _ hkb]
 
 include hc hdb hl hde in
