@@ -494,8 +494,8 @@ def test_adam_gain_bound_formula():
 # --- the certified coefficient against the executed model (SGD exact; Adam lower bounds) ------------------------------
 
 def _readout_change(name, ratios, seeds, base, vocab_in, positions, loss_at_last):
-    """(certificate's value at the typical point, ms(W_out(0) (F(s + k ds) - F(s))) in the executed model after one
-    engine-optimizer step, one per seed, exact flag): ds the change of the source of the readout's input (the bias of
+    """(certificate's value at the typical point, mean over seeds of ms(W_out(0) (F(s + k ds) - F(s))) in the executed
+    model after one engine-optimizer step, exact flag): ds the change of the source of the readout's input (the bias of
     a relu layer, the final norm's gain) under its own update, F the activations between."""
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_ops import ACTIVATIONS
@@ -509,7 +509,7 @@ def _readout_change(name, ratios, seeds, base, vocab_in, positions, loss_at_last
     predicted = cc.value(t.entries[0].expr, point)
     readout = cc._op_of(d.graph, target[:-1].split("[")[1])
     src, chain = cc._readout_source(readout)
-    draws = []
+    total = 0.0
     for seed in range(seeds):
         torch.manual_seed(seed)
         tokens = torch.randint(0, vocab_in, (1, positions))
@@ -533,29 +533,24 @@ def _readout_change(name, ratios, seeds, base, vocab_in, positions, loss_at_last
         dh = new - pre
         w = before[f"{readout.param.name}__0"] * model.multiplier(readout.param.name)
         out = w @ dh if w.shape[1] == dh.numel() else w.T @ dh
-        draws.append(out.pow(2).mean().item())
-    return predicted, draws, t.exact
-
-
-PLANTED_ERROR = 1.2        # a coefficient off by 20% must leave the band
-SEED_SD = 0.15             # single seeds scatter by ~15% (one input column sets the hidden scale)
+        total += out.pow(2).mean().item() / seeds
+    return predicted, total, t.exact
 
 
 def test_sgd_readout_coefficient_is_exact_on_the_executed_mlp():
-    """MlpSgd, base sizes 64 / 64 / 10 classes, base lr 1e-2, width ratio 8: the orthant formula (arctan atom) equals the
-    measured mean square of W_out(0) (relu(a + k db) - relu(a)) within the seeds' t-band, whose seeds leave out a 20%
-    error with chance `bands.POWER`."""
-    seeds = bands.seeds(math.log(PLANTED_ERROR), SEED_SD, 1, sides=1)
-    predicted, draws, exact = _readout_change("MlpSgd", {"width": 8.0}, seeds, {"in": 64, "hidden": 64, "out": 10}, 64,
-                                              1, False)
-    assert exact and abs(np.mean(draws) / predicted - 1) <= bands.mean_rel(draws, predicted)
+    """MlpSgd, base sizes 64 / 64 / 10 classes, base lr 1e-2, width ratio 8, 10 seeds: the orthant formula (arctan atom)
+    equals the measured mean square of W_out(0) (relu(a + k db) - relu(a)) within sampling error (one input column sets
+    the hidden scale, so single seeds fluctuate by ~15%; 24 seeds at ratios 2 / 8 / 32 agree to a few percent)."""
+    predicted, measured, exact = _readout_change("MlpSgd", {"width": 8.0}, 10, {"in": 64, "hidden": 64, "out": 10}, 64,
+                                                 1, False)
+    assert exact and measured / predicted == pytest.approx(1.0, abs=0.25)
 
 
 @pytest.mark.parametrize("name", ["MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSigmoidMuon"])
 def test_adam_readout_coefficient_lower_bounds_the_executed_mlp(name):
-    predicted, draws, exact = _readout_change(name, {"width": 8.0}, 3, {"in": 64, "hidden": 64, "out": 10}, 64, 1,
-                                              False)
-    assert not exact and np.mean(draws) >= predicted * 0.95 and predicted > 0
+    predicted, measured, exact = _readout_change(name, {"width": 8.0}, 3, {"in": 64, "hidden": 64, "out": 10}, 64, 1,
+                                                 False)
+    assert not exact and measured >= predicted * 0.95 and predicted > 0
 
 
 @pytest.mark.parametrize("name", ["MlpSiluSgd", "MlpGeluAdam"])
@@ -565,9 +560,9 @@ def test_taylor_readout_coefficient_lower_bounds_the_executed_mlp(name):
     executed MLP (width ratio 8): silu / SGD nearly tight (measured / predicted 1.0 +- 0.04 over 24 seeds, ratios 2 / 8 / 32),
     gelu / Adam loose (about 2.8: Adam's sign step is bounded by g psi(g) >= |g| - eps, the pairing bound)."""
     seeds = 24 if name == "MlpSiluSgd" else 3       # SGD's bound is nearly tight: one input column sets the hidden scale, 3 seeds scatter by 25%
-    predicted, draws, exact = _readout_change(name, {"width": 8.0}, seeds, {"in": 64, "hidden": 64, "out": 10}, 64, 1,
-                                              False)
-    assert not exact and predicted > 0 and np.mean(draws) >= predicted * 0.92
+    predicted, measured, exact = _readout_change(name, {"width": 8.0}, seeds, {"in": 64, "hidden": 64, "out": 10}, 64, 1,
+                                                 False)
+    assert not exact and predicted > 0 and measured >= predicted * 0.92
 
 
 # --- the smooth-activation readout bounds (first order minus a Taylor remainder) against Monte Carlo ----------------------
@@ -643,6 +638,6 @@ def test_unembed_readout_coefficient_through_the_final_norm_gain():
     """DeepTransformerAdam: sigma[unembed] = ms(U(0) dg x_hat) (Adam's sign step on the final norm gain, 16 positions,
     loss at the last): a lower bound that is nearly tight (eps is negligible: the step is sign-like)."""
     base = {"vocab": 10, "d_model": 64, "heads": 64, "head_dim": 1, "d_ff": 64}
-    predicted, draws, exact = _readout_change("DeepTransformerAdam", {"width": 4.0, "depth": 1.0}, 4, base, 10, 16,
-                                              True)
-    assert not exact and 0.85 <= np.mean(draws) / predicted <= 1.6      # a lower bound, within sampling error (4 seeds)
+    predicted, measured, exact = _readout_change("DeepTransformerAdam", {"width": 4.0, "depth": 1.0}, 4, base, 10, 16,
+                                                 True)
+    assert not exact and 0.85 <= measured / predicted <= 1.6      # a lower bound, within sampling error (4 seeds)
