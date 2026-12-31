@@ -6,19 +6,21 @@
    (`Core/TermEval`, Float) equals the executed output and `Valued.vjp` at the fixed `cotangent` equals each input's
    and the parameter's witnessed gradient (one with no autograd path: exactly zero), each entry finite and within
    `tol · max(m, tiny)`, `m` the largest witnessed magnitude of that tensor; the output, every gradient
-   with a path and every input and parameter the term reads are nonzero and not constant; each factor leaf but a free
-   one equals the op line's fused literal (`adUse`, `adFactor`). Its scalar program (`prog`, read as a valued term by
-   `ofProgram`) is bound under the same comparison, its extents (checked as the term's) and context leaves those of the
-   `vt` nodes it shares (`pm`; a data-free move, checked within its instruction's class, or leaf is the `vt` node it
-   shares), and its input floors holding of the witnessed inputs; its key visibility is the core's
-   (`Cert.decideVisibles`, reported per normalised row: `row`), not a wire claim. A mask (in `vt` or `prog`) is −∞ in
+   with a path and every input and parameter the term reads are nonzero and not constant; each factor leaf equals the
+   op line's fused literal (`adUse`, `adFactor`), a free factor's the core's `freeLeaf`. Its scalar program (`prog`,
+   read as a valued term by `ofProgram`) is bound under the same comparison, its extents (checked as the term's) and
+   context leaves those of the `vt` nodes it shares (`pm`; a data-free move, checked within its instruction's class, or
+   leaf is the `vt` node it shares), and its input floors holding of the witnessed inputs; its key visibility is the
+   core's (`Cert.decideVisibles`, reported per normalised row: `row`), not a wire claim. A mask (in `vt` or `prog`) is −∞ in
    this Float evaluation only; `Num ℝ` and the proofs never see it. A fold is evaluated as its step, as run.py
-   executes it (`evaluated`).
+   executes it (`evaluated`), and its stream must be its op's input on the op's own stream (`carried`): a bound fold
+   claims one step's value and which input it carries, not the repetition (no count is on the wire) nor what its
+   consumers decide from that structure (`Overlap.additive`, `Fold.decide`, `Term.through`).
    This is a finite differential at one point (class 2): not a proof that the term is the kernel. Free witness data
-   the core does not tie: the values of buffer and table leaves, of draws and of a free factor's leaf (a term reading
-   one is bound relative to those values), and `prog`'s labelling. `pm` is the emitter's node correspondence, trusted as
-   witness data: the core checks extents, labels (one to one) and operands along it, and a wrong `pm` can only make the
-   program evaluate another `vt` node's data, which the comparison with the kernel then judges. Residual:
+   the core does not tie: the values of buffer and table leaves and of draws (a term reading one is bound relative to
+   those values), and `prog`'s labelling. `pm` is the emitter's node correspondence, trusted as witness data: the core
+   checks extents, labels (one to one) and operands along it, and a wrong `pm` can only make the program evaluate
+   another `vt` node's data, which the comparison with the kernel then judges. Residual:
    the witnessed values are Python's torch run (trace faithfulness), compared in floats. `tol` = 10⁻¹²: float64
    round-off at these extents is ~10⁻¹⁶ of the scale (largest seen on llama-dense and the model zoo: 6·10⁻¹⁶). -/
 import TensorEngine.Core.CertData
@@ -151,17 +153,21 @@ def ratOf (s : String) : Option Rat :=
   | [a, b] => do let n ← a.toInt?; let d ← b.toNat?; if d == 0 then none else some (mkRat n d)
   | _ => none
 
-/-- Why a factor leaf of `t` is not the op line's fused literal (`adUse` with a parameter, else `adFactor`); a free
-    factor's leaf is witness data (the run's value of a multiplier the solve decides, at a generic relative value,
-    `term_witness.FREE`: no certificate value fixes it). -/
-def factorFault (g : GOp) (t : Valued) (leaf : Nat → Option (Array Float)) : Option String :=
+/-- The value op `i`'s free factor leaf must hold (`term_witness.free_leaf` runs the factor at it): (i + 3) / (i + 2),
+    never 0 or 1 and distinct per op, so a term reading the factor at another power, or another op's, differs. -/
+def freeLeaf (i : Nat) : Rat := mkRat (i + 3) (i + 2)
+
+/-- Why a factor leaf of op `i`'s term `t` is not its bound value: the op line's fused literal (`adUse` with a
+    parameter, else `adFactor`), or for a free factor the core's own `freeLeaf i`; every leaf of it that one value. -/
+def factorFault (g : GOp) (i : Nat) (t : Valued) (leaf : Nat → Option (Array Float)) : Option String :=
   let key := if g.param.isSome then "adUse" else "adFactor"
   let factors := t.suppliedNodes.filter fun n => t.val n matches .factor
-  if factors.isEmpty || g.factor == some none then none
-  else match ratOf (Rules.Protocol.str g.fields key "-") with
+  let value := if g.factor == some none then some (freeLeaf i) else ratOf (Rules.Protocol.str g.fields key "-")
+  if factors.isEmpty then none
+  else match value with
     | none => some "a factor leaf the certificate does not bind"
     | some q => if factors.all fun n => (leaf n).any fun v => close v #[(ofRat q : Float)] then none
-      else some "a factor leaf not the op's fused literal"
+      else some "a factor leaf not its bound value"
 
 /-- What one projection's evaluation reads of a witness: its label extents and context leaves by node. -/
 structure Point where
@@ -298,7 +304,13 @@ def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option
       | some (.leaf _, .buffer) | some (.leaf _, .factor) => pure (.leaf ls, .buffer)
       | _ => throw "not evaluable: a leaf no shared vt node computes or supplies"
     | .draw => pure (.draw ls, .none)
-    | .fold => pure (.co ls "identity" [a], .none)     -- its step, as `evaluated` reads a `vt` fold
+    -- its step, as `evaluated` reads the `vt` fold it shares, on that fold's step and stream (`carried` checks it)
+    | .fold => match (pm.getD i none).map t.nd with
+      | some (.fold _ va vs) =>
+        if pm.getD a none == some va && pm.getD (nd.args.getD 1 0) none == some vs then
+          pure (.co ls "identity" [a], .none)
+        else throw "not evaluable: a fold on another step or stream than its vt fold's"
+      | _ => throw "not evaluable: a fold sharing no vt fold"
     | .co fn => pure (.co ls fn nd.args, .none)
     | .sharedMul => pure (.co ls "mul" nd.args, .none)
     | .ein => pure (.ein ls nd.args, .none)
@@ -378,6 +390,27 @@ def evaluated (t : Valued) : Valued :=
       | nd => nd },
     vals := (Array.range t.term.nodes.size).map fun n => if hide n then .buffer else t.val n }
 
+/-- The op input that op `g`'s stream carries in (its `in` and `stream`, and its producers'): the one input made on
+    `g`'s own stream; for the op starting the stream (its stream its own output), its one input. -/
+def carried (c : Cert) (g : GOp) : Option Nat := do
+  let s ← g.stream
+  let ins := g.ins.take g.arity
+  if s == g.out then
+    if ins.length == 1 then return 0 else none
+  let [k] := (List.range ins.length).filter fun k =>
+    (c.ops.find? (·.out == ins.getD k "")).any (·.stream == some s) | none
+  return k
+
+/-- Why a fold of `t` does not carry op `g`'s stream: its stream is not the input `carried` names, over its labels. -/
+def foldFault (c : Cert) (g : GOp) (t : Valued) : Option String :=
+  let folds := (List.range t.term.nodes.size).filterMap fun n => match t.nd n with
+    | .fold ls _ s => some (ls, s)
+    | _ => none
+  if folds.all fun (ls, s) => match t.nd s with
+      | .input k xs => xs == ls && carried c g == some k
+      | _ => false then none
+  else some "a fold not carrying its op's stream input"
+
 /-- Per op with a valued term (`vt`): none where its witness binds it, else why not. The witnesses sit in a
     derivation's first solve's certificate only: on a later solve every op reads `no witness`. -/
 def vtBinding (c : Cert) : List (Nat × Option String) :=
@@ -385,7 +418,7 @@ def vtBinding (c : Cert) : List (Nat × Option String) :=
   c.ops.zipIdx.filterMap fun (g, i) => (vtTerm g).map fun _ => (i, match witnessed g i ws with
     | .error e => some e
     | .ok (t, w) => (extentFault t (w.ve.getD · 0)).orElse fun _ =>
-      (factorFault g t (vtLeaf w)).orElse fun _ =>
+      (factorFault g i t (vtLeaf w)).orElse fun _ => (foldFault c g t).orElse fun _ =>
       mismatch (evaluated t) w ⟨w.ve, vtLeaf w, fun n => (t.nd n) matches .masked⟩)
 
 /-- Why the program's extents are not those of the `vt` nodes it shares (`pm`): the same labels' extents, or the same
@@ -410,7 +443,8 @@ def progBinding (c : Cert) : List (Nat × Option String) :=
       let hidden := fun n => (p.nodes[n]?).any (·.op matches .mask)
       match ofProgram p w.pe.length t w.pm with
       | .error e => some e
-      | .ok q => (factorFault g t (vtLeaf w)).orElse fun _ => mismatch q w ⟨w.pe, leaf, hidden⟩)
+      | .ok q => (factorFault g i t (vtLeaf w)).orElse fun _ => (foldFault c g t).orElse fun _ =>
+        mismatch q w ⟨w.pe, leaf, hidden⟩)
 
 /-- What a witness binds of an op: its output, inputs and their encodings, kind and the term and program it checks. -/
 def bindKey (g : GOp) : String × List String × List String × String × Option String × String :=

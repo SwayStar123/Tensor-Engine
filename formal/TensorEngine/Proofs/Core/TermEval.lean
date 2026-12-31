@@ -578,7 +578,7 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
         ring
     case gelu =>
       convert (Gelu.hasDerivAt_gelu _).comp 0 ha using 1
-      all_goals first | rfl | rw [Gelu.geluVjp_one]
+      rw [Gelu.geluVjp_one]
     case sin => exact (Real.hasDerivAt_sin _).comp 0 ha
     case cos => exact (Real.hasDerivAt_cos _).comp 0 ha
     case abs =>

@@ -324,7 +324,7 @@ def _floor_policy(traced: Traced, op: Op) -> str:
     return ";".join(rows)
 
 
-def _trainer_fields(d, op, groups, enc, traced):
+def _trainer_fields(d, op, defn, groups, enc, traced):
     fields = {}
     if op.param is not None and op.param.name in groups:
         fields = groups[op.param.name].copy()
@@ -342,7 +342,6 @@ def _trainer_fields(d, op, groups, enc, traced):
     if op.output in d.graph.objectives:
         obj = d.graph.objectives[op.output]
         fields["adReduction"] = f"{obj.features}:{obj.positions}:{obj.batch}"
-    defn = term_for(primitives.of(op), op)
     projection = normalise.parts(defn.out) if defn is not None else None
     if projection:
         *_, floor, clamp = projection
@@ -412,7 +411,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
             # forward's SDPA scale included), which the term witness ties its factor leaf to (`TermBind.factorFault`)
             fields["adFactor"] = str(Fraction(op.attrs.get("base_factor", 1.0)))
         if trainer is not None:
-            fields.update(_trainer_fields(d, op, groups, enc, trainer.traced))
+            fields.update(_trainer_fields(d, op, defn, groups, enc, trainer.traced))
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += dim_lines(graph, enc) + stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]

@@ -26,7 +26,8 @@ from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
-from tensor_engine.defn import scalar, term
+from tensor_engine.defn import reads, scalar, term
+from tensor_engine.defn.canonical import rebuild
 from tensor_engine.defn.memo import term_for
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.rope import rotary
@@ -3613,10 +3614,11 @@ def test_a_gelu_term_binds_to_its_kernel_and_another_function_does_not(plant):
         assert unbound == ({} if plant is None else {i: DIFFERS})
 
 
+BOUND_VALUE = "a factor leaf not its bound value"
 FACTOR_PLANTS = {   # name -> (edit of the scale's op line, the core's reason), on `_fixed_scale`
     "as sent": (None, "ok"),
     "dropped": (lambda op, line: re.sub(r" adFactor=\S+", "", line), UNTIED),
-    "moved": (lambda op, line: line.replace(" adFactor=1/2", " adFactor=3"), "a factor leaf not the op's fused literal"),
+    "moved": (lambda op, line: line.replace(" adFactor=1/2", " adFactor=3"), BOUND_VALUE),
 }
 
 
@@ -3631,22 +3633,48 @@ def test_a_fixed_factor_leaf_binds_only_to_its_literal_emitted_without_a_trainer
     assert bound["vt"][i] == bound["prog"][i] == reason
 
 
-def _fold_reads_stream(op, wire: str) -> str:
-    """The `vt` fold's step replaced by its stream."""
-    tokens = wire.split(" ")
-    k = tokens.index("fold")
-    step = k + 2 + int(tokens[k + 1])
-    tokens[step] = tokens[step + 1]
-    return " ".join(tokens)
+def _rewritten(change):
+    """A `vt` field edit: the op's term with each node through ``change(node, inputs)`` operands first (``inputs``: its
+    input nodes by index), sent through the shipped encoder (`reads.valued`)."""
+    def edit(op, wire):
+        defn = term_for(primitives.of(op), op)
+        nodes = term.walk(defn.out)
+        inputs = {t.index: t for t in nodes if isinstance(t, term.Input)}
+        done = {}
+        for t in nodes:
+            done[t] = change(rebuild(t, done), inputs)
+        return reads.valued(op, replace(defn, out=done[defn.out]))[0]
+    return edit
+
+
+def _leaf_at_one(op, vl: str) -> str:
+    """The witness's factor leaf at 1."""
+    n = next(k for k, t in enumerate(term.walk(term_for(primitives.of(op), op).out)) if isinstance(t, term.Fac))
+    return ";".join(f"{n}:{_tensor([1.0])}" if entry.startswith(f"{n}:") else entry for entry in vl.split(";"))
+
+
+SQUARED = _rewritten(lambda t, inputs: term.Co((), "mul", (t, t)) if isinstance(t, term.Fac) else t)
+ON_STREAM = _rewritten(lambda t, inputs: replace(t, step=t.stream) if isinstance(t, term.Fold) else t)
+OTHER_CARRY = _rewritten(lambda t, inputs: replace(t, stream=inputs[1]) if isinstance(t, term.Fold) else t)
+RESIDUAL_PLANTS = {     # name -> (edit, the projection, the core's reason), on prenorm_mlp_stack's residual
+    # its free factor's leaf is the core's `freeLeaf`, whatever value the witness sends or the term reads it at
+    "free leaf at 1": (_line_edit("residual", "wit", _raw("vl", _leaf_at_one)), "vt", BOUND_VALUE),
+    "free factor squared": (_line_edit("residual", "op", _field("vt", SQUARED)), "vt", DIFFERS),
+    # its fold evaluates as its step and carries its op's stream input
+    "fold read as its stream": (_line_edit("residual", "op", _field("vt", ON_STREAM)), "vt", DIFFERS),
+    "fold carrying the branch": (_line_edit("residual", "op", _field("vt", OTHER_CARRY)), "vt",
+                                 "a fold not carrying its op's stream input"),
+}
 
 
 @needs_core
-def test_a_fold_read_as_its_stream_differs_from_its_kernel():
-    """A fold evaluates as its step (`TermBind.evaluated`, as run.py executes it): the prenorm residual's write binds
-    (`ZOO_UNBOUND`); its fold read as its stream differs from the kernel."""
+@pytest.mark.parametrize("name", RESIDUAL_PLANTS)
+def test_a_residual_free_factor_or_fold_its_witness_does_not_bind_is_unbound(name):
+    """The prenorm residual binds as sent (`ZOO_UNBOUND`); a free factor leaf off the core's value, the factor read
+    squared, the fold read as its stream or carrying the branch input leave it unbound."""
+    edit, key, reason = RESIDUAL_PLANTS[name]
     i = _first(_zoo_emitted("prenorm_mlp_stack")[0].graph, "residual")
-    edit = _line_edit("residual", "op", _field("vt", _fold_reads_stream))
-    assert _bound_terms(edit, "prenorm_mlp_stack")["vt"][i] == DIFFERS
+    assert _bound_terms(edit, "prenorm_mlp_stack")[key][i] == reason
 
 
 @needs_core
