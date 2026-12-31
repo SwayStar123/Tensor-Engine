@@ -220,6 +220,16 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
     "Pinned.read (x * 0) = ∫ t : ℝ, t ^ 2 + y ^ 2": "upper",               # planted: not integrable, so zero
     "Pinned.read (x * 0) = Real.sqrt (-(y ^ 2))": "upper",                 # planted: the root of a negative is zero
     "Pinned.read (Real.sqrt (x ^ 2 + y ^ 2) * 1) = Real.sqrt (x ^ 2 + y ^ 2)": "exact",  # a root of a posynomial
+    "∀ n : ℝ, 0 < n → ∃ C : ℝ, 0 < C ∧ ∀ m : ℝ, PLift (m = n) → Pinned.read (m ^ 2) = C": "upper",  # planted: a data
+    # binder aliases
+    "y ≤ 1 → ∃ T : ℝ, ∀ t : ℝ, T ≤ min t y → Pinned.read (2 * t) = t": "none",   # planted: empty at T = 2
+    "∃ T : ℝ, ∀ t : ℝ, T ≤ t - t → Pinned.read (2 * t) = t": "none",             # planted: empty at T = 1
+    "∃ T : ℝ, ∀ t : ℝ, 0 < t → T ≤ -t → Pinned.read (2 * t) = t": "none",        # planted: empty at T = 0
+    "∃ N : ℕ, ∀ n : ℕ → ℕ, N ≤ n 0 → 1 + (n 0 : ℝ) ≤ Pinned.read (1 + (n 0 : ℝ) + x ^ 2)": "lower",  # applied
+    "Filter.Eventually (fun _ : Fin 3 => Pinned.read (x ^ 2) = x * x) Filter.atTop": "none",  # planted: a maximum
+    "Pinned.read (x * 0) = ((3 : Fin 3) : ℝ) * y ^ 2": "upper",               # planted: a numeral's value wraps to 0
+    "∀ p : ℝ × ℝ, Pinned.read (p.2 ^ 2 * 1) = p.2 ^ 2": "exact",               # a projection of an input
+    "Pinned.read ((x * Real.sqrt (y ^ 2 + 1)) ^ 2 * 1) = (x * Real.sqrt (y ^ 2 + 1)) ^ 2": "exact",  # a signed square
 }
 
 

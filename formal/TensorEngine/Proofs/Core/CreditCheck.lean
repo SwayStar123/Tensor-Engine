@@ -141,8 +141,8 @@ partial def factors (e : Expr) : Array Expr × Array Expr :=
     (a.1 ++ b.2, a.2 ++ b.1)
   else (#[e], #[])
 
-/-- A monomial of inputs of any sign: inputs, positive numerals, and negations, inverses, casts, cardinalities, values
-    and projections, products, quotients and numeral powers of those (no sum: a sum of signed terms can cancel). -/
+/-- A monomial of inputs of any sign: inputs, positive numerals, and negations, inverses, casts, cardinalities, products,
+    quotients and numeral powers of those, and values and projections of inputs (no sum: a sum of signed terms can cancel). -/
 partial def isInputMonomial (e : Expr) : MetaM Bool := do
   let e := e.consumeMData.headBeta
   if isInput e || (numeral? e).any (· > 0) then return true
@@ -151,7 +151,8 @@ partial def isInputMonomial (e : Expr) : MetaM Bool := do
   match head, args.size with
   | ``HMul.hMul, 6 | ``HDiv.hDiv, 6 => return (← isInputMonomial args[4]!) && (← isInputMonomial args[5]!)
   | ``Neg.neg, 3 | ``Inv.inv, 3 | ``Nat.cast, 3 => isInputMonomial args[2]!
-  | `NNReal.toReal, 1 | `Finset.card, 2 | ``Fin.val, 2 | ``Prod.fst, 3 | ``Prod.snd, 3 => isInputMonomial args.back!
+  | `NNReal.toReal, 1 | `Finset.card, 2 => isInputMonomial args.back!
+  | ``Fin.val, 2 | ``Prod.fst, 3 | ``Prod.snd, 3 => return isInput args.back!     -- a numeral's value wraps
   | ``HPow.hPow, 6 => return (numeral? args[5]!).isSome && (← isInputMonomial args[4]!)
   | _, _ => return false
 
@@ -281,13 +282,13 @@ structure Found where
 /-- The factors of `b` that are not positive constants (numerators, denominators), for a bound on `q`: a constant is
     positive and mentions only `∃` variables and variables bound before every variable of `q` and of their types (the
     parameters the bound's constants may depend on), and none of its `∃` variables is bound after a variable of `q`, or
-    one a premise relates it to (`relates`, transitively), that is not a function (a scale: such a witness may absorb
+    one a binder type relates it to (`relates`, transitively), that is not a function (a scale: such a witness may absorb
     it; a function is a configuration). -/
 def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr) := do
   let mut premises := #[]
   for d in ← getLCtx do
-    if !d.isImplementationDetail && (← isProp d.type) then premises := premises ++ conjuncts (← instantiateMVars d.type)
-  -- the variables of `q` and of their types (`aliases`: and those a premise mentioning one of them mentions)
+    if !d.isImplementationDetail then premises := premises ++ conjuncts (← instantiateMVars d.type)
+  -- the variables of `q` and of their types (`aliases`: and those a binder type mentioning one of them mentions)
   let close (aliases : Bool) : MetaM (Array Expr) := do
     let mut vars := #[]
     let mut todo := #[← instantiateMVars q]
@@ -351,14 +352,18 @@ def Scope.enter (s : Scope) (x : Expr) (witness := false) : Scope :=
 def binder (p : Expr) (k : Expr → Expr → MetaM α) : MetaM α := do
   lambdaBoundedTelescope (← etaExpand p) 1 fun xs body => k xs[0]! body
 
-/-- Whether type `α` has no maximum (`NoMaxOrder`). -/
+/-- Whether type `α` has no maximum. -/
 def unbounded (α : Expr) : MetaM Bool := do
   try return (← synthInstance? (← mkAppOptM `NoMaxOrder #[α, none])).isSome catch _ => return false
 
+/-- Whether `atTop` on type `α` is a proper filter: `α` is nonempty, directed and without maximum. -/
+def directed (α : Expr) : MetaM Bool := do
+  let has (c : Name) : MetaM Bool := do try return (← synthInstance? (← mkAppM c #[α])).isSome catch _ => return false
+  return (← unbounded α) && (← has `Nonempty) && (← has `SemilatticeSup)
+
 /-- The variables premise `t` bounds by an `∃` variable `w` (`none`: it bounds something else), when no choice of `w`
-    leaves it unsatisfiable alone: `w ≤ e` for `e` free of `∃` variables in a type without maximum (whether `e` is
-    unbounded, where the variables' sign premises allow, is the statement's own claim: reviewed, not checked), or
-    `v ≤ w` for a variable `v` and a positive `w`; under an `ite` on a condition free of `∃` variables and of the
+    leaves it unsatisfiable alone: `w ≤ e` in a type without maximum, for `e` a variable bound after `w` (or its cast,
+    or it applied to terms of variables bound before `w`), or `v ≤ w` for a variable `v` and a positive `w`; under an `ite` on a condition free of `∃` variables and of the
     variables it bounds. -/
 partial def threshold (s : Scope) (t : Expr) : MetaM (Option (Array Expr)) := do
   let t := t.consumeMData
@@ -370,9 +375,13 @@ partial def threshold (s : Scope) (t : Expr) : MetaM (Option (Array Expr)) := do
   let (lo, hi) := (lo.consumeMData, hi.consumeMData)
   let witness (x : Expr) := s.witnesses.contains x
   let some j := s.ctx.idxOf? lo | return none
-  if witness lo then
-    let later ← (s.ctx.extract (j + 1) s.ctx.size).filterM (mentions #[·] hi)
-    return if !(← mentions s.witnesses hi) && !later.isEmpty && (← unbounded (← inferType hi)) then some later else none
+  if witness lo then     -- `e` a later variable, applied to earlier terms, or its cast
+    let later := s.ctx.extract (j + 1) s.ctx.size
+    let e := if hi.isAppOfArity ``Nat.cast 3 then hi.appArg!.consumeMData else hi
+    let some v := later.find? (· == e.getAppFn) | return none
+    if witness v then return none
+    if ← e.getAppArgs.anyM (mentions (later ++ s.witnesses)) then return none
+    return if ← unbounded (← inferType hi) then some #[v] else none
   let some i := s.ctx.idxOf? hi | return none
   return if witness hi && i < j && (← positive s chainDepth hi) then some #[lo] else none
 
@@ -386,8 +395,8 @@ def relates (s : Scope) (t : Expr) : MetaM (Array Expr) := do
 /-- The marked conclusions of `e`, past its binders, hypotheses, `∃`s, lets (substituted) and `∀ᶠ _ in atTop`, and
     through `∧` (whose left conjunct is a hypothesis for the right one: both are proved) and side markers (`Serves`).
     Nothing under a binder whose type mentions an `∃` variable counts, unless it is a `threshold` on variables no other
-    binder type `relates` (the witness could empty it); a `∀ᶠ` variable is a threshold's (`∃ T, ∀ t ≥ T`), in a type
-    without maximum. -/
+    binder type `relates` (the witness could empty it); a `∀ᶠ` variable is a threshold's (`∃ T, ∀ t ≥ T`), in a
+    nonempty directed type without maximum. -/
 partial def scan (e : Expr) (acc : Found) (s : Scope := {}) : MetaM Found := do
   match e.consumeMData.headBeta with
   | .forallE n t b bi => do
@@ -413,8 +422,8 @@ partial def scan (e : Expr) (acc : Found) (s : Scope := {}) : MetaM Found := do
       if ← mentions s.witnesses e.appArg! then
         return { acc with ignored := acc.ignored.push s!"eventually in {← ppExpr e.appArg!}, which an ∃ variable can empty" }
       return ← binder (e.getArg! 1) fun x body => do
-        unless ← unbounded (← inferType x) do
-          return { acc with ignored := acc.ignored.push s!"eventually in {← ppExpr (← inferType x)}, which may have a maximum" }
+        unless ← directed (← inferType x) do
+          return { acc with ignored := acc.ignored.push s!"eventually in {← ppExpr (← inferType x)}, maybe not directed or unbounded" }
         scan body acc { s.enter x with capped := s.capped.push x }
     let (a, b, equal) ← match order? e with
       | some (lo, hi, _) => pure (lo, hi, false)
