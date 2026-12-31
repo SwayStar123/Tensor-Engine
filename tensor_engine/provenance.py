@@ -455,11 +455,16 @@ class Sweep:
 
 def zero_params(graph: Graph, init: dict) -> frozenset:
     """The parameters exactly zero at init: zero-initialised or given "zero" (`derive`'s ``init``), not pretrained."""
-    return frozenset(name for name, p in graph.params.items() if _zero(p, init))
+    named = _named_zero(init)
+    return frozenset(name for name, p in graph.params.items() if _zero(p, named))
 
 
-def _zero(p: Param, init: dict) -> bool:
-    return (p.zero_init or init.get(p.name) == "zero") and not p.pretrained
+def _named_zero(init: dict) -> set:
+    return {name for name, value in init.items() if value == "zero"}
+
+
+def _zero(p: Param, named: set) -> bool:
+    return (p.zero_init or p.name in named) and not p.pretrained
 
 
 _memo: ContextVar[dict | None] = ContextVar("provenance_memo", default=None)
@@ -467,7 +472,7 @@ _memo: ContextVar[dict | None] = ContextVar("provenance_memo", default=None)
 
 def zero_at_init(p: Param) -> bool:
     """Whether ``p`` is exactly zero at init (`zero_params`, with the enclosing `memoized`'s ``init``)."""
-    return _zero(p, (_memo.get() or {}).get("init", {}))
+    return _zero(p, _named_zero((_memo.get() or {}).get("init", {})))
 
 
 def drawn(p: Param) -> bool:
