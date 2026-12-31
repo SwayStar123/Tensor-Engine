@@ -126,17 +126,19 @@ def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) : ℝ := match termOf g wi
 /-- Op `g`'s term `t` is the program's one-example, one-position network's: each unit label (`envOf`'s extent one) is a
     batch or position label whose size (`vd`) is constant along the axis, and no node reduces over one. -/
 def OneExample (g : GOp) (t : Valued) : Prop :=
-  (∀ l, axAt c g t l = some Ax.unit → ((Term.labelOf t.term l).sort = .batch ∨ (Term.labelOf t.term l).sort = .position) ∧
-    ∃ e, (labelSizes g).getD l none = some e ∧ along c e = some 0) ∧ Valued.mixesUnits t (axAt c g t) = false
+  (∀ l, axAt c g t l = some Ax.unit →
+    ((Term.labelOf t.term l).sort = .batch ∨ (Term.labelOf t.term l).sort = .position) ∧
+      ∃ e, (labelSizes g).getD l none = some e ∧ along c e = some 0) ∧
+  Valued.mixesUnits t (axAt c g t) = false
 
 /-- **The term compiler's soundness statement** (O34 handoff §3), at every LP point `y` (x* is `solved c`), width and
     draw, the program run at `modelAt` (its base constants carrying each parameter's gauge move): each forward row is
     its op's term's value at the op's environment at `y`, multi-input ops included, the term the one-example network's
-    (`OneExample`: the rows are per example and position, which constant batch and positions do not move); every op is a forward row, the
-    readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the
-    program's readout, and a loss-read bias's term is the readout's outputs plus the bias's value (`Prog.biasAt`);
-    each gradient row is the sum over its readers of their terms' VJPs, seeded at the readout by the loss gradient at
-    x*'s normalisation. -/
+    (`OneExample`: the rows are per example and position, which constant batch and positions do not move); every op
+    is a forward row, the readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the
+    readout's term is the program's readout, and a loss-read bias's term is the readout's outputs plus the bias's
+    value (`Prog.biasAt`); each gradient row is the sum over its readers of their terms' VJPs, seeded at the readout by
+    the loss gradient at x*'s normalisation. -/
 def CompileSound : Prop :=
   ∀ (μ : Model) (y : ℕ → ℝ) (n : ℕ), 0 < n → ∀ W : Idx (p.matrices μ) n → ℝ,
     (∀ g ∈ c.ops, ∀ i : Fin n, (p.rows.any fun r => r.tensor == g.out && !r.backward) = true →
