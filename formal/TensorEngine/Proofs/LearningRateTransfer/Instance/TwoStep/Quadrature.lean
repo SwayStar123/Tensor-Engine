@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Quadrature
 
 /-! Quadrature inputs of the two-step certificate: two-point Gauss–Legendre with a fourth-derivative bound

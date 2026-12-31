@@ -1,6 +1,5 @@
 /- The part of `Proofs/Sums.lean` with the lemmas that use neither the proven claims nor the rule model. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 

@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.GaussMoments
-import TensorEngine.Proofs.BorelFeedback.ModeGeometry
 import TensorEngine.Proofs.BorelFeedback.G4
+import TensorEngine.Proofs.BorelFeedback.ModeGeometry
 import TensorEngine.Proofs.BorelFeedback.RankModel
 
 open Finset Filter MeasureTheory ProbabilityTheory

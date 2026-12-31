@@ -1,5 +1,4 @@
 /- Proofs of the SignFlip claims (`tensor_engine/claims/sign_flip.py`). -/
-import TensorEngine.Proofs.GaussMoments
 import Mathlib.Probability.Independence.Integration
 import TensorEngine.Generated.SignFlip
 import TensorEngine.OpsReal.Rope

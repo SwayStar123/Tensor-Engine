@@ -6,7 +6,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.Calculus.Deriv.Inv
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import TensorEngine.OpsReal.Attention
-import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory Finset
 

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.UniformInTime.Feature
 
 /-! Gaussian initialization supplies nonvanishing hidden-feature movement with probability tending to one. -/

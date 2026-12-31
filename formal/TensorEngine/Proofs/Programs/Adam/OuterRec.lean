@@ -3,7 +3,7 @@
    already defined (`EventRec.star`). It is a fixed point of Φ when Φ is causal (`star_fix`) and Lipschitz when Φ
    preserves Lipschitz families (`star_pl`). The limit outer functions of every `AdamNet.Net` are the instance over its
    slot index (`AdamNet.Net.Ostar`). -/
-import TensorEngine.Proofs.Programs.Adam.IdealPL
+import TensorEngine.Proofs.Limits.Defs
 
 noncomputable section
 

@@ -2,12 +2,11 @@ import Mathlib.Analysis.PSeries
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.AdamSdeLimit.Rates
 import TensorEngine.Proofs.Programs.OuterRate.Primitive
-import TensorEngine.Proofs.ProgramsAS.Stable
+import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 import TensorEngine.Soundness.DeepInitBasic
 import TensorEngine.Soundness.GaussLayer
 import TensorEngine.Soundness.RatesBasic
-import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Soundness.RatesProd
 
 open MeasureTheory ProbabilityTheory Filter Topology

@@ -1,7 +1,6 @@
 /- The limit rows, moments, inputs and pivots of a NETSOR⊤+ layout (`Spec`) at each stage, and how a row moves with
    one Gaussian coordinate. Every Adam family's ideal program, under any pair of outer functions, is one layout
    (`AdamNet/Piv.lean` adds the Cholesky rows and the zero-pivot lemmas). -/
-import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.General.X.PivotRow
 import TensorEngine.Proofs.Programs.Resampling.Spec
 

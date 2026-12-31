@@ -12,8 +12,8 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.NormNum
+import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.Norm
-import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 

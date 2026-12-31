@@ -8,8 +8,6 @@
    function from the limit of the program whose earlier functions are already defined (`star_fam`, from
    `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Its kernel Q_t = `oQ` is `Outer.Regular` (`oQ_regular`). -/
 import TensorEngine.Proofs.AdamNet.IdealPW
-import TensorEngine.Proofs.Programs.InProb.Outer
-import TensorEngine.Proofs.Programs.Outer.Regular
 import TensorEngine.Proofs.Programs.Adam.OuterRec
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
 

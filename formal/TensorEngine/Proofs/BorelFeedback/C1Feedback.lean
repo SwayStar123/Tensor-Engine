@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.BorelFeedback.C1
 import TensorEngine.Proofs.BorelFeedback.G4
 import TensorEngine.Proofs.BorelFeedback.ProgramResampling

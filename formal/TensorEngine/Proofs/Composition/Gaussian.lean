@@ -1,7 +1,6 @@
 /- Gaussian init discharges the hypotheses the composition claims state about a weight row (`Proofs/Composition.lean`):
    iid N(0, v) entries are square-integrable, mean zero, of second moment v, with symmetric laws, and the
    pre-activation (Σ_l W_l x_l) k is a.s. nonzero for x ≠ 0, k ≠ 0, v ≠ 0 (it is Gaussian with positive variance). -/
-import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
@@ -16,7 +15,7 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FunProp
 import Mathlib.Tactic.NormNum
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory

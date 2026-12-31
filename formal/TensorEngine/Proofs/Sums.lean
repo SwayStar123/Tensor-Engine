@@ -9,6 +9,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Sums
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory

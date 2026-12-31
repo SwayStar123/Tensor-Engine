@@ -10,7 +10,6 @@
    transposed pivots. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.AdamBatch.NetRun
-import TensorEngine.Proofs.Programs.Adam.OuterDefs
 import TensorEngine.Proofs.Programs.Resampling.SpecPiv
 
 open MeasureTheory Finset

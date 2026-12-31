@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.AdamPositions.Model
 import TensorEngine.Proofs.AttnBall.Query.Keys
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.SoftmaxMeasurable
 
 /-! The query's E[1 / (ms(q) + eps)] bound, the probability cotangent, and the assembly over the executed chain. -/

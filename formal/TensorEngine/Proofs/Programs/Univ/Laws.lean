@@ -1,7 +1,6 @@
 /- Entry laws of the universality programme (task 41): the Gaussian is standardised and sub-Gaussian, every bounded
    mean-zero law is sub-Gaussian (Hoeffding), every bounded law standardises to a `Std` `SubG` law with the Gaussian's
    variance, sub-Gaussian laws have all moments, and shrinking the entries keeps the Setup J.2 class `InClass`. -/
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Programs.Univ.Defs
 import TensorEngine.Proofs.Programs.Univ.SubGaussian
 

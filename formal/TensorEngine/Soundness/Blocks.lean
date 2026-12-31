@@ -2,10 +2,8 @@
    the hidden weights' operator norm, the first layer's and readout's laws, and the readout's
    tail given the rest (`f0_tail`). -/
 import Mathlib.Probability.ProductMeasure
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Soundness.Rates
-import TensorEngine.Soundness.RatesBasic
 import TensorEngine.Soundness.Vec
 
 open MeasureTheory ProbabilityTheory Filter Topology

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.UniformInTime.Event
 import TensorEngine.Proofs.UniformInTime.OrderOne
 

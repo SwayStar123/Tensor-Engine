@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
 import TensorEngine.Proofs.Programs.NoRank.ScalarLimit
 import TensorEngine.Proofs.Programs.Rate.Stab
 import TensorEngine.Proofs.VardimPL.Master

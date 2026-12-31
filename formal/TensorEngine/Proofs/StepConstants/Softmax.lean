@@ -2,7 +2,7 @@
    the same for any fixed weights, a sink row's (`sink_softmax_backward_second_moment`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.OpsReal.Attention
-import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 

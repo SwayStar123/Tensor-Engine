@@ -1,6 +1,7 @@
 /- The last hidden activation's change from the readout's coherence: `|coh| ≤ rms(Z_out) rms(Δφ_{k-1})` (Cauchy-
    Schwarz), so Coherence k gives `rms Δφ_{k-1} ≳ 1`; for k ≤ 2 this leaves `ChangeLower k` vacuous. -/
 import TensorEngine.Soundness.Blocks
+import TensorEngine.Soundness.RatesBasic
 
 open MeasureTheory Filter
 

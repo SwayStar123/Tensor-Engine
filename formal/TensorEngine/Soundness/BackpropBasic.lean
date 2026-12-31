@@ -2,7 +2,6 @@
    (`lawVec`): its RMS is bounded below and its normalised fourth moment above (`tendsto_lam_bad`), plus transport
    tools. -/
 import TensorEngine.Soundness.DeepInitBasic
-import TensorEngine.Soundness.RatesBasic
 import TensorEngine.Soundness.RatesProd
 
 open Finset MeasureTheory ProbabilityTheory Filter Topology

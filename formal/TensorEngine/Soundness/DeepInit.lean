@@ -3,6 +3,7 @@
    function), by induction on m through the Gaussian conditioning of one hidden weight at a time. -/
 import TensorEngine.Soundness.DeepInitBasic
 import TensorEngine.Soundness.GaussLayer
+import TensorEngine.Soundness.RatesBasic
 import TensorEngine.Soundness.RatesProd
 import TensorEngine.Soundness.Split
 

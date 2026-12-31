@@ -4,7 +4,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Rate.CvI
-import TensorEngine.Proofs.Programs.Stability.Transfer
+import TensorEngine.Proofs.Programs.Stability.Basic
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 

@@ -1,7 +1,5 @@
 import TensorEngine.Proofs.VardimEpsFree.Localization
 import TensorEngine.Proofs.VardimEpsFree.Vectors
-import TensorEngine.Proofs.Programs.Muon.Limit
-import TensorEngine.Proofs.Programs.Univ.Layered.Tail
 
 open MeasureTheory Filter Topology Finset
 

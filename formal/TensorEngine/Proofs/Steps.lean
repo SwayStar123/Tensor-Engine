@@ -7,6 +7,7 @@ import Mathlib.Basic.Real.Sign
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Composition3.ReuseRound3
 import TensorEngine.Proofs.LinearAdjoint
 import TensorEngine.Proofs.TransposeStein

@@ -12,7 +12,6 @@ import TensorEngine.Proofs.Composition3.Layer
 import TensorEngine.Proofs.Composition3.RectOpNorm
 import TensorEngine.Proofs.Composition3.ReuseMoments
 import TensorEngine.Proofs.Composition3.StepsBound
-import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 

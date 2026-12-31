@@ -4,7 +4,6 @@
    projection sums over all groups. Pseudo-Lipschitz block nonlinearity, so `block_master_free` applies. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.Moe
-import TensorEngine.Proofs.Blocks.Stat
 
 open MeasureTheory ProbabilityTheory
 

@@ -15,7 +15,6 @@
      β₂ = 0.999, ε = 10⁻⁸) of the hypotheses of C. -/
 import TensorEngine.Proofs.AdamBatch.LimOut
 import TensorEngine.Proofs.AdamBatch.ReluNull
-import TensorEngine.Proofs.AdamBatch.NetLimit
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology

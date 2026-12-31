@@ -9,7 +9,6 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.LimOut
 import TensorEngine.Proofs.NetLaw.AdamBatch
 import TensorEngine.Proofs.Programs.Adam.LimOut
-import TensorEngine.Proofs.Programs.Adam.NetBridge
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
