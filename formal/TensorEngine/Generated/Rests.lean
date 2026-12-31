@@ -182,11 +182,32 @@ def rests : List (String × String) := [
   ("weighted_sum_orthogonal", "stream-gradient independence"),
   ("depth_how built=aligned", "trained depth coherence"),
   ("depth_how built=asserted", "asserted depth coherence"),
-  ("depth_how prop=independent", "depth coherence policy")
+  ("depth_how prop=independent", "depth coherence policy"),
+  ("stated activation alignment", "activation alignment"),
+  ("stated backward alignment", "backward alignment"),
+  ("stated coefficient-gradient independence", "coefficient-gradient independence"),
+  ("stated declared P_eff", "declared P_eff"),
+  ("stated init sum separation", "init sum separation"),
+  ("stated near-orthogonal depth keys", "near-orthogonal depth keys"),
+  ("stated orthogonal mixed terms", "orthogonal mixed terms"),
+  ("stated per-block grown action", "per-block grown action"),
+  ("stated polar router rows", "polar router rows"),
+  ("stated routed sign coherence", "routed sign coherence"),
+  ("stated scan gradient independence", "scan gradient independence"),
+  ("stated stream-gradient independence", "stream-gradient independence"),
+  ("stated sum term moments", "sum term moments"),
+  ("stated tap independence", "tap independence"),
+  ("stated tested-use noncancellation", "tested-use noncancellation"),
+  ("stated trained gain reading", "trained gain reading"),
+  ("stated trained memory alignment", "trained memory alignment"),
+  ("stated uncorrelated copy gradients", "uncorrelated copy gradients"),
+  ("stated uncorrelated summed coordinates", "uncorrelated summed coordinates"),
+  ("stated update-input alignment", "update-input alignment"),
+  ("stated values-gradient independence", "values-gradient independence")
 ]
 
 /-- The readings in `rests`: no claim carries them, so no credit is due (`Core/Credit.lean`). -/
-def claimlessReadings : List String := ["depth_how built=aligned", "depth_how built=asserted", "depth_how prop=independent"]
+def claimlessReadings : List String := ["depth_how built=aligned", "depth_how built=asserted", "depth_how prop=independent", "stated activation alignment", "stated backward alignment", "stated coefficient-gradient independence", "stated declared P_eff", "stated init sum separation", "stated near-orthogonal depth keys", "stated orthogonal mixed terms", "stated per-block grown action", "stated polar router rows", "stated routed sign coherence", "stated scan gradient independence", "stated stream-gradient independence", "stated sum term moments", "stated tap independence", "stated tested-use noncancellation", "stated trained gain reading", "stated trained memory alignment", "stated uncorrelated copy gradients", "stated uncorrelated summed coordinates", "stated update-input alignment", "stated values-gradient independence"]
 
 /-- (claim, premise): unneeded at an untied stream update whose writes flip
     (`Proofs/Core/DepthTieClaims.lean`). -/
@@ -301,6 +322,11 @@ def momentAlternatives : List MomentAlternative := [
   ⟨"add_forward", "orthogonal addends", ["init sum separation"], [("add_bound", .upper), ("noncancel_correlated", .lower)]⟩,
   ⟨"mul_forward", "independent product factors", ["monomial domain", "monomial moments", "monomial small ball", "monomial scales"], [("monomial_exponent", .exact)]⟩
 ]
+
+/-- `rules.tested_use_stated`'s premises: an aligned update's, a sign update's, a routed member's. -/
+def testedUseAligned : List String := ["update-input alignment"]
+def testedUseSign : List String := ["tested-use noncancellation", "declared P_eff"]
+def testedUseRouted : List String := ["routed sign coherence"]
 
 /-- (kind, direction, claim, premise) and the count whose growth needs that premise. -/
 def gradientCounts : List ((String × String × String × String) × Rules.Expr) := [

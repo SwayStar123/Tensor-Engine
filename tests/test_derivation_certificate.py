@@ -129,6 +129,25 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
 
 
 @needs_core
+@pytest.mark.parametrize("graph, premise", [("mlp2_relu", "tested-use noncancellation"),
+                                            ("mlp2_relu", "declared P_eff")])
+def test_a_rule_premise_binds_the_coefficients_it_reads(graph, premise):
+    """A premise a rule states (`rulelang.Under`, `OnTestedInput`, Lean's `.under` / `.testedUse`) is the checker's
+    to require: the coefficients its reading reaches are refused without it."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[graph](), ADAM))
+    assert set(_members(e, certificate.DECIDED).verdicts.values()) == {"certified"}
+    refused = _members(e, certificate.DECIDED, drop=(premise,))
+    assert any(f"rests on {premise}, not stated" in w for w in refused.verdicts.values()), refused.verdicts
+    # Plant: stated for every parameter but one, that one's readings are refused
+    token = premise.replace(" ", "%20")
+    scoped = [line for line in e.text.splitlines() if line.startswith(f"stated {token} ")]
+    assert scoped, "the premise is stated per parameter"
+    planted = replace(e, text="\n".join(line for line in e.text.splitlines() if line != scoped[0]))
+    refused = _members(planted, certificate.DECIDED)
+    assert any(f"rests on {premise}, not stated" in w for w in refused.verdicts.values()), refused.verdicts
+
+
+@needs_core
 def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_nothing():
     """`free`: the core refuses a call field naming an `M` variable (call lines are outside the digest) and a listed row
     reading one; a capped variable relabelled `M` (digest recomputed) loses its bound and rows, so it certifies nothing."""
@@ -1690,8 +1709,9 @@ def test_a_positive_floor_preserves_the_forward_matrix_law_but_not_the_backward_
 
 
 @needs_core
-def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
-    """Both a nonzero constant and a Gaussian column preserve positive support; undrawn has no single value."""
+def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_each_refusal_names_one_condition():
+    """Both a nonzero constant and a Gaussian column preserve positive support; undrawn has no single value. A
+    readout's fan-in and fan-out disagreements have their own messages."""
     _, e, report = _feedback_case("rms", True)
 
     with mock.patch.object(core, "available", lambda: False):
@@ -1710,6 +1730,16 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
     assert limit("gaussian") == constant
     refused = limit("undrawn")["forward"]
     assert refused[:2] == ((), None) and refused[2].endswith("'s init law undrawn is outside the program")
+    lines = e.text.split("\n")
+    readout = max(i for i, line in enumerate(lines) if line.startswith("op "))
+    width = re.search(r" pin=(\S+)", lines[readout])[1]
+
+    def forward(old, new):
+        changed = [re.sub(old, new, line) if i == readout else line for i, line in enumerate(lines)]
+        return certificate.check([certificate.rebound(e, changed)])[0].limit["forward"][2]
+
+    assert forward(r" pin=\S+", " pin=1").endswith("a readout whose fan-in is not the width")
+    assert forward(r" pout=\S+", f" pout={width}").endswith("a readout whose fan-out grows")
 
 
 @needs_core

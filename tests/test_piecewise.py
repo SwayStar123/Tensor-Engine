@@ -23,7 +23,7 @@ from tensor_engine.model_zoo.models import dropout_stack, hourglass, mlp_with_po
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
-from tensor_engine.assumptions import Assumptions, Checked, NotMaximal, Propagation
+from tensor_engine.assumptions import PER_AXIS_PRODUCT_KEPT, Assumptions, Checked, NotMaximal, Propagation
 from tests.cached import cache
 from tests.test_held_rules import clt_writes, crossed_fans
 from tests.test_regimes import _exempt
@@ -430,6 +430,33 @@ def test_an_init_coupling_without_a_certified_atlas_is_held_and_reported(monkeyp
     held = [note for note in d.joint_optimality_unchecked
             if note.reason.startswith("every sigma over (inner, outer): held")]
     assert held and all(set(note.owners) == crossed_fans(graph, ("inner", "outer")) for note in held)
+
+
+def _crossed_head_dim() -> Graph:
+    """One pre-norm block whose head_dim = d_model / heads grows along width and shrinks along heads."""
+    g = Graph()
+    vocab, d, d_ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("d_ff", width=1)
+    heads, head_dim = g.dim("heads", heads=1), g.dim("head_dim", width=1, heads=-1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln_attn")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{x}") for x in "qkv")
+    o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs"), v, "attn")
+    h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
+    h = g.add(h, g.linear(g.act(g.linear(g.norm(h, "ln_mlp"), d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+def test_every_init_an_uncertified_atlas_holds_is_stated(monkeypatch):
+    """Where a dim crosses the axes (head_dim = width / heads) every init floats on the (heads, width) rays, not only
+    crossed fans; with the component's atlas uncertified (budget exhausted) each of them is held, owns the held verdict
+    and its rule states the per-axis product kept."""
+    floats = set(derive_for(_crossed_head_dim(), ADAM).floated_inits)
+    monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 1)
+    d = derive_for(_crossed_head_dim(), ADAM)
+    held = {name for note in d.joint_optimality_unchecked if note.kind is Checked.HELD for name in note.owners}
+    assert floats and held == floats
+    assert all(any(s.name == PER_AXIS_PRODUCT_KEPT.name for s in d.param_stated[name]) for name in held)
 
 
 def test_noise_rows_built_from_the_previous_solve_are_frozen():

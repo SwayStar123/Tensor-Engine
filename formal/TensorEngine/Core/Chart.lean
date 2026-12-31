@@ -116,6 +116,13 @@ def Patch.power (x : Patch) (b : Rat) : Option Patch := do
 
 def unitBall := noise 0 1
 
+/-- Weight of the larger operand, as a function of its signed lead. -/
+def Patch.share (x : Patch) : Patch :=
+  if x.p.isEmpty then { point (1/2) with r := x.r }
+  else match x.peak with
+    | some k => { point (if k.positive then 1 else 0) with r := k.r }
+    | none => unitBall
+
 def Patch.bound (x : Patch) : Patch := ⟨(noise x.order (norm x.p)).p, x.r⟩
 
 /-- Substitute into |tanh u - u| ≤ u² or |tanh u - sign u| ≤ 1/u². -/
@@ -157,11 +164,11 @@ def Patch.exp (x : Patch) : Option Patch := do
   return window 0 0 1 k.r
 
 inductive Unary
-  | neg | rect (absolute : Bool) | inv | natPow (n : Nat) | power (q : Rat)
-  | exp | sin | cos | tanh | sigmoid | silu | gelu | softplus
+  | neg | selfMul | rect (absolute : Bool) | inv | natPow (n : Nat) | power (q : Rat)
+  | exp | sin | cos | tanh | sigmoid | silu | gelu | softplus | sign
 
 inductive Binary
-  | add | sub | mul | div
+  | add | sub | mul | div | extreme (upper : Bool) | share | maskMul
 
 inductive Code
   | input
@@ -197,8 +204,12 @@ def decode (nodes : Array Scalar.Node) (n : Scalar.Node) : Option Code :=
     match fn with
     | "add" => some (.binary .add i j)
     | "sub" => some (.binary .sub i j)
-    | "mul" => some (if i = j then .unary (.natPow 2) i else .binary .mul i j)
+    | "mul" => some (if i = j then .unary .selfMul i else .binary .mul i j)
     | "div" => some (.binary .div i j)
+    | "max" => some (.binary (.extreme true) i j)
+    | "min" => some (.binary (.extreme false) i j)
+    | "share" => some (.binary .share i j)
+    | "mask_mul" => some (.binary .maskMul i j)
     | "pow" => do
       let some ⟨.const q,[]⟩ := nodes[j]? | none
       return .unary (if q = (q.num.natAbs : Rat) then .natPow q.num.natAbs else .power q) i
@@ -267,8 +278,10 @@ def Summary.sigmoid (x : Summary) := x.map (some ∘ Patch.sigmoid) Scalar.posit
 
 def unary (op : Unary) (x : Summary) : Option Summary :=
   match op with
+  | .sign => some (tabulate (fun _ _ => none) {} false)
   | .neg => some x.neg
   | .rect b => some (x.map (fun p => some (p.rectify b)) nn)
+  | .selfMul => some (x.map (fun p => some (p.pow 2)) (if x.sign.nonzero then Scalar.positive else nn))
   | .natPow n => some (x.map (fun p => some (p.pow n))
       (if n % 2 = 1 then x.sign else if n = 0 || x.sign.nonzero then Scalar.positive else nn))
   | .inv => x.inv
@@ -282,12 +295,21 @@ def unary (op : Unary) (x : Summary) : Option Summary :=
   | .sin => some (x.map (some ∘ Patch.sin))
   | .cos => some (x.map (some ∘ Patch.cos))
 
+def Summary.extreme (x y : Summary) (upper : Bool) : Summary :=
+  let d := (x.add y.neg).map (fun p => some (p.rectify false)) nn
+  if upper then y.add d else x.add d.neg
+
+def Summary.share (x y : Summary) : Summary :=
+  { (x.add y.neg).map (some ∘ Patch.share) nn with continuous := false }
+
 def binary (op : Binary) (x y : Summary) : Option Summary :=
   match op with
   | .add => some (x.add y)
   | .sub => some (x.add y.neg)
-  | .mul => some (x.mul y)
+  | .mul | .maskMul => some (x.mul y)
   | .div => y.inv.map x.mul
+  | .extreme b => some (x.extreme y b)
+  | .share => some (x.share y)
 
 def calculus : Algebra Summary where
   input := tabulate fun n b => some ⟨[⟨if n then -1 else 1, if b then -1 else 1, 0⟩], {}⟩
@@ -345,6 +367,7 @@ def budget : Algebra Nat where
   const _ := 1
   unary op n := do
     let m ← match op with
+      | .selfMul => pure (n*n)
       | .natPow k => do
         if n ≤ 1 then pure 1 else
           guard (k ≤ 8)
@@ -359,6 +382,7 @@ def budget : Algebra Nat where
           | .tanh => n + 1
           | .silu => n * (n + 2)
           | _ => n + 2
+      | .sign => pure 1
       | .rect _ | .neg => pure n
       | .softplus => pure (n + 1)
       | .inv | .power _ => pure 1
@@ -368,8 +392,10 @@ def budget : Algebra Nat where
   binary op n m := do
     let k := match op with
       | .add | .sub => n + m
+      | .extreme b => n + m + (if b then m else n)
+      | .share => n + m
       | .div => n
-      | .mul => n * m
+      | .mul | .maskMul => n * m
     guard (k ≤ 256)
     return k
 
@@ -456,15 +482,20 @@ def localSlope (op : Unary) (i k : Nat) : Option Factor :=
   | .silu =>
     let s := one .sigmoid x
     some (two .add s (two .mul x (two .mul s (two .sub (lit 1) s))))
-  | .rect _ | .gelu | .softplus => none
+  | .selfMul | .rect _ | .gelu | .softplus | .sign => none
 
 open Factor in
-def partials (op : Binary) (i j k : Nat) : Factor × Factor :=
+def partials (op : Binary) (i j k : Nat) : Option (Factor × Factor) :=
   match op with
-  | .add => (lit 1, lit 1)
-  | .sub => (lit 1, lit (-1))
-  | .mul => (ref j, ref i)
-  | .div => (two .div (lit 1) (ref j), two .div (one .neg (ref k)) (ref j))
+  | .add => some (lit 1, lit 1)
+  | .sub => some (lit 1, lit (-1))
+  | .mul => some (ref j, ref i)
+  | .div => some (two .div (lit 1) (ref j), two .div (one .neg (ref k)) (ref j))
+  | .extreme b =>
+    let l := two .share (ref i) (ref j)
+    let r := two .share (ref j) (ref i)
+    some (if b then (l,r) else (r,l))
+  | .share | .maskMul => none
 
 def Factor.emit (p : Array Code) : Factor → Array Code × Nat
   | .ref i => (p, i)
@@ -489,17 +520,37 @@ def Tape.send (t : Tape) (i : Nat) (a : Factor) : Tape :=
   let (p,r) := e.emit t.program
   ⟨p, t.bars.setIfInBounds i (some r)⟩
 
-def Tape.pull (t : Tape) (k : Nat) (c : Code) : Option Tape := do
+/-- At a competitive boundary mask a lost cotangent, even if it overflowed. -/
+def cotangentOp : Binary → Binary
+  | .extreme _ => .maskMul
+  | _ => .mul
+
+/-- A zero power ignores even a nonfinite incoming cotangent. -/
+def unaryCotangentOp : Unary → Binary
+  | .natPow 0 => .maskMul
+  | _ => .mul
+
+/-- Divide the incoming cotangent itself, not a pre-rounded reciprocal. -/
+def leftAction (op : Binary) (r j : Nat) (a : Factor) : Factor :=
+  match op with
+  | .div => .two .div (.ref r) (.ref j)
+  | _ => .two (cotangentOp op) (.ref r) a
+
+/-- At a kink the executed pullback is only a precision veto, never an analytic slope. -/
+def pullFactor (veto : Bool) (op : Unary) (i k : Nat) : Option Factor :=
+  if veto && (op matches .rect true) then some (.one .sign (.ref i)) else localSlope op i k
+
+def Tape.pull (t : Tape) (k : Nat) (c : Code) (veto : Bool) : Option Tape := do
   let r ← t.bars[k+1]?.join
   match c with
   | .input => return t.send 0 (.ref r)
   | .const _ => return t
   | .unary op i =>
-    let a ← localSlope op i k
-    return t.send (i+1) (.two .mul (.ref r) a)
+    let a ← pullFactor veto op i k
+    return t.send (i+1) (.two (unaryCotangentOp op) (.ref r) a)
   | .binary op i j =>
-    let (a,b) := partials op i j k
-    return (t.send (i+1) (.two .mul (.ref r) a)).send (j+1) (.two .mul (.ref r) b)
+    let (a,b) ← partials op i j k
+    return (t.send (i+1) (leftAction op r j a)).send (j+1) (.two (cotangentOp op) (.ref r) b)
 
 def activity : Algebra Bool :=
   ⟨true, fun _ => false, fun _ a => some a, fun _ a b => some (a || b)⟩
@@ -507,18 +558,89 @@ def activity : Algebra Bool :=
 def table {α} (a : Algebra α) (p : List Code) :=
   p.foldl (fun st n => st.push (step a st n)) #[]
 
-def sweep (live : Array (Option Bool)) (p : List Code) (n : Nat) (seed : Tape) : Option Tape :=
+/-- A repeated operand has the same value chart as a square, but receives
+    two products on the reverse tape, not a pre-doubled local slope. -/
+def Code.pullback : Code → Code
+  | .unary .selfMul i => .binary .mul i i
+  | c => c
+
+def sweep (veto : Bool) (live : Array (Option Bool)) (p : List Code) (n : Nat) (seed : Tape) :
+    Option Tape :=
   (p.zipIdx n).foldr (fun (c,k) rest => do
     let t ← rest
-    if ← live[k]?.join then t.pull k c else return t) (some seed)
+    if ← live[k]?.join then t.pull k c.pullback veto else return t) (some seed)
 
 def seed (v : List Code) : Tape :=
   ⟨v.toArray.push (.const 1), (Array.replicate v.length none).push (some v.length)⟩
 
-def derivative (v : List Code) : Option (List Code) := do
-  let t ← sweep (table activity v) v 0 (seed v)
+def reverseSlope (v : List Code) (veto : Bool) : Option (List Code) := do
+  let t ← sweep veto (table activity v) v 0 (seed v)
   let r ← t.bars[0]?.join
   return (t.program.push (.unary (.natPow 1) r)).toList
+
+/-- A factored jet represents z^b g(z), b = 0 or 1. Its second slot is the Euler
+    derivative z g'(z), extended by zero. No derivative of |z| at zero is needed. -/
+structure Jet where
+  lifted : Bool
+  fixed : Bool
+  g : Factor
+  e : Factor
+
+namespace Jet
+open Factor
+
+def constant (q : Rat) : Jet := ⟨false, true, lit q, lit 0⟩
+
+def binary (op : Binary) (a b : Jet) : Option Jet :=
+  let fixed := a.fixed && b.fixed
+  let g := two op a.g b.g
+  match op with
+  | .add | .sub =>
+    if a.lifted = b.lifted then some ⟨a.lifted, fixed, g, two op a.e b.e⟩ else none
+  | .mul =>
+    if a.lifted && b.lifted then none else
+    some ⟨a.lifted || b.lifted, fixed, g, two .add (two .mul a.e b.g) (two .mul a.g b.e)⟩
+  | .div =>
+    if b.lifted then none else
+    some ⟨a.lifted, fixed, g, two .div (two .sub a.e (two .mul g b.e)) b.g⟩
+  | .extreme _ | .share | .maskMul => none
+
+def unary (op : Unary) (a : Jet) (k : Nat) : Option Jet :=
+  match op with
+  | .rect true =>
+    if a.lifted && a.fixed then some ⟨false, false, ref k, ref k⟩ else none
+  | .neg => some { a with g := one .neg a.g, e := one .neg a.e }
+  | .inv => binary .div (constant 1) a
+  | .natPow 1 => some a
+  | _ => none
+
+structure State where
+  program : Array Code
+  jets : Array Jet
+
+def read (s : State) : Code → Option Jet
+  | .input => some { constant 1 with lifted := true }
+  | .const q => some (constant q)
+  | .unary op i => s.jets[i]?.bind fun a => unary op a s.jets.size
+  | .binary op i j => s.jets[i]?.bind fun a => s.jets[j]?.bind (binary op a)
+
+/-- Store both components once; downstream instructions use only slot references. -/
+def push (s : State) (a : Jet) : State :=
+  let (p,i) := a.g.emit s.program
+  let (q,j) := a.e.emit p
+  ⟨q, s.jets.push { a with g := ref i, e := ref j }⟩
+
+def advance (s : State) (c : Code) := (read s c).map (push s)
+
+def slope (v : List Code) : Option (List Code) := do
+  let s ← v.foldlM advance ⟨v.toArray, #[]⟩
+  let a ← s.jets.back?
+  guard a.lifted
+  return ((two .add a.g a.e).emit s.program).1.toList
+
+end Jet
+
+def derivative (v : List Code) := reverseSlope v false <|> Jet.slope v
 
 /-- Preflight every slot, including unused partials, before unbounded arithmetic. -/
 def admitted (p : List Code) :=
@@ -574,6 +696,7 @@ def lines : Algebra Line where
     | .sub => some (x.add y.neg)
     | .mul => x.mul y
     | .div => y.inv.bind x.mul
+    | .extreme _ | .share | .maskMul => none
 
 def weights : Algebra Rat where
   input := 1
@@ -581,11 +704,13 @@ def weights : Algebra Rat where
   unary op d := match op with
     | .neg | .rect _ => some d
     | .inv => some (-d)
+    | .selfMul => some (d+d)
     | .natPow n => some (d*n)
     | .power q => some (d*q)
     | _ => if d = 0 then some 0 else none
   binary op d e := match op with
-    | .add | .sub => if d = e then some d else none
+    | .add | .sub | .extreme _ => if d = e then some d else none
+    | .share | .maskMul => none
     | .mul => some (d+e)
     | .div => some (d-e)
 
@@ -602,7 +727,70 @@ def action (p : List Code) : Option (Option Line × Option Rat) := do
   let line := project lines (fun l => fits l.slope && fits l.bias) p
   return (line, if line.any (fun l => l.bias == 0) then some 1 else project weights fits p)
 
+/-- A live input row is required even at a fresh draw. A reused or degenerate
+    map cannot re-establish a lost support certificate. -/
+inductive Carrier
+  | source
+  | draw (random zero mapped tied restricted linear : Bool) (parents : List Nat)
+  | transport (nonzero : Bool) (inputs : List (Nat × Bool))
+
+/-- None: unsupported. Some false: live row premise only. Some true: conditional
+    linear image of a draw, still subject to the Gaussian and nonzero row laws. -/
+def Carrier.check (st : Array (Option Bool)) : Carrier → Option Bool
+  | .source => some false
+  | .draw r z m t b l [j] =>
+    if r && !z && !m && !t && !b && l then st[j]?.join.map (fun _ => true) else none
+  | .transport true [(i, true)] => st[i]?.join
+  | _ => none
+
+/-- Extend the verified table at a compact frontier of already processed parents. -/
+def carriers (prior : Array (Option Bool)) (cs : List Carrier) :=
+  cs.foldl (fun st c => st.push (c.check st)) prior
+
+/-- A flat chart only certifies its own marginal support. Do not deduplicate
+    occurrences at a join or clear a mark on a temporarily zero edge. -/
+structure Site where
+  flat : Bool
+  parents : List Nat
+
+def extendSites (st : Array Bool) (s : Site) : Option (Array Bool) := do
+  guard (s.parents.all (· < st.size))
+  let inherited := s.parents.any fun i => st[i]?.getD false
+  guard (!inherited || s.parents.length == 1)
+  return st.push (s.flat || inherited)
+
+def joins (sites : List Site) := (sites.foldlM extendSites #[]).isSome
+
 open Protocol
+
+def readCarrier : Parser Carrier := do
+  match ← token with
+  | "x" => return .source
+  | "d" => return .draw (← flag) (← flag) (← flag) (← flag) (← flag) (← flag) (← ids)
+  | "t" =>
+    let nz ← flag
+    return .transport nz (← repeatP (Prod.mk <$> nat <*> flag) (← nat))
+  | _ => throw "invalid chart carrier"
+
+def runCarrier : Parser String := do
+  let prior ← repeatP (do
+    match ← token with
+    | "0" => pure none
+    | "s" => pure (some false)
+    | "1" => pure (some true)
+    | _ => throw "invalid carrier frontier") (← nat)
+  let cs ← repeatP readCarrier (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  let table := carriers prior.toArray cs
+  return String.join ((table.toList.drop prior.length).map fun
+    | none => "0"
+    | some false => "s"
+    | some true => "1")
+
+def runJoins : Parser String := do
+  let sites ← repeatP (Site.mk <$> flag <*> ids) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return if joins sites then "1" else "0"
 
 def readNode : Parser Scalar.Node := do
   match ← token with
@@ -648,12 +836,16 @@ def showCode : Code → String
   | .unary (.power q) i => s!"pow {i} {showRat q}"
   | .unary op i =>
     let name := match op with
+      | .sign => "sign"
       | .neg => "neg" | .sin => "sin" | .cos => "cos" | .sigmoid => "sigmoid"
       | _ => "_"
     s!"{name} 1 {i}"
   | .binary op i j =>
     let name := match op with
       | .add => "add" | .sub => "sub" | .mul => "mul" | .div => "div"
+      | .extreme b => if b then "max" else "min"
+      | .share => "share"
+      | .maskMul => "mask_mul"
     s!"{name} 2 {i} {j}"
   | .input => "_"
 
@@ -680,8 +872,16 @@ def runProfile : Parser String := do
     if !(← get).isEmpty then throw "trailing input"
     if !(result matches .unit) && (profile (onSide sign v) (onSide sign rounded) sign).show != result.show then
       return "_"
-  let ext := d.drop v.length
-  return " ".intercalate (result.show :: toString ext.length :: ext.map showCode)
+  let showTape := fun (t : List Code) =>
+    let ext := t.drop v.length
+    toString ext.length :: ext.map showCode
+  -- A factored derivative can hide overflow or underflow in reverse accumulation.
+  let extra ← if (reverseSlope v false).isSome then pure ["0"] else do
+    let some r := reverseSlope v true | return "_"
+    let line := onSide sign r
+    if !(admitted line && (table calculus line).all Option.isSome) then return "_"
+    pure (showTape r)
+  return " ".intercalate (result.show :: showTape d ++ extra)
 
 def run : Parser String := do
   let some sign ← readSide | return "_"

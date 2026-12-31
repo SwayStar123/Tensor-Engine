@@ -92,17 +92,17 @@ private lemma productScale_of_val {dy gate : RE Tag Vec} (hd : dy.Poly) (hb : ga
     rw [he n i N hN]
     exact mul_le_mul_of_nonneg_right (hn i) (Real.rpow_nonneg (by linarith) _)
 
-/-- Both exponents returned by the shipped backward program, for arbitrary ray
+/-- Both exponents returned by the shipped backward rule set (`ruleBackward`), for arbitrary ray
     multipliers on three trained rows. No premise about independence or their moments. -/
 theorem mul_backward_rule {dy u v : RE Tag Vec} (hd : dy.Poly) (hu : u.Poly) (hv : v.Poly)
     (op : OpInfo) (hk : op.kind = "mul") (g x y : Exp) (p : Option ParamScales)
     (factor : Option Exp) (a : Assumptions) (s : Effects) :
-    ∃ mx my, (backward op [x, y] g p factor a).run s = .ok ([some mx, some my], s) ∧
+    ∃ mx my, (ruleBackward op [x, y] g p factor a).run s = .ok ([some mx, some my], s) ∧
       net.ProductScale A r T t dy v g y mx ∧ net.ProductScale A r T t dy u g x my := by
   refine ⟨(Exp.one.add g).add y, (Exp.one.add g).add x, ?_,
     productScale_of_val A r hp hwf ht hd hv (by simp),
     productScale_of_val A r hp hwf ht hd hu (by simp)⟩
-  simp [backward, hk, Claims.MUL_BACKWARD]
+  simp [ruleBackward, hk, Claims.MUL_BACKWARD]
   rfl
 
 end Net

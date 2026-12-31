@@ -650,14 +650,17 @@ def test_primitive_capture_laws_by_branch():
     for kind in ("bias", "offset"):
         assert [law(kind, [x]) for x in (F, M, D, U)] == [F, M, U, U]
 
-    for laws, expected in (([U, F], U), ([F, F], F), ([F, M], M)):
-        assert law("mul", laws) is expected
-    assert law("mul", [D, D]) is U
-    assert law("mul", [D, F]) is U
+    g = Graph()
+    d = g.dim("d", width=1)
+    x, y = (g.input(name, d, encoding="dense") for name in ("x", "y"))
+    product = g.mul(x, y).producer
+    square = g.mul(x, x).producer
+    for laws, expected in (([U, F], U), ([F, F], F), ([F, M], M), ([D, D], U), ([D, F], U)):
+        assert of(product).capture_law(product, laws, Scales()) is expected
     joint = Assumptions(capture_joint_law="independent")
-    assert law("mul", [D, D], assumptions=joint) is D
-    x = tensor("x")
-    square = SimpleNamespace(kind="mul", inputs=[x, x], attrs={})
+    independent = Scales()
+    independent.assumptions = joint
+    assert of(product).capture_law(product, [D, D], independent) is D
     assert of(square).capture_law(square, [D, D], Scales()) is M          # x * x >= 0: a mean whatever the joint law
     assert law("route", [F, D], assumptions=joint) is D
     assert law("pool", [D, F], assumptions=joint) is D

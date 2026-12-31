@@ -389,7 +389,7 @@ theorem lower_le_extent {sh : Shape} {e : CExpr} (he : (Span.expr e).Plain) {n :
       exact hEq.symm.trans h.symm |>.le
     · simp [CExpr.valueWith]
   cases e with
-  | max | min => exact False.elim he
+  | max | min => simp [Span.Plain, Span.plain] at he
   | const | dim | leaf | add | mul | floordiv | slice | other => simpa [lower] using hb
 
 private theorem sliceGap_stable {a b : Option Int} {N n : Int}

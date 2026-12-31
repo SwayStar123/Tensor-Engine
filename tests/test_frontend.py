@@ -4220,27 +4220,32 @@ class AttendingRoute(nn.Module):
 @pytest.mark.parametrize("route, growing_window", [(route, False) for route in ATTENDING_ROUTES]
                          + [(route, True) for route in ATTENDING_ROUTES if route.endswith("window")])
 def test_traced_attention_records_the_queries_that_see_each_key(route, growing_window):
-    """contract / softmax / attend (and a window's keymask) record the queries that see a key: the scaling of the
-    executed visibility's largest column count, read here independently from each build's mask; it differs from the
-    keys a query sees (cross-attention over a longer memory; a window shows a key to at most w queries)."""
+    """contract / softmax / attend (and a window's keymask) record the queries that see a key and the keys a query
+    sees: the scaling of the executed visibility's largest column and row counts, read here independently from each
+    build's mask; they differ (cross-attention over a longer memory: a causal row sees at most Q keys; a window shows a
+    key to at most w queries)."""
     axes = {"width": (8, 16), "query": (12, 24), "key": (48, 96), **({"window": (2, 4)} if growing_window else {})}
     base = {axis: sizes[0] for axis, sizes in axes.items()}
 
-    def largest_column(axis=None):
+    def largest(dim, axis=None):
         config = base if axis is None else {**base, axis: axes[axis][1]}
-        return int(AttendingRoute(route, **config).visible.sum(dim=0).max())
+        return int(AttendingRoute(route, **config).visible.sum(dim=dim).max())
 
-    expected = Mono.from_dict({axis: Fraction(math.log(largest_column(axis) / largest_column())
-                                              / math.log(sizes[1] / sizes[0])).limit_denominator(16)
-                               for axis, sizes in axes.items()})
-    assert expected == {"none": Mono.of(query=1), "causal": Mono.of(query=1),
-                        "window": Mono.of(window=1) if growing_window else Mono()}[route.split("_")[1]]
+    queries, keys = (Mono.from_dict({axis: Fraction(math.log(largest(dim, axis) / largest(dim))
+                                                    / math.log(sizes[1] / sizes[0])).limit_denominator(16)
+                                     for axis, sizes in axes.items()}) for dim in (0, 1))
+    mode = route.split("_")[1]
+    window = Mono.of(window=1) if growing_window else Mono()
+    assert queries == {"none": Mono.of(query=1), "causal": Mono.of(query=1), "window": window}[mode]
+    assert keys == {"none": Mono.of(key=1), "causal": Mono.of(query=1), "window": window}[mode]
     example = lambda m: tuple(torch.randn(2, extent, m.width) for extent in m.visible.shape)  # noqa: E731
     traced = trace(lambda **config: AttendingRoute(route, **config), example, widths=None, axes=axes,
                    layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
-    kinds = ("contract", "softmax", "attend") + (("keymask",) if route.endswith("window") else ())
-    for kind in kinds:
-        assert next(op for op in traced.graph.ops if op.kind == kind).attrs["queries"] == expected, kind
+    ops = {op.kind: op for op in reversed(traced.graph.ops)}
+    for kind in ("contract", "softmax", "attend") + (("keymask",) if mode == "window" else ()):
+        assert ops[kind].attrs["queries"] == queries, kind
+    for kind in ("softmax", "attend") + (("keymask",) if mode == "window" else ("contract",)):
+        assert ops[kind].attrs["keys"] == keys, kind
 
 
 class WrittenCrossAttention(nn.Module):
@@ -4695,16 +4700,18 @@ def test_rectangular_causal_attention_executes_with_shared_scaling_law(route):
 
 
 @pytest.mark.parametrize("route", CAUSAL_ROUTES)
-@pytest.mark.parametrize("case", ["more_queries_shared_law", "queries_le_keys_independent_laws"])
-def test_causal_attention_traces_saturated_and_independently_scaled_rows(route, case):
-    if case == "more_queries_shared_law":
-        build, axes = lambda width, length: CausalRoute(route, width, 5 * length, 3 * length), {"length": (1, 2)}  # noqa: E731
-    else:
-        build, axes = lambda width, query, key: CausalRoute(route, width, query, key), {"query": (3, 6), "key": (10, 20)}  # noqa: E731
-    traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
+def test_causal_attention_traces_saturated_rows_and_refuses_independently_scaled_ones(route):
+    """A causal row sees min(queries, keys) keys: the keys, saturated, where every build has more queries; refused where
+    the builds of independently scaled queries and keys (a grown query build past the keys) disagree on the smaller."""
+    build = lambda width, length: CausalRoute(route, width, 5 * length, 3 * length)  # noqa: E731
+    traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
                    layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
     softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
-    assert softmax.attrs["mask"] == "causal"
+    assert (softmax.attrs["mask"], softmax.attrs["keys"]) == ("causal", Mono.of(length=1))
+    with pytest.raises(FrontendError, match="which of the two is smaller differs between builds"):
+        trace(lambda width, query, key: CausalRoute(route, width, query, key), _causal_example, widths=None,
+              axes={"width": (8, 16), "query": (3, 6), "key": (10, 20)}, layouts={"query": "BTF", "memory": "BTF"},
+              objective=CROSS_ENTROPY)
 
 
 class ProjectedCausal(nn.Module):

@@ -63,9 +63,6 @@ class Stream(Primitive):
     def dependence(self, op):
         return Dependence()     # the identity
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
     def limit(self, op, model, xs, layer, name):
         return xs[0]
 

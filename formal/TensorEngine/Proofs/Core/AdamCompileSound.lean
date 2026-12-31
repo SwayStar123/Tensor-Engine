@@ -666,7 +666,7 @@ theorem readings {i : (P).Key} (_hi : ((P).layer i).op = .mul)
     let dy : (P).Row := .row (i,x,a,.cot)
     let left : (P).Row := .row ((P).up (i := i) l,x,a,.value)
     let right : (P).Row := .row ((P).up (i := i) r,x,a,.value)
-    ∃ ml mr, (backward op [u,v] g p factor assumptions).run effects = .ok ([some ml,some mr],effects) ∧
+    ∃ ml mr, (ruleBackward op [u,v] g p factor assumptions).run effects = .ok ([some ml,some mr],effects) ∧
       (B).RawEnergy (P).schedule (P).gauge A ray t dy right g v ml ∧
       (B).RawEnergy (P).schedule (P).gauge A ray t dy left g u mr := by
   intro dy left right

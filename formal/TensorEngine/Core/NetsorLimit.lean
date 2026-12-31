@@ -555,6 +555,21 @@ def limitOps (c : Cert) (pass : Pass) : List Bool :=
   | .ok p => p.limitOps c pass
   | .error _ => List.replicate c.ops.length false
 
+/-- `e` applies a scalar map (a norm's `rsqrt`). -/
+def Expr.hasMap : Expr → Bool
+  | .map .. => true
+  | .act _ e => e.hasMap
+  | .vjp _ d x | .add d x | .mul d x => d.hasMap || x.hasMap
+  | _ => false
+
+/-- Why a program that is not `plain` has no decided limit class: a norm's map, else a width reduction's moment, else a
+    literal coefficient. -/
+def Prog.plainFault (p : Prog) : String :=
+  if p.readout.hasMap || p.instrs.any (·.input.hasMap) || p.rows.any (·.expr.hasMap) then
+    "a norm's limit class is not yet decided"
+  else if p.instrs.any (·.mom) then "a width reduction's limit class is not yet decided"
+  else "a literal coefficient's limit class is not yet decided"
+
 /-- The first failed layout, pivot or continuity obligation. -/
 def outsideClass (p : Prog) : String :=
   if !p.unshared then "an ill-formed program or a matrix used twice in one pass"

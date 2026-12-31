@@ -1301,10 +1301,6 @@ def _missing(point):
     raise KeyError("planted")
 
 
-def _empty_axis_init():
-    return derive_for(mlp(2), ADAM, init={"W_h1": Mono.from_dict({"": 1})})
-
-
 def _empty_axis_graph() -> Graph:
     g = Graph()
     g.loss(g.linear(g.linear(g.input("x", g.dim("in")), g.dim("hidden", **{"": 1}), "W"), g.dim("o"), "out"))
@@ -1337,8 +1333,6 @@ RAY_SCOPED = {
               raises=DerivationError),
         Plant(lambda: _face_point({"a": 1}, _missing), lambda: _face_point({"a": 1}, lambda point: (point,)),
               raises=DerivationError)),
-    "tensor_engine.solve:_derive_stepped": Plant(_empty_axis_init, lambda: derive_for(mlp(2), ADAM),
-                                                 raises=DerivationError),
     "tensor_engine.solve:_excluded_derivation": Plant(
         lambda: solve._excluded_derivation(_empty_axis_graph(), Assumptions()),
         lambda: solve._excluded_derivation(mlp(2), Assumptions()), raises=DerivationError),

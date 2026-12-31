@@ -439,9 +439,11 @@ def test_a_table_maps_its_axis_and_reads_its_support():
 
 
 def test_a_table_bounds_entries_by_its_largest_row_mass():
+    """|c| times the largest row mass, c the op's fused factor (here -2)."""
     op = _table_op([[0.0, 2.0, 0.0], [0.5, 0.0, 1.0]])
-    bound = of(op).lipschitz(op, [Measured("max", const(3.0), const(4.0))], None, None)
-    assert bound.reads == ("max",) and bound.inputs[0].value == 2.0 and bound.size.value == pytest.approx(6.0)
+    ctx = SimpleNamespace(factor=lambda op: -2.0, factor_scale=lambda op: op.factor)
+    bound = of(op).lipschitz(op, [Measured("max", const(3.0), const(4.0))], None, ctx)
+    assert bound.reads == ("max",) and bound.inputs[0].value == 4.0 and bound.size.value == pytest.approx(12.0)
 
 
 @pytest.mark.parametrize("table, message", [([[0.0, 0.0]], "not all zero"), ([[1.0, math.inf]], "finite"),

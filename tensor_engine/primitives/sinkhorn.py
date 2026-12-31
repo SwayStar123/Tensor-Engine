@@ -5,7 +5,7 @@ import math
 from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
-from .. import provenance, rulelang
+from .. import rulelang
 from .._scalar import real_literal
 from ..capture import Law
 from ..assumptions import BOUNDED_LOGITS, Stated
@@ -124,9 +124,6 @@ class Sinkhorn(Primitive):
 
     def dependence(self, op):
         return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

@@ -355,7 +355,7 @@ def test_loss_scale_refuses_an_unproved_entry_law():
 def test_gradient_support_discharge_requires_declared_support(monkeypatch, undeclared):
     from tensor_engine.primitives import of
 
-    graph = lookup_mlp(vocab_grows=True, tied=not undeclared)
+    graph = lookup_mlp(vocab_grows=False, tied=not undeclared)
     if undeclared:
         primitive = of(graph.ops[0])
         monkeypatch.setitem(vars(primitive), "gradient_support", lambda op: None)
@@ -385,7 +385,7 @@ def test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support(g
 
     optimizer = Chain(Elementwise(moment="factored"), gradient_coupled_l2=True)
     training = MATCHED_SCALE
-    d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
+    d = derive_for(lookup_mlp(vocab_grows=False), optimizer)
     rules = parameterize(d, optimizer, gauge, training=training)
     tensors, stated = stored_tensors(d, optimizer, gauge, training=training)
     gradient = by_key(tensors)[Kind.GRADIENT, "embed", TRAINED]
@@ -485,9 +485,12 @@ def test_a_lookups_batch_law_rests_on_row_step_hits(detached_readout):
                 for b in batches]
     share, read, column = (_slope([m[i] for m in measured], batches) for i in range(3))
     assert (share, read, column) == pytest.approx((1, -1, -2), abs=1e-10)
-    adam = derive_for(graph, ADAM)
+    fixed = lookup_mlp(vocab_grows=False, tied=detached_readout)
+    if detached_readout:
+        fixed.loss_inputs[0].producer.attrs["parameter_detached"] = True
+    adam = derive_for(fixed, ADAM)
     factored = Chain(Elementwise(moment="factored"))
-    for optimizer, d in ((factored, derive_for(graph, factored)), (ADAM, adam)):
+    for optimizer, d in ((factored, derive_for(fixed, factored)), (ADAM, adam)):
         rows = [t for t in stored_tensors(d, optimizer, training=MATCHED_SCALE)[0] if t.param == "embed"]
         gradients = [t for t in rows if t.kind is Kind.GRADIENT]
         statistics = [t for t in rows if t.kind is Kind.SECOND_MOMENT]

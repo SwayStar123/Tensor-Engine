@@ -595,6 +595,31 @@ def Sound (e : Env) (m : Move) (a : Exp) :=
 def Tracks (e : Env) (ms : List Move) (p : RuleM (List Exp)) :=
   ∃ xs, p.run {} = .ok (xs,{}) ∧ List.Forall₂ (Sound e) ms xs
 
+private theorem combinations_ne_nil : ∀ ys : List (String × List Exp), Rules.combinations ys ≠ []
+  | [] => by simp [Rules.combinations]
+  | (_, []) :: r => by simpa [Rules.combinations] using combinations_ne_nil r
+  | (_, _ :: _) :: r => by
+    obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ (combinations_ne_nil r)
+    exact List.ne_nil_of_mem (List.mem_flatMap.mpr ⟨_, List.mem_cons_self, List.mem_map_of_mem hx⟩)
+
+/-- One combination of argument terms: no argument has several, so `refuseNegated` passes. -/
+private theorem refuse_single (c : Claim) : ∀ {ys : List (String × List Exp)} {xs},
+    Rules.combinations ys = [xs] → Rules.refuseNegated c ys = pure ()
+  | [], _, _ => rfl
+  | (_, []) :: r, _, h => by simpa [Rules.combinations] using refuse_single c (ys := r) h
+  | (_, [_]) :: r, _, h => by
+    simp only [Rules.combinations, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+      List.map_eq_singleton_iff] at h
+    obtain ⟨_, h, _⟩ := h
+    simpa using refuse_single c h
+  | (_, _ :: _ :: _) :: r, _, h => by
+    obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ (combinations_ne_nil r)
+    have hl := congrArg List.length h
+    simp only [Rules.combinations, List.flatMap_cons, List.length_append, List.length_map,
+      List.length_singleton] at hl
+    have := List.length_pos_of_mem hx
+    omega
+
 theorem claim_ok (v : Valid i e) {c : Claim} {a ts args m}
     (ht : c.terms = [ts]) (ha : arguments i a = some args) (hm : term args {} ts = some m) :
     Tracks e [m] (Rules.eval e (.claim c a false)) := by
@@ -605,7 +630,7 @@ theorem claim_ok (v : Valid i e) {c : Claim} {a ts args m}
   refine ⟨[x], ?_, .cons ⟨hv, fun _ => hcan⟩ .nil⟩
   rw [Rules.eval, StateT.run_bind, hy]
   change (claimTerms c ys false).run {} = _
-  simp [claimTerms, hc, Claim.exponent, ht, he]
+  simp [claimTerms, refuse_single c hc, hc, Claim.exponent, ht, he]
 
 mutual
 theorem action_ok (v : Valid i e) : ∀ {a ms}, action i a = some ms → Tracks e ms (Rules.eval e a) := by

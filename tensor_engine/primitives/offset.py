@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance
 from .._scalar import real_literal
 from ..buffers import BufferFamily
 from ..capture import shifted
@@ -79,9 +78,6 @@ class Offset(Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], {})
 
     limit_masked = True
 

@@ -32,6 +32,8 @@ def helperClaims (env : Env) : Expr → Option (List String)
     | _ => Claims.EQUICORRELATED_SUM.name]
   | .propagationGain _ _ share _ => ((eval env share).run' {}).toOption.map fun ts =>
     [if ts.isEmpty then Claims.LINEAR_INIT_FORWARD.name else Claims.PROPAGATION_SPLIT.name]
+  | .under ps over initOnly _ => some ((underPremises env ps over initOnly).map statedReading)
+  | .testedUse how fanIn positions routed _ => some ((testedUsePremises env how fanIn positions routed).map statedReading)
   | _ => Option.none
 
 /-- Row justification counts every evaluated reading, including helpers inside requirements. -/
@@ -102,6 +104,9 @@ def usedExpr (env : Env) (lets : List (String × Used)) : Expr → Used
   | e@(.propagationGain fi fo share _) => helperUsed env e
       (((usedExpr env lets fi).join (usedExpr env lets fo) false).join (usedExpr env lets share) false)
   | e@(.sumGains b _) | e@(.effectiveCount b _) => helperUsed env e (usedExpr env lets b)
+  | e@(.under _ _ _ b) | e@(.testedUse _ _ _ _ b) =>
+    let u := usedExpr env lets b
+    { u with claims := Used.keep (helperClaims env e) u.claims }
   | .ite (.strIn s choices) a b =>
     -- A surrounding choice (e.g. broadcast mean) does not make the op's kind unknown. An each slot may vary.
     let fixed := if (s.decided env {}).isEmpty then (({ env with item := none }.str s).run' {}).toOption else none
@@ -227,7 +232,7 @@ def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr →
   | .cat a b | .ite _ a b | .orElse a b | .saturate a b => directRoutes rt lets a ++ directRoutes rt lets b
   -- `a`'s value is discarded: only its emissions reach a result
   | .seq a b => (directRoutes rt lets a).filter (·.startsWith "emit ") ++ directRoutes rt lets b
-  | .need b _ | .prune b | .maxOf b | .term b _ _ => directRoutes rt lets b
+  | .need b _ | .prune b | .maxOf b | .term b _ _ | .under _ _ _ b | .testedUse _ _ _ _ b => directRoutes rt lets b
   | .letE n a b => directRoutes rt ((n, directRoutes rt lets a) :: lets) b
   | .ref n => (lets.lookup n).getD ["?"]
   | .emit ch b => (directRoutes rt lets b).map (s!"emit {ch}: " ++ ·)

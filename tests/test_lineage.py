@@ -1900,7 +1900,7 @@ def test_a_sum_over_a_copy_axis_and_a_clt_axis_is_coherent_along_the_copy_axis_a
 def test_a_contract_of_maps_plus_a_bias_broadcast_along_c_is_coherent_along_c():
     """t = W_t x + beta_t[b], s = W_s x + beta_s[b] (random biases broadcast along c), contracted over (c, b): the
     biases' part C sum_b beta_t beta_s is C sqrt(B), coherent along c. A bias read once is recorded odd under W by a joint
-    flip with it (`Bias.init_parity`), so dropping the biases (copies along c) must not leave the product odd under W
+    flip with it (`defn.parity.Drawn`), so dropping the biases (copies along c) must not leave the product odd under W
     alone. The derived growth of rms(summed) / rms(t) bounds the executed one (its CLT part crosses over below the
     asymptote 1/2; 32 draws: the coherent part is one scalar per draw)."""
     from tensor_engine.graph import Graph
@@ -2631,7 +2631,7 @@ def test_two_fixed_size_readouts_of_one_fixed_code_s_transpose_reject_their_sum_
     """The roundtrips' logits add readouts of a = W^T c, c a fixed code: they share |c| (`lineage.normed`), so the sum's
     first-step kurtosis, which reads them as independent at fourth order, is wrong (as `mul`'s 1 + 2/k) and rejects. Its
     init moment needs only a vanishing cross moment, which R's sign flip gives, but a fixed-size readout's parity is its
-    LLN limit's (`Linear.init_parity`), which records no flip: it rejects too (conservative)."""
+    LLN limit's (`defn.parity._matrix`), which records no flip: it rejects too (conservative)."""
     from tensor_engine.model_zoo.models import tied_roundtrip
     graph = tied_roundtrip(tied)
     (found,) = [c for c in correlated_operands(graph)[0] if c.op == "logits"]

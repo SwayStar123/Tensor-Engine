@@ -226,7 +226,9 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
         if _collected(error := _unevaluated(start.output.name, "a stream of known residual outputs"), graph, pzero):
             return _Unevaluated(frozenset({SOME}))
         raise error
+    from .defn import regions
     values = forward_sweep(graph, rule, lambda name: None, combine)
+    regions.require_joint_support(graph)
     return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
 
 

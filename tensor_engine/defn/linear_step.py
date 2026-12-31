@@ -136,17 +136,25 @@ def _cotangent(t: Term, op, ctx) -> tuple[float, Term | None] | None:
         return 1.0, None
     if isinstance(t, diff.Transpose):
         return _cotangent(t.grad, op, ctx)
+    if isinstance(t, Co) and t.fn == "div":
+        numerator, denominator = t.args
+        c = _constant(denominator, op, ctx)
+        if not c or (inner := _cotangent(numerator, op, ctx)) is None:
+            return None
+        return inner[0] / c, inner[1]
     if not isinstance(t, diff.Differential):
         return None
     c, others, seeded = 1.0, [], False
     for a in t.args:
         if (k := _constant(a, op, ctx)) is not None:
             c *= k
-        elif isinstance(a, (Slot, diff.Differential, diff.Transpose)):
-            if seeded or (inner := _cotangent(a, op, ctx)) is None:
+        elif (inner := _cotangent(a, op, ctx)) is not None:
+            if seeded:
                 return None
             seeded, c = True, c * inner[0]
             others += [] if inner[1] is None else [inner[1]]
+        elif isinstance(a, (diff.Differential, diff.Transpose)):
+            return None
         else:
             others.append(a)
     return (c, others[0] if others else None) if seeded and len(others) <= 1 else None

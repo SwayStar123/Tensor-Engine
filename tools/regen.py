@@ -16,12 +16,11 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# (name, arguments after the interpreter), in run order. The real edges: the rulecheck claims read Rules/Gen.lean
-# (tests/gen_rulecheck_claims.py) and the seed designs hash the demos predictions; the demos generators each splice a
-# block of experiments/demos/PROTOCOL.md, so they run one at a time. The others write disjoint files and read none.
+# (name, arguments after the interpreter), in run order. The real edge: the seed designs hash the demos predictions; the
+# demos generators each splice a block of experiments/demos/PROTOCOL.md, so they run one at a time. The others write
+# disjoint files and read none.
 GENERATORS = (
     ("rulelang", ["-m", "tensor_engine.rulelang", "--write"]),
-    ("rulecheck claims", ["-m", "tests.gen_rulecheck_claims"]),
     ("claims", ["-m", "tensor_engine.claims", "--write"]),
     ("claim credit", ["-m", "tools.formalization_map", "--credit"]),
     ("obligations", ["-m", "tensor_engine.claims.obligations", "--write"]),
@@ -35,14 +34,14 @@ GENERATORS = (
     ("seed designs", ["-m", "experiments.demos.seed_design", "rekey"]),     # refuses where the numbers changed
 )
 # a generator's input among another's output: a rerun of the latter reruns the former
-READS = {"rulecheck claims": "rulelang", "seed designs": "demos predictions"}
+READS = {"seed designs": "demos predictions"}
 # frozen outputs: never a train's to rewrite, so no check of theirs carries the mark (their staleness blames a branch)
 FROZEN = {"derivation golden", "demos predictions", "seed designs"}
 TWO_STEP = "formal/TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep"
 # what each generator a check marks writes (git pathspecs): a train commits these and nothing else
 OUTPUTS = {
-    "rulelang": ["formal/TensorEngine/Rules/Gen.lean"],
-    "rulecheck claims": ["formal/TensorEngine/Rules/Claims"],
+    "rulelang": ["formal/TensorEngine/Rules/Gen.lean", "formal/TensorEngine/Rules/GenHelpers.lean",
+                 "formal/TensorEngine/Rules/Claims"],
     "claims": ["formal/TensorEngine/Generated", "formal/TensorEngine/Axioms", "formal/TensorEngine.lean"],
     "claim credit": ["tensor_engine/claims/credit.py"],
     "obligations": [f"formal/TensorEngine/AbsInt/{name}.lean"

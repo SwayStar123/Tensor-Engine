@@ -169,7 +169,7 @@ def test_lerp_copy_indexed_weight_centered_rule(centered_cotangent):
 
 def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monkeypatch):
     """The mean over the n copies of lerp(a, b, w_c) is a (1 - mean w) + b mean w, Theta(1) (an LLN sum of copies,
-    `FeatureReduce.init_parity`; read n^-1/2 as a CLT sum before, with the readout's output): the centered cotangents
+    `defn.parity._summed`; read n^-1/2 as a CLT sum before, with the readout's output): the centered cotangents
     are n^-1."""
     graph = Graph()
     copies_dim, features = graph.dim("n", width=1), graph.dim("d")

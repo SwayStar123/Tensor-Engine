@@ -33,7 +33,7 @@ The rules' own branches are counted while the expected answers are computed (`te
 so `tests/test_rulecheck.py` can require that every branch of every modelled rule is reached by some query.
 
 What this test cannot see: the model reads the claims' coefficients from a file generated from tensor_engine/claims
-(tests/gen_rulecheck_claims.py), so a wrong coefficient inside a claim's own terms is copied into the model and both
+(tensor_engine/rulelang/lean.py), so a wrong coefficient inside a claim's own terms is copied into the model and both
 sides agree; only the claim's `<claim>_scaling_holds` proof (tests/test_claims.py) catches that. The test checks the
 wiring of claims to op inputs, branches, effects and helpers.
 """
@@ -55,9 +55,11 @@ from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 
+from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import core as claims_core
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo,
@@ -99,7 +101,6 @@ from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
 from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine import rulecheck_fields as rf
-from tensor_engine.defn import rules as defn_rules
 from tensor_engine import rulelang
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang import lean as rulelang_lean
@@ -644,13 +645,15 @@ def _parse_opt(s: str):
 
 
 class _Context:
-    """A standalone rule context: the channel, the resolved multiplier and the assumptions of one call, and the copy
-    deviations of the op's inputs (per input, None: all absent); it records the rule's `require_le` and `emit` calls."""
+    """A standalone rule context: the channel, the resolved multiplier and the assumptions of one call, the copy
+    deviations of the op's inputs (per input, None: all absent) and the graph it evaluates, if any (`graph`, read by
+    `vocabulary._moment`); it records the rule's `require_le` and `emit` calls."""
 
     def __init__(self, assumptions, channel="shared", factor=None, exact=None,
-                 deviation_axis="", deviations=None, inputs=(), tied=False, joint_law=False):
+                 deviation_axis="", deviations=None, inputs=(), tied=False, graph=None):
         self.assumptions, self.channel, self._factor, self._exact = assumptions, channel, factor, exact
-        self.joint_law = joint_law      # `defn.rules.joint_law` on the recorded call's graph (`_replayed_joint_law`)
+        if graph is not None:
+            self.graph = graph
         self.requires, self.emits = [], []
         self.deviation_axis, self.tied = deviation_axis, tied
         self.deviations = {}
@@ -695,6 +698,8 @@ DELTA_TERMS_CHANNELS = tuple(zip(rules.CHANGE_CHANNELS, DELTA_TERMS_KEYS))
 
 
 ERROR = "error"
+REFUSED = "refused"     # the rule refused the op (`DerivationError`), not a crash
+FAILED = (ERROR, REFUSED)
 STEPS = tuple(map(Fraction, (-1, "-1/2", "1/2", 1)))     # the moves of `_moved` along one axis
 
 
@@ -741,21 +746,6 @@ _MOVE_COVERAGE: list[tuple[set, set]] = []
 
 
 @contextlib.contextmanager
-def _replayed_joint_law():
-    """A replay on a standalone `_Context` reads the recorded call's `defn.rules.joint_law` (computed on its graph by
-    `_record`, sent to Lean as `joint_law`) where the engine reads the graph's moment facts."""
-    real = defn_rules.joint_law
-
-    def joint_law(declared, op, xs, p, ctx):
-        return ctx.joint_law if isinstance(ctx, _Context) else real(declared, op, xs, p, ctx)
-    defn_rules.joint_law = joint_law
-    try:
-        yield
-    finally:
-        defn_rules.joint_law = real
-
-
-@contextlib.contextmanager
 def _rule_window():
     """`window()`, and the rule-set arms (`semantics.record_branches`) taken inside it."""
     with window(), semantics.record_branches() as taken:
@@ -782,7 +772,7 @@ def _op_fields(op, a) -> dict:
 
 
 def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None,
-                 joint_law=False) -> dict:
+                 graph=None) -> dict:
     """The fields of `_call`'s query."""
     # the op's own activation alignment (`rules.activation_alignment`): the per-op override resolved as the rules read it
     fields = {**_op_fields(op, a), **rf.assumption_fields(a, op), "aa": rules.activation_alignment(op, a),
@@ -791,7 +781,8 @@ def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviatio
         fields.update(rf.param_fields(p), channel=channel,
                       factor=rf.opt(factor if "factor" in op.attrs else None), exact=rf.opt(exact),
                       deviation_axis=rf.token(deviation_axis) if deviation_axis else "-",
-                      deviations=rf.deviations(op, deviations), joint_law="1" if joint_law else "0")
+                      deviations=rf.deviations(op, deviations),
+                      moment=rf.token(vocabulary.STRS["moment"](SimpleNamespace(op=op, ctx=SimpleNamespace(graph=graph)))))
         if fn == "delta":
             fields.update(dxs=rf.monos(dxs))
     elif fn == "backward":
@@ -801,22 +792,25 @@ def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviatio
     return fields
 
 
-def _call(impl: dict, fn: str, *args, tied=False):
+def _call(impl: dict, fn: str, *args, tied=False, graph=None):
     """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs
-    (``tied``: in a tied parameter's copy run, which the query does not carry: it changes what is stated, no value)."""
-    return rf.query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args, tied=tied)
+    (``tied``: in a tied parameter's copy run, which the query does not carry: it changes what is stated, no value;
+    ``graph``: the graph the context evaluates)."""
+    return (rf.query(fn, _call_fields(fn, *args, graph=graph)),
+            _expected_answer(impl, fn, *args, tied=tied, graph=graph))
 
 
 def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
-                     deviation_axis="", deviations=None, joint_law=False, tied=False):
-    """The answer of `_call`'s rule: ``ERROR`` where the rule raises, `rf.Piecewise` where a term is piecewise."""
+                     deviation_axis="", deviations=None, tied=False, graph=None):
+    """The answer of `_call`'s rule: ``REFUSED`` where the rule refuses, ``ERROR`` where it raises anything else,
+    `rf.Piecewise` where a term is piecewise."""
     has_factor = "factor" in op.attrs
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
         if fn in ("forward", "delta"):
             ctx = _Context(a, channel, factor if has_factor else None, exact, deviation_axis, deviations, op.inputs,
-                           tied, joint_law)
-            with _rule_window(), _replayed_joint_law():
+                           tied, graph)
+            with _rule_window():
                 out = (impl["forward"](op, xs, p, ctx) if fn == "forward" else impl["delta"](op, xs, dxs, p, ctx))
             expected = _expected(out, ctx.requires, ctx.emits)
         elif fn == "backward":
@@ -825,9 +819,11 @@ def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, c
         else:
             with _rule_window():
                 expected = _expected([impl["param_activation"](op, xs, a, factor)])
-    except Exception:            # noqa: BLE001  (the Lean model must fail too)
+    except DerivationError:
+        expected = REFUSED
+    except Exception:            # noqa: BLE001  (the Lean model must fail too, and not as a refusal)
         expected = ERROR
-    if expected != ERROR:
+    if expected not in FAILED:
         terms, requires, emits = expected
         rf.monos([*terms, *(m for pair in requires for m in pair), *(m for _, m in emits)])
     return expected
@@ -868,12 +864,6 @@ def _copies(op, ctx) -> tuple:
 def _map_devs(devs, f):
     """Copy deviations (per input: None, [] or [term]) with ``f`` applied to every term."""
     return None if devs is None else [None if d is None else [f(t) for t in d] for d in devs]
-
-
-def _joint_law(op, xs, p, ctx) -> bool:
-    """`defn.rules.joint_law` of a forward call on its evaluation context (False for a kind without a rule set)."""
-    primitive = primitives.of(op)
-    return primitive.rule_set is not None and defn_rules.joint_law(primitive._rules(op), op, xs, p, ctx)
 
 
 def _declares_own_parameter_regime_read(op) -> bool:
@@ -925,49 +915,51 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
             along_assumed[key] = a, solve._along_assumptions(a, rates, graph, h)
         return along_assumed[key][1]
 
-    made: dict = {}     # a call's arguments (by value; op and assumptions by id) -> (its calls, piecewise, op, a)
+    made: dict = {}     # a call's arguments (by value; op, assumptions and graph by id) -> (calls, piecewise, op, a, graph)
 
-    def made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs, joint) -> tuple[list, bool]:
-        """The call's (query, answer) pairs, along rays where it is piecewise (`_rays`), and whether it is; made once
-        per arguments: the rules are pure, and a call is often repeated (one ray call of many piecewise calls, one
-        move or missing parameter of many calls)."""
+    def made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs, graph) -> tuple[list, bool]:
+        """The call's (query, answer) pairs (``graph``: the one the solver's context evaluates, or None), along rays
+        where it is piecewise (`_rays`), and whether it is; made once per arguments: the rules are pure, and a call is
+        often repeated (one ray call of many piecewise calls, one move or missing parameter of many calls)."""
         key = (fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
-               exact_key(factor), exact_key(exact), id(a), channel, axis, joint,
+               exact_key(factor), exact_key(exact), id(a), channel, axis, id(graph),
                None if devs is None else tuple(None if d is None else exact_key(d) for d in devs))
         if key in made:
             return made[key][:2]
         try:
-            calls, piecewise = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs, joint)], False
+            calls, piecewise = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs,
+                                      graph=graph)], False
         except rf.Piecewise:
             calls, piecewise = [], True
             for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()),
                                      *(t for d in devs or () for t in d or ()))):
-                h, hop, graph = along(op, rates)
+                h, hop, base = along(op, rates)
                 calls += made_calls(fn, hop, [_along(x, rates) for x in xs], [_along(d, rates) for d in dxs],
                                     _along(g, rates), _along_param(p, rates), _along(factor, rates),
-                                    _along(exact, rates), along_assumptions(a, rates, graph, h), channel, axis,
-                                    _map_devs(devs, lambda t: _along(t, rates)), joint)[0]
-        made[key] = calls, piecewise, op, a
+                                    _along(exact, rates), along_assumptions(a, rates, base, h), channel, axis,
+                                    _map_devs(devs, lambda t: _along(t, rates)), h if graph is not None else None)[0]
+        made[key] = calls, piecewise, op, a, graph
         return calls, piecewise
 
-    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies, joint) -> bool:
-        """Add the call's queries; whether it is piecewise (made along rays)."""
-        calls, piecewise = made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, *copies, joint)
+    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies, graph) -> bool:
+        """Add the call's queries (``graph``: the one the solver's context evaluates, or None); whether it is piecewise
+        (made along rays)."""
+        calls, piecewise = made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, *copies, graph)
         for q, expected in calls:
             if checked:
-                assert expected != ERROR, q
+                assert expected not in FAILED, q
                 assert queries.setdefault(q, expected) == expected, q
             else:
                 queries.setdefault(q, expected)
         return piecewise
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
-            copies=("", None), joint=False):
+            copies=("", None), graph=None):
         if (only is not None and only != (fn, op.kind)) or claims_core.attribution() is not None:
             return      # under attribution a rule's readings are tagged (`attainment.Symbolic`): not the plain rule's
 
         def compute():
-            piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies, joint)
+            piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies, graph)
             axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
             scaled = [(role, ax) for role, m in _scales(xs, dxs, g, p, factor, copies[1]) if m is not None
                       for ax in axes]
@@ -984,15 +976,16 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
                     moves_made |= kind_read
                 for ys, dys, h, q, f, devs in _moved(xs, dxs, g, p, factor, copies[1], axes):
                     record(fn, op, ys, dys, h, q, f, ys[0] if exact is not None else None, a, channel, False,
-                           (copies[0], devs), joint)
+                           (copies[0], devs), graph)
             if p is not None and not (fn == "forward" and _declares_own_parameter_regime_read(op)):
                 # The Lean model cannot represent this malformed missing-scales call.
-                record(fn, op, xs, dxs, g, None, factor, exact, a, channel, False, copies, joint)
+                record(fn, op, xs, dxs, g, None, factor, exact, a, channel, False, copies, graph)
 
         devs = None if copies[1] is None else tuple(None if d is None else exact_key(d) for d in copies[1])
         with unlogged(), shifted(None):     # the probes stay out of the rule's claim reads and tags (`bound_types`)
             once((fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
-                  exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs, joint), (op, a), compute)
+                  exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs, id(graph)),
+                 (op, a, graph), compute)
 
     def factor_of(op, ctx):
         return ctx.factor(op) if "factor" in op.attrs else None
@@ -1001,12 +994,12 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
         # a pretrained weight's grown part is read through the op's delta rule, which a norm gives its input's exact
         # scale (evaluation reads the input scale itself)
         add("forward", op, xs, p=p, factor=factor_of(op, ctx), exact=xs[0] if xs else None, a=ctx.assumptions,
-            channel=ctx.channel, copies=_copies(op, ctx), joint=_joint_law(op, xs, p, ctx))
+            channel=ctx.channel, copies=_copies(op, ctx), graph=getattr(ctx, "graph", None))
         return real["forward"](op, xs, p, ctx)
 
     def delta(op, xs, dxs, p, ctx):
         add("delta", op, xs, dxs, p=p, factor=factor_of(op, ctx), exact=xs[0] if xs else None, a=ctx.assumptions,
-            channel=ctx.channel, copies=_copies(op, ctx))
+            channel=ctx.channel, copies=_copies(op, ctx), graph=getattr(ctx, "graph", None))
         return real["delta"](op, xs, dxs, p, ctx)
 
     def backward(op, xs, g, p, factor, a):
@@ -1520,6 +1513,36 @@ def _frontier_shortconv_growing_unit(queries: dict) -> None:
         assumptions=Assumptions(activation_alignment="independent")))
 
 
+def _broadcast_operand_unit(queries: dict) -> None:
+    """An add whose second operand is laid out (d,) against (batch, position, group, d): its gradient sums the group's
+    copies (`rulelang.PULLBACK`). A mul's term refuses the broadcast in Python alone (`defn.rules.instantiate`), so
+    the engine derives nothing the checker would replay."""
+    g = Graph()
+    group, d = g.dim("group", width=1), g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (group, d), "W_x")
+    y = g.input("y", (group, d), encoding="dense")
+    y.layout = (d,)
+    xs = [Mono.of(width=Fraction(-1, 2)), Mono.of(width=Fraction(-1, 3))]
+    g.add(h, y, "add")
+    for scale in ("init", "training"):
+        queries.update(_direct_query(g, "add", "backward", xs, assumptions=Assumptions(gradient_scale=scale)))
+
+
+def _moment_unit(queries: dict) -> None:
+    """A sum and a product of maps of data and of fixed position ids (the core shows their moment laws) and of one map
+    with itself (it does not), each read on its graph (`vocabulary._moment`), so both arms of `defn.rules._moment_read`
+    run. Their values agree; the answer carries no premises, so which arm Lean took is not compared."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", g.dim("in"), "dense")
+    a, b = g.linear(x, d, "A"), g.linear(g.input("p", x.dims, "position_index"), d, "B")
+    xs = [Mono.of(width=Fraction(-1, 2)), Mono.of(width=Fraction(-1, 3))]
+    for kind in ("add", "mul"):
+        for left, right, name in ((a, b, kind), (a, a, f"{kind}_self")):
+            getattr(g, kind)(left, right, name)
+            queries.update(_direct_query(g, kind, "forward", xs, name=name, evaluated=True))
+
+
 def _builtin(queries: dict, name: str, args) -> None:
     """A sweep the Lean model also defines. Where solve's scales are piecewise, the Lean model's componentwise ones
     (on its own multi-axis graph) bound them globally; the separate `sweep` comparisons cover only `_rays`."""
@@ -1581,6 +1604,8 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
     "coherent_members": ((), lambda queries: queries.update(_coherent_members_queries())),
     "route_flip": ((), lambda queries: queries.update(_route_flip_queries())),
     "copy_tie": ((), lambda queries: queries.update(_copy_tie_queries())),
+    "broadcast_operand": ((), _broadcast_operand_unit),
+    "moment": ((), _moment_unit),
 }
 
 
@@ -1696,11 +1721,11 @@ def test_every_rule_set_branch_is_exercised():
     answers are computed, or are listed with a reason (`tests.test_rulecheck.UNEXERCISED_RULE_ARMS`). A branch several
     rule sets share (grouped's linear rules) is one Lean definition: it counts once, labelled with all of them. Only the
     arms the model reads count."""
-    from tensor_engine.rulelang.lean import arms, rule_sets
+    from tensor_engine.rulelang.lean import arms, branch_rule_sets
     from tests.test_rulecheck import UNEXERCISED_RULE_ARMS
     owners: dict = {}
     numbers = _node_numbers()
-    for rs in rule_sets():
+    for rs in branch_rule_sets():
         for (_, direction, node_id, arm), (name, _, text, _) in arms(rs).items():
             names, _ = owners.get((direction, numbers[node_id], arm), ((), text))
             owners[direction, numbers[node_id], arm] = (names + (name,), text)
@@ -1728,7 +1753,8 @@ def _mismatches(queries: dict) -> list[str]:
     lines = list(queries)
     return [f"{q[:300]}\n  python: {str(queries[q])[:2000]}\n  lean:   {ans[:2000]}"
             for q, ans in zip(lines, _run_lean(lines))
-            if (not ans.startswith("error") if queries[q] == ERROR
+            if (not ans.startswith("error") if queries[q] == REFUSED
+                else not ans.startswith("error") or ans.startswith("error refused:") if queries[q] == ERROR
                 else ans != queries[q][1] if queries[q][0] == "sweep"
                 else not _bounds(ans, queries[q][1]) if queries[q][0] == "sweep_bound"
                 else not ans.startswith("ok ") or _parse_answer(ans) != queries[q])]
@@ -2065,7 +2091,7 @@ def _direct_pool_queries(dxs, p, assumptions) -> dict:
     xs = [Mono.of(width=Fraction(-1, 3)), Mono.of(depth=Fraction(-1, 4))]
     q, expected = _call({"delta": rules.delta}, "delta", op, xs, dxs, None, p, None, None,
                         assumptions, "shared")
-    assert expected != ERROR
+    assert expected not in FAILED
     return {q: expected}
 
 
@@ -2146,14 +2172,16 @@ def _grown(graph: Graph, rates: tuple) -> Graph:
 
 
 def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, channel="shared",
-                  deviation_axis="", deviations=None, expected_error=False, name=None, tied=False) -> dict:
+                  deviation_axis="", deviations=None, expected_error=False, name=None, tied=False,
+                  evaluated=False) -> dict:
     """One nondegenerate primitive query, without relying on the solver's selected scales (``name``: the op's output,
-    default the first op of the kind)."""
+    default the first op of the kind; ``evaluated``: its context evaluates ``graph``)."""
     op = next(op for op in graph.ops if op.kind == kind and name in (None, op.output.name))
     a = assumptions or Assumptions()
     g, factor, impl = Mono.of(batch=Fraction(-1, 7)), Mono.of(depth=Fraction(-1, 11)), {fn: getattr(rules, fn)}
     try:
-        calls = [_call(impl, fn, op, xs, dxs, g, p, factor, None, a, channel, deviation_axis, deviations, tied=tied)]
+        calls = [_call(impl, fn, op, xs, dxs, g, p, factor, None, a, channel, deviation_axis, deviations, tied=tied,
+                       graph=graph if evaluated else None)]
     except rf.Piecewise:      # compared along rays (module doc), as `_record` does
         calls = []
         for rates in _rays(_axes(op, *xs, *(dxs or ()), g, factor, *((p.sigma, p.mu, p.grown) if p else ()),
@@ -2163,7 +2191,7 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
                                dxs and [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
                                _along(factor, rates), None, solve._along_assumptions(a, rates, graph, h), channel,
                                deviation_axis, _map_devs(deviations, lambda t: _along(t, rates)), tied=tied))
-    assert all((expected == ERROR) == expected_error for _, expected in calls)
+    assert all((expected in FAILED) == expected_error for _, expected in calls)
     return dict(calls)
 
 
@@ -2753,18 +2781,18 @@ def test_grouped_routing_encodes_absent_valid_and_invalid_distinctly():
     queries = {}
     valid, expected = _call({"backward": rules.backward}, "backward", op, xs, (), Mono(), scales, Mono(), None,
                             Assumptions(), "shared")
-    assert " routed_group=1 " in valid and expected != ERROR
+    assert " routed_group=1 " in valid and expected not in FAILED
     queries[valid] = expected
     del op.attrs["support_over"]
     absent, expected = _call({"backward": rules.backward}, "backward", op, xs, (), Mono(), scales, Mono(), None,
                              Assumptions(), "shared")
-    assert " routed_group=0 " in absent and expected != ERROR
+    assert " routed_group=0 " in absent and expected not in FAILED
     queries[absent] = expected
     op.attrs["support_over"] = gdim = graph.dim("wrong", experts=1)
     invalid, expected = _call({"backward": rules.backward}, "backward", op, xs, (), Mono(), scales, Mono(), None,
                               Assumptions(), "shared")
     assert gdim not in op.param.group_dims
-    assert " routed_group=2 " in invalid and expected == ERROR
+    assert " routed_group=2 " in invalid and expected in FAILED
     queries[invalid] = expected
     assert not _mismatches(queries)
 
@@ -3049,9 +3077,9 @@ def _gc_paused():
 def _node_numbers() -> dict:
     """The number of each rule-set node in a fixed walk order: its id differs between processes, its number not."""
     from tensor_engine.rulelang import walk
-    from tensor_engine.rulelang.lean import rule_sets
+    from tensor_engine.rulelang.lean import branch_rule_sets
     numbers: dict = {}
-    for rs in rule_sets():
+    for rs in branch_rule_sets():
         for _, roots in rs.roots():
             for root in roots:
                 for node in walk(root):
@@ -3254,6 +3282,24 @@ def test_attribute_corpus_preserves_mutated_query_owners():
     assert preserves_versions
 
 
+def test_a_call_answers_what_expected_answer_does():
+    """The witness search compares `_expected_answer`s, not `_call`s (`_encoding_witness`)."""
+    impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+    compared = errors = 0
+    for factory in (GRAPHS["frontier_mix"], GRAPHS["frontier_grouped"], GRAPHS["frontier_shortconv"],
+                    GRAPHS["frontier_depth_stack"], GRAPHS["mlp2_relu"], GRAPHS["structural"]):
+        for op in factory().ops:
+            for args in itertools.islice(_attribute_rule_args(impl, op), 0, None, 11):
+                try:
+                    _, answer = _call(*args)
+                except rf.Piecewise:
+                    continue
+                assert answer == _expected_answer(*args)
+                compared += 1
+                errors += answer in FAILED
+    assert compared > 500 and 0 < errors < compared
+
+
 def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
@@ -3328,7 +3374,7 @@ def _encoding_witness(key, args, owner, values, fields):
             for value in pair:
                 owner.attrs[attr] = value
                 answers.append(_expected_answer(*args))
-            if answers[0] == answers[1] or ERROR in answers:
+            if answers[0] == answers[1] or any(a in FAILED for a in answers):
                 return None
             for value in pair:
                 owner.attrs[attr] = value
@@ -4106,7 +4152,7 @@ def test_broadcast_grouped_output_routing_is_an_error():
         rules.ParamScales(None, None, Mono.of(width=1)), Mono(), None,
         Assumptions(update_alignment="sign"), "shared")
     assert " routed_group=2 " in query and " routed_output=width:1 " in query
-    assert answer == ERROR
+    assert answer in FAILED
     assert not _mismatches({query: answer})
 
 

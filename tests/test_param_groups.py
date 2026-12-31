@@ -18,7 +18,8 @@ from tensor_engine.frontend import trace
 from tensor_engine.sde import B, D, Undetermined
 from tensor_engine.geometry import PRESETS
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.torch_bridge import param_groups, stream_sides
+from tensor_engine.roles import stream_sides
+from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp

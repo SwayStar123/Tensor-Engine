@@ -18,11 +18,11 @@ Forward and delta rules return a list of terms whose max is the output scale.
 They are generic over `Affine` (while building the linear program) and `Mono`
 (when evaluating a solution). Constraints and assumptions go through `ctx`.
 
-The rule bodies live in the primitives; this module keeps what they share (`ParamScales`, the channels, the
-sum and update gains, the term helpers). Rules read claims and these helpers through module globals at call
-time, so tests can patch a claim in every module that holds it (`tests/patching.py`): every claim the rules
-read is readable from here by name (`primitives.CLAIMS_USED`; a primitive's from the registry, so adding one needs
-no edit here).
+The rule bodies live in the primitives; this module keeps what they share (`ParamScales`, the channels, the sum and
+update gains, whose expressions are `rulelang.helpers`, the term helpers). Rules read claims and these helpers through
+module globals at call time, so tests can patch a claim in every module that holds it (`tests/patching.py`): every
+claim the rules read is readable from here by name (`primitives.CLAIMS_USED`; a primitive's from the registry, so
+adding one needs no edit here).
 """
 from __future__ import annotations
 
@@ -44,6 +44,7 @@ from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
 from .graph import AVERAGED, COUNT, Op, Tensor, total_size
 from .param_geometry import is_lookup_input
+from .rulelang import helpers
 
 
 class Channel(Choice):
@@ -144,6 +145,11 @@ class ParamScales:
 
 
 # ----- gains of a sum over `size` terms (all exponents) -------------------------------------
+
+def _helper(e, params: dict, **args) -> list:
+    from .rulelang import semantics      # which imports this module
+    return semantics.helper(e, params, **args)
+
 
 def init_gain(size: Mono) -> Mono:
     """Sum of `size` independent random terms (CLT): the noise term of `claims.SUM_OF_MEAN_PLUS_NOISE`."""
@@ -291,12 +297,12 @@ def sum_gains(size: Mono, how: Coherence | str) -> list[Mono]:
     # claims.EQUICORRELATED_SUM: K unit terms of average pairwise correlation c = 1/K_eff have
     # E[(sum)^2] = K + K(K-1)c, within a factor 2 of K + K^2/K_eff (1 <= K_eff): max(K - K_eff/2, K/2) in
     # exponents. Only aligned (exact) and independent (factor 2) are covered; the c of a beta is assumed.
-    return effective_sum_gains(size, _effective_count(size, how))
+    return _helper(helpers.SUM_GAINS, {"how": how}, size=size)
 
 
 def effective_sum_gains(size: Mono, effective: Scale) -> list[Scale]:
     """`sum_gains` at an effective count K_eff given as an exponent (1 <= K_eff <= K, e.g. a weight gradient's P_eff)."""
-    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=effective))
+    return _helper(helpers.EFFECTIVE_SUM_GAINS, {}, size=size, effective=effective)
 
 
 @constant_read
@@ -413,22 +419,10 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     """
     if part not in ("whole", "coherent", "own"):
         raise ValueError(f"unknown update gain part {part!r}")
-    if part != "whole" and how == Structure.SIGN:
-        coherent, own = SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions)
-        return [coherent if part == "coherent" else own]
-    if part == "own":
-        return []
-    if how == Structure.FLAT and isinstance(rank, ExactRank):      # claims.FLAT_UPDATE_ACTION at rank r
-        return _present_terms(FLAT_UPDATE_ACTION, (0,), update=ONE, fan_in=fi, rank=rank.r, x=ONE)
-    if how == Structure.FLAT:            # claims.FLAT_UPDATE_ACTION: rank min(rank cap, fi, fo), one term per cap
-        return _prune(_present(FLAT_UPDATE_ACTION, update=ONE, fan_in=fi, rank=fi.min(fo), cap=rank, x=ONE))
-    if how == Structure.ALIGNED:         # claims.ALIGNED_UPDATE_ACTION
-        return [fi * ALIGNED_UPDATE_ACTION.coef(0, "fan_in")]
-    if how == Structure.SIGN:            # claims.SIGN_UPDATE_COHERENCE (Stein's lemma)
-        return _prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions))
-    if how == Structure.INDEPENDENT:     # claims.INDEPENDENT_UPDATE_ACTION
-        return [fi * INDEPENDENT_UPDATE_ACTION.coef(0, "fan_in")]
-    return sum_gains(fi, how)   # fractional coherences ("1/2", ...); validates ``how``
+    exact = rank.r if isinstance(rank, ExactRank) else None
+    return _helper(helpers.UPDATE_GAINS, {"how": how, "part": part}, fan_in=fi,
+                   span=fi.min(fo) if how == Structure.FLAT else None, positions=positions,
+                   cap=None if exact is not None else rank, exact=exact)
 
 
 def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool = False,
@@ -485,12 +479,12 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
         if part == "built":
             raise ValueError("no part of the change is built through W^T (share None)")
         read_under(UNBUILT_CHANGE_INDEPENDENCE, over=fi)
-        return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")
-    read_under(SPLIT_DRAW_LAW)        # the core reads the split's premises at any fan-in
-    if part != "built":
-        read_under(UNBUILT_CHANGE_INDEPENDENCE, over=fi)
-    terms = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
-    return mono_max(terms) if part == "whole" else terms[0 if part == "built" else 1]
+    else:
+        read_under(SPLIT_DRAW_LAW)        # the core reads the split's premises at any fan-in
+        if part != "built":
+            read_under(UNBUILT_CHANGE_INDEPENDENCE, over=fi)
+    gain, = _helper(helpers.PROPAGATION_GAIN, {"part": part}, fan_in=fi, fan_out=fo, share=share)
+    return gain
 
 
 def activation_alignment(op: Op, a: Assumptions) -> Coherence:

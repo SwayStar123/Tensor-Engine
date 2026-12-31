@@ -124,12 +124,12 @@ private lemma raw_energy {dy gate : RE Tag Vec} (hd : dy.Poly) (hb : gate.Poly) 
 theorem raw_mul_backward_rule {dy u v : RE Tag Vec} (hd : dy.Poly) (hu : u.Poly) (hv : v.Poly)
     (op : OpInfo) (hk : op.kind = "mul") (g x y : Exp) (p : Option ParamScales)
     (factor : Option Exp) (a : Assumptions) (effects : Effects) :
-    ∃ mx my, (backward op [x,y] g p factor a).run effects = .ok ([some mx, some my], effects) ∧
+    ∃ mx my, (ruleBackward op [x,y] g p factor a).run effects = .ok ([some mx, some my], effects) ∧
       net.RawEnergy s P A ray T t dy v g y mx ∧ net.RawEnergy s P A ray T t dy u g x my := by
   refine ⟨(Exp.one.add g).add y, (Exp.one.add g).add x, ?_,
     raw_energy s hp hwf hf A ray ht hd hv (by simp),
     raw_energy s hp hwf hf A ray ht hd hu (by simp)⟩
-  simp [backward, hk, Claims.MUL_BACKWARD]
+  simp [ruleBackward, hk, Claims.MUL_BACKWARD]
   rfl
 
 end TensorEngine.Programs.AdamNet.Net

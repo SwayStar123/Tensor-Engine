@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
-from ..assumptions import ACTIVATION_ALIGNMENT, Stated
+from ..assumptions import ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS, Stated
 
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
@@ -34,7 +34,7 @@ class Var(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Item(Expr):
-    what: str                   # a read of an input: its scale, change, size or feature size (`ITEMS`)
+    what: str                   # a read of an input: its scale, change, size, feature size or broadcast copies (`ITEMS`)
     slot: str | None = None     # the input the op names so (`attrs["slots"]`; absent if it has none); None: the one an
                                 # `Each` is at
 
@@ -187,6 +187,7 @@ class Fail(Expr):
     name) and the named expressions ``args`` (one term each) formatted in Python; Lean raises the raw text."""
     what: str
     args: tuple[tuple[str, Expr], ...]
+    python_only: ClassVar[tuple[str, ...]] = ("args",)      # fields not generated into Lean (`walk(lean=True)`)
 
     def __init__(self, what: str, **args: Expr):
         for name, e in args.items():
@@ -253,7 +254,11 @@ class Acting(Expr):
             count, what = len(self.e.parts), f"a Cat of {len(self.e.parts)}"
         elif isinstance(self.e, Claim) and self.e.present:
             from .. import claims
-            count = len(getattr(claims, self.e.name).terms)
+            read = getattr(claims, self.e.name)
+            if read.counts:
+                raise ValueError(f"claim {read.name}: an Acting reads each term as a single-term claim, which would "
+                                 "drop its crossovers (it declares counts)")
+            count = len(read.terms)
             what = f"claim {self.e.name}, which has {count}"
         else:
             raise TypeError(f"Acting over {type(self.e).__name__}: a Cat or a present Claim")
@@ -276,7 +281,6 @@ class Under(Expr):
     e: Expr
     over: Expr | None = None
     init_only: bool = False
-    python_only: ClassVar[tuple[str, ...]] = ("over",)      # fields `walk(lean=True)` skips
 
 
 @dataclass(frozen=True, eq=False)
@@ -284,12 +288,12 @@ class OnTestedInput(Expr):
     """The `UpdateGains` ``e`` acting on its tested input: it reads the tested-use conditions of its structure
     (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Given ``fan_in`` (and
     ``positions``, default 1), ``e`` is any reading of the parameter's update or grown part acting coherently on its
-    tested input over ``fan_in``, at the parameter's structure. Lean reads ``e``."""
+    tested input over ``fan_in``, at the parameter's structure. Lean's `eval` reads ``e``; the certificate checker the
+    premises (`Rules/Lang.lean`'s `testedUse`)."""
     e: Expr
     routed: Cond | None = None
     fan_in: Expr | None = None
     positions: Expr | None = None
-    python_only: ClassVar[tuple[str, ...]] = ("fan_in", "positions")
 
     def __post_init__(self):
         if self.fan_in is None and not isinstance(self.e, UpdateGains):
@@ -332,6 +336,11 @@ SIGMA = Need(Var("sigma"), "sigma")                                  # a paramet
 @dataclass(frozen=True, eq=False)
 class Str:
     name: str                   # a string quantity (`STRS`)
+
+
+@dataclass(frozen=True, eq=False)
+class Param:
+    name: str                   # a shared helper's string argument (`helpers`)
 
 
 @dataclass(frozen=True, eq=False)
@@ -490,6 +499,14 @@ def averaged_product_delta(weight: Expr, dweights: Expr, values: Expr, dvalues: 
         Sum(present("MUL_DELTA", da=Ref("moved"), db=dvalues), Ref("gain")))))
 
 
+SUMMED_COPIES = Item("broadcast_copies")     # the copies of the broadcast axes the input's gradient sums (`ITEMS`)
+
+
+def _copy_sum(term: int, stated: Stated) -> Under:
+    return Under((stated,), Term(claim("BROADCAST_BACKWARD_SUM", copies=SUMMED_COPIES, mean=G, noise=G), term, 2),
+                 over=SUMMED_COPIES)
+
+
 # ----- rule sets ---------------------------------------------------------------------------------------------------
 
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -506,6 +523,8 @@ class RuleSet:
     backward: tuple[Expr, ...] | Each
     param_activation: Expr | None = None
     forward_homogeneity: str | None = None      # the Lean theorem that its forward is covariant under exponent shifts
+    # `ranks`, `reads_logits` and `state_direction` are not generated: Python picks the operands Lean sweeps over
+    # (`rules.operands`) and states the premise (`Primitive.state_projection`)
     # an input the op ranks along its last dim (a top-k): its delta also reads, after the inputs, the tensor where that
     # ranking is formed (`rules.operands`); such an op declares ``attrs["top"]`` (how k grows, a `Mono`) and carries
     # ``attrs["selects_all"]`` (k = N at every size: its selection never changes, `rules.reselects`), refreshed from its
@@ -536,10 +555,14 @@ class RuleSet:
 
     def claims(self, direction: str | None = None, lean: bool = False) -> tuple[str, ...]:
         """The names of the claims its rules (or the one rule ``direction``) read; ``lean``: those Lean reads."""
-        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r, lean)]
-        return tuple(sorted({n.name for n in nodes if isinstance(n, Claim)}
-                            | {n.claim for n in nodes if isinstance(n, Scale)}))
+        return tuple(sorted(claim_names([r for d, roots in self.roots() if direction in (None, d) for r in roots], lean)))
 
+
+# an input's gradient ``G`` summed over the copies of the axes the input is broadcast along, as its arithmetic
+# accumulation does: the common term at training's gradient scale, the noise term at init (`semantics.pullback`); a
+# rule set of its own (its backward, read at each input) so its arms are recorded and gated as the primitives' are
+PULLBACK = RuleSet("pullback", NOTHING, NOTHING, (If(Absent(SUMMED_COPIES), G, If(
+    TRAINING, _copy_sum(0, TRAINED_GAIN_READING), _copy_sum(1, UNCORRELATED_COPY_GRADIENTS))),))
 
 def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
     """The rules of an op whose output is its input at the exponent level: forward, change and gradient pass."""
@@ -560,9 +583,15 @@ def linear_reduction(name: str, size, coherent: bool = False) -> RuleSet:
                    delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
 
 
+def claim_names(roots, lean: bool = False) -> set[str]:
+    """The claims the expressions read (``lean``: in what Lean runs)."""
+    return {n.name if isinstance(n, Claim) else n.claim
+            for r in roots for n in walk(r, lean) if isinstance(n, (Claim, Scale))}
+
+
 def walk(node, lean: bool = False):
-    """The node and everything under it (expressions, conditions, strings), in pre-order; ``lean``: only what Lean
-    reads (not a node's `python_only` fields)."""
+    """The node and everything under it (expressions, conditions, strings), in pre-order; ``lean``: only what is
+    generated into Lean (not a node's `python_only` fields)."""
     yield node
     for child in children(node, lean):
         yield from walk(child, lean)

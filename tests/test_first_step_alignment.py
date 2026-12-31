@@ -298,3 +298,10 @@ def test_module_alignment_reads_the_training_forward(monkeypatch):
     validate.module_conformance(_Dropped, example, traced, d, parameterize(d, ADAM), ADAM, ratios=(1, 2, 4), seeds=2)
     assert len(read) == 6
     assert all(0.4 < (x == 0).double().mean().item() < 0.6 for x in read)
+
+
+def test_overlaps_that_all_equal_their_mean_read_zero_not_below():
+    """Rows all equal: nu is exactly 0, its float rounding below it (seed 4), and a negative nu would refute
+    `FIRST_STEP_ALIGNMENT` (`first_step_alignment`'s margin 1 / nu)."""
+    x = torch.randn(16, generator=torch.Generator().manual_seed(4)).repeat(8, 1)
+    assert 0 <= validate._row_overlap([x], 1, 16) < 1e-12

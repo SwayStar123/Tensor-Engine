@@ -1,5 +1,7 @@
 import TensorEngine.Proofs.Core.ChartEval
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
+import Mathlib.Analysis.Calculus.Deriv.Inverse
+import Mathlib.Topology.Order.LeftRightNhds
 
 /-! Reverse differentiation of the decoded, indexed chart program. -/
 namespace TensorEngine.Core.Chart
@@ -140,7 +142,9 @@ def opDom : Unary → ℝ → Prop
   | _, _ => True
 
 def opVal : Unary → ℝ → ℝ
+  | .sign, u => Real.sign u
   | .neg, u => -u
+  | .selfMul, u => u * u
   | .rect b, u => rect b u
   | .natPow n, u => u ^ n
   | .inv, u => u⁻¹
@@ -163,6 +167,9 @@ def binVal : Binary → ℝ → ℝ → ℝ
   | .sub, u, w => u - w
   | .mul, u, w => u * w
   | .div, u, w => u * w⁻¹
+  | .extreme b, u, w => extreme b u w
+  | .share, u, w => share (u - w)
+  | .maskMul, u, w => maskMul u w
 
 /-- The program as written at the input `z`; `none` outside a primitive's domain. -/
 def atReal (z : ℝ) : Algebra ℝ :=
@@ -370,31 +377,175 @@ lemma localSlope_sound {op : Unary} {a : Factor} {z : ℝ}
     exact (h.mul ((Real.hasDerivAt_sigmoid _).comp z h)).congr_deriv
       (by simp only [Function.comp_apply]; ring)
 
-lemma partials_sound {op : Binary} {z : ℝ}
+
+variable {veto : Bool}
+
+lemma pullFactor_true {op : Unary} {a : Factor} (h : pullFactor veto op i k = some a) :
+    pullFactor true op i k = some a := by
+  unfold pullFactor at *
+  cases veto
+  · simp only [Bool.false_and, Bool.false_eq_true, ite_false] at h
+    split_ifs with hr
+    · split at hr
+      · simp [localSlope] at h
+      · contradiction
+    · exact h
+  · exact h
+
+lemma pullFactor_sound {op : Unary} {a : Factor} {z : ℝ}
+    (hy : opDom op (f i z)) (hk : f k = fun t => opVal op (f i t))
+    (he : pullFactor veto op i k = some a) (ha : a.Dom f z)
+    (hd : DifferentiableAt ℝ (f i) z)
+    (hr : veto → op = .rect true → f i z ≠ 0) :
+    HasDerivAt (fun t => opVal op (f i t)) (a.real f z * deriv (f i) z) z := by
+  unfold pullFactor at he
+  split_ifs at he
+  next h =>
+    obtain ⟨hv,hop⟩ := Bool.and_eq_true_iff.mp h
+    have eq : op = .rect true := by
+      split at hop
+      · rfl
+      contradiction
+    have hn := hr hv eq
+    subst op
+    cases he
+    exact (Interval.abs_deriv hn).comp z hd.hasDerivAt
+  exact localSlope_sound hy hk he ha hd
+
+open scoped Topology
+
+/-- Only a tie with unequal velocities can obstruct ordinary differentiation. -/
+def crossings (f : Nat → Fn) : Code → Set ℝ
+  | .binary (.extreme _) i j =>
+    {z | f i z = f j z ∧ DifferentiableAt ℝ (f i) z ∧ DifferentiableAt ℝ (f j) z ∧
+          deriv (f i) z ≠ deriv (f j) z}
+  | _ => ∅
+
+open Filter in
+lemma crossings_countable (f : Nat → Fn) (c : Code) : (crossings f c).Countable := by
+  unfold crossings
+  split
+  next b i j =>
+    apply (countable_setOfPred_isolated_right_within (s := {z | f i z = f j z})).mono
+    rintro z ⟨eq,hi,hj,ne⟩
+    refine ⟨eq, ?_⟩
+    have H := (hi.hasDerivAt.sub hj.hasDerivAt).eventually_ne (c := 0) (sub_ne_zero.mpr ne)
+    apply empty_mem_iff_bot.mp
+    have H' := H.filter_mono (nhdsWithin_mono z (show
+        {x | f i x = f j x} ∩ Set.Ioi z ⊆ {z}ᶜ from fun _ h => ne_of_gt h.2))
+    filter_upwards [H', self_mem_nhdsWithin] with x hx hx'
+    exact (hx (sub_eq_zero.mpr hx'.1)).elim
+  exact Set.countable_empty
+
+/-- Forward-mode selection, defined also at crossings (not necessarily a classical derivative). -/
+def selectSlope (upper : Bool) (x y dx dy : ℝ) :=
+  if x < y then (if upper then dy else dx)
+  else if y < x then (if upper then dx else dy)
+  else (dx + dy) / 2
+
+lemma extreme_deriv {x y : Fn} {dx dy z : ℝ} (b : Bool)
+    (hx : HasDerivAt x dx z) (hy : HasDerivAt y dy z) (tie : x z = y z → dx = dy) :
+    HasDerivAt (fun w => extreme b (x w) (y w)) (selectSlope b (x z) (y z) dx dy) z := by
+  rcases lt_trichotomy (x z) (y z) with h|h|h
+  · have H := hx.continuousAt.eventually_lt hy.continuousAt h
+    cases b
+    · simp only [selectSlope, ite_eq_left h, Bool.false_eq_true, ite_false]
+      exact hx.congr_of_eventuallyEq (H.mono fun _ hw => min_eq_left hw.le)
+    · simp only [selectSlope, ite_eq_left h, ite_true]
+      exact hy.congr_of_eventuallyEq (H.mono fun _ hw => max_eq_right hw.le)
+  · obtain rfl := tie h
+    have e : selectSlope b (x z) (y z) dx dx = dx := by
+      simp [selectSlope, h]
+    rw [e, hasDerivAt_iff_isLittleO, Asymptotics.isLittleO_iff]
+    intro ε hε
+    filter_upwards [hx.isLittleO.def hε, hy.isLittleO.def hε] with w hw hw'
+    have hwz : extreme b (x z) (y z) = y z := by simp [extreme, h]
+    have sel : extreme b (x w) (y w) = x w ∨ extreme b (x w) (y w) = y w := by
+      cases b
+      · exact min_choice ..
+      · exact max_choice ..
+    rw [hwz]
+    rcases sel with he|he
+    · rw [he, ← h]
+      exact hw
+    · rw [he]
+      exact hw'
+  · have H := hy.continuousAt.eventually_lt hx.continuousAt h
+    cases b
+    · simp only [selectSlope, ite_eq_right (not_lt.mpr h.le), ite_eq_left h, Bool.false_eq_true, ite_false]
+      exact hy.congr_of_eventuallyEq (H.mono fun _ hw => min_eq_right hw.le)
+    · simp only [selectSlope, ite_eq_right (not_lt.mpr h.le), ite_eq_left h, ite_true]
+      exact hx.congr_of_eventuallyEq (H.mono fun _ hw => max_eq_left hw.le)
+
+def binarySlope (op : Binary) (x y w dx dy : ℝ) : ℝ :=
+  match op with
+  | .add => dx + dy
+  | .sub => dx - dy
+  | .mul => y * dx + x * dy
+  | .div => y⁻¹ * dx + (-w * y⁻¹) * dy
+  | .extreme b => selectSlope b x y dx dy
+  | .share | .maskMul => 0 -- rejected by partials
+
+lemma partials_sound {op : Binary} {a b : Factor} {z : ℝ}
     (hy : binDom op (f j z)) (hk : f k = fun t => binVal op (f i t) (f j t))
-    (hi : DifferentiableAt ℝ (f i) z) (hj : DifferentiableAt ℝ (f j) z) :
-    HasDerivAt (f k) ((partials op i j k).1.real f z * deriv (f i) z +
-      (partials op i j k).2.real f z * deriv (f j) z) z := by
-  have a := hi.hasDerivAt
-  have b := hj.hasDerivAt
-  cases op <;> simp only [partials, Factor.real, opVal, binVal, hk, Rat.cast_neg, Rat.cast_one]
-  · exact (a.add b).congr_deriv (by ring)
-  · exact (a.sub b).congr_deriv (by ring)
-  · exact (a.mul b).congr_deriv (by ring)
-  · exact (a.mul (b.inv hy)).congr_deriv (by simp only [div_eq_mul_inv, Pi.inv_apply]; ring)
+    (hp : partials op i j k = some (a,b)) (dx dy : ℝ) :
+    binarySlope op (f i z) (f j z) (f k z) dx dy = a.real f z * dx + b.real f z * dy ∧
+    (z ∉ crossings f (.binary op i j) → HasDerivAt (f i) dx z → HasDerivAt (f j) dy z →
+      HasDerivAt (f k) (binarySlope op (f i z) (f j z) (f k z) dx dy) z) := by
+  cases op
+  case share => contradiction
+  case maskMul => contradiction
+  case extreme upper =>
+    rw [hk]
+    refine ⟨?_, fun hn hi hj => extreme_deriv upper hi hj (fun he => ?_)⟩
+    · cases upper <;> cases hp <;>
+        simp only [binarySlope, selectSlope, Factor.real, binVal, share, Real.sign, sub_pos, sub_neg,
+          Bool.false_eq_true, ite_false, ite_true] <;> split_ifs <;> first | ring1 | linarith
+    by_contra h
+    exact hn ⟨he, hi.differentiableAt, hj.differentiableAt, by rwa [hi.deriv,hj.deriv]⟩
+  case div =>
+    cases hp
+    refine ⟨by simp only [binarySlope, Factor.real, binVal, opVal, hk]; push_cast; ring,
+      fun _ hi hj => ?_⟩
+    rw [hk]
+    apply (hi.mul (hj.inv hy)).congr_deriv
+    simp only [binarySlope, binVal, Pi.inv_apply]
+    ring
+  all_goals
+    cases hp
+    rw [hk]
+    refine ⟨by simp [binarySlope, Factor.real] <;> ring, fun _ hi hj => ?_⟩
+  · exact hi.add hj
+  · exact hi.sub hj
+  · apply (hi.mul hj).congr_deriv
+    simp only [binarySlope]
+    ring
+
+/-- Slot velocities on the primal DAG. Closed slots have zero velocity. -/
+def tangent (v : List Code) (l : Nat → Bool) (f : Nat → Fn) (z : ℝ) (k : Nat) : ℝ :=
+  let read := fun i => if _h : i < k then tangent v l f z i else 0
+  if l k then
+    match v[k]?.map Code.pullback with
+    | some .input => 1
+    | some (.unary op i) =>
+      ((pullFactor true op i k).map (Factor.real f) |>.getD 0) z * read i
+    | some (.binary op i j) => binarySlope op (f i z) (f j z) (f k z) (read i) (read j)
+    | _ => 0
+  else 0
+termination_by k
 
 def Tape.weight (t : Tape) (f : Nat → Fn) (z : ℝ) (i : Nat) :=
   ((t.bars[i]?.join).map (fun r => f r z)).getD 0
 
-def velocity (f : Nat → Fn) (z : ℝ) : Nat → ℝ
+def velocity (w : Nat → ℝ) : Nat → ℝ
   | 0 => 1
-  | i+1 => deriv (f i) z
+  | i+1 => w i
 
-def Tape.mass (t : Tape) (f : Nat → Fn) (z : ℝ) (k : Nat) :=
-  ∑ i ∈ Finset.range (k+1), t.weight f z i * velocity f z i
+def Tape.mass (t : Tape) (w : Nat → ℝ) (f : Nat → Fn) (z : ℝ) (k : Nat) :=
+  ∑ i ∈ Finset.range (k+1), t.weight f z i * velocity w i
 
-lemma Tape.mass_succ (t : Tape) (f : Nat → Fn) (z : ℝ) (k : Nat) :
-    t.mass f z (k+1) = t.mass f z k + t.weight f z (k+1) * deriv (f k) z := by
+lemma Tape.mass_succ (t : Tape) (w : Nat → ℝ) (f : Nat → Fn) (z : ℝ) (k : Nat) :
+    t.mass w f z (k+1) = t.mass w f z k + t.weight f z (k+1) * w k := by
   rw [mass, Finset.sum_range_succ]
   rfl
 
@@ -413,7 +564,7 @@ lemma Factor.before (x : Factor) {a : Algebra α} (h : Runs a v (x.emit p).1) : 
 lemma Tape.send_before {a : Algebra α} {x : Factor} (h : Runs a v (t.send i x).program) :
     Runs a v t.program := Factor.before _ h
 
-lemma Tape.pull_before {a : Algebra α} {c : Code} (h : t.pull k c = some u) (hu : Runs a v u.program) :
+lemma Tape.pull_before {a : Algebra α} {c : Code} (h : t.pull k c veto = some u) (hu : Runs a v u.program) :
     Runs a v t.program ∧ u.bars.size = t.bars.size := by
   obtain ⟨r,_,he⟩ := Option.bind_eq_some_iff.mp h
   cases c <;> simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
@@ -423,11 +574,11 @@ lemma Tape.pull_before {a : Algebra α} {c : Code} (h : t.pull k c = some u) (hu
     exact ⟨hu, rfl⟩
   · obtain ⟨x,_,rfl⟩ := he
     exact ⟨send_before hu, by simp⟩
-  · subst u
+  · obtain ⟨⟨x,y⟩,_,rfl⟩ := he
     exact ⟨send_before (send_before hu), by simp⟩
 
 lemma sweep_before {a : Algebra α} {live : Array (Option Bool)} {cs : List Code} {seed : Tape}
-    (he : sweep live cs k seed = some t) (ht : Runs a v t.program) :
+    (he : sweep veto live cs k seed = some t) (ht : Runs a v t.program) :
     Runs a v seed.program ∧ t.bars.size = seed.bars.size := by
   induction cs generalizing k t with
   | nil =>
@@ -446,17 +597,17 @@ lemma sweep_before {a : Algebra α} {live : Array (Option Bool)} {cs : List Code
     have H := ih hu before.1
     exact ⟨H.1, before.2.trans H.2⟩
 
-lemma derivative_before {a : Algebra α} {p d : List Code} (he : derivative p = some d)
+lemma reverseSlope_before {a : Algebra α} {p d : List Code} (he : reverseSlope p veto = some d)
     (h : Runs a v d.toArray) : Runs a v p.toArray := by
-  simp only [derivative, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
+  simp only [reverseSlope, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
   obtain ⟨t,ht,r,_,rfl⟩ := he
   rw [Array.toArray_toList] at h
   exact (sweep_before ht h.push.1).1.push.1
 
 lemma Tape.send_sound {a : Factor} (h : Runs (defined g z) f (t.send i a).program) :
     Runs (defined g z) f t.program ∧ a.Dom f z ∧
-    ∀ k, i ≤ k → k < t.bars.size →
-      (t.send i a).mass f z k = t.mass f z k + a.real f z * velocity f z i := by
+    ∀ w k, i ≤ k → k < t.bars.size →
+      (t.send i a).mass w f z k = t.mass w f z k + a.real f z * velocity w i := by
   let e := match t.bars[i]?.join with
     | none => a
     | some j => Factor.two .add (.ref j) a
@@ -471,8 +622,8 @@ lemma Tape.send_sound {a : Factor} (h : Runs (defined g z) f (t.send i a).progra
     | some j =>
       simp only [hj, Factor.Dom] at hd
       exact ⟨hd.2.1, by simp [weight, hj, Factor.real, binVal]⟩
-  refine ⟨hp,H.1,fun k hi hk => ?_⟩
-  have w (j : Nat) : (t.send i a).weight f z j =
+  refine ⟨hp,H.1,fun w k hi hk => ?_⟩
+  have weight_eq (j : Nat) : (t.send i a).weight f z j =
       t.weight f z j + (if j = i then a.real f z else 0) := by
     change ((((t.bars.setIfInBounds i (some (e.emit t.program).2))[j]?).join.map
       (fun r => f r z)).getD 0) = _
@@ -480,82 +631,143 @@ lemma Tape.send_sound {a : Factor} (h : Runs (defined g z) f (t.send i a).progra
     · subst j
       simp [Array.getElem?_setIfInBounds_self_of_lt (hi.trans_lt hk),H.2]
     simp [Array.getElem?_setIfInBounds_ne (Ne.symm hj), hj, weight]
-  simp only [mass, w, add_mul, Finset.sum_add_distrib, ite_mul, zero_mul,
+  simp only [mass, weight_eq, add_mul, Finset.sum_add_distrib, ite_mul, zero_mul,
     Finset.sum_ite_eq', Finset.mem_range, Nat.lt_succ_of_le hi, ite_true]
 
-lemma Tape.pull_sound {c : Code} (h : t.pull k c = some u) (hu : Runs (defined g z) f u.program)
-    (hs : k < t.bars.size) (hc : Reads (defined g z) f k c)
-    (hg : HasDerivAt g 1 z) (hd : ∀ i, i < k → DifferentiableAt ℝ (f i) z) :
-    DifferentiableAt ℝ (f k) z ∧ u.mass f z k = t.mass f z (k+1) := by
+variable {l : Nat → Bool}
+
+/-- Off transverse ties; with the precision veto also off the kinks of |·|. -/
+def Regular (veto : Bool) (v : List Code) (f : Nat → Fn) (z : ℝ) :=
+  (∀ c ∈ v, z ∉ crossings f c) ∧
+    (veto → ∀ k i : Nat, v[k]? = some (Code.unary (.rect true) i) → f i z ≠ 0)
+
+lemma regular_countable (v : List Code) (f : Nat → Fn) : {z | ¬Regular false v f z}.Countable := by
+  apply (v.finite_toSet.countable.biUnion (fun c _ => crossings_countable f c)).mono
+  intro z hz
+  by_contra hn
+  exact hz ⟨fun c h hc => hn (Set.mem_iUnion₂.mpr ⟨c,h,hc⟩), by simp⟩
+
+lemma pullback_rect {c : Code} (h : c.pullback = Code.unary (.rect true) i) :
+    c = Code.unary (.rect true) i := by
+  cases c <;> try exact h
+  case unary op j => cases op <;> first | exact h | simp [Code.pullback] at h
+
+lemma cotangent_eq (op : Binary) (x y : ℝ) : binVal (cotangentOp op) x y = x * y := by
+  cases op <;> simp [binVal, cotangentOp, maskMul_eq]
+
+lemma unaryCotangent_eq (op : Unary) (x y : ℝ) : binVal (unaryCotangentOp op) x y = x * y := by
+  cases op <;> try rfl
+  case natPow n => cases n <;> simp [binVal, unaryCotangentOp, maskMul_eq]
+
+lemma leftAction_eq {op : Binary} {a b : Factor} (r : Nat) (f : Nat → Fn) (t : ℝ)
+    (hp : partials op i j k = some (a,b)) :
+    (leftAction op r j a).real f t = f r t * a.real f t := by
+  cases op
+  case div =>
+    cases hp
+    simp [leftAction, Factor.real, binVal]
+  all_goals simp only [leftAction, Factor.real, cotangent_eq]
+
+lemma Reads.pullback {c : Code} (h : Reads (defined g z) f k c) :
+    Reads (defined g z) f k c.pullback := by
+  cases c <;> try exact h
+  case unary op i =>
+    cases op <;> try exact h
+    obtain ⟨dom,e⟩ := guarded h.2
+    exact ⟨h.1, h.1, (ite_eq_left trivial).trans (congrArg some e)⟩
+
+lemma crossings_pullback (f : Nat → Fn) (c : Code) : crossings f c.pullback = crossings f c := by
+  cases c <;> try rfl
+  case unary op i => cases op <;> rfl
+
+lemma Tape.pull_sound {c : Code} {v : List Code}
+    (h : t.pull k c veto = some u) (hu : Runs (defined g z) f u.program)
+    (hs : k < t.bars.size) (hc : Reads (defined g z) f k c) (heq : v[k]?.map Code.pullback = some c)
+    (regular : Regular veto v f z →
+      z ∉ crossings f c ∧ (veto → ∀ i, c = .unary (.rect true) i → f i z ≠ 0)) (hl : l k)
+    (hg : HasDerivAt g 1 z)
+    (hd : ∀ i, i < k → Regular veto v f z → HasDerivAt (f i) (tangent v l f z i) z) :
+    (Regular veto v f z → HasDerivAt (f k) (tangent v l f z k) z) ∧
+    u.mass (tangent v l f z) f z k = t.mass (tangent v l f z) f z (k+1) := by
   obtain ⟨r,hr,he⟩ := Option.bind_eq_some_iff.mp h
   rw [mass_succ, show t.weight f z (k+1) = f r z by simp [weight, hr]]
+  rw [tangent]
   cases c <;> simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he <;>
-    simp only [Reads, defined] at hc
+    simp only [Reads, defined] at hc <;> simp only [hl, ite_true, heq]
   case input =>
     subst u
     obtain ⟨_,_,hx⟩ := send_sound hu
-    rw [hx k (Nat.zero_le _) hs, ← hc, hg.deriv]
-    exact ⟨hg.differentiableAt, rfl⟩
+    rw [hx _ k (Nat.zero_le _) hs, ← hc]
+    exact ⟨fun _ => hg, by simp [velocity, Factor.real]⟩
   case const q =>
     subst u
     rw [← hc]
-    simp
+    exact ⟨fun _ => hasDerivAt_const _ _, by simp⟩
   case unary op i =>
     obtain ⟨a,ha,rfl⟩ := he
     obtain ⟨_,dom,hx⟩ := send_sound hu
     obtain ⟨own,e⟩ := guarded hc.2
-    have H := localSlope_sound own e.symm ha dom.2.1 (hd i hc.1)
-    rw [e] at H
-    rw [hx k hc.1 hs, H.deriv, velocity]
-    exact ⟨H.differentiableAt, by simp [Factor.real, binVal, mul_assoc]⟩
+    rw [hx _ k hc.1 hs, velocity]
+    simp only [pullFactor_true ha, Option.map_some, Option.getD_some, dite_eq_left hc.1]
+    refine ⟨fun hz => ?_, by simp only [Factor.real, unaryCotangent_eq]; ring⟩
+    have hi := hd i hc.1 hz
+    have H := pullFactor_sound own e.symm ha dom.2.1 hi.differentiableAt
+      (fun hv eq => (regular hz).2 hv i (by rw [eq]))
+    rw [hi.deriv] at H
+    rw [← e]
+    exact H
   case binary op i j =>
-    subst u
+    obtain ⟨⟨a,b⟩,hp',rfl⟩ := he
     obtain ⟨hp,_,hy⟩ := send_sound hu
     obtain ⟨_,_,hx⟩ := send_sound hp
     obtain ⟨own,e⟩ := guarded hc.2.2
-    have H := partials_sound (i := i) own e.symm (hd i hc.1) (hd j hc.2.1)
-    rw [hy k hc.2.1 (by simpa), hx k hc.1 hs, H.deriv, velocity, velocity]
-    exact ⟨H.differentiableAt, by simp only [Factor.real, binVal]; ring⟩
+    have H := partials_sound (z := z) own e.symm hp' (tangent v l f z i) (tangent v l f z j)
+    rw [hy _ k hc.2.1 (by simpa), hx _ k hc.1 hs, velocity, velocity]
+    simp only [dite_eq_left hc.1, dite_eq_left hc.2.1]
+    refine ⟨fun hz => H.2 (regular hz).1 (hd i hc.1 hz) (hd j hc.2.1 hz), ?_⟩
+    rw [H.1, leftAction_eq r f z hp']
+    simp only [Factor.real, cotangent_eq]
+    ring
 
-variable {l : Nat → Bool}
-
-def Smooth (f : Nat → Fn) (l : Nat → Bool) (z : ℝ) (k : Nat) :=
-  ∀ i, i < k → DifferentiableAt ℝ (f i) z ∧ (l i = false → ∀ a b, f i a = f i b)
+def Smooth (veto : Bool) (v : List Code) (f : Nat → Fn) (l : Nat → Bool) (z : ℝ) (k : Nat) :=
+  ∀ i, i < k → (Regular veto v f z → HasDerivAt (f i) (tangent v l f z i) z) ∧
+    (l i = false → ∀ a b, f i a = f i b)
 
 lemma inactive {c : Code} (hl : Reads activity l k c) (hf : Reads (defined g z) f k c)
-    (ha : l k = false) (hd : Smooth f l z k) : ∀ a b, f k a = f k b := by
+    (ha : l k = false) (hd : ∀ i, i < k → l i = false → ∀ a b, f i a = f i b) :
+    ∀ a b, f k a = f k b := by
   intro a b
   cases c <;> simp only [Reads, defined, activity, ha, Option.some.injEq, Bool.or_eq_false_iff] at hl hf
   · contradiction
   · rw [← hf]
   · rw [← (guarded hf.2).2]
-    simp only [(hd _ hl.1).2 hl.2 a b]
+    simp only [hd _ hl.1 hl.2 a b]
   · rw [← (guarded hf.2.2).2]
-    simp only [(hd _ hl.1).2 hl.2.2.1 a b, (hd _ hl.2.1).2 hl.2.2.2 a b]
+    simp only [hd _ hl.1 hl.2.2.1 a b, hd _ hl.2.1 hl.2.2.2 a b]
 
 /-- The invariant at a cut pairs each pending cotangent with that slot's real velocity. -/
 lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
     (hp : ∀ j c, cs[j]? = some c → v[k+j]? = some c)
     (hn : k + cs.length = v.length)
-    (he : sweep (table activity v) cs k (seed v) = some t)
-    (ht : Runs (defined g z) f t.program) :
-    HasDerivAt g 1 z → Smooth f l z k →
-      Smooth f l z v.length ∧ t.mass f z k = (seed v).mass f z v.length := by
+    (he : sweep veto (table activity v) cs k (seed v) = some t)
+    (ht : Runs (defined g z) f t.program) (hg : HasDerivAt g 1 z) :
+    Smooth veto v f l z k → Smooth veto v f l z v.length ∧
+      t.mass (tangent v l f z) f z k = (seed v).mass (tangent v l f z) f z v.length := by
   induction cs generalizing k t with
   | nil =>
     simp [sweep] at he
     subst t
     simp at hn
     subst k
-    exact fun _ h => ⟨h,rfl⟩
+    exact fun h => ⟨h,rfl⟩
   | cons c cs ih =>
     have hk : k < v.length := by simp at hn; omega
     have e : v[k]? = some c := hp 0 c rfl
     have hl := hv.read (i := k) (c := c) (by simpa)
     have ha := hv k (by simpa)
     rw [List.toList_toArray] at ha
-    have step : ∃ u, sweep (table activity v) cs (k+1) (seed v) = some u ∧
-        (if l k then u.pull k c else some u) = some t := by
+    have step : ∃ u, sweep veto (table activity v) cs (k+1) (seed v) = some u ∧
+        (if l k then u.pull k c.pullback veto else some u) = some t := by
       unfold sweep at *
       rw [List.zipIdx_cons, List.foldr_cons] at he
       simpa only [ha, bind, Option.bind_some, pure, Option.bind_eq_some_iff] using he
@@ -571,34 +783,44 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
       simpa [Nat.add_assoc, Nat.add_comm 1] using hp (j+1) d hj)
       (by simp at hn; omega) hu before
     have hf := prior.1.push.1.read (i:=k) (c:=c) (by simpa)
-    intro hg hd
-    have size : t.bars.size = v.length+1 := (sweep_before he ht).2.trans (by simp [seed])
-    have next : (DifferentiableAt ℝ (f k) z ∧ (l k = false → ∀ a b, f k a = f k b)) ∧
-        t.mass f z k = u.mass f z (k+1) := by
+    intro hd
+    have next : ((Regular veto v f z → HasDerivAt (f k) (tangent v l f z k) z) ∧
+        (l k = false → ∀ a b, f k a = f k b)) ∧
+        t.mass (tangent v l f z) f z k = u.mass (tangent v l f z) f z (k+1) := by
       split at hs
       next h =>
-        obtain ⟨hd',hm⟩ := Tape.pull_sound hs ht (by omega) hf hg (fun i hi => (hd i hi).1)
+        have reg (hz : Regular veto v f z) : z ∉ crossings f c.pullback ∧
+            (veto → ∀ i, c.pullback = .unary (.rect true) i → f i z ≠ 0) := by
+          rw [crossings_pullback]
+          exact ⟨hz.1 _ (List.mem_of_getElem? e), fun hv i hi => hz.2 hv k i (by rw [e, pullback_rect hi])⟩
+        obtain ⟨hd',hm⟩ := Tape.pull_sound hs ht (by omega) hf.pullback (by simp [e]) reg h hg
+          (fun i hi => (hd i hi).1)
         exact ⟨⟨hd', by simp [h]⟩,hm⟩
       next h =>
         cases hs
-        have hc := inactive hl hf (by simpa using h) hd
+        have hc := inactive hl hf (by simpa using h) (fun i hi => (hd i hi).2)
         have eq : f k = fun _ => f k z := funext (fun a => hc a z)
-        refine ⟨⟨by rw [eq]; exact differentiableAt_const _, fun _ => hc⟩,?_⟩
-        rw [Tape.mass_succ,eq]
-        simp
-    obtain ⟨hlast,hm⟩ := H hg (fun i hi => by
+        have hz : tangent v l f z k = 0 := by
+          rw [tangent]
+          simp [h]
+        rw [Tape.mass_succ, hz]
+        refine ⟨⟨fun _ => ?_, fun _ => hc⟩, by simp⟩
+        rw [eq]
+        exact hasDerivAt_const _ _
+    obtain ⟨hlast,hm⟩ := H (fun i hi => by
       rcases Nat.lt_succ_iff.mp hi |>.eq_or_lt with rfl|h
       · exact next.1
       · exact hd i h)
     exact ⟨hlast,next.2.trans hm⟩
 
-lemma seed_mass {v : List Code} (hn : 0 < v.length) (h : Runs (defined g z) f (seed v).program) :
-    (seed v).mass f z v.length = deriv (f (v.length - 1)) z := by
+lemma seed_mass (w : Nat → ℝ) {v : List Code} (hn : 0 < v.length)
+    (h : Runs (defined g z) f (seed v).program) :
+    (seed v).mass w f z v.length = w (v.length - 1) := by
   have one : (fun _ : ℝ => (1:ℝ)) = f v.length := by
     simpa [Reads,defined] using h.push.2
   unfold Tape.mass
   rw [Finset.sum_eq_single_of_mem v.length (Finset.mem_range.mpr (Nat.lt_succ_self _))]
-  · have vel : velocity f z v.length = deriv (f (v.length - 1)) z := by
+  · have vel : velocity w v.length = w (v.length - 1) := by
       cases e : v.length with
       | zero => omega
       | succ => rfl
@@ -608,23 +830,24 @@ lemma seed_mass {v : List Code} (hn : 0 < v.length) (h : Runs (defined g z) f (s
   have hlt : i < v.length := by simp at hi; omega
   simp [Tape.weight, seed, Array.getElem?_push,hne,hlt]
 
-/-- The tape is the derivative at every point where the run is defined and the input has unit slope. -/
-theorem derivative_sound_with {v d : List Code} (hn : 0 < v.length)
-    (hl : (table activity v).all Option.isSome) (he : derivative v = some d)
+/-- At a point where the run is defined and the input has unit slope, the reverse tape is the
+    forward selection, and the derivative wherever `Regular` holds. -/
+theorem reverseSlope_sound {v d : List Code} (hn : 0 < v.length)
+    (hl : Runs activity l v.toArray) (he : reverseSlope v veto = some d)
     (hf : Runs (defined g z) f d.toArray) (hg : HasDerivAt g 1 z) :
-    HasDerivAt (f (v.length - 1)) (f (d.length - 1) z) z := by
-  simp only [derivative, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
+    f (d.length - 1) z = tangent v l f z (v.length - 1) ∧
+      (Regular veto v f z → HasDerivAt (f (v.length - 1)) (f (d.length - 1) z) z) := by
+  simp only [reverseSlope, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
   obtain ⟨t,ht,r,hr,rfl⟩ := he
   rw [Array.toArray_toList] at hf
   have eq : f r = f t.program.size := by simpa [opVal] using (guarded hf.push.2.2).2
   have hs := (sweep_before ht hf.push.1).1
-  obtain ⟨smooth,mass⟩ := sweep_sound (runs_of_all hl)
-    (fun j c hj => by simpa using hj) (by simp) ht hf.push.1 hg (by simp [Smooth])
-  rw [seed_mass hn hs] at mass
+  obtain ⟨smooth,mass⟩ := sweep_sound hl (fun j c hj => by simpa using hj) (by simp) ht hf.push.1 hg
+    (by simp [Smooth])
+  rw [seed_mass _ hn hs] at mass
   simp [Tape.mass, Tape.weight, hr, velocity] at mass
   simp only [Array.length_toList, Array.size_push, Nat.add_sub_cancel, ← eq]
-  rw [mass]
-  exact (smooth _ (by omega)).1.hasDerivAt
+  exact ⟨mass, fun hz => mass ▸ (smooth _ (by omega)).1 hz⟩
 
 /-- Sign reflection preserves values and cotangents in absolute value. -/
 theorem reflection {x y : Fn} (h : realUnary .neg x = some y) (a b g : ℝ) :

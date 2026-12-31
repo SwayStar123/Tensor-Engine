@@ -482,7 +482,7 @@ def _unit_power(n):
     from tensor_engine import core
     from tensor_engine.defn import regions
     y = term.co("pow", term.Input((), 0), term.Const((), n))
-    _, slope = core.chart_profile(y, False, False)
+    _, slope, _ = core.chart_profile(y, False, False)
     regions._unit((y, slope), None)
 
 

@@ -322,13 +322,13 @@ theorem fwdHyp_lerp_of_claim {op : OpInfo} (hk : op.kind = "lerp") {σ : Exp} {�
 /-- A product of two tensors with independent entries, every entry of A with second moment sa², every entry of B
     with sb², from claims.MUL_FORWARD: E ms(A ⊙ B) = sa² sb² (the inputs' quantities are sa², sb²). -/
 theorem fwdHyp_mul_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "mul") {p : Option ParamScales} {ctx : Ctx} (hj : ctx.jointLaw = false) {rest : List (ℝ → ℝ)}
+    (hk : op.kind = "mul") {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)}
     (n : ℝ → ℕ) (X Y : ∀ N, Ω N → Fin (n N) → ℝ) (sa sb : ℝ → ℝ) (hX2 : ∀ N i, MemLp (fun ω => X N ω i) 2)
     (hY2 : ∀ N i, MemLp (fun ω => Y N ω i) 2) (hind : ∀ N i, IndepFun (fun ω => X N ω i) (fun ω => Y N ω i))
     (hsa : ∀ N i, ∫ ω, (X N ω i) ^ 2 = sa N) (hsb : ∀ N i, ∫ ω, (Y N ω i) ^ 2 = sb N) (hpos : ∀ N, 0 < n N) :
     FwdHypPrim A r op p ctx (sa :: sb :: rest) (EQ Ω n fun N ω i => Ops.mulElem (X N ω i) (Y N ω i)) := by
-  refine FwdHypPrim.mul hk hj ⟨fun N _ => (hsa N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _,
-    fun N _ => (hsb N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _⟩ (fun N _ => ?_)
+  refine FwdHypPrim.mul hk ⟨fun N _ => (hsa N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _,
+    fun N _ => (hsb N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _⟩ 1 (fun N _ => le_of_eq ?_)
   have hint : ∀ i, Integrable (fun ω => (Ops.mulElem (X N ω i) (Y N ω i)) ^ 2) := by
     intro i
     have h := ((hind N i).comp (measurable_id.pow_const 2) (measurable_id.pow_const 2)).integrable_mul
@@ -349,7 +349,7 @@ theorem fwdHyp_mul_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N
     with second moment sa > 0, of B with sb > 0, normalised entries U = |X|/‖X‖₂ with ‖U_A‖_{2/wa} ≤ Ha,
     ‖U_B‖_{2/wb} ≤ Hb, wa + wb ≤ 1. Then E ms(A ⊙ B) ≤ (Ha Hb)² sa sb, with no independence. -/
 theorem fwdHyp_mulJoint_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
-    (hk : op.kind = "mul") {p : Option ParamScales} {ctx : Ctx} (hj : ctx.jointLaw = true) {rest : List (ℝ → ℝ)}
+    (hk : op.kind = "mul") {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)}
     (n : ℝ → ℕ) (X Y : ∀ N, Ω N → Fin (n N) → ℝ) (sa sb : ℝ → ℝ) (hX2 : ∀ N i, MemLp (fun ω => X N ω i) 2)
     (hY2 : ∀ N i, MemLp (fun ω => Y N ω i) 2) (hsa : ∀ N i, ∫ ω, (X N ω i) ^ 2 = sa N)
     (hsb : ∀ N i, ∫ ω, (Y N ω i) ^ 2 = sb N) (hsa0 : ∀ N, 0 < sa N) (hsb0 : ∀ N, 0 < sb N)
@@ -359,7 +359,7 @@ theorem fwdHyp_mulJoint_of_claim [∀ N, IsProbabilityMeasure (volume : Measure 
     (hHa : ∀ N i, lpNorm (Monomial.factor (fun ω => X N ω i) 1) (Monomial.order wa) volume ≤ Ha)
     (hHb : ∀ N i, lpNorm (Monomial.factor (fun ω => Y N ω i) 1) (Monomial.order wb) volume ≤ Hb) :
     FwdHypPrim A r op p ctx (sa :: sb :: rest) (EQ Ω n fun N ω i => Ops.mulElem (X N ω i) (Y N ω i)) := by
-  refine FwdHypPrim.mulJoint hk hj ⟨fun N _ => (hsa0 N).le, fun N _ => (hsb0 N).le⟩ ((Ha * Hb) ^ 2)
+  refine FwdHypPrim.mul hk ⟨fun N _ => (hsa0 N).le, fun N _ => (hsb0 N).le⟩ ((Ha * Hb) ^ 2)
     (fun N _ => ?_)
   have hent : ∀ i, Integrable (fun ω => (Ops.mulElem (X N ω i) (Y N ω i)) ^ 2) ∧
       ∫ ω, (Ops.mulElem (X N ω i) (Y N ω i)) ^ 2 ≤ (Ha * Hb) ^ 2 * (sa N * sb N) := by

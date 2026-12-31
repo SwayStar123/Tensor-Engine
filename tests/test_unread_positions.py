@@ -151,8 +151,8 @@ def _through_concat(i, out, parts):
     return transfer(_concat_inputs(parts), ("add", *parts), (), out, 1)[0][i]
 
 
-def _through_broadcast(kind, out, span, out_span):
-    inputs = [_input(Map(kind), span), _input(Map(), out_span)]
+def _through_broadcast(kind, out, span, out_span, alone=False):
+    inputs = [_input(Map(kind), span), *(() if alone else (_input(Map(), out_span),))]
     return transfer(inputs, out_span, (), out, 1)[0][0]
 
 
@@ -276,13 +276,14 @@ def test_a_slice_without_a_fixed_end_grows_without_bound(index):
 
 def test_a_join_of_different_positions_at_different_features_keeps_its_blocks():
     """Position 0 read at one half, position 1 at the other: the join keeps both products, its own fields their
-    projections, and joining one again changes nothing (pulled per block: the joined pool's test, compression)."""
+    projections (not ``every``), and joining one again changes nothing (pulled per block: the joined pool's test,
+    compression)."""
     from fractions import Fraction
     d = Graph().dim("d", base_size=4)
     halves = [(d, ((Fraction(0), Fraction(1, 2)),)), (d, ((Fraction(1, 2), Fraction(1)),))]
     first, second = (Reads(frozenset({k}), frozenset({k}), True, (half,)) for k, half in enumerate(halves))
     joined = join(first, second)
-    assert joined.blocks == (first, second) and joined.must == frozenset({0, 1})
+    assert joined.blocks == (first, second) and joined.must == frozenset({0, 1}) and not joined.every
     again = join(joined, first)
     assert set(again.blocks) == set(joined.blocks) and replace(again, blocks=()) == replace(joined, blocks=())
 
@@ -1067,15 +1068,15 @@ def test_a_lagged_read_is_sound_at_every_extent(lag, floor):
 
 
 @pytest.mark.parametrize("kind", ["identity", "prefix"])
-@pytest.mark.parametrize("same", [False, True])
-def test_a_read_through_a_possible_broadcast_is_sound_at_every_extent(kind, same):
-    """An input of the output's positions (``same``), or of one or those (not known which): one broadcasts to every
-    output position; "prefix" reads each at or before one read."""
+@pytest.mark.parametrize("same, alone", [(False, False), (True, False), (False, True)])
+def test_a_read_through_a_possible_broadcast_is_sound_at_every_extent(kind, same, alone):
+    """An input of the output's positions (``same``), or of one or those (not known which), also as the only positioned
+    input (``alone``): one broadcasts to every output position; "prefix" reads each at or before one read."""
     def pre(ps, n_in):
         ps = {0} if ps and n_in == 1 else ps
         return set(range(max(ps) + 1)) if ps and kind == "prefix" else set(ps)
     for out in _outputs():
-        found = _through_broadcast(kind, out, LEAF if same else OTHER, LEAF)
+        found = _through_broadcast(kind, out, LEAF if same else OTHER, LEAF, alone)
         for n in range(1, 6):
             for n_in in {n} if same else {1, n}:
                 _check(found, out, n, lambda ps: pre(ps, n_in), n_in)

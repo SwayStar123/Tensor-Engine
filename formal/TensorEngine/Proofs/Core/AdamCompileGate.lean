@@ -83,7 +83,7 @@ theorem readings (A : Finset String) (ray : String → ℝ) {t : ℕ} (ht : t �
     (s : Effects) :
     let left := g.pair x a ha false
     let right := g.pair x a ha true
-    ∃ ml mr, (backward g.op [u,v] d par factor assumptions).run s = .ok ([some ml,some mr],s) ∧
+    ∃ ml mr, (ruleBackward g.op [u,v] d par factor assumptions).run s = .ok ([some ml,some mr],s) ∧
       (net lib).RawEnergy p.schedule p.gauge A ray p.run.steps t (.row left.1) (.row left.2) d v ml ∧
       (net lib).RawEnergy p.schedule p.gauge A ray p.run.steps t (.row right.1) (.row right.2) d u mr :=
   Net.raw_mul_backward_rule p.schedule (poly lib) (wf lib) p.gauge_fits A ray ht
@@ -167,14 +167,14 @@ theorem Closed.floor_readings (b : Closed) {c : Cert.Cert} {i : b.plan.Key}
     let p := b.plan
     let left := g.pair x a ha false
     let right := g.pair x a ha true
-    ∃ ml mr, (backward g.op [u,v] d par factor assumptions).run s = .ok ([some ml,some mr],s) ∧
+    ∃ ml mr, (ruleBackward g.op [u,v] d par factor assumptions).run s = .ok ([some ml,some mr],s) ∧
       ∀ δ : b.plan.Floors,
         (b.net δ).RawEnergy p.schedule p.gauge A ray p.run.steps t (.row left.1) (.row left.2) d v ml ∧
         (b.net δ).RawEnergy p.schedule p.gauge A ray p.run.steps t (.row right.1) (.row right.2) d u mr := by
   let ml := (Exp.one.add d).add v
   let mr := (Exp.one.add d).add u
-  have h : (backward g.op [u,v] d par factor assumptions).run s = .ok ([some ml,some mr],s) := by
-    simp [backward, g.kind, Claims.MUL_BACKWARD, ml, mr]
+  have h : (ruleBackward g.op [u,v] d par factor assumptions).run s = .ok ([some ml,some mr],s) := by
+    simp [ruleBackward, g.kind, Claims.MUL_BACKWARD, ml, mr]
     rfl
   refine ⟨ml,mr,h,fun δ => ?_⟩
   obtain ⟨l,r,he,hs⟩ := g.readings (b.library δ) x a ha A ray ht d u v par factor assumptions s

@@ -126,7 +126,7 @@ private lemma positive (hk : p.checkRetention) (ok : p.supports i) (hs : s ≤ p
 theorem attained (hk : p.checkRetention) (ok : p.supports i) (hs : s ≤ p.run.steps) (A : Finset String)
     (ray : String → ℝ) (d u v : Exp) (par : Option ParamScales) (factor : Option Exp)
     (assumptions : Assumptions) (e : Effects) :
-    ∃ ml mr, (backward g.op [u,v] d par factor assumptions).run e = .ok ([some ml,some mr],e) ∧
+    ∃ ml mr, (ruleBackward g.op [u,v] d par factor assumptions).run e = .ok ([some ml,some mr],e) ∧
       g.PositiveEnergy L x a ha A ray s false d v ml ∧ g.PositiveEnergy L x a ha A ray s true d u mr := by
   obtain ⟨ml,mr,h,h₁,h₂⟩ := g.readings L x a ha A ray hs d u v par factor assumptions e
   exact ⟨ml,mr,h,g.positive L x a ha hk ok hs A ray false h₁,g.positive L x a ha hk ok hs A ray true h₂⟩

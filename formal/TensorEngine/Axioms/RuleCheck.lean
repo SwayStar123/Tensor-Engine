@@ -49,7 +49,6 @@ namespace TensorEngine
 #print axioms Rules.forward_gain_sound
 #print axioms Rules.forward_scale_sound
 #print axioms Rules.forward_mul_sound
-#print axioms Rules.forward_mul_joint_sound
 #print axioms Rules.forward_norm_rms_sound
 #print axioms Rules.forward_norm_rms_nogain_sound
 #print axioms Rules.forward_norm_l2_sound

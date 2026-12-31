@@ -18,17 +18,19 @@ section rule
 
 variable {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
 
-/-- The engine's `add` exponent (claims.ADD_FORWARD, or the two inputs under the joint law): the max of two terms
-    with the inputs' exponents. -/
+/-- The engine's `add` exponent: the max of claims.ADD_FORWARD's terms `a`, `b`, or of the joint reading's inputs. -/
 theorem add_terms (hk : op.kind = "add") (hng : pretrainedShape p = false) {x y m : Exp}
     (h : (forwardNode op inputs p ctx).rule [x, y] = some m) :
-    ∃ a b, maxList [a, b] = some m ∧ (∀ z, get a z = get x z) ∧ ∀ z, get b z = get y z := by
+    maxList [one.add x, one.add y] = some m ∨ maxList [x, y] = some m := by
   obtain ⟨ts, eff, hrun, -, hmax⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  cases hj : ctx.jointLaw <;>
-    simp [forwardPrim, hk, hj, nth, need, Claim.exponent, ADD_FORWARD, Claim.termValue] at hrun <;>
-  · obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
-    exact ⟨_, _, hmax, fun z => by simp, fun z => by simp⟩
+  by_cases ho : ctx.moment = "orthogonal addends" ∨ ctx.moment = "unread"
+  · simp [forwardPrim, hk, nth, need, Claim.exponent, ADD_FORWARD, Claim.termValue, if_pos ho] at hrun
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
+    exact .inl hmax
+  · simp [forwardPrim, hk, nth, need, if_neg ho] at hrun
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
+    exact .inr hmax
 
 /-- The engine's `offset` exponent (claims.ADD_FORWARD with the constant's `b = 0`): the max of `x` and `0`. -/
 theorem offset_terms (hk : op.kind = "offset") (hng : pretrainedShape p = false) {x m : Exp}
@@ -113,8 +115,7 @@ theorem add_orth_kindSound : KindSound "add" (Pre.addOrthogonal (Ω := Ω)) := b
   | true =>
   subst hcdef
   obtain ⟨Da, Db, hDa, hDb, hD, hg⟩ := Cert.orth_spec ho
-  obtain ⟨a, b, hmax, ha, hb⟩ := add_terms hk hng hrule
-  have hget : ∀ z, get e z = max (get ca.exp z) (get cb.exp z) := fun z => by simp [maxList_pair hmax z, ha, hb]
+  have hget := add_rule_get hk hng hrule
   have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω j => Ops.biasAdd (va N ω j) (vb N ω j) :=
       by
     funext N ω j
@@ -143,8 +144,9 @@ theorem add_orth_kindSound : KindSound "add" (Pre.addOrthogonal (Ω := Ω)) := b
       exact h
     refine ⟨fun N hN hN0 => (add_local hr [] hget ma mb ia ib hca1 hcb1).1 N hN (hN0ab N hN0), ?_⟩
     rw [Holds, Cert.of, hκ']
+    rcases add_terms hk hng hrule with hmax | hmax <;>
     exact within_terms hr hmax [(ca.term, ems μ od va), (cb.term, ems μ od vb)]
-      (.cons (fun z => by simp [Cert.term, ha]) (.cons (fun z => by simp [Cert.term, hb]) .nil))
+      (.cons (fun z => by simp [Cert.term]) (.cons (fun z => by simp [Cert.term]) .nil))
       ⟨hca1.mono_N0 (le_max_left _ _), hcb1.mono_N0 (le_max_right _ _)⟩
       ⟨fun N _ _ => ems_nonneg μ od va N, fun N _ _ => ems_nonneg μ od vb N⟩
       fun N hN hN0 => by

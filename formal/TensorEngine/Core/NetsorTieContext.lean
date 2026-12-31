@@ -15,7 +15,7 @@ private theorem ok_pure {α : Type} (x : α) : (pure x : Except String α).isOk 
 
 local instance : Inhabited Assumptions := ⟨{}⟩
 
-def fields : List String := ["deviations","st","ur","ic","ao","bm","pr","prd","factor","exact"]
+def fields : List String := ["deviations","st","ur","ic","ao","bm","pr","prd","factor","exact","moment"]
 
 def single (k : String) (s : Option String) : Fields := s.toList.map (k, ·)
 
@@ -55,11 +55,16 @@ private def deviations : Option String → Bool
   | none | some "-" => true
   | some s => ((s.splitOn ";").mapM parseDeviation).isOk
 
+private def moment (s : Option String) : Bool := (pctDecode (s.getD "unread")).isOk
+
+private theorem unread_ok : (pctDecode "unread").isOk = true := by decide +kernel
+
 private theorem context_ok (f : Fields) : (context f).isOk =
     (deviations (lookupField f "deviations") &&
-      ((assumptions f).isOk && ((opt f "factor").isOk && (opt f "exact").isOk))) := by
+      ((assumptions f).isOk && ((opt f "factor").isOk && ((opt f "exact").isOk &&
+        moment (lookupField f "moment"))))) := by
   unfold context
-  split <;> simp only [ok_bind, ok_pure, Bool.true_and, Bool.and_true, deviations]
+  split <;> simp only [ok_bind, ok_pure, Bool.true_and, Bool.and_true, deviations, moment, str]
   all_goals first | rfl | (split <;> simp_all)
 
 def check (k : String) (s : Option String) := (context (single k s)).isOk
@@ -69,12 +74,16 @@ theorem check_fields (f : Fields) : (context f).isOk =
     fields.all (fun k => check k (lookupField f k)) := by
   simp only [fields, List.all_cons, List.all_nil, check, context_ok, assumptions_ok,
     str, opt, lookup_single, Bool.and_true]
-  simp +decide [ok_pure, items, defaultCheck, initCheck, deviations, Bool.and_assoc]
+  simp +decide [ok_pure, items, defaultCheck, initCheck, deviations, moment, unread_ok, Bool.and_assoc]
 
 /-- Cache both successful and failed parses. Absence, unlike failure,
     permits a later field to supply the value. -/
 def prepare (f : Fields) : List (String × Option Bool) :=
   fields.map fun k => (k, (lookupField f k).map fun v => check k (some v))
+
+private theorem check_none (k : String) : check k none = true := by
+  simp only [check, single, Option.toList, List.map]
+  decide +kernel
 
 def valid (defaults : List (String × Option Bool)) (early late : Fields) : Bool :=
   defaults.all fun (k, stored) =>
@@ -95,7 +104,8 @@ theorem valid_eq (base early late : Fields) :
   congr 1
   funext k
   simp only [Function.comp_def, lookup_append]
-  cases lookupField early k <;> cases lookupField base k <;> cases lookupField late k <;> rfl
+  cases lookupField early k <;> cases lookupField base k <;> cases lookupField late k <;>
+    first | rfl | exact check_none k |>.symm
 
 
 /-- Omit malformed entries, preserving the order of the rest. -/

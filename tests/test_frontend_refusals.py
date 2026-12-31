@@ -1,6 +1,7 @@
 """Options and forms of supported ops that the traced graph cannot represent: refused with a precise error under
 ``check=False`` (where no graph check would catch them), or traced exactly as torch executes them."""
 import re
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -11,7 +12,7 @@ from torch.nn.utils import parametrize
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.frontend import _canonical_norms, _record, _symbolic_trace, trace
+from tensor_engine.frontend import EXTENT_GUARDS, _canonical_norms, _extent_guards, _record, _symbolic_trace, trace
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.pool import pool
 
@@ -431,3 +432,164 @@ def test_zero_pool_logits_are_a_zero_tensor_of_the_values_layout():
 def test_nonzero_fixed_pool_logits_are_refused():
     with pytest.raises(FrontendError, match=r"^pool: .*fixed logits must be a zero table"):
         trace(lambda width: _BlockAverage(width, torch.ones_like), TOKENS, (8, 16), {"x": "BTF"})
+
+
+def test_a_hook_based_weight_norm_on_a_build_is_refused():
+    """``weight_norm``'s forward pre-hook computes the weight the module reads (it raised a raw KeyError)."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.inner = torch.nn.utils.weight_norm(nn.Linear(width, width))
+
+        def forward(self, x):
+            return self.inner(x)
+
+    with pytest.raises(FrontendError, match="^inner: module hook WeightNorm runs code the trace does not see"):
+        trace(Model, TOKENS, (8, 16), {"x": "BTF"})
+
+
+class _DeadBranch(nn.Module):
+    """A branch of a second input times an exact zero constant, a literal or a one-element buffer (``zero``)."""
+    def __init__(self, width, zero):
+        super().__init__()
+        self.width, self.zero = width, zero
+        self.main, self.aux, self.out = nn.Linear(width, width), nn.Linear(width, width), nn.Linear(width, 4)
+        self.register_buffer("gate", torch.zeros(()))
+
+    def forward(self, x, c):
+        dead = torch.relu(self.aux(c))
+        return self.out(torch.relu(self.main(x)) + (0.0 * dead if self.zero == "literal" else self.gate * dead))
+
+
+@pytest.mark.parametrize("zero", ["literal", "buffer"])
+def test_a_constant_zero_multiplier_is_an_exact_zero(zero):
+    """It was a live scale of base factor 0 (fused or not), so the dead branch's parameters were stepped; the graph
+    check reads the gradient the graph does not reach, its input's included, as zero."""
+    graph = trace(lambda width: _DeadBranch(width, zero), lambda m: (*TOKENS(m), *TOKENS(m)), (8, 16),
+                  {"x": "BTF", "c": "BTF"}).graph
+    assert [op.kind for op in graph.ops if op.kind in ("zero", "scale")] == ["zero"]
+    assert not [op for op in graph.ops if op.attrs.get("base_factor") == 0]
+    assert set(derive_for(graph, ADAM).unstepped) == {"aux.weight", "aux.bias"}
+
+
+class _Rows(nn.Module):
+    """Tokens flattened into rows before the readout, as ``form`` writes it."""
+    def __init__(self, width, form):
+        super().__init__()
+        self.width, self.form = width, form
+        self.inp, self.out, self.flat = nn.Linear(width, width), nn.Linear(width, 4), nn.Flatten(0, 1)
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x))
+        rows = {"reshape": lambda: h.reshape(-1, h.shape[-1]), "flatten": lambda: h.flatten(0, 1),
+                "module": lambda: self.flat(h)}[self.form]()
+        return self.out(rows)
+
+
+def test_flattening_batch_and_positions_is_the_merged_batch_axis():
+    """``flatten(0, 1)`` and ``nn.Flatten(0, 1)`` were refused as a flatten into features; returning the rows failed
+    the graph check (the batch extent read as the rows')."""
+    def ops(form):
+        graph = trace(lambda width: _Rows(width, form), TOKENS, (8, 16), {"x": "BTF"}).graph
+        return [(op.kind, op.output.name, [d.name for d in op.output.dims]) for op in graph.ops]
+
+    assert ops("flatten") == ops("module") == ops("reshape")
+
+
+class _Attention(nn.Module):
+    """``nn.MultiheadAttention`` with its default ``need_weights=True``, the weights unread as ``form`` writes it."""
+    def __init__(self, width, form):
+        super().__init__()
+        self.width, self.form = width, form
+        self.attn, self.out = nn.MultiheadAttention(width, 2, batch_first=True), nn.Linear(width, 4)
+
+    def forward(self, x):
+        if self.form == "unpacked":
+            attended, _ = self.attn(x, x, x)
+        else:
+            attended = self.attn(x, x, x, need_weights=self.form != "unneeded")[0]
+        return self.out(x + attended)
+
+
+def test_attention_weights_returned_unread_are_not_traced():
+    """Refused as averaged weights with no output rule, though nothing read them."""
+    def ops(form):
+        graph = trace(lambda width: _Attention(width, form), TOKENS, (8, 16), {"x": "BTF"}).graph
+        return [(op.kind, op.output.name) for op in graph.ops]
+
+    assert ops("indexed") == ops("unpacked") == ops("unneeded")
+
+
+class _Branched(nn.Module):
+    """A hidden layer whose tanh and halves (under ``torch.no_grad()``, beside a cast that returns the layer itself)
+    and sigmoid (under ``torch.inference_mode()``) feed a projection; the layer doubled when the input has more than 4
+    positions; ``written``: the layer doubled in place under ``torch.no_grad()``."""
+    def __init__(self, width, written=False):
+        super().__init__()
+        self.width, self.written = width, written
+        self.inp, self.proj, self.out = nn.Linear(width, width), nn.Linear(width, width), nn.Linear(width, 4)
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x))
+        with torch.no_grad():
+            if self.written:
+                h.mul_(2)
+            t, same, halves = torch.tanh(h), h.float(), torch.chunk(h, 2, -1)
+        with torch.inference_mode():
+            s = torch.sigmoid(h)
+        if x.shape[1] > 4:
+            h = 2 * h
+        return self.out(same + h * torch.cat(halves, -1) + self.proj(t + s.clone()))
+
+
+def test_an_exported_grad_mode_switch_and_extent_branch_are_read():
+    """Dynamo's ``_set_grad_enabled`` nodes were dropped (the no_grad region traced as differentiable) and its guards
+    on input extents discarded (the branch specialised silently)."""
+    graph = trace(_Branched, TOKENS, (8, 16), {"x": "BTF"}, use_export=True).graph
+    stopped = [op.inputs[0].producer for op in graph.ops if op.kind == "stop_gradient"]
+    assert sorted(op.attrs.get("fn", op.kind) for op in stopped) == ["reshape", "reshape", "sigmoid", "tanh"]
+    (guards,) = [s for s in graph.stated if s.name == "traced extent guards"]
+    assert "where 5 <= x.shape[1] (" in guards.statement
+    with pytest.raises(FrontendError, match="an in-place write with grad off to a value with grad"):
+        trace(lambda width: _Branched(width, written=True), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
+
+
+class _Augmented(nn.Module):
+    """tanh of a hidden layer made under ``torch.no_grad()``, then added to in place: the layer under no_grad
+    (``inside``) or a learned shift with grad (``after``)."""
+    def __init__(self, width, case):
+        super().__init__()
+        self.width, self.case = width, case
+        self.inp, self.out = nn.Linear(width, width), nn.Linear(width, 4)
+        self.shift = nn.Parameter(torch.randn(width) / 4)
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x))
+        with torch.no_grad():
+            t = torch.tanh(h)
+            if self.case == "inside":
+                t += h
+        if self.case == "after":
+            t += self.shift
+        return self.out(h + t)
+
+
+@pytest.mark.parametrize("case, cut", [("inside", ["add", "tanh"]), ("after", ["tanh"])])
+def test_an_exported_in_place_write_is_cut_as_torch_cuts_it(case, cut):
+    """The cut was read after the run and spared a call returning an argument: ``t += h`` under no_grad (it returns
+    the argument without grad) and tanh written in place later with grad (it then had a history) were not cut."""
+    graph = trace(lambda width: _Augmented(width, case), TOKENS, (8, 16), {"x": "BTF"}, use_export=True).graph
+    stopped = [op.inputs[0].producer for op in graph.ops if op.kind == "stop_gradient"]
+    assert sorted(op.attrs.get("fn", op.kind) for op in stopped) == cut
+
+
+def test_extent_guards_keep_those_a_branch_sets():
+    """Strides, offsets, parameter sizes, a feature extent's value and Dynamo's own lower bound set no branch; a
+    nested input's guard and an unrecognised one are kept (they were dropped)."""
+    codes = ("L['x'].stride()[0] == 16*L['x'].size()[1]", "L['x'].storage_offset() == 0", "L['x'].size()[2] == 16",
+             "L['self']._modules['l']._parameters['weight'].size()[0] == 8", "2 <= L['x'].size()[0]",
+             "L['x'].size()[1] == 6", "5 <= L['x']['ids'].size()[1]", "Eq(Mod(L['x'].size()[1], 2), 0)",
+             "L['n'] == 3")
+    assert _extent_guards([SimpleNamespace(meta={EXTENT_GUARDS: codes})], {"x": "BTF"}) == (
+        "x.shape[1] == 6", "5 <= x['ids'].shape[1]", "Eq(Mod(x.shape[1], 2), 0)", "L['n'] == 3")
