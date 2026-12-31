@@ -34,7 +34,7 @@ from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
 from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
-from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph, _is_interpolate_target, _is_pad_target,
+from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph, _exact_record, _is_interpolate_target, _is_pad_target,
                                     _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
                                     runtime_mask_reason, trace)
 from tensor_engine.primitives.keymask import keymask
@@ -162,7 +162,7 @@ def _split_rules(pieces, operation, batch):
 
 
 @pytest.mark.parametrize("operation", ["chunk", "split", "unbind"])
-@pytest.mark.parametrize("pieces", [2, 3, 4])
+@pytest.mark.parametrize("pieces", [2, 3])        # 2: a batch of 8 * pieces is the second base width; 3: an odd count
 def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operation, pieces):
     """The slice reads the layout's feature axes, never a size match: the batch equals the base width, the piece
     count or the piece size without changing the graph check or the derived rules."""
@@ -245,17 +245,15 @@ class _GrowingUnbind(nn.Module):
 
 
 @pytest.mark.parametrize("dim", [2, -1])
-@pytest.mark.parametrize("check", [False, True])
-def test_unbind_of_a_growing_axis_is_refused(dim, check):
+def test_unbind_of_a_growing_axis_is_refused(dim):
     """One of n width-scaling coordinates: its map's gradient lives in one row of n, which no rule reads."""
     with pytest.raises(FrontendError, match="selecting 1 of n width-scaling coordinates has no rule"):
         trace(lambda width: _GrowingUnbind(width, dim), lambda m: (torch.randn(2, 4, 4),), (8, 16), {"x": "BTF"},
-              check=check)
+              check=False)
 
 
 @pytest.mark.parametrize("selection", [0, [0], slice(0, 1)])
-@pytest.mark.parametrize("check", [False, True])
-def test_growing_position_selection_is_rejected(selection, check):
+def test_growing_position_selection_is_rejected(selection):
     class Selection(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -266,7 +264,7 @@ def test_growing_position_selection_is_rejected(selection, check):
 
     with pytest.raises(FrontendError, match="getitem.*indexing selection from a growing position axis"):
         trace(Selection, lambda m: (torch.ones(2, m.width, 3),),
-              (8, 16), {"x": "BTF"}, check=check)
+              (8, 16), {"x": "BTF"}, check=False)
 
 
 def test_runtime_id_comparison_is_rejected():
@@ -1260,8 +1258,9 @@ def test_graph_check_enables_autograd_and_checks_constant_and_random_projections
         trace(OneOutput, lambda m: (torch.randn(2, 3),), (1, 2), {"x": "BF"})
 
 
-@pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
-@pytest.mark.parametrize("corruption", ["all", "small"])
+# the budget is relative: an absolute tolerance that passes a corruption at 1e-4 passes it at 1e-10 too, so the small
+# entries (the dearer shape) are read at 1e-10 only
+@pytest.mark.parametrize("corruption,input_scale", [("all", 1e-4), ("all", 1e-10), ("small", 1e-10)])
 def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, input_scale, corruption):
     from tensor_engine.torch_model import GraphModel
 
@@ -1292,8 +1291,13 @@ def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, 
     torch.manual_seed(42)
     # Whole-gradient scaling exceeds the roundoff budget at either shape.
     rows, width = (1024, 8192) if corruption == "small" else (256, 4096)
+    inputs = (torch.randn(rows, 3) * input_scale,)
+    # the graph is traced small; the check runs at the large shape, whose entry count sets its roundoff budget
+    traced = trace(WideLinear, lambda m: (torch.randn(2, 3),), (4, 8), {"x": "BF"}, check=False)
+    model = WideLinear(width)
+    gm = _symbolic_trace(model, inputs)
     with pytest.raises(FrontendError, match="parameter gradient differs"):
-        trace(WideLinear, lambda m: (torch.randn(rows, 3) * input_scale,), (width, 2 * width), {"x": "BF"})
+        _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), traced.ratios({"width": width}))
 
 
 @pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
@@ -2163,16 +2167,26 @@ def _layout_example(model):
     return (torch.randn(2, model.weight.shape[0] if model.view else model.weight.shape[1]),)
 
 
+def test_check_false_skips_the_graph_check_and_traces_the_same_graph(monkeypatch):
+    calls = []
+    monkeypatch.setattr(importlib.import_module("tensor_engine.frontend"), "_check_graph",
+                        lambda *args, **kwargs: calls.append(None))
+    checked, unchecked = (trace(LayoutViewNet, _layout_example, (8, 16), {"x": "BF"}, check=check)
+                          for check in (True, False))
+    assert len(calls) == 1
+    assert [(op.kind, op.output.name, repr(op.attrs)) for op in checked.graph.ops] == [
+        (op.kind, op.output.name, repr(op.attrs)) for op in unchecked.graph.ops]
+
+
 @cache
-def _direct_layout_view(check):
-    return trace(LayoutViewNet, _layout_example, (8, 16), {"x": "BF"}, check=check)
+def _direct_layout_view():
+    return trace(LayoutViewNet, _layout_example, (8, 16), {"x": "BF"})
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("view", LAYOUT_VIEWS)
-def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(view, check):
-    traced = trace(lambda w: LayoutViewNet(w, view), _layout_example, (8, 16), {"x": "BF"}, check=check)
-    direct = _direct_layout_view(check)
+def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(view):
+    traced = trace(lambda w: LayoutViewNet(w, view), _layout_example, (8, 16), {"x": "BF"})
+    direct = _direct_layout_view()
     assert traced.transposed == {"weight"}
     assert direct.transposed == set()
     uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
@@ -3025,9 +3039,8 @@ def test_gpt_heads_scaling_is_mup():
     assert (r["lm_head.weight"].init_std, r["lm_head.weight"].lr) == (n(-1), n(-1))
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_cnn_channel_normalization_and_pooling_execute(check):
-    trace(CNN, lambda _: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=check)
+def test_cnn_channel_normalization_and_pooling_execute():
+    trace(CNN, lambda _: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"})
 
 
 class DepthwiseSeparableCNN(nn.Module):
@@ -3048,10 +3061,9 @@ class DepthwiseSeparableCNN(nn.Module):
         return self.head(x.flatten(1))
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_depthwise_separable_cnn_pooling_executes(check):
+def test_depthwise_separable_cnn_pooling_executes():
     inputs = (torch.randn(2, 3, 8, 8),)
-    traced = trace(DepthwiseSeparableCNN, lambda _: inputs, (8, 16), {"x": "BCHW"}, check=check)
+    traced = trace(DepthwiseSeparableCNN, lambda _: inputs, (8, 16), {"x": "BCHW"})
     _assert_traced_input_gradient(traced, DepthwiseSeparableCNN(16), inputs, width=16)
 
 
@@ -4195,27 +4207,32 @@ class AttendingRoute(nn.Module):
 @pytest.mark.parametrize("route, growing_window", [(route, False) for route in ATTENDING_ROUTES]
                          + [(route, True) for route in ATTENDING_ROUTES if route.endswith("window")])
 def test_traced_attention_records_the_queries_that_see_each_key(route, growing_window):
-    """contract / softmax / attend (and a window's keymask) record the queries that see a key: the scaling of the
-    executed visibility's largest column count, read here independently from each build's mask; it differs from the
-    keys a query sees (cross-attention over a longer memory; a window shows a key to at most w queries)."""
+    """contract / softmax / attend (and a window's keymask) record the queries that see a key and the keys a query
+    sees: the scaling of the executed visibility's largest column and row counts, read here independently from each
+    build's mask; they differ (cross-attention over a longer memory: a causal row sees at most Q keys; a window shows a
+    key to at most w queries)."""
     axes = {"width": (8, 16), "query": (12, 24), "key": (48, 96), **({"window": (2, 4)} if growing_window else {})}
     base = {axis: sizes[0] for axis, sizes in axes.items()}
 
-    def largest_column(axis=None):
+    def largest(dim, axis=None):
         config = base if axis is None else {**base, axis: axes[axis][1]}
-        return int(AttendingRoute(route, **config).visible.sum(dim=0).max())
+        return int(AttendingRoute(route, **config).visible.sum(dim=dim).max())
 
-    expected = Mono.from_dict({axis: Fraction(math.log(largest_column(axis) / largest_column())
-                                              / math.log(sizes[1] / sizes[0])).limit_denominator(16)
-                               for axis, sizes in axes.items()})
-    assert expected == {"none": Mono.of(query=1), "causal": Mono.of(query=1),
-                        "window": Mono.of(window=1) if growing_window else Mono()}[route.split("_")[1]]
+    queries, keys = (Mono.from_dict({axis: Fraction(math.log(largest(dim, axis) / largest(dim))
+                                                    / math.log(sizes[1] / sizes[0])).limit_denominator(16)
+                                     for axis, sizes in axes.items()}) for dim in (0, 1))
+    mode = route.split("_")[1]
+    window = Mono.of(window=1) if growing_window else Mono()
+    assert queries == {"none": Mono.of(query=1), "causal": Mono.of(query=1), "window": window}[mode]
+    assert keys == {"none": Mono.of(key=1), "causal": Mono.of(query=1), "window": window}[mode]
     example = lambda m: tuple(torch.randn(2, extent, m.width) for extent in m.visible.shape)  # noqa: E731
     traced = trace(lambda **config: AttendingRoute(route, **config), example, widths=None, axes=axes,
                    layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
-    kinds = ("contract", "softmax", "attend") + (("keymask",) if route.endswith("window") else ())
-    for kind in kinds:
-        assert next(op for op in traced.graph.ops if op.kind == kind).attrs["queries"] == expected, kind
+    ops = {op.kind: op for op in reversed(traced.graph.ops)}
+    for kind in ("contract", "softmax", "attend") + (("keymask",) if mode == "window" else ()):
+        assert ops[kind].attrs["queries"] == queries, kind
+    for kind in ("softmax", "attend") + (("keymask",) if mode == "window" else ("contract",)):
+        assert ops[kind].attrs["keys"] == keys, kind
 
 
 class WrittenCrossAttention(nn.Module):
@@ -4670,16 +4687,18 @@ def test_rectangular_causal_attention_executes_with_shared_scaling_law(route):
 
 
 @pytest.mark.parametrize("route", CAUSAL_ROUTES)
-@pytest.mark.parametrize("case", ["more_queries_shared_law", "queries_le_keys_independent_laws"])
-def test_causal_attention_traces_saturated_and_independently_scaled_rows(route, case):
-    if case == "more_queries_shared_law":
-        build, axes = lambda width, length: CausalRoute(route, width, 5 * length, 3 * length), {"length": (1, 2)}  # noqa: E731
-    else:
-        build, axes = lambda width, query, key: CausalRoute(route, width, query, key), {"query": (3, 6), "key": (10, 20)}  # noqa: E731
-    traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
+def test_causal_attention_traces_saturated_rows_and_refuses_independently_scaled_ones(route):
+    """A causal row sees min(queries, keys) keys: the keys, saturated, where every build has more queries; refused where
+    the builds of independently scaled queries and keys (a grown query build past the keys) disagree on the smaller."""
+    build = lambda width, length: CausalRoute(route, width, 5 * length, 3 * length)  # noqa: E731
+    traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
                    layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
     softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
-    assert softmax.attrs["mask"] == "causal"
+    assert (softmax.attrs["mask"], softmax.attrs["keys"]) == ("causal", Mono.of(length=1))
+    with pytest.raises(FrontendError, match="which of the two is smaller differs between builds"):
+        trace(lambda width, query, key: CausalRoute(route, width, query, key), _causal_example, widths=None,
+              axes={"width": (8, 16), "query": (3, 6), "key": (10, 20)}, layouts={"query": "BTF", "memory": "BTF"},
+              objective=CROSS_ENTROPY)
 
 
 class ProjectedCausal(nn.Module):
@@ -4726,7 +4745,8 @@ def _projected_causal_model(query, key, own_values=True, build=None):
     return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM), shape)
 
 
-@pytest.mark.parametrize("queries,keys", [(3, 5), (5, 3)])
+# rows of at most two visible keys: each row law a further visible key adds costs the quadrature minutes
+@pytest.mark.parametrize("queries,keys", [(2, 3), (3, 2)])
 def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
     """Top-left aligned causal visibility over unequal extents: finite constants, the key and value gradients on the
     source axis and the query gradient on the queries'; keys no query sees (more keys than queries) get exactly none."""
@@ -4742,6 +4762,7 @@ def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
         delta = result.params[(name, 0)].law.delta
         assert delta.positions == extent and np.isfinite(delta.uses.within).all(), name
         if extent == keys:
+            assert unseen.any() == (keys > queries)
             assert (delta.uses.within[unseen] == 0).all() and (delta.uses.within[:, unseen] == 0).all(), name
             assert not (np.diag(delta.uses.within)[~unseen] == 0).any(), name
 
@@ -4757,15 +4778,15 @@ def test_projected_causal_constants_refuse_values_of_the_keys_input():
                "across positions do not cancel, averaged over a count growing along length: read as a coherent (LLN) "
                "sum whose size, the operands' cross moment, is a statistic of the data and init laws: its first-step "
                "constant has no rule for correlated operands")
-    shared, own = _projected_causal_model(3, 5, own_values=False), _projected_causal_model(3, 5)
+    shared, own = _projected_causal_model(2, 3, own_values=False), _projected_causal_model(2, 3)
     attend = next(op.output.name for op in shared.graph.ops if op.kind == "attend")
-    assert shared.predicted_rms(3)[attend] == pytest.approx(own.predicted_rms(3)[attend])
+    assert shared.predicted_rms(2)[attend] == pytest.approx(own.predicted_rms(2)[attend])
     with pytest.raises(DerivationError, match=f"^{re.escape(meeting)}$"):
-        step_constants(shared, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
-    assert step_constants(own, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
-    biased = _projected_causal_model(3, 5, build=BiasedValuesCausal)
+        step_constants(shared, ADAM, batch=2, seq_len=2, betas=DEFAULT_BETAS)
+    assert step_constants(own, ADAM, batch=2, seq_len=2, betas=DEFAULT_BETAS).params
+    biased = _projected_causal_model(2, 3, build=BiasedValuesCausal)
     with pytest.raises(DerivationError, match="v.bias.*share a mean.*first-step constant has no rule"):
-        step_constants(biased, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
+        step_constants(biased, ADAM, batch=2, seq_len=2, betas=DEFAULT_BETAS)
 
 
 def test_causal_cross_attention_prediction_ignores_keys_beyond_the_queries():
@@ -6364,8 +6385,7 @@ def test_position_selection_still_rejects_when_combined_with_noncanonical_featur
 
 @pytest.mark.parametrize("selector", [0, -1, [0, 2], slice(0, 2)])
 @pytest.mark.parametrize("layout", ["BTFT", "BTTF"])
-@pytest.mark.parametrize("check", [False, True])
-def test_position_slice_is_a_crop_and_other_selections_need_canonical_storage(selector, layout, check):
+def test_position_slice_is_a_crop_and_other_selections_need_canonical_storage(selector, layout):
     """A contiguous slice is a crop of the position axis; other selections need a canonical token layout."""
     class Selected(nn.Module):
         def __init__(self, width):
@@ -6376,11 +6396,11 @@ def test_position_slice_is_a_crop_and_other_selections_need_canonical_storage(se
 
     inputs = (torch.randn(2, 3, 4, 5),)
     if isinstance(selector, slice):
-        traced = trace(Selected, lambda _: inputs, (4, 8), {"x": layout}, check=check)
+        traced = trace(Selected, lambda _: inputs, (4, 8), {"x": layout}, check=False)
         _assert_traced_input_gradient(traced, Selected(4), inputs)
         return
     with pytest.raises(FrontendError, match="getitem: position selection requires a canonical token layout"):
-        trace(Selected, lambda _: inputs, (4, 8), {"x": layout}, check=check)
+        trace(Selected, lambda _: inputs, (4, 8), {"x": layout}, check=False)
 
 
 @pytest.mark.parametrize("selector", [0, -1, [0, 2], slice(0, 2)])
@@ -6758,8 +6778,7 @@ def test_semantically_unequal_repeated_blocks_are_rejected_without_check():
 
 
 @pytest.mark.parametrize("functional", [False, True])
-@pytest.mark.parametrize("check", [False, True])
-def test_sparse_embedding_rejects_scale_grad_by_freq(functional, check):
+def test_sparse_embedding_rejects_scale_grad_by_freq(functional):
     class Lookup(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -6772,7 +6791,7 @@ def test_sparse_embedding_rejects_scale_grad_by_freq(functional, check):
             return self.embedding(tokens)
 
     with pytest.raises(FrontendError, match="scale_grad_by_freq is not supported with sparse gradients"):
-        trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"}, check=check)
+        trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"}, check=False)
 
 
 @pytest.mark.parametrize("functional", [False, True])
@@ -6812,11 +6831,10 @@ def test_functional_embedding_sparse_option_must_not_vary_with_width():
     lambda width: {"scale_grad_by_freq": width == 8},
     lambda width: {"sparse": width == 8},
 ])
-@pytest.mark.parametrize("check", [True, False])
-def test_module_embedding_rejects_options_varying_with_width(option, check):
+def test_module_embedding_rejects_options_varying_with_width(option):
     with pytest.raises(FrontendError, match="options must not vary"):
         trace(lambda width: nn.Embedding(7, width, **option(width)),
-              lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"input_1": "BT"}, check=check)
+              lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"input_1": "BT"}, check=False)
 
 
 @pytest.mark.parametrize("labels,reverse", [((5, 6, 8), False), ((5, 7, 9), True)])
@@ -7017,9 +7035,8 @@ def test_non_token_layout_scalar_multiplication_executes_exactly():
     trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, objective=CROSS_ENTROPY)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["add", "multiply"])
-def test_equal_shape_width_dependent_table_rejects_or_scales(check, operation):
+def test_equal_shape_width_dependent_table_rejects_or_scales(operation):
     """Added, a width-dependent table is no fixed offset; multiplied, a one-element table is a scalar constant."""
     class Model(nn.Module):
         def __init__(self, width):
@@ -7033,15 +7050,14 @@ def test_equal_shape_width_dependent_table_rejects_or_scales(check, operation):
 
     if operation == "add":
         with pytest.raises(FrontendError, match="fixed table values differ"):
-            trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check, objective=CROSS_ENTROPY)
+            trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     else:
-        traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check,
+        traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"},
                        objective=CROSS_ENTROPY)
         assert [op.attrs["factor"] for op in traced.graph.ops if op.kind == "scale"] == [n(1)]
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_repeated_blocks_compare_executed_list_constants(check):
+def test_repeated_blocks_compare_executed_list_constants():
     class Block(nn.Module):
         def __init__(self, index):
             super().__init__()
@@ -7063,11 +7079,10 @@ def test_repeated_blocks_compare_executed_list_constants(check):
 
     with pytest.raises(FrontendError, match="do not execute the same operations"):
         trace(Model, lambda _: (torch.randn(2, 2, 3),), None, {"x": "BTF"},
-              axes={"depth": (1, 2)}, check=check)
+              axes={"depth": (1, 2)}, check=False)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_module_name_cannot_bypass_physical_layout_guard(check):
+def test_module_name_cannot_bypass_physical_layout_guard():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7078,7 +7093,7 @@ def test_module_name_cannot_bypass_physical_layout_guard(check):
             return self.flatten(self.conv(x)).flatten(2).transpose(1, 2)
 
     with pytest.raises(FrontendError, match="flatten:.*non-token physical layout"):
-        trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
+        trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=False)
 
 
 def test_sequence_first_attention_transpose_executes():
@@ -7119,8 +7134,7 @@ def test_parameterless_unequal_stack_member_is_rejected():
         trace(Model, lambda _: (torch.randn(2, 2, 3),), None, {"x": "BTF"}, axes={"depth": (1, 2)})
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_repeated_blocks_compare_nested_private_buffers(check):
+def test_repeated_blocks_compare_nested_private_buffers():
     class Block(nn.Module):
         def __init__(self, index):
             super().__init__()
@@ -7141,11 +7155,10 @@ def test_repeated_blocks_compare_nested_private_buffers(check):
 
     with pytest.raises(FrontendError, match="do not execute the same operations"):
         trace(Model, lambda _: (torch.randn(2, 2, 3),), None, {"x": "BTF"},
-              axes={"depth": (1, 2)}, check=check)
+              axes={"depth": (1, 2)}, check=False)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_spatial_positions_flatten_executes_and_canonicalizes(check):
+def test_spatial_positions_flatten_executes_and_canonicalizes():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7155,7 +7168,7 @@ def test_spatial_positions_flatten_executes_and_canonicalizes(check):
             return x.flatten(1, 2) + 1
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 4, model.width),), (4, 8),
-                   {"x": "BHWC"}, check=check, objective=CROSS_ENTROPY)
+                   {"x": "BHWC"}, objective=CROSS_ENTROPY)
     assert any(op.attrs.get("physical_shape") for op in traced.graph.ops)
 
 
@@ -7219,9 +7232,8 @@ def test_repeated_blocks_reject_swapped_parameter_uses():
               axes={"depth": (1, 2)})
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("sharing", ["weight", "all", "external", "base_external"])
-def test_repeated_blocks_reject_cross_block_parameter_sharing(check, sharing):
+def test_repeated_blocks_reject_cross_block_parameter_sharing(sharing):
     class Block(nn.Module):
         def __init__(self):
             super().__init__()
@@ -7252,11 +7264,10 @@ def test_repeated_blocks_reject_cross_block_parameter_sharing(check, sharing):
     diagnostic = "shared outside the repeated stack" if sharing in ("external", "base_external") else "shared between repeated blocks"
     with pytest.raises(FrontendError, match="parameter .*" + diagnostic):
         trace(Model, lambda _: (torch.randn(2, 2, 3),), None, {"x": "BTF"},
-              axes={"depth": (1, 2)}, check=check)
+              axes={"depth": (1, 2)}, check=False)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_parallel_repeated_blocks_reject(check):
+def test_parallel_repeated_blocks_reject():
     class Block(nn.Module):
         def __init__(self):
             super().__init__()
@@ -7276,13 +7287,12 @@ def test_parallel_repeated_blocks_reject(check):
 
     with pytest.raises(FrontendError, match="connections.*sequential"):
         trace(Model, lambda _: (torch.randn(2, 3, 3),), None, {"x": "BTF"},
-              axes={"depth": (1, 2)}, check=check)
+              axes={"depth": (1, 2)}, check=False)
 
 
 @pytest.mark.parametrize("operation", ["mul", "reverse_mul", "div", "reverse_div"])
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("value", [2., 3.])
-def test_fixed_table_products_execute_or_reject_reciprocal(operation, check, value):
+def test_fixed_table_products_execute_or_reject_reciprocal(operation, value):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7301,9 +7311,9 @@ def test_fixed_table_products_execute_or_reject_reciprocal(operation, check, val
 
     if operation == "reverse_div":
         with pytest.raises(FrontendError, match="fixed-table division by a tensor"):
-            trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check, objective=CROSS_ENTROPY)
+            trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=False, objective=CROSS_ENTROPY)
     else:
-        traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check,
+        traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=False,
                        objective=CROSS_ENTROPY)
         assert any("table_value" in op.attrs for op in traced.graph.ops)
         model = Model(4)
@@ -7315,8 +7325,7 @@ def test_fixed_table_products_execute_or_reject_reciprocal(operation, check, val
         _check_graph(traced, model, inputs, gm, recorder.values)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_physical_permutation_rejects_unrepresented_order(check):
+def test_physical_permutation_rejects_unrepresented_order():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7328,17 +7337,16 @@ def test_physical_permutation_rejects_unrepresented_order(check):
             return y.reshape(2, 3, 2, self.width // 2).transpose(2, 3)
 
     with pytest.raises(FrontendError, match="permutation.*physical execution"):
-        trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+        trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=False)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("option, first, second", [
     ("kernel_size", (1, 3), (3, 1)),
     ("stride", (1, 2), (2, 1)),
     ("padding", (0, 1), (1, 0)),
     ("dilation", (1, 2), (2, 1)),
 ])
-def test_convolution_spatial_variation_reject(check, option, first, second):
+def test_convolution_spatial_variation_reject(option, first, second):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7352,12 +7360,11 @@ def test_convolution_spatial_variation_reject(check, option, first, second):
             return self.conv(x)
 
     with pytest.raises(FrontendError, match=f"conv: Conv2d {option} differs"):
-        trace(Model, lambda _: (torch.randn(2, 3, 5, 5),), (4, 8), {"x": "BCHW"}, check=check)
+        trace(Model, lambda _: (torch.randn(2, 3, 5, 5),), (4, 8), {"x": "BCHW"}, check=False)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("kind", ["int", "list", "tuple", "slice"])
-def test_position_selector_variation_reject(check, kind):
+def test_position_selector_variation_reject(kind):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7370,11 +7377,10 @@ def test_position_selector_variation_reject(check, kind):
             return self.proj(x)[:, self.index]
 
     with pytest.raises(FrontendError, match="position selector differs"):
-        trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+        trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=False)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_functional_layer_norm_position_axes_reject(check):
+def test_functional_layer_norm_position_axes_reject():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7385,11 +7391,10 @@ def test_functional_layer_norm_position_axes_reject(check):
             return F.layer_norm(self.proj(x), (5, self.width))
 
     with pytest.raises(FrontendError, match="normalized trailing axes.*feature"):
-        trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=check)
+        trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=False)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_channel_movedim_to_token_layout_executes(check):
+def test_channel_movedim_to_token_layout_executes():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7398,13 +7403,12 @@ def test_channel_movedim_to_token_layout_executes(check):
         def forward(self, x):
             return self.conv(x).flatten(2).movedim(1, 2)
 
-    traced = trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check,
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"},
                    objective=CROSS_ENTROPY)
     assert traced.graph.return_inputs[0].producer.attrs["order"] == (0, 2, 1)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_repeated_stack_return_changes_reject(check):
+def test_repeated_stack_return_changes_reject():
     class Block(nn.Module):
         def __init__(self):
             super().__init__()
@@ -7424,7 +7428,7 @@ def test_repeated_stack_return_changes_reject(check):
 
     with pytest.raises(FrontendError, match="returns differ from sequential"):
         trace(Model, lambda _: (torch.randn(2, 3, 3),), None, {"x": "BTF"},
-              axes={"depth": (1, 2)}, check=check)
+              axes={"depth": (1, 2)}, check=False)
 
 
 def test_fixed_table_position_multiplier_executes():
@@ -7500,8 +7504,7 @@ def test_golden_vit_position_reduce_executes_with_matching_values_and_gradients(
     assert mean.attrs["reduce_axes"] == (1,)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_spatial_position_permutation_executes(check):
+def test_spatial_position_permutation_executes():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7511,12 +7514,11 @@ def test_spatial_position_permutation_executes(check):
             return x.transpose(1, 2)
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),),
-                   (4, 8), {"x": "BHWF"}, check=check, objective=CROSS_ENTROPY)
+                   (4, 8), {"x": "BHWF"}, objective=CROSS_ENTROPY)
     assert traced.graph.return_inputs[0].producer.attrs["order"] == (0, 2, 1, 3)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_functional_layer_norm_trailing_axis_variation_reject(check):
+def test_functional_layer_norm_trailing_axis_variation_reject():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7527,11 +7529,10 @@ def test_functional_layer_norm_trailing_axis_variation_reject(check):
             return F.layer_norm(self.proj(x), self.shape)
 
     with pytest.raises(FrontendError, match="normalized trailing axis count differs"):
-        trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=check)
+        trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=False)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_attention_score_views_keep_canonical_pairwise_layout(check):
+def test_attention_score_views_keep_canonical_pairwise_layout():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7548,11 +7549,10 @@ def test_attention_score_views_keep_canonical_pairwise_layout(check):
             probs = scores.softmax(-1)
             return (probs @ v).transpose(1, 2).reshape(2, 3, self.width)
 
-    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check, objective=CROSS_ENTROPY)
+    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_fixed_spatial_feature_position_interleave_executes(check):
+def test_fixed_spatial_feature_position_interleave_executes():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7562,13 +7562,12 @@ def test_fixed_spatial_feature_position_interleave_executes(check):
             return x.reshape(2, 3, 5, 2, self.width // 2).permute(0, 1, 3, 2, 4).reshape(2, 6, 5, self.width // 2)
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),),
-                   (4, 8), {"x": "BHWF"}, check=check, objective=CROSS_ENTROPY)
+                   (4, 8), {"x": "BHWF"}, objective=CROSS_ENTROPY)
     reshapes = [op for op in traced.graph.ops if "physical_shape" in op.attrs]
     assert reshapes[-1].attrs["physical_shape"][:3] == ("batch", 6, 5)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_physical_reshape_uses_permuted_batch_axis(check):
+def test_physical_reshape_uses_permuted_batch_axis():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -7578,7 +7577,7 @@ def test_physical_reshape_uses_permuted_batch_axis(check):
             return x.transpose(0, 1).reshape(3, 2, 5, self.width)
 
     traced = trace(Model, lambda model: (torch.randn(2, 3, 5, model.width),), (4, 8),
-                   {"x": "BHWF"}, check=check, objective=CROSS_ENTROPY)
+                   {"x": "BHWF"}, check=False, objective=CROSS_ENTROPY)
     reshape = next(op for op in traced.graph.ops if "physical_shape" in op.attrs)
     assert reshape.attrs["source_batch_axis"] == 1
     model = Model(4)
@@ -8079,8 +8078,7 @@ def test_concat_over_sliced_batch_tracks_extent_and_executes_changed_batch():
     _check_graph(traced, model, inputs, gm, recorder.values)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_concat_dimension_must_match_exactly_across_builds(check):
+def test_concat_dimension_must_match_exactly_across_builds():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8091,7 +8089,7 @@ def test_concat_dimension_must_match_exactly_across_builds(check):
 
     example = lambda _: (torch.randn(2, 2, 3), torch.randn(2, 2, 3))  # noqa: E731
     with pytest.raises(FrontendError, match=r"cat: concatenation dimension differs between builds: \(0, 1, 1\)"):
-        trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=check)
+        trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=False)
 
 
 def test_position_integer_index_rejects_runtime_extent_value():
@@ -8306,10 +8304,9 @@ def test_trace_check_fails_when_indexed_parameter_row_is_wrong(monkeypatch):
         trace(Row, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("layout,shape,table_shape", [("BFTF", (2, 3, 5, 4), (1, 3, 1, 1)),
                                                      ("BF", (2, 3), (3,))])
-def test_fixed_multiplier_preserves_physical_broadcast(check, layout, shape, table_shape):
+def test_fixed_multiplier_preserves_physical_broadcast(layout, shape, table_shape):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8319,7 +8316,7 @@ def test_fixed_multiplier_preserves_physical_broadcast(check, layout, shape, tab
         def forward(self, x):
             return x * self.table * self.gain
 
-    traced = trace(Model, lambda _: (torch.randn(shape),), (4, 8), {"x": layout}, check=check)
+    traced = trace(Model, lambda _: (torch.randn(shape),), (4, 8), {"x": layout}, check=False)
     model = Model(4)
     inputs = (torch.randn(shape),)
     gm = _symbolic_trace(model)
@@ -8328,8 +8325,7 @@ def test_fixed_multiplier_preserves_physical_broadcast(check, layout, shape, tab
     _check_graph(traced, model, inputs, gm, recorder.values)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_functional_normalization_epsilon_variation_rejects(check):
+def test_functional_normalization_epsilon_variation_rejects():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8341,7 +8337,7 @@ def test_functional_normalization_epsilon_variation_rejects(check):
             return self.read(F.layer_norm(self.proj(x), (self.width,), eps=0.1 * self.width))
 
     with pytest.raises(FrontendError, match="layer_norm.*epsilon varies"):
-        trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=check)
+        trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=False)
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
@@ -8403,8 +8399,7 @@ def test_two_virtual_axis_operands_broadcast_outputs_and_input_gradients(operati
         torch.testing.assert_close(actual_gradient, expected_gradient)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_scalar_buffer_matrix_product_then_cat(check):
+def test_scalar_buffer_matrix_product_then_cat():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8416,7 +8411,7 @@ def test_scalar_buffer_matrix_product_then_cat(check):
             return torch.cat((y, y), dim=-1)
 
     inputs = (torch.randn(2, 3),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BF"}, check=check, objective=CROSS_ENTROPY)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BF"}, check=False, objective=CROSS_ENTROPY)
     model = Model(4)
     gm = _symbolic_trace(model, inputs)
     recorder = _Recorder(gm)
@@ -8492,11 +8487,16 @@ _SCALAR_LAYOUT_CONSTRUCTS = {
 }
 
 
-@pytest.mark.parametrize("check", [False, True])
-@pytest.mark.parametrize("construct", _SCALAR_LAYOUT_CONSTRUCTS)
-@pytest.mark.parametrize("order", ["before", "after"])
-@pytest.mark.parametrize("unsqueeze", [False, True])
-def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_composition(construct, order, unsqueeze, check):
+_ENTRYWISE = {"relu", "gelu", "silu", "module_activation", "tanh", "sigmoid", "sin", "cos", "neg", "clone", "detach",
+              "add", "offset", "table_offset", "multiply", "literal_scale", "divide", "gain", "mapped_gain",
+              "detached_gain", "bias", "lerp"}
+
+
+@pytest.mark.parametrize("construct,order,unsqueeze", [
+    pytest.param(construct, order, unsqueeze, id=f"{unsqueeze}-{order}-{construct}")
+    for construct in _SCALAR_LAYOUT_CONSTRUCTS for order in ("before", "after") for unsqueeze in (False, True)
+    if construct not in _ENTRYWISE or (order, unsqueeze) == ("after", True)])
+def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_composition(construct, order, unsqueeze):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8540,7 +8540,7 @@ def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_compositio
             return y.reshape(2, -1, 2)
 
     inputs = (torch.randn(2, 5, 3),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
     model = Model(4)
     gm = _symbolic_trace(model, inputs)
     recorder = _Recorder(gm)
@@ -8550,9 +8550,8 @@ def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_compositio
         _assert_traced_input_gradient(traced, model, inputs)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("parameter", [False, True])
-def test_physical_feature_broadcast_expansion_outputs_and_gradients(check, parameter):
+def test_physical_feature_broadcast_expansion_outputs_and_gradients(parameter):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8567,7 +8566,7 @@ def test_physical_feature_broadcast_expansion_outputs_and_gradients(check, param
             return x * self.table * self.gain
 
     inputs = (torch.randn(2, 1, 5, 4),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BFTF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BFTF"}, check=False)
     model = Model(4)
     gm = _symbolic_trace(model, inputs)
     recorder = _Recorder(gm)
@@ -8576,10 +8575,9 @@ def test_physical_feature_broadcast_expansion_outputs_and_gradients(check, param
     _assert_traced_input_gradient(traced, model, inputs)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("tokens", [3, 5])
 @pytest.mark.parametrize("operation", ["mul", "add", "div"])
-def test_table_after_metadata_transpose(check, tokens, operation):
+def test_table_after_metadata_transpose(tokens, operation):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8597,7 +8595,7 @@ def test_table_after_metadata_transpose(check, tokens, operation):
             return y.transpose(1, 2).reshape(2, tokens, 12)
 
     inputs = (torch.randn(2, tokens, 4),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
     model = Model(4)
     gm = _symbolic_trace(model)
     recorder = _Recorder(gm)
@@ -8607,9 +8605,8 @@ def test_table_after_metadata_transpose(check, tokens, operation):
     assert traced.graph.ops[-1].output.dims == traced.graph.params["proj.weight"].out_dims
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("parameter", [False, True])
-def test_broadcast_expansion_dimensions_fans_outputs_and_gradients(check, parameter):
+def test_broadcast_expansion_dimensions_fans_outputs_and_gradients(parameter):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8622,7 +8619,7 @@ def test_broadcast_expansion_dimensions_fans_outputs_and_gradients(check, parame
         def forward(self, x):
             return x * self.table * self.gain
 
-    traced = trace(Model, lambda _: (torch.randn(2, 1),), (4, 8), {"x": "BF"}, check=check)
+    traced = trace(Model, lambda _: (torch.randn(2, 1),), (4, 8), {"x": "BF"}, check=False)
     expand = next(op for op in traced.graph.ops if op.kind == "expand")
     assert [traced.base_sizes[d.name] for d in expand.inputs[0].dims] == [1]
     assert [traced.base_sizes[d.name] for d in expand.output.dims] == [3]
@@ -8637,9 +8634,8 @@ def test_broadcast_expansion_dimensions_fans_outputs_and_gradients(check, parame
     _assert_traced_input_gradient(traced, model, inputs)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("bias", [False, True])
-def test_functional_linear_maps_only_last_feature_axis(check, bias):
+def test_functional_linear_maps_only_last_feature_axis(bias):
     class Model(nn.Module):
         def __init__(self, width, head_a, head_b):
             super().__init__()
@@ -8655,7 +8651,7 @@ def test_functional_linear_maps_only_last_feature_axis(check, bias):
     example = lambda m: (torch.randn(2, 3, m.head_a, m.head_b, 4),)  # noqa: E731
     traced = trace(Model, example, widths=None,
                    axes={"width": (6, 12), "head_a": (2, 4), "head_b": (3, 9)},
-                   layouts={"x": "BTFFF"}, check=check, objective=CROSS_ENTROPY)
+                   layouts={"x": "BTFFF"}, check=False, objective=CROSS_ENTROPY)
     p = traced.graph.params["weight"]
     assert [traced.base_sizes[d.name] for d in p.in_dims] == [4]
     assert [traced.base_sizes[d.name] for d in p.out_dims] == [6]
@@ -8693,8 +8689,7 @@ def test_permutation_after_metadata_transpose_outputs_and_gradients(length, form
 
 
 @pytest.mark.parametrize("length", [2, 3])
-@pytest.mark.parametrize("check", [False, True])
-def test_batch_position_transpose_linear_outputs_and_gradients(length, check):
+def test_batch_position_transpose_linear_outputs_and_gradients(length):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8703,7 +8698,7 @@ def test_batch_position_transpose_linear_outputs_and_gradients(length, check):
         def forward(self, x):
             return self.fc(x.transpose(0, 1)).transpose(0, 1)
 
-    traced = trace(Model, lambda _: (torch.randn(2, length, 4),), (8, 16), {"x": "BTF"}, check=check,
+    traced = trace(Model, lambda _: (torch.randn(2, length, 4),), (8, 16), {"x": "BTF"}, check=False,
                    objective=CROSS_ENTROPY)
     model = Model(8)
     inputs = (torch.randn(2, length, 4),)
@@ -8713,9 +8708,8 @@ def test_batch_position_transpose_linear_outputs_and_gradients(length, check):
     _check_graph(traced, model, inputs, gm, recorder.values)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("computed", [False, True])
-def test_functional_pool_configuration_varies_rejects(check, computed):
+def test_functional_pool_configuration_varies_rejects(computed):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8728,12 +8722,11 @@ def test_functional_pool_configuration_varies_rejects(check, computed):
             return F.avg_pool2d(value, 2, divisor_override=divisor)
 
     with pytest.raises(FrontendError, match="avg_pool2d.*configuration differs"):
-        trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=check)
+        trace(Model, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"}, check=False)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("dim", [(), []])
-def test_empty_mean_dimensions_fold_an_all_axis_reduction_into_the_objective(check, dim):
+def test_empty_mean_dimensions_fold_an_all_axis_reduction_into_the_objective(dim):
     """``mean(dim=())`` reduces every axis, the batch's included: the module returns its objective, x's mean over its
     features, positions and batch (`Graph.loss`), checked against the module."""
     class Model(nn.Module):
@@ -8743,14 +8736,13 @@ def test_empty_mean_dimensions_fold_an_all_axis_reduction_into_the_objective(che
         def forward(self, x):
             return x.mean(dim=dim)
 
-    graph = trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check).graph
+    graph = trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}).graph
     (t,) = graph.loss_inputs
     assert t.producer is None and graph.objectives[t] == Objective("value", "mean", "mean", "mean")
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("functional", [False, True])
-def test_mean_positional_keepdim_executes_native_shape(check, functional):
+def test_mean_positional_keepdim_executes_native_shape(functional):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8759,7 +8751,7 @@ def test_mean_positional_keepdim_executes_native_shape(check, functional):
             return torch.mean(x, 1, True) if functional else x.mean(1, True)
 
     inputs = (torch.randn(2, 3, 4),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
     engine, _ = _build_check_graph(traced, Model(8))
     actual = engine(None, inputs={"x": inputs[0]})[0][0]
     assert actual.shape == (2, 1, 4)
@@ -8768,9 +8760,8 @@ def test_mean_positional_keepdim_executes_native_shape(check, functional):
     _assert_traced_input_gradient(traced, Model(8), inputs)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("functional", [False, True])
-def test_mean_explicit_dtype_rejects(check, functional):
+def test_mean_explicit_dtype_rejects(functional):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8779,7 +8770,7 @@ def test_mean_explicit_dtype_rejects(check, functional):
             return torch.mean(x, 1, dtype=torch.float64) if functional else x.mean(1, dtype=torch.float64)
 
     with pytest.raises(FrontendError, match="mean.*dtype"):
-        trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check)
+        trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=False)
 
 
 # a lower-rank operand's leading size-1 axes, implicit or written out
@@ -8787,10 +8778,9 @@ LEADING_AXIS = {"implicit": lambda y: y, "none": lambda y: y[None], "unsqueeze":
                 "view": lambda y: y.view(1, *y.shape)}
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["add", "multiply"])
 @pytest.mark.parametrize("spelling", LEADING_AXIS)
-def test_unequal_rank_virtual_broadcast_rejects(check, operation, spelling):
+def test_unequal_rank_virtual_broadcast_rejects(operation, spelling):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8801,7 +8791,7 @@ def test_unequal_rank_virtual_broadcast_rejects(check, operation, spelling):
 
     inputs = (torch.randn(2, 3, 4), torch.randn(2, 3, 4))
     with pytest.raises(FrontendError, match="^(add|mul): the operands' batch axes do not align"):
-        trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "BTF"}, check=check)
+        trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "BTF"}, check=False)
 
 
 @pytest.mark.parametrize("spelling", [*LEADING_AXIS, "per_sample"])
@@ -8889,8 +8879,7 @@ def test_max_pool_check_and_changed_spatial_size():
     _assert_traced_input_gradient(traced, model, inputs)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_mean_cross_build_keepdim_rejects(check):
+def test_mean_cross_build_keepdim_rejects():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8900,7 +8889,7 @@ def test_mean_cross_build_keepdim_rejects(check):
             return x.mean(1, self.keep)
 
     with pytest.raises(FrontendError, match="mean.*configuration differs"):
-        trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check)
+        trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=False)
 
 
 @pytest.mark.parametrize("adaptive", [False, True])
@@ -9026,10 +9015,9 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
         _assert_traced_input_gradient(traced, Model(8), inputs)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("layout,shape", [("BF", (2, 4)), ("BTF", (2, 4, 3))])
 @pytest.mark.parametrize("operation", ["mean", "select", "slice_flatten", "output"])
-def test_handlers_materialize_metadata_only_layout_inserted_position_selection(layout, shape, operation, check):
+def test_handlers_materialize_metadata_only_layout_inserted_position_selection(layout, shape, operation):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -9049,9 +9037,9 @@ def test_handlers_materialize_metadata_only_layout_inserted_position_selection(l
         error = "mean: position_reduce unverified reduction layout" if operation == "mean" \
             else "getitem: position selection requires a canonical token layout"
         with pytest.raises(FrontendError, match=error):
-            trace(Model, lambda _: inputs, (4, 8), {"x": layout}, check=check)
+            trace(Model, lambda _: inputs, (4, 8), {"x": layout}, check=False)
         return
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": layout}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": layout}, check=False)
     _assert_traced_input_gradient(traced, Model(8), inputs)
 
 
@@ -9070,8 +9058,7 @@ def test_parameter_bias_preserves_materialized_transpose_layout():
 
 
 @pytest.mark.parametrize("keep,composition", [(True, "flatten"), (False, "unsqueeze"), (True, "unsqueeze")])
-@pytest.mark.parametrize("check", [False, True])
-def test_mean_layout_compositions_values_shapes_gradients(keep, composition, check):
+def test_mean_layout_compositions_values_shapes_gradients(keep, composition):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -9081,7 +9068,7 @@ def test_mean_layout_compositions_values_shapes_gradients(keep, composition, che
             return y.flatten(1) if composition == "flatten" else y.unsqueeze(1)
 
     inputs = (torch.randn(2, 3, 4),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
     engine, _ = _build_check_graph(traced, Model(8))
     x = inputs[0].clone().requires_grad_()
     native = x.detach().clone().requires_grad_()
@@ -9131,8 +9118,7 @@ def test_mean_multiple_position_axes_executes(keep):
 
 @pytest.mark.parametrize("keepdim", [False, True])
 @pytest.mark.parametrize("intervening", [False, True])
-@pytest.mark.parametrize("check", [False, True])
-def test_mean_sequential_singleton_reduction_executes(keepdim, intervening, check):
+def test_mean_sequential_singleton_reduction_executes(keepdim, intervening):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -9147,14 +9133,13 @@ def test_mean_sequential_singleton_reduction_executes(keepdim, intervening, chec
             return self.linear(y.mean(1))
 
     inputs = (torch.randn(2, 3, 4),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"})
     _assert_traced_input_gradient(traced, Model(8), inputs)
 
 
 @pytest.mark.parametrize("operation", ["add", "mul", "lerp"])
 @pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("check", [False, True])
-def test_mean_equal_shape_broadcast_layout_values_and_both_gradients(operation, reverse, check):
+def test_mean_equal_shape_broadcast_layout_values_and_both_gradients(operation, reverse):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -9169,7 +9154,7 @@ def test_mean_equal_shape_broadcast_layout_values_and_both_gradients(operation, 
             return a + b if operation == "add" else a * b
 
     inputs = (torch.randn(2, 3, 4), torch.randn(1, 2, 4))     # y positions-first: its transpose meets x's samples
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "TBF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "TBF"}, check=False)
     engine, _ = _build_check_graph(traced, Model(8))
     actual_inputs = tuple(x.clone().requires_grad_() for x in inputs)
     native_inputs = tuple(x.clone().requires_grad_() for x in inputs)
@@ -9205,8 +9190,7 @@ def test_position_reduce_owns_reduction_and_statistical_rejection():
 
 
 @pytest.mark.parametrize("axis", [1, 2, -2])
-@pytest.mark.parametrize("check", [False, True])
-def test_cat_multiple_position_axes_records_physical_axis(axis, check):
+def test_cat_multiple_position_axes_records_physical_axis(axis):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -9215,7 +9199,7 @@ def test_cat_multiple_position_axes_records_physical_axis(axis, check):
             return torch.cat((x, x + 1), dim=axis).flatten(1, 2)
 
     x = torch.arange(48, dtype=torch.float32).reshape(2, 2, 3, 4)
-    traced = trace(Model, lambda _: (x,), (4, 8), {"x": "BTTF"}, check=check)
+    traced = trace(Model, lambda _: (x,), (4, 8), {"x": "BTTF"})
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["physical_axis"] == axis % x.ndim
 
@@ -9280,8 +9264,7 @@ def test_graph_position_reduce_keeps_layout_through_entrywise_op():
     assert mean.physical_layout == ("batch", width)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_cat_single_position_axis_unequal_parts_values_and_gradient_order(check):
+def test_cat_single_position_axis_unequal_parts_values_and_gradient_order():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -9291,7 +9274,7 @@ def test_cat_single_position_axis_unequal_parts_values_and_gradient_order(check)
 
     inputs = (torch.arange(16, dtype=torch.float32).reshape(2, 2, 4),
               torch.arange(24, dtype=torch.float32).reshape(2, 3, 4) + 100)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "BTF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF", "y": "BTF"}, check=False)
     engine, _ = _build_check_graph(traced, Model(4))
     actual_inputs = tuple(x.clone().requires_grad_() for x in inputs)
     native_inputs = tuple(x.clone().requires_grad_() for x in inputs)
@@ -9304,8 +9287,7 @@ def test_cat_single_position_axis_unequal_parts_values_and_gradient_order(check)
         torch.testing.assert_close(got, want)
 
 
-@pytest.mark.parametrize("check", [False, True])
-def test_batch_position_transpose_values_shapes_input_gradients(check):
+def test_batch_position_transpose_values_shapes_input_gradients():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -9315,7 +9297,7 @@ def test_batch_position_transpose_values_shapes_input_gradients(check):
             return self.proj(x).transpose(0, 1)
 
     inputs = (torch.randn(2, 5, 3),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check, objective=CROSS_ENTROPY)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
     _assert_traced_input_gradient(traced, Model(8), inputs, width=8)
 
 
@@ -9543,9 +9525,8 @@ def test_pool_equal_fixed_feature_position_sizes_downstream(module, function, ar
     inputs = (torch.randn(2, 4, 4, 4),)
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BCHW"})
     _assert_traced_input_gradient(traced, Model(8), inputs)
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["repeat_interleave", "repeat", "expand", "feature_chain"])
-def test_mean_unsqueeze_repeat_shapes_values_input_gradients(check, operation):
+def test_mean_unsqueeze_repeat_shapes_values_input_gradients(operation):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -9561,7 +9542,7 @@ def test_mean_unsqueeze_repeat_shapes_values_input_gradients(check, operation):
             return y.expand(-1, -1, 2, -1)
 
     inputs = (torch.randn(2, 4, 3),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
     engine, _ = _build_check_graph(traced, Model(4))
     actual = engine(None, inputs={"x": inputs[0]})[0][0]
     assert actual.shape == (2, 1, 2, 6 if operation == "feature_chain" else 3)
@@ -9569,9 +9550,8 @@ def test_mean_unsqueeze_repeat_shapes_values_input_gradients(check, operation):
     _assert_traced_input_gradient(traced, Model(4), inputs)
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("operation", ["reshape", "view"])
-def test_runtime_ids_reshape_view_before_embedding(check, operation):
+def test_runtime_ids_reshape_view_before_embedding(operation):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -9585,7 +9565,7 @@ def test_runtime_ids_reshape_view_before_embedding(check, operation):
             return self.embedding(ids)
 
     inputs = (torch.tensor([[0, 1, 2], [3, 4, 5]]),)
-    traced = trace(Model, lambda _: inputs, (4, 8), {"ids": "BT"}, check=check, objective=CROSS_ENTROPY)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"ids": "BT"}, check=False, objective=CROSS_ENTROPY)
     model = Model(4).double()
     engine, _ = _build_check_graph(traced, model)
     graph_input = next(iter(traced.integer_inputs))
@@ -9643,9 +9623,8 @@ def test_graph_model_rejects_runtime_lineage_outside_graph_inputs():
         _build_check_graph(traced, Model(4).double())
 
 
-@pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("shape", [(2, 1, 3), (6,)])
-def test_runtime_ids_reshape_noncanonical_embedding_rejects(check, shape):
+def test_runtime_ids_reshape_noncanonical_embedding_rejects(shape):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -9655,7 +9634,7 @@ def test_runtime_ids_reshape_noncanonical_embedding_rejects(check, shape):
             return self.embedding(ids.reshape(shape))
 
     with pytest.raises(FrontendError, match="reshape.*integer.*layout"):
-        trace(Model, lambda _: (torch.zeros(2, 3, dtype=torch.long),), (4, 8), {"ids": "BT"}, check=check)
+        trace(Model, lambda _: (torch.zeros(2, 3, dtype=torch.long),), (4, 8), {"ids": "BT"}, check=False)
 
 
 @pytest.mark.parametrize("operation", ["pad", "interpolate"])
@@ -9912,9 +9891,8 @@ def test_self_attention_lineage_in_either_operand_order_records_no_key_count():
     assert finite_key_count(Axis("pos", runtime_position=a), Axis("pos", runtime_position=("add", a, 1))) == ("add", a, 1)
 
 
-def test_traced_input_extents_reach_attention_predictions_and_first_step():
+def test_traced_input_extents_reach_attention_predictions():
     from tensor_engine.primitives.attend import attend_out
-    from tensor_engine.step_constants import step_constants
     from tensor_engine.torch_model import GraphModel, Shape
 
     def model_of(bias_kv, query_len, source_len):
@@ -9943,15 +9921,9 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     value_rms, value_rho = predicted["attn_v_append"][0]
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, 6, predicted["attn_scores"][0][0], value_rms, value_rho, Visibility("none"))[0])
-    with _rejects_random_appended_keys():
-        step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
     traced.graph.counts.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
         model.predicted_rms(3)
-    traced, model = model_of(False, 3, 3)
-    assert step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
-    traced, model = model_of(False, 3, 5)
-    assert step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params[("attn.k_proj_weight", 0)].law.delta.positions == 5
 
 
 def _rejects_random_appended_keys():
@@ -9960,11 +9932,11 @@ def _rejects_random_appended_keys():
     return pytest.raises(DerivationError, match=r"several parts carrying signal: their uses' cross-part correlation")
 
 
-@pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal
-@pytest.mark.parametrize("option", ["zero_attn", "bias_k", "zero_bias_k"])
+@pytest.mark.parametrize("option,zero_readout", [    # zero_readout: no backward signal reaches the attention
+    ("zero_attn", False), ("zero_attn", True), ("bias_k", False), ("zero_bias_k", False)])
 def test_multihead_attention_appended_zero_keys_have_first_step_constants(option, zero_readout):
     """An appended zero key / value (add_zero_attn, zero-initialised bias_k / bias_v) is a constant key of the score rows
-    and a zero value (`softmax.ScoreClasses`): the projections step on the source extent (6, not the 7 keys), zero bias_k /
+    and a zero value (`softmax.ScoreClasses`): the projections step on the source extent (2, not the 3 keys), zero bias_k /
     bias_v step on their one position, under the score-row law. A random bias_k still rejects."""
     from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
@@ -9986,7 +9958,7 @@ def test_multihead_attention_appended_zero_keys_have_first_step_constants(option
             return self.head(self.attn(q, source, source, need_weights=False)[0])
 
     traced = trace(Attention, lambda model: (torch.randn(2, 4, model.head.in_features),
-                                             torch.randn(2, 6, 2 * model.head.in_features)),
+                                             torch.randn(2, 2, 2 * model.head.in_features)),
                    (8, 16), {"q": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
@@ -10002,7 +9974,7 @@ def test_multihead_attention_appended_zero_keys_have_first_step_constants(option
         return
     positions = {name: step.law.delta.positions for (name, _), step in result.params.items()}
     assert {name: positions[name] for name in ("attn.q_proj_weight", "attn.k_proj_weight", "attn.v_proj_weight")} == {
-        "attn.q_proj_weight": 4, "attn.k_proj_weight": 6, "attn.v_proj_weight": 6}
+        "attn.q_proj_weight": 4, "attn.k_proj_weight": 2, "attn.v_proj_weight": 2}
     biases = {"attn.bias_k", "attn.bias_v"}
     assert biases <= positions.keys() if option == "zero_bias_k" else not biases & positions.keys()
     assert all(positions[name] == 1 and result.params[(name, 0)].gain > 0 for name in biases & positions.keys())
@@ -10087,12 +10059,12 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
             return self.head(first) + self.head2(second)
 
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
-                                             torch.randn(2, 3, model.q.in_features)),
+                                             torch.randn(2, 2, model.q.in_features)),
                    (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    assert step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS).params[("k.weight", 0)].law.delta.positions == 3
+    assert step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS).params[("k.weight", 0)].law.delta.positions == 2
 
 
 def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step():

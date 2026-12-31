@@ -16,6 +16,9 @@ from .update_norms import PostSecondMoment
 # each group's base values, as `Traced.param_groups` takes them, by the group setting holding each; SGD's and RMSprop's
 # torch groups hold no betas: SGD's momentum is its beta1 (`_bases`), a momentum-free reading's base betas the caller's
 BASES = {"base_lr": "lr", "base_eps": "eps", "base_weight_decay": "weight_decay", "base_betas": "betas"}
+# a scheduler overwrites a group's lr with its step's value and keeps the tuned one: OneCycleLR's peak max_lr, else
+# initial_lr (CyclicLR's is its base_lr; its peak is held on the scheduler alone)
+TUNED_LR = ("max_lr", "initial_lr", "lr")
 
 
 @dataclass(frozen=True)
@@ -137,6 +140,7 @@ def _base(setting: str, value):
 def _bases(group: dict, momentum: float | None) -> dict:
     """``group``'s base values. ``momentum``: None, or where SGD groups hold momentum, the one a momentum-free group's
     unread base betas take. SGD's beta1 is its momentum; it holds and reads no beta2, given as beta1."""
+    group = {**group, "lr": next(group[key] for key in TUNED_LR if key in group)}
     bases = {key: _base(setting, group[setting]) for key, setting in BASES.items() if setting in group}
     if momentum is not None:
         beta1 = float(group["momentum"]) or momentum
@@ -149,7 +153,8 @@ def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torc
     parameter's descriptor and base values (lr, eps, betas, weight decay) its own group's. Groups reading different
     descriptors (Nesterov on some, coupled L2 on some) give an `Assignment` by the trace's engine names. Raises
     ValueError naming why a class or a setting is refused, a parameter the trace trains and ``optimizer`` does not,
-    or an engine name (a stacked block, a tied weight) two groups read differently."""
+    a parameter it trains and the trace does not (frozen or unread there, or a wrapper's prefixed name), or an engine
+    name (a stacked block, a tied weight) two groups read differently."""
     kind = type(optimizer)
     name = f"torch.optim.{kind.__name__}"
     if kind in REFUSED:
@@ -177,6 +182,10 @@ def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torc
         engine = traced.engine_name(torch_name)
         param = traced.graph.params.get(engine)
         if param is None or not param.trainable:
+            if id(p) in read and p.requires_grad:
+                raise ValueError(f"{name}: {torch_name} is trained by this optimizer but not in the trace (frozen or "
+                                 "never read there, or model is a wrapper such as torch.compile's or DataParallel's: "
+                                 "pass the module inside it)")
             continue
         if id(p) not in read or not p.requires_grad:
             raise ValueError(f"{name}: {torch_name} is trained in the trace but not by this optimizer "
@@ -187,6 +196,9 @@ def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torc
             mine, theirs = (own.name, other.name) if own != other else (f"base values {own_bases}", other_bases)
             raise ValueError(f"{name}: {torch_name} reads {mine} where another parameter the engine derives as {engine} "
                              f"(a stacked block, a tied weight) reads {theirs}")
+    for engine, param in traced.graph.params.items():
+        if param.trainable and engine not in held:
+            raise ValueError(f"{name}: the trace trains {engine}, which no parameter of model is")
     bases = {}
     for key in BASES:
         values = {engine: own[key] for engine, (_, own) in held.items() if key in own}

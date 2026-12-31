@@ -210,7 +210,7 @@ theorem forward_attend_overlap_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk :
           ((one.add (kx.smul (1 / 2))).add w).add v]), s) := by
     simp [forwardPrim, hk, hkeys, averageCoherence, hcoh, heff, hao, nth, need, Gen.softmaxVisible,
       Gen.attendOverlapCommon, Claim.coef, EQUICORRELATED_SUM, attentionScoreScale_run, combinations, List.foldlM,
-      attendMeanPlusNoise_run]
+      attendMeanPlusNoise_run, refuseNegated_nonneg ATTEND_MEAN_PLUS_NOISE (by decide +kernel)]
   rw [heq] at h
   obtain ⟨hts, -⟩ := Prod.mk.inj (Except.ok.inj h)
   subst hts

@@ -18,7 +18,7 @@ from scipy.integrate import quad
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, core_sources, derive_for, gauss_quad, index_maps, lint,
                            measurable, mehler_tail, rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import (CONTRACT_FORWARD_PRODUCT_LAW, READOUT_COHERENCE, READOUT_COHERENCE_GENERIC,
-                                       ExactRank, Structure)
+                                       TERM_READ_FIELDS, ExactRank, Structure)
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Elementwise, Identity, check_betas
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
@@ -33,7 +33,7 @@ from tensor_engine.sde import Exposure, TrainingScale, Undetermined, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
-from tests.lean_runner import FORMAL, lake, requires_lean
+from tests.lean_runner import FORMAL, lean_file, requires_lean
 
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
@@ -43,7 +43,7 @@ def test_soundness_rests_on_the_standard_axioms_only():
     printed = {}
     for name in ("Axioms", "CertAxioms"):
         module = FORMAL / "TensorEngine" / "Proofs" / "Core" / f"{name}.lean"
-        done = lake("env", "lean", str(module.relative_to(FORMAL)))
+        done = lean_file(module)
         assert done.returncode == 0, done.stdout + done.stderr
         own = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
         own |= dict.fromkeys(re.findall(r"'([^']+)' does not depend on any axioms", done.stdout), "")
@@ -105,6 +105,10 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
+    # a max / min extent is refused (`atLeastAt_sound`, `maskLag_sound`, `pullAt_holds` read `Span.Plain`)
+    for request in ("reads.atleast 1 M 2 c 3 c 4 2", "reads.mask E m 2 c 3 c 4 c 4 c 4 c 1 _ 1 1",
+                    "reads.mask E c 4 c 4 m 2 c 3 c 4 c 1 _ 1 1"):
+        assert core.request(request) == "error an extent is no max or min", request
     for request in ("moment add var", "moment pow relu", "moment relu relu", "moment frob", "moment leaky 1 0"):
         assert core.request(request).startswith("error "), request
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
@@ -205,6 +209,8 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     power = co("pow", Input((), 0), Const((), 2 ** 24))
     chart = core.chart(co("mul", Const((), 2 ** 15000), power), 1)
     assert chart.tail[1].terms == ((2 ** 24, 2 ** 15000, 0),)
+    assert core.ask("chart.carrier 1 s 1 d 1 0 0 0 0 1 1 0") == "1"
+    assert core.ask("chart.joins 2 1 0 0 2 0 0") == "0"
     # Compare (a^3 + k)^(2/3) with a^2, including a hex operand past the decimal digit limit.
     a = (1 << 5633) + 1
     for k in (0, -1):
@@ -229,14 +235,15 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
     a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
     set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
-    `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine and no step
-    leaf has a range."""
+    `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine, no step
+    leaf has a range and no mixing-read closure is replied."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
         "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile", "degrees", "ray", "step_leaf",
+        "context_reads",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -253,6 +260,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert core.filter_report((Mono(), Mono()), None, None) == core.UNAVAILABLE.name
     assert core.step_bound((0.9, 0.99), None, None) == core.StepBound("unavailable")
     assert core.step_leaf("floor") is None
+    assert core.context_reads([], []) is None        # no closure: every trained parameter limited (context_count)
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         check_betas(Elementwise(), (0.9, 0.99), "W")
     refused = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
@@ -499,8 +507,8 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 
 def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_assumptions(monkeypatch):
     """The MLP keeps its init, step and gradient scales but loses epsilon sizing: its onset recurrence, which only
-    the core steps, is refused (what it states of the regimes it reads goes with it), and some reads are unproven; it
-    reads every update aligned and lacks the slot sign proof for all-constants readout coherence."""
+    the core steps, is refused (what it states of the regimes it reads goes with it), and some reads are unproven (no
+    term read, so none stated); it reads every update aligned and lacks the slot sign proof for all-constants readout coherence."""
     graph = GRAPHS["mlp2_relu"]()
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
@@ -525,7 +533,7 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
     # Without the recurrence or a certified parameter-adjoint box, neither regime is read.
     assert names(aligned) - names(fallback) == {
         "random backward independence", "dense gradient support", "dense gradient support beyond the sample",
-        READOUT_COHERENCE}
+        READOUT_COHERENCE, TERM_READ_FIELDS.name}
     assert names(fallback) - names(aligned) == {
         "eps-damped onset", "attainment unknown: recurrence refused", core.UNAVAILABLE.name, READOUT_COHERENCE_GENERIC}
     generic, = (s for s in fallback.stated if s.name == READOUT_COHERENCE_GENERIC)

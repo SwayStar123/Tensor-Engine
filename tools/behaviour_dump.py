@@ -342,6 +342,7 @@ RULE_RECORD = {
     "role": (lambda role: {"key": list(role.role_key), "gates": list(role.gates)}, _role),
     **{f: (_mono_json, _mono) for f in RULE_FIELDS},
     "ray_limits": (_limits_json, _limits),
+    "step_limits": (_limits_json, _limits),
     "refused": (list, tuple),
     "decided": (lambda found: [{"name": d.name, "outcome": d.outcome.value, "reason": d.reason, "ray": d.ray}
                                for d in found], _decided),

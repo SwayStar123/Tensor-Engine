@@ -7,7 +7,7 @@ import pytest
 
 from tensor_engine.claims import CLAIMS, credit
 from tensor_engine.verification import CREDITED
-from tests.lean_runner import failure, lake, lean_file, requires_lean
+from tests.lean_runner import failure, lean_file, requires_lean
 from tools import formalization_map as fmap
 
 
@@ -46,7 +46,6 @@ run_cmd do
 def test_the_credit_table_check_refuses_a_sorry_an_axiom_a_def_another_statement_and_a_missing_theorem(tmp_path):
     """`#check_credits` (in `TensorEngine.lean`, built by `lake build`) passes a theorem of its statement from the
     standard axioms and faults each planted one."""
-    assert lake("build", "TensorEngine.Proofs.Core.CreditCheck").returncode == 0
     (tmp_path / "Planted.lean").write_text(PLANTED, encoding="utf-8")
     done = lean_file(tmp_path / "Planted.lean")
     assert done.returncode == 0, failure(done)
