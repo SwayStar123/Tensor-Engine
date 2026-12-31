@@ -2283,6 +2283,21 @@ def test_a_marker_reads_the_values_of_the_model_running_it(marked_stacks):
     assert torch.equal(multiplier(x[0], "unmarked"), x[0])        # no set-up model declares it: identity
 
 
+def test_marker_scope_reads_the_set_up_model_a_part_or_a_wrapper_belongs_to(marked_stacks):
+    """`marker_scope` of a submodule or a wrapper of a set-up model ran its markers at identity: it reads that model's
+    values; modules of set-up models whose values differ are refused."""
+    setup, factor = marked_stacks
+    shallow, x = setup(2)
+    deep, _ = setup(8)
+    hidden = shallow.blocks[0](*x)
+    for part in (shallow.blocks[0], nn.Sequential(shallow), nn.ModuleList([shallow, deepcopy(shallow)])):
+        with marker_scope(part):
+            assert torch.equal(multiplier(hidden, "branch"), hidden * factor(2))
+    with pytest.raises(ValueError, match="set-up models with different marker values"):
+        with marker_scope(nn.ModuleList([shallow, deep])):
+            pass
+
+
 def test_a_set_up_copy_and_a_graph_traced_from_a_set_up_model_keep_its_markers(marked_stacks):
     """Review 2026-12-30: a copy of a set-up model (an EMA) still refuses a bypassing marker once its original is
     collected, and the engine's runs of a graph traced from a set-up model (`canonical_graph`) read its values."""
