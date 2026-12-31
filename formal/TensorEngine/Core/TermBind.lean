@@ -219,23 +219,24 @@ def standsFor : Scalar.Op → Action → Bool
   | .radix, .radix .. => true
   | _, _ => false
 
-def Size.rename (f : Nat → Option Nat) : Size → Option Size
+def renameSize (f : Nat → Option Nat) : Size → Option Size
   | .axis l => (f l).map .axis
   | .round l q => (f l).map (.round · q)
-  | .add a b => return .add (← a.rename f) (← b.rename f)
-  | .mul a b => return .mul (← a.rename f) (← b.rename f)
-  | .div a b => return .div (← a.rename f) (← b.rename f)
+  | .add a b => return .add (← renameSize f a) (← renameSize f b)
+  | .mul a b => return .mul (← renameSize f a) (← renameSize f b)
+  | .div a b => return .div (← renameSize f a) (← renameSize f b)
   | s => some s
 
 /-- A move's action with its labels renamed by `f` (none: one it cannot rename). -/
-def Action.rename (f : Nat → Option Nat) : Action → Option Action
+def renameAction (f : Nat → Option Nat) : Action → Option Action
   | .copy => some .copy
   | .pick k => some (.pick k)
   | .slice out a b c => return .slice (← f out) a b c
   | .gather out ids => return .gather (← f out) ids
-  | .roll out shift tile => return .roll (← f out) (← shift.rename f) tile
+  | .roll out shift tile => return .roll (← f out) (← renameSize f shift) tile
   | .affine w tap frames => return .affine (← f w) (← tap.mapM f) (← frames.mapM fun r =>
-      return ⟨← r.lo.rename f, ← r.hi.rename f, ← r.stride.rename f, ← r.dilation.rename f, ← r.kernel.rename f⟩)
+      return ⟨← renameSize f r.lo, ← renameSize f r.hi, ← renameSize f r.stride, ← renameSize f r.dilation,
+        ← renameSize f r.kernel⟩)
   | .radix axes outs => return .radix (← axes.mapM f) (← outs.mapM f)
   | _ => none
 
@@ -258,8 +259,8 @@ def labelMap (p : Scalar.Program) (t : Valued) (pm : List (Option Nat)) : Option
     a leaf the core supplies at −∞ (`Point.hidden`); the instruction it does not cover otherwise. -/
 def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option Nat)) : Except String Valued := do
   let label : Label := { sort := .feature, base := 0, scale := 0, extent := .lit 0 }
-  let some names := labelMap p t pm | throw "its program's labels are not its term's"
-  let toProgram := fun (v : Nat) => names.lookup v
+  let some shared := labelMap p t pm | throw "its program's labels are not its term's"
+  let toProgram := fun (v : Nat) => shared.lookup v
   let nodes : List (Node × Val) ← p.nodes.zipIdx.mapM fun (nd, i) => do
     let ls := p.labels.getD i []
     let a := nd.args.headD 0
@@ -287,7 +288,7 @@ def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option
       | some (m, .move vs [(va, axes, act)]) =>
         if !standsFor op act || pm.getD a none != some va || vs.mapM toProgram != some ls then
           throw "not evaluable: a move not its term's"
-        match axes.mapM toProgram, act.rename toProgram with
+        match axes.mapM toProgram, renameAction toProgram act with
         | some axes, some act => pure (.move ls [(a, axes, act)], t.val m)
         | _, _ => throw "not evaluable: a move not its term's"
       | _ => throw "not evaluable: an instruction with no value data"
