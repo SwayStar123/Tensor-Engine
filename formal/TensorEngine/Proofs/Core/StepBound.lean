@@ -242,6 +242,23 @@ theorem list_sum_div {α : Type} (ts : List α) (f : α → Rat) (D : Rat) :
 
 /-! ### Bounded -/
 
+@[simp] theorem unsupported_ne_bounded {b : RFilter} {K k : Nat} {c : Rat} : unsupported b K k ≠ .bounded c := by
+  unfold unsupported
+  split <;> simp
+
+@[simp] theorem unsupported_ne_growing {b : RFilter} {K k : Nat} {r ρ : Rat} : unsupported b K k ≠ .growing r ρ := by
+  unfold unsupported
+  split <;> simp
+
+theorem unsupported_eq {b : RFilter} {K j k : Nat} (h : unsupported b K j = .unsupported k) :
+    j = k ∧ ∃ i, b.weight i ≠ 0 := by
+  unfold unsupported at h
+  split at h
+  · rename_i hs
+    obtain ⟨i, -, hi⟩ := List.any_eq_true.mp hs
+    exact ⟨by simpa using h, i, by simpa using hi⟩
+  · cases h
+
 theorem verdict_bounded {a b : RFilter} {c : Rat} (h : verdict a b = .bounded c) :
     (∀ k, 0 ≤ b.weight k) ∧ (∀ k, a.weight k ≠ 0 → 0 < b.weight k) ∧
       ∀ t, ∑ k ∈ range t, a.weight k ^ 2 / b.weight k ≤ c := by
@@ -356,7 +373,7 @@ theorem verdict_bounded {a b : RFilter} {c : Rat} (h : verdict a b = .bounded c)
 /-! ### Unsupported -/
 
 theorem verdict_unsupported {a b : RFilter} {k : Nat} (h : verdict a b = .unsupported k) :
-    a.weight k ≠ 0 ∧ b.weight k = 0 := by
+    a.weight k ≠ 0 ∧ b.weight k = 0 ∧ ∃ i, b.weight i ≠ 0 := by
   unfold verdict at h
   dsimp only at h
   by_cases hp : (!b.positive) = true
@@ -373,10 +390,10 @@ theorem verdict_unsupported {a b : RFilter} {k : Nat} (h : verdict a b = .unsupp
       rcases hs : (List.range a.tails.length).find? (fun i => a.weight (max a.heads.length b.heads.length + i) != 0)
         with _ | i
       · simp [hs] at h
-      · simp only [hs, StepBound.unsupported.injEq] at h
-        subst h
+      · simp only [hs] at h
+        obtain ⟨rfl, h0⟩ := unsupported_eq h
         have := List.find?_some hs
-        refine ⟨by simpa using this, ?_⟩
+        refine ⟨by simpa using this, ?_, h0⟩
         rw [RFilter.weight_tail b (by omega), peak_none hpk]
         rfl
     · simp only [hpk] at h
@@ -384,9 +401,11 @@ theorem verdict_unsupported {a b : RFilter} {k : Nat} (h : verdict a b = .unsupp
       · simp [hq] at h
       · simp only [hq, ↓reduceIte] at h
         split at h <;> simp at h
-  · simp only [hfind, StepBound.unsupported.injEq] at h
-    subst h
-    simpa using List.find?_some hfind
+  · simp only [hfind] at h
+    obtain ⟨rfl, h0⟩ := unsupported_eq h
+    have := List.find?_some hfind
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at this
+    exact ⟨this.1, this.2, h0⟩
 
 /-! ### Growing -/
 
@@ -622,11 +641,13 @@ theorem verdict_unsupported_nonneg {a b : RFilter} {k : Nat} (h : verdict a b = 
   exact RFilter.weight_nonneg (by simpa using hp) j
 
 theorem stepBound_unsupported {a b : RFilter} {k : Nat} (h : stepBound a b = .unsupported k) :
-    (∀ j, 0 ≤ (b.weight j : ℝ)) ∧ a.weight k ≠ 0 ∧ b.weight k = 0 := by
+    (∀ j, 0 ≤ (b.weight j : ℝ)) ∧ a.weight k ≠ 0 ∧ b.weight k = 0 ∧ ∃ i, 0 < (b.weight i : ℝ) := by
   have := verdict_unsupported h
   have hn := verdict_unsupported_nonneg h
   simp only [RFilter.weight_normal] at this hn
-  exact ⟨fun j => by exact_mod_cast hn j, this⟩
+  obtain ⟨i, hi⟩ := this.2.2
+  have h0 : (0 : ℝ) < b.weight i := by exact_mod_cast lt_of_le_of_ne (hn i) (by simpa [RFilter.weight_normal] using hi.symm)
+  exact ⟨fun j => by exact_mod_cast hn j, this.1, this.2.1, i, h0⟩
 
 theorem stepBound_growing {a b : RFilter} {r ρ : Rat} (h : stepBound a b = .growing r ρ) :
     (∀ k, 0 ≤ (b.weight k : ℝ)) ∧ ∀ M : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
@@ -662,17 +683,17 @@ theorem stepBound_growing_unbounded {a b : RFilter} {r ρ : Rat} (h : stepBound 
   obtain ⟨hb, hS⟩ := stepBound_growing_diverges h
   exact Rules.Actions.step_unbounded_diverging hm hmb hM hb hT ha hb' hφ hS B
 
-/-- An unsupported verdict makes it unbounded, the denominator's first weight positive (`step_unbounded`). -/
+/-- An unsupported verdict, whose denominator weighs some lag, makes it unbounded (`step_unbounded_support`). -/
 theorem stepBound_unsupported_unbounded {a b : RFilter} {k : Nat} (h : stepBound a b = .unsupported k)
     {a' b' : ℕ → ℕ → ℝ} {φ : ℕ → ℝ → ℝ} {T : Set ℕ} {m mb M Φ : ℝ} (hm : 0 < m) (hmb : 0 < mb) (hM : 0 < M)
-    (hb0 : 0 < (b.weight 0 : ℝ)) (hT : ∀ n, ∃ t ∈ T, n ≤ t)
+    (hT : ∀ n, ∃ t ∈ T, n ≤ t)
     (ha : ∀ t ∈ T, ∀ k < t, m * (a.weight k : ℝ) ^ 2 ≤ a' t k * (a.weight k : ℝ))
     (hb' : ∀ t ∈ T, ∀ k < t, mb * (b.weight k : ℝ) ≤ b' t k ∧ b' t k ≤ M * (b.weight k : ℝ))
     (hφ : ∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ) (B : ℝ) :
     ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ k ∈ range t, b' t k * x k ^ 2 ∧ ∑ k ∈ range t, b' t k * x k ^ 2 ≤ 1 ∧
       B < |∑ k ∈ range t, a' t k * x k| / φ t (∑ k ∈ range t, b' t k * x k ^ 2) := by
-  obtain ⟨-, hak, hbk⟩ := stepBound_unsupported h
-  exact Rules.Actions.step_unbounded_support hm hmb hM hb0 hT ha hb' hφ (by exact_mod_cast hak) (by exact_mod_cast hbk) B
+  obtain ⟨-, hak, hbk, i, hbi⟩ := stepBound_unsupported h
+  exact Rules.Actions.step_unbounded_support hm hmb hM hbi hT ha hb' hφ (by exact_mod_cast hak) (by exact_mod_cast hbk) B
 
 /-! ### Adam's instance -/
 
@@ -758,7 +779,7 @@ theorem stepBound_adam_unbounded {β₁ β₂ : Rat} (h1 : 0 ≤ β₁) (h1' : �
       (fun t ht k _ => haM t ht k) (fun t ht k _ => hbM t ht k) hφ B
     exact hfin ⟨t, ht, x, hlo, hlt⟩
   · obtain ⟨t, ht, x, hlo, -, hlt⟩ := stepBound_unsupported_unbounded hu (a' := a') (b' := b') one_pos one_pos hM
-      (hw2 0) hT (fun t ht k _ => haM t ht k) (fun t ht k _ => hbM t ht k) hφ B
+      hT (fun t ht k _ => haM t ht k) (fun t ht k _ => hbM t ht k) hφ B
     exact hfin ⟨t, ht, x, hlo, hlt⟩
 
 end TensorEngine.Core.Time

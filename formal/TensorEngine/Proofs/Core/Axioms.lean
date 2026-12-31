@@ -60,6 +60,7 @@ namespace TensorEngine.Core
 #print axioms AxisImage.crop_sound
 #print axioms AxisImage.slots_sound
 #print axioms AxisImage.regroup_sound
+#print axioms AxisImage.pick_sound
 #print axioms Transport.analyse_sound
 #print axioms Transport.separate_sound
 #print axioms Transport.fixes_sound

@@ -209,6 +209,29 @@ theorem slots_sound {p : Program} {ds : List Digit} (h : classify p = .slots ds)
       | some x => exact inv.2 j x he
   · split at h <;> first | contradiction | split at h <;> contradiction
 
+/-- Under an integer pick the kept digits are the other input slots in order, each own
+    or cut, and the dropped digit is the fixed one: what `images._moved` regroups. -/
+theorem pick_sound {p : Program} {ds : List Digit} (h : classify p = .slots ds) (hd : p.dropped ≠ []) :
+    p.dropped.length = 1 ∧ ∃ kept k n j, ds = kept ++ [.fixed k n j] ∧ (∀ d ∈ kept, plain d) ∧
+      kept.filterMap owner = (List.range p.inputs.length).filter (· != k) := by
+  unfold classify at h
+  dsimp only at h
+  split at h
+  · rename_i hc
+    cases h
+    simp only [Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff, beq_iff_eq] at hc
+    obtain ⟨one, hp⟩ := hc.2.resolve_left hd
+    refine ⟨one, ?_⟩
+    unfold picked at hp
+    split at hp
+    · rename_i k n j last
+      obtain ⟨kept, hk⟩ := List.getLast?_eq_some_iff.mp last
+      rw [hk, List.dropLast_concat] at hp
+      simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at hp
+      exact ⟨kept, k, n, j, hk, hp.1, hp.2⟩
+    · contradiction
+  · split at h <;> first | contradiction | split at h <;> contradiction
+
 /-- A nontrivial regroup keeps the same ordered outer axes, and only re-factors
     the intervening row-major block of a frame of unchanged growth and base count. -/
 theorem regroup_sound {p : Program} (h : classify p = .regroup) :

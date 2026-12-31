@@ -432,7 +432,7 @@ def _tied_logits_ms(graph, deriv, rules, shape, unit, seeds=_INITS_RMS, seq=16):
 OWN_TERM_MISS = 0.3
 
 
-@pytest.mark.parametrize("vocab, width", [(512, 32), (32, 64), (16, 128)])
+@pytest.mark.parametrize("vocab, width", [(512, 32), (16, 128)])      # one per branch: vocab > width, width >= vocab
 def test_a_tied_head_s_init_rms_adds_its_own_rows(vocab, width):
     """A tied embedding and head: the head reads a stream holding its token's row, so the token's logit adds the own
     term (`own_rows`: at most d / vocab of the CLT mean square, comparable to it at d >= vocab) to the CLT sum. Predicted matches executed

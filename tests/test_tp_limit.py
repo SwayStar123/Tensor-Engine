@@ -1252,11 +1252,11 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("opt", [ADAM, Chain(Orthogonal(rank=Mono()), "muon")], ids=["adam", "muon"])
-def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
-    """One learned gain shared by every block's grouped norm, trained by Adam or Muon. Its gradient sums the three
+def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width():
+    """One learned gain shared by every block's grouped norm, trained by Adam (the tie's sum reads no optimizer). Its gradient sums the three
     blocks' (`tie_depth` sums every tied use, with no block count to get wrong). One fault is planted, on grad ln only:
     a tie reading one block's share alone (a third for equal shares), which the band must exclude."""
+    opt = ADAM
     graph = Graph()
     d_in, d, d_ff, d_out = graph.dim("in"), graph.dim("d_model", width=1), graph.dim("d_ff", width=1), graph.dim("out")
     h = graph.stream(graph.linear(graph.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
@@ -1267,7 +1267,7 @@ def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
     graph.tie_depth("ln")
     gen = torch.Generator().manual_seed(8)
     targets = torch.randint(0, 3, (2, 4), generator=gen)
-    # ratios (256, 512): the finite-width bias of the tied gain falls like 1/r (Muon's grad ln block 2: 0.098 at 128, 0.048 at 256)
+    # ratios (256, 512): the finite-width bias of the tied gain falls like 1/r
     cmp = limit_vs_finite(graph, opt, {"in": 4, "d_model": 4, "d_ff": 8, "out": 3}, torch.zeros(2, 4, dtype=torch.long),
                           targets, 1, inputs={"x": torch.randn(2, 4, 4, generator=gen)},
                           ratios=(256, 512), virtual=32, seeds=Sizing(256, 0.19, 10, faults=(1 / 3,)), gradients=True,

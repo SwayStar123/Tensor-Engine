@@ -418,8 +418,8 @@ def _exp_mono(text: str, what: str) -> Mono:
 @verified(_no_rank)
 def update_rank(descriptor: str) -> Mono | str | None:
     """The update rank of a transform of ``descriptor`` (`Optimizer.rank_for`): a flat step's cap, `EXACT` for its
-    exact rank, None for no cap or no flat step (`Core/Rank.lean`, `Proofs/Core/Rank.lean`: `rank_sound`,
-    `RankSpec.deterministic`)."""
+    exact rank, None for no cap or no flat step. `Desc.rank_sound` and `RankSpec.deterministic` prove only that it is
+    the descriptor's table entry (`RankSpec`); what the cap means for the executed step rests on stated rank premises."""
     answer = _descriptor_reply("rank", descriptor)
     return None if answer == "_" else EXACT if answer == EXACT else _exp_mono(answer, "rank")
 
@@ -438,8 +438,9 @@ def _no_overlaps(lines: str) -> dict:
 def overlaps(lines: str) -> dict[str, tuple[Mono | None, Mono | None]]:
     """The overlap the core decides for each average and pairwise contraction of a bound graph's lines
     (`certificate.overlap_lines`): output name to the exponent of P^1/2 and the shared lookup's collision floor, None
-    where not derived; an op it cannot decide has no entry (`Core/Overlap.lean`, `Proofs/Core/Overlap.lean`:
-    `decide_sound`, `grams_sound`)."""
+    where not derived; an op it cannot decide has no entry. `decide_sound` and `grams_sound` prove only that each value
+    is the Gram and collision table of the shared input whose graph shape `shared_sound` / `pairShared_sound` give,
+    not an overlap of executed tensors."""
     def read(text: str) -> Mono | None:
         return None if text == "_" else _exp_mono(text, "overlap")
     return {_unname(name): (read(value), read(floor))
@@ -669,7 +670,7 @@ def _filter_report(clocks, betas, filt):
 @dataclass(frozen=True)
 class StepBound:
     """Whether a step's numerator is bounded by its denominator: (sum_k a_k x_k)^2 <= constant sum_k b_k x_k^2 for every
-    history. ``verdict``: ``bounded`` (with ``constant``), ``unsupported`` (a_lag != 0 = b_lag), ``growing`` (``ratios``:
+    history. ``verdict``: ``bounded`` (with ``constant``), ``unsupported`` (a_lag != 0 = b_lag, some b_j > 0), ``growing`` (``ratios``:
     a numerator ratio r and the denominator's rho with r^2 >= rho), ``undecided``, ``pole`` or ``unavailable`` (no
     compiled core)."""
     verdict: str

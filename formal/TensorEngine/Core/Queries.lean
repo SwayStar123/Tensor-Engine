@@ -75,7 +75,8 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
    ("transport.project", ["TensorEngine.Core.Projection.paired_sound", "TensorEngine.Core.Projection.place_sound"]),
    ("transport.axes", ["TensorEngine.Core.AxisImage.slots_sound", "TensorEngine.Core.AxisImage.coverage",
-                      "TensorEngine.Core.AxisImage.regroup_sound", "TensorEngine.Core.AxisImage.crop_sound"]),
+                      "TensorEngine.Core.AxisImage.regroup_sound", "TensorEngine.Core.AxisImage.crop_sound",
+                      "TensorEngine.Core.AxisImage.pick_sound"]),
    ("transport", ["TensorEngine.Core.Transport.analyse_sound"]),
    ("transport.fixes", ["TensorEngine.Core.Transport.fixes_sound"]),
    ("separate", ["TensorEngine.Core.Transport.separate_sound"]),
@@ -192,21 +193,21 @@ def cells : Protocol.Parser String := do
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
   match tokens.head? with
-    | some "transport.project" => Projection.run.run' tokens.tail
-    | some "transport.axes" => AxisImage.run.run' tokens.tail
+    | some "transport.project" => (Protocol.whole Projection.run).run' tokens.tail
+    | some "transport.axes" => (Protocol.whole AxisImage.run).run' tokens.tail
     | some "transport" => Transport.answer tokens.tail
-    | some "transport.fixes" => (do
+    | some "transport.fixes" => (Protocol.whole (do
         let src ← Protocol.ids
         let dst ← Protocol.ids
-        pure (toString (Transport.fixes src dst)) : Protocol.Parser String).run' tokens.tail
-    | some "separate" => (do
+        pure (toString (Transport.fixes src dst))) : Protocol.Parser String).run' tokens.tail
+    | some "separate" => (Protocol.whole (do
         let n ← Protocol.nat
         let parts ← Protocol.ids
-        pure (toString (Transport.separate n parts)) : Protocol.Parser String).run' tokens.tail
-    | some "fold" => Fold.reply.run' tokens.tail
-    | some "fold.history" => Fold.direction.run' tokens.tail
+        pure (toString (Transport.separate n parts))) : Protocol.Parser String).run' tokens.tail
+    | some "fold" => (Protocol.whole Fold.reply).run' tokens.tail
+    | some "fold.history" => (Protocol.whole Fold.direction).run' tokens.tail
     | some "alternating" => Alternating.query.run' tokens.tail
-    | some "equivalent" => Term.Canonical.query.run' tokens.tail
+    | some "equivalent" => (Protocol.whole Term.Canonical.query).run' tokens.tail
     | some "row.slope" => Term.RowSlope.query.run' tokens.tail
     | some "degrees" => (Degree.run false).run' tokens.tail
     | some "ray" => (Degree.run true).run' tokens.tail
@@ -222,7 +223,7 @@ def query (request : String) : Except String String :=
     | some "slots" => Slots.answer.run' tokens.tail
     | some "scalar.bounds" => ScalarApi.bounds.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
-    | some "step.leaf" => Step.run.run' tokens.tail
+    | some "step.leaf" => (Protocol.whole Step.run).run' tokens.tail
     | some "chart" => Chart.run.run' tokens.tail
     | some "chart.action" => Chart.runAction.run' tokens.tail
     | some "chart.leaf" => Chart.runLeaf.run' tokens.tail
@@ -240,7 +241,7 @@ def query (request : String) : Except String String :=
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "init.moment" => InitMoment.run.run' tokens.tail
-    | some "param.support" => ParamUse.run.run' tokens.tail
+    | some "param.support" => (Protocol.whole ParamUse.run).run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens

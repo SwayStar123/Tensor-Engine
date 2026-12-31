@@ -7,7 +7,7 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Solver
 
-/-- An init or multiplier at a value given to the derivation, at a point meeting every row. -/
+/-- An init or multiplier at a value given to the derivation, at a point meeting every listed row. -/
 def Given (c : Cert) (i : Nat) : Prop :=
   (∃ k o, c.vars[i]? = some (k, o) ∧ (k = "sigma" ∨ k = "alpha")) ∧
   (∃ q, (i, q) ∈ c.given ∧ c.lp.at i = q) ∧ Feasible c.lp.rows (fun j => ((c.lp.at j : ℚ) : ℝ))

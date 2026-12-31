@@ -20,9 +20,13 @@ from tests.test_soundness import PLANTED, _corpus, keyed_mix_site, plain_softmax
 FAULTS = {}
 for fact, kind, attribute, value in PLANTED:
     FAULTS.setdefault(fact, (kind, attribute, value))
-# corpus graphs searched first: the only one executing the planted kind, or the one declaring the fact
+# corpus graphs searched first: the only one executing the planted kind, the one declaring the fact, or a small one
+# whose sites the fault or clean probe hits (the search falls back to every graph)
 FIRST = {"noise_channel": ("conformance dropout",),
-         "entry_ceiling": ("nonpositive entries",)}
+         "entry_ceiling": ("nonpositive entries",),
+         "changes": ("eps-free norms",),
+         "noncancelling": ("conformance mix",),
+         "fixed_sums": ("conformance sinkhorn",)}
 
 
 @functools.cache
@@ -105,7 +109,7 @@ def _whole() -> Plant:
 def _unchecked(comparable: bool):
     """`soundness.unchecked_extent` of the first corpus output whose derived extent it can (or cannot) compare with
     execution: None, or why not (an underived extent's)."""
-    for name in _entries():
+    for name in dict.fromkeys(("conformance spatial_pool", *_entries())):     # it holds both kinds
         for site in _built(name):
             found = soundness.unchecked_extent(site, site.op.output, site.run())
             if (found is None) == comparable:

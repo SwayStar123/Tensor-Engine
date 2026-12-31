@@ -186,14 +186,18 @@ theorem maxCollision_spec : ∀ {l : List Exp} {m : Option Exp}, maxCollision l 
           exact ⟨by simp, fun e he => by cases he; exact List.mem_cons_of_mem _ hx⟩
         · cases h
 
-/-- The Gram's exponent is a lookup's rows (or those of a sum of lookups, at the largest collision) read through
+/-- On a well-formed graph only: the Gram's exponent is a lookup's rows (or those of a sum of lookups, at the largest collision) read through
     `lookupGram`, or a dense input of fixed size's, through nonzero maps (`source_sound`). -/
 theorem gram_sound {a : Analysis} {s : Shared} {e : Exp} (h : gram a ops cs s = some e) :
-    (∃ ls c, lookupsAt a ops cs s.input = some ls ∧ maxCollision (ls.filterMap (·.1)) = some c ∧
+    a.valid = true ∧ ((∃ ls c, lookupsAt a ops cs s.input = some ls ∧ maxCollision (ls.filterMap (·.1)) = some c ∧
         ((s.over.neg.le (c.getD s.over.neg) = true ∧ e = (c.getD s.over.neg).smul (1 / 2)) ∨
           ((c.getD s.over.neg).le s.over.neg = true ∧ e = s.over.neg.smul (1 / 2)))) ∨
-    (e = Exp.one ∧ ∃ x, source ops cs ops.length s.input = some x ∧ fixedInput ops x = true) := by
+    (e = Exp.one ∧ ∃ x, source ops cs ops.length s.input = some x ∧ fixedInput ops x = true)) := by
   unfold gram at h
+  split at h
+  · cases h
+  rename_i hv
+  refine ⟨by simpa using hv, ?_⟩
   split at h
   · rename_i ls hls
     obtain ⟨c, hc, hg⟩ := Option.bind_eq_some_iff.mp h
