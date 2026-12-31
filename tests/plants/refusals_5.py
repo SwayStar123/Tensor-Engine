@@ -74,6 +74,10 @@ NOT_CHECKS = {
 }
 
 
+def _exposure_data(constant):
+    return {"scale": rules_data._mono_data(Mono()), "constant": rules_data._rational_data(constant)}
+
+
 def _ones(*shape):
     return torch.ones(*shape, dtype=torch.float64)
 
@@ -240,7 +244,7 @@ def _hand():
 def _provenance(extra=()):
     d, rules = _hand()
     return rules_data._provenance(d, rules | {name: rules["in"] for name in extra}, ADAM, MultiplierFree(), None,
-                                  DecayRadius.UPDATE, None)
+                                  DecayRadius.UPDATE, None, None)
 
 
 def _invalid_certificate(*args, **kwargs):
@@ -256,6 +260,8 @@ def _verifications(change=None):
 
 MONO = {"kind": "mono", "exponents": {"width": "1/2"}}
 RULES_DATA = {
+    "tensor_engine.rules_data:_load_exposure": guards(rules_data._load_exposure, (_exposure_data(Fraction(1, 4)), "W"),
+                                                     [(_exposure_data(Fraction(0)), "W")]),
     "tensor_engine.rules_data:_rational": guards(rules_data._rational, ("1/2", "f"), (("one half", "f"),)),
     "tensor_engine.rules_data:_load_infinite": guards(rules_data._load_infinite, (2.0, "f"), ((True, "f"),)),
     "tensor_engine.rules_data:_decode_mono": guards(rules_data._decode_mono, (MONO, "f"), (({"kind": "mono"}, "f"),)),

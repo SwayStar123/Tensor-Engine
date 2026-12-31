@@ -7,6 +7,7 @@ with ratios such as ``{"width": width / base_width}``.
 from __future__ import annotations
 
 import copy
+import math
 from fractions import Fraction
 from typing import Callable, Collection, Mapping
 
@@ -22,7 +23,6 @@ from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undeterm
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
-from .roles import stream_sides
 from .solve import refreshed
 from .errors import DerivationError, UnsupportedMeasurementError
 
@@ -34,6 +34,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  transposed: Collection[str] = (), base_weight_decay: float | Mapping[str, float | None] | None = None,
                  base_steps: float | Run | tuple[float, float] | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None,
+                 built_sizes: Mapping[str, Mapping[str, int]] | None = None,
                  moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
                  confirmed: frozenset[str] = frozenset(),
                  branch_ratios: Mapping[str, float] | None = None,
@@ -53,7 +54,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
     repeated stack maps to the representative block). ``graph``: the engine graph, needed with
     ``optimizer`` (each parameter's dims, and which side of it is the residual stream, the side of a
-    per-row sphere: `stream_sides`; and each parameter's geometry, `param_geometry`, which the descriptor assigns
+    per-row sphere: `roles.stream_sides`; and each parameter's geometry, `param_geometry`, which the descriptor assigns
     its update by). ``transposed``: engine parameters stored as (fan-in, fan-out), e.g.
     nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab). ``base_weight_decay``: each group's
     ``weight_decay`` is the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
@@ -83,7 +84,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     engine_name = engine_name or (lambda key: key)
     if optimizer is not None:
         graph = refreshed(graph)            # the routed support param_geometry reads, as a derive reads it
-    sides = stream_sides(graph) if optimizer is not None else {}
     geometry = param_geometry(graph) if optimizer is not None else {}
     run_steps = (base_steps.steps() if isinstance(base_steps, Run) else base_steps[0] if isinstance(base_steps, tuple)
                  else base_steps)
@@ -191,15 +191,18 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if declared is not None and declared != (own_decay or 0.0):
                 raise ValueError(f"{name}: the descriptor declares coupled L2 lambda {declared}, its "
                                  f"base_weight_decay {own_decay}")
-            group.update(_stored_update_config(executed, graph.params[name], geometry[name], sides.get(name, "in"),
-                                               name in transposed))
-            # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no
-            # coordinates, so the rows the optimizer sees start after them (a stack of matrices: before its members)
-            extra = p.dim() - len(graph.params[name].shape)
-            if extra > 0 and all(size == 1 for size in p.shape[:extra]):
+            group.update(_stored_update_config(executed, graph.params[name], geometry[name], name in transposed))
+            # stored with extra leading size-1 dims (e.g. a (1, positions, d) table) and no built sizes to count by
+            # (`_stored_counts`): they carry no coordinates, so the rows the optimizer sees start after them (a stack
+            # of matrices: before its members)
+            extra, sizes = p.dim() - len(graph.params[name].shape), (built_sizes or {}).get(name)
+            stripped = extra > 0 and sizes is None and all(size == 1 for size in p.shape[:extra])
+            if stripped:
                 group["group_ndim" if group["group_ndim"] else "out_ndim"] += extra
             if member_shapes and name in member_shapes:
                 group["member_shape"] = member_shapes[name]
+            elif p.dim() != len(graph.params[name].shape) and not stripped:
+                group.update(_stored_counts(name, graph.params[name], tuple(p.shape), group["transposed"], sizes))
             from .torch_optim import layout_item     # (imports the claims package)
             group["contract"] += (layout_item(group),)     # checked on execution
         groups.append(group)
@@ -266,13 +269,13 @@ class _Step:
                    for group in self.groups)
 
 
-def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side: str, transposed: bool) -> dict:
+def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, transposed: bool) -> dict:
     """`torch_optim.update_config` for a parameter as stored: its ``group_ndim`` leading dims stack independent
     members (`Param.group_dims`; each member is its own matrix), the next ``out_ndim`` are the rows the optimizer sees.
     Stored transposed, the rows are its fan-in, so a per-row sphere's side swaps and so does a sided transform
     (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents); ``transposed`` is kept in the config."""
     from .torch_optim import update_config     # (imports the claims package; only needed here)
-    config = {**update_config(optimizer, param, geometry, side), "group_ndim": len(param.group_dims),
+    config = {**update_config(optimizer, param, geometry), "group_ndim": len(param.group_dims),
               "transposed": transposed}
     rows = config["transform"].stored_rows(param, transposed)
     if not transposed:
@@ -282,6 +285,27 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     side = {"in": "out", "out": "in"}[config["side"]]
     transform = config["transform"].transposed()
     return {**config, "transform": transform, "direction": transform.name, "side": side, "out_ndim": rows}
+
+
+def _stored_counts(name: str, param: Param, shape: tuple[int, ...], transposed: bool,
+                   sizes: Mapping[str, int] | None) -> dict:
+    """``group_ndim`` and ``out_ndim`` of a parameter stored in other dims than its engine shape (a convolution's split
+    kernel, a (1, positions, d) table, a (1, d) or (d, 1, 1) vector): the shortest leading stored dims holding its
+    members', then its rows' entries at the built ``sizes`` (a vector is one row), refused where none do."""
+    if sizes is None:
+        raise ValueError(f"{name}: stored as {shape}, not its engine shape: pass its built dim sizes (`built_sizes`)")
+    rows = (param.in_dims if transposed else param.out_dims) if param.is_matrix else ()
+    counts, start = {}, 0
+    for key, dims in (("group_ndim", param.group_dims), ("out_ndim", rows)):
+        entries, end, held = math.prod(sizes[dim.name] for dim in dims), start, 1
+        while held < entries and end < len(shape):
+            held *= shape[end]
+            end += 1
+        if held != entries:
+            raise ValueError(f"{name}: no leading dims of its stored shape {shape} hold its {key[:-5]} dims' "
+                             f"{entries} entries")
+        counts[key], start = end - start, end
+    return counts
 
 
 def _decay_range(rule: Rule, ratios, lr: float, base_lr: float, weight_decay: float, steps: float) -> str | None:

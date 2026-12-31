@@ -35,7 +35,7 @@ from .defn import memo as structural
 from .exponents import ONE, Envelope, Mono, is_envelope, mono_max
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
-                  TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
+                  MixedExposure, TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
@@ -290,8 +290,8 @@ class FactorBranch:
     past: tuple[PastCrossover, ...]
 
 
-def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined]:
-    """Crossovers, joint-ray domains, or an outright refusal, for `require_factor_branch`."""
+def factor_branches(d: Derivation) -> dict[str, FactorBranch | Undetermined]:
+    """Each factor's joint-ray domain with its crossovers, or an outright refusal, for `require_factor_branch`."""
     if d.outside_domain is not None:
         return dict(d.factors)
     inherited = inherited_premises(d)
@@ -299,7 +299,7 @@ def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | Fact
     for name in d.factors:
         past = _past(d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])},
                      inherited)
-        result[name] = FactorBranch(d.ray_limits, past) if d.ray_limits else past
+        result[name] = FactorBranch(d.ray_limits, past)
     return result
 
 
@@ -336,7 +336,7 @@ def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: 
     return f"; to place them pass `{kwarg}=`{build} " + " and ".join(ways)
 
 
-def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined], names,
+def require_factor_branch(branches: Mapping[str, FactorBranch | Undetermined], names,
                           ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse a factor whose coefficient or branch does not cover the build."""
     if unknown := [name for name in names if name not in branches]:
@@ -347,10 +347,8 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | Fac
         if isinstance(branch, Undetermined):
             refused.append(f"{name}: {branch}")
             continue
-        if isinstance(branch, FactorBranch):
-            require_ray_domain(branch.limits, ratios)
-            branch = branch.past
-        found.extend((name, p) for p in branch if p.excludes(ratios, confirmed))
+        require_ray_domain(branch.limits, ratios)
+        found.extend((name, p) for p in branch.past if p.excludes(ratios, confirmed))
     if refused or found:
         off = "; ".join([*refused, *(f"{name}: {p}" for name, p in found)])
         remedy = premise_remedy([p for _, p in found], confirmed, ratios)
@@ -409,7 +407,7 @@ class Rule:
     weight_decay: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta1: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta2: Mono | Envelope | Undetermined | None = ONE
-    exposure: Exposure = field(default_factory=Exposure, kw_only=True)
+    exposure: Exposure | MixedExposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     deduplicated: tuple[Deduplicated, ...] = field(default=(), kw_only=True)    # dropped beside a parent in ``assumes``
     decided: tuple[Decided, ...] = field(default=(), kw_only=True)    # obligations decided at this use, under a guard
@@ -786,24 +784,31 @@ def format_table(rules: dict[str, Rule]) -> str:
     one with fields valid only on one side of a crossover (`Rule.past_crossover`), a ``!`` one the
     derivation refuses (`Rule.refused`: its coefficients are not derived, printed as refused), a ``%`` one whose step
     is not derived where an axis moves (`Rule.step_limits`; the footer lists each limit once, its growing direction),
-    each with its footer. A traced shape names each dim by its base size: ``n4`` scales along an axis, ``f8`` is
-    fixed."""
+    a ``?`` one resting on unresolved issues (`Verification.issues`), each with its footer. A traced shape names each
+    dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
     if not isinstance(rules, Mapping):
         raise TypeError("format_table takes the rules parameterize(derivation, optimizer) returns")
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
 
+    def init_cell(r) -> str:     # no init std: zero init, or none drawn for a parameter no loss reaches
+        return str(r.init_std) if r.init_std is not None else "-" if r.status is Status.UNREACHED else "0"
+
     def name(r) -> str:
         premises = {s.name for s in r.qualified_by}
         return (r.param + "*" * bool(premises - {EXCLUDED_RULE_DIRECTIONS})
                 + "~" * (EXCLUDED_RULE_DIRECTIONS in premises) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
-                + "^" * bool(r.past_crossover) + "!" * bool(r.refused) + "%" * bool(r.step_limits))
+                + "^" * bool(r.past_crossover) + "!" * bool(r.refused) + "%" * bool(r.step_limits)
+                + "?" * bool(issues(r)))
+
+    def issues(r) -> dict:
+        return dict.fromkeys(i for v in (r.verification or {}).values() for i in v.issues)
 
     def cells(r) -> tuple[str, ...]:
         if r.refused:       # not derived: no number to apply (`rule_for` refuses it)
             return ("refused",) * len(COEFFICIENTS)
-        return (str(r.multiplier), "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
+        return (str(r.multiplier), init_cell(r), cell(r.lr), cell(r.eps),
                 cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
 
     rows = [header] + [(name(r), r.shape, *cells(r)) for r in rules.values()]
@@ -821,6 +826,8 @@ def format_table(rules: dict[str, Rule]) -> str:
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
     lines += [f"% {r.param}: its lr, eps and decay where {limit.growth} grows or shrinks: {limit.reason}" for r in rules.values()
               for limit in r.step_limits if limit.growth.at({a: Fraction(1) for a in limit.growth.axes}) > 0]
+    lines += [f"? unresolved: {issue} (Verification.issues)"
+              for issue in dict.fromkeys(i for r in rules.values() for i in issues(r))]
     lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
               "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
               if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "

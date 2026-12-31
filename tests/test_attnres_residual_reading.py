@@ -7,7 +7,10 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Mono, MultiplierFree, derive_for, parameterize, trace
+from tensor_engine import ADAM, Mono, MultiplierFree, derive_for, format_stated, format_table, parameterize, trace
+from tensor_engine.codegen import generate
+from tensor_engine.parameterization import coefficient_premises, factor_branches
+from tensor_engine.verification import summary
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.crossover import BaseCount
 from tensor_engine.primitives.depth_push import depth_push
@@ -86,11 +89,15 @@ class PartialNet(nn.Module):
         return self.head(self.norm(depth_read(stack, self.query)))
 
 
-def _derived(attnres, build=None):
+def _traced(attnres, build=None):
     torch.manual_seed(0)
-    traced = trace(build or (lambda width, depth: Net(width, depth, attnres)), lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),),
-                   None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
-    return derive_for(traced.graph, ADAM)
+    return trace(build or (lambda width, depth: Net(width, depth, attnres)),
+                 lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),), None, {"idx": "BT"},
+                 axes={"width": (32, 64), "depth": (1, 2)})
+
+
+def _derived(attnres, build=None):
+    return derive_for(_traced(attnres, build).graph, ADAM)
 
 
 def test_attnres_derives_the_coefficients_of_its_prenorm_twin():
@@ -395,3 +402,21 @@ def test_a_declared_p_eff_places_a_pseudo_querys_meeting_from_its_features(parti
         assert signs["step one"].crossover == pytest.approx((math.pi * p_eff / 2 - 1) / features, rel=1e-9)
         later = signs["past step one"]
         assert later.crossover is None and [(b.input, b.base) for b in later.base] == [("positions", None)]
+
+
+def test_the_unresolved_issues_reach_the_table_the_summary_the_stated_lines_and_the_generated_file():
+    """Audit 2026-12-30 user path #4: the stack's unresolved issues (its fading norms) reached the user only as the
+    level name 'stated'. Each output that shows the coefficients shows their text."""
+    traced = _traced(True)
+    d = derive_for(traced.graph, ADAM)
+    rules, issues = parameterize(d, ADAM), [str(issue) for issue in d.unresolved]
+    assert issues and all(v.issues == tuple(issues) for rule in rules.values() for v in rule.verification.values())
+    assert [line for line in format_table(rules).splitlines() if line.startswith("?")] == [
+        f"? unresolved: {issue} (Verification.issues)" for issue in issues]
+    unresolved = [f"unresolved: {issue}" for issue in issues]
+    assert summary(rules).splitlines()[-len(issues):] == unresolved
+    assert format_stated(d.stated, d.unresolved).splitlines()[-len(issues):] == unresolved
+    code = generate(traced, Net(32, 1, True), rules, {"width": 32, "depth": 1}, 1e-3, 1e-8, factors=d.factors,
+                    branches=factor_branches(d), derivation=d, premises=coefficient_premises(d),
+                    base_betas=(0.9, 0.99), reference=traced.bases)
+    assert code.load()["ISSUES"] == issues

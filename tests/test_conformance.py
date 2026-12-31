@@ -27,7 +27,7 @@ from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameter
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine import measurable, solve, validate
-from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
+from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Elementwise, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
@@ -67,14 +67,15 @@ from experiments.precision_emulation import recursive_sum
 from experiments.release.coord import fit_passes, law_fit, row_law, slope_check
 from experiments.reporting import slope
 from tensor_engine.formats import FP16
-from tensor_engine.geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41
+from tensor_engine.geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41, SYNTHESIS
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.parameterization import UnitInit
 from tensor_engine.precision.accumulation import accumulation_errors
+from tensor_engine.relative import Relative
 from tensor_engine.provenance import correlated_operands
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.update_norms import UnitRMS
+from tensor_engine.update_norms import Balanced, UnitRMS
 from tests import slope_checks
 from tests.derivation_grid import GRAPHS as DERIVATION_GRAPHS
 from tests.lipschitz_harness import OpCheck
@@ -92,7 +93,10 @@ TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
 MLP_SIZES = 0.15            # hidden widths 64-1024, fixed in / out: a one-hidden map's subleading 1/sqrt(n) terms
 TRANSFORMER_SIZES = 0.3     # d_model 32-256, two heads: a pre-norm block's subleading terms (norms, softmax rows)
-DEPTH_SIZES = 0.25          # 2-16 blocks: a residual stream's slopes over few blocks
+# 8-128 blocks at d_model 32: the correct rules' largest |slope - exponent| is 0.10 (held-out seeds 1000-1011, every
+# init law); at 2-16 blocks a residual stream's 1/L terms reached 0.28, so no allowance there could see 1/2 against them
+DEPTH_RUN = dict(ratios=(4, 16, 64), base=TRANSFORMER, base_depth={"stream": 2}, batch=2, seq=8)
+DEPTH_SIZES = 0.15
 # Growing channels read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
 # classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
 READOUT = Objective("value", "sum", "mean", "mean")
@@ -697,6 +701,37 @@ def test_mlp_width_tangent_step(opt):
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 
+def _lookup_mlp() -> Graph:
+    g = Graph()
+    vocab, d, out = g.dim("vocab", vocab=1), g.dim("d", width=1), g.dim("out")
+    h = g.act(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d, "W_h"), "relu", name="a")
+    g.loss(g.linear(h, out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def _everywhere(chain, manifold, name):
+    return Assignment([(lambda p, g: True, chain, manifold)], name)
+
+
+@pytest.mark.parametrize("opt", [SYNTHESIS, _everywhere(ADAM, Manifold(per="row"), "row_sphere"),
+                                 _everywhere(ADAM, Stiefel(), "stiefel"),
+                                 *(Chain(UnitRMS(gamma=0.2, by=by)) for by in ("actual", "shape")),
+                                 Chain(Relative(Elementwise(memory_class="fixed"))),
+                                 Chain(Elementwise(moment="rows")), Chain(Balanced()), NORMUON],
+                         ids=lambda o: o.name)
+def test_a_lookup_steps_size_over_its_stored_columns_spreads_onto_its_read_ones(opt):
+    """A step sized over every stored column of a lookup table (a normalised sphere or Stiefel step against ||W||, a
+    row sphere of fan-in vectors, an RMS or row mean over the stored entries, a full-rank RMS at the stored shape, unit
+    rows last) moves the columns a step reads by sqrt(vocab / read) more (`calculus.stored_entry`), and a row mean's
+    damped sqrt(V) is that much smaller (`Transform.stored_eps`): along a growing vocabulary every slope is the
+    engine's."""
+    checks = conformance(_lookup_mlp(), opt, "vocab", ratios=(1, 4, 16), base={"vocab": 256, "d": 32, "out": 8},
+                         batch=2, seq=4, seeds=powered_seeds(12))
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == {("param", "embed"),
+                                                                                  ("update", "embed")}
+    assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
+
+
 def one_sided_damped(checks) -> set[tuple[str, str]]:
     """The damped rows a run leaves undetermined, checked to be exactly those whose eps is sized on a gradient the
     run's own `param` row bounds above only (`validate._checks`)."""
@@ -971,8 +1006,10 @@ def test_final_gain_gradient_mean_bends_its_width_slope(batch):
 
 @pytest.mark.parametrize("init_law", INIT_LAWS)
 def test_transformer_depth(init_law):
-    checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=2, seq=8, seeds=DEPTH_SEEDS, init_law=init_law)
+    """Every gated row conforms, and its gate fails a 1/2 error in its exponent at `validate.POWER` with the finite-size
+    bias `DEPTH_SIZES` admits opposing it (`Check.power_against`)."""
+    checks = conformance(deep_transformer(modern=True), ADAM, "depth", **DEPTH_RUN, seeds=DEPTH_SEEDS,
+                         init_law=init_law)
     graph = deep_transformer(modern=True)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
@@ -982,7 +1019,11 @@ def test_transformer_depth(init_law):
     assert {(c.quantity, c.name) for c in checks if c.bound and c.bound.stated is GROWN_MAP_ATTAINMENT} == updates
     assert all(c.bound.side == UPPER for c in checks if c.bound)
     damped = one_sided_damped(checks)
-    assert off([c for c in checks if (c.quantity, c.name) not in damped], DEPTH_SIZES) == []
+    gated = [c for c in checks if (c.quantity, c.name) not in damped]
+    assert off(gated, DEPTH_SIZES) == []
+    level = validate.ERROR_RATE / validate.n_tests(gated)
+    assert {str(c): c.power_against(validate.SHIFT, DEPTH_SIZES, level) for c in gated if isinstance(c, Check)
+            and c.power_against(validate.SHIFT, DEPTH_SIZES, level) < validate.POWER} == {}
 
 
 def _repeated_reads_graph() -> Graph:
@@ -1692,25 +1733,34 @@ def test_the_slope_is_the_seeds_mean_log_slope():
     assert validate.fit(x, seeds, 2, varying=False) == pytest.approx((*(v / 2 for v in whole), 1.0))
 
 
-def _fires(runs, allowance, shift=0.0) -> float:
+def _fires(runs, allowance, shift=0.0, level=validate.ERROR_RATE) -> float:
     """The fraction of ``runs`` (per-seed slopes, engine 0, fitted by `fit` over two ratios e apart) the gate at
-    ERROR_RATE fails, each shifted by ``shift`` (alternating in sign if a pair)."""
+    ``level`` fails, each shifted by ``shift`` (alternating in sign if a pair)."""
     shifts = np.resize(np.atleast_1d(shift), len(runs))
     def check(slopes):
         f = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1, varying=False)
         return Check("delta", "x", 0.0, f.slope, f.se, len(slopes))
-    return float(np.mean([check(s + d).failure(allowance, validate.ERROR_RATE) is not None
-                          for s, d in zip(runs, shifts)]))
+    return float(np.mean([check(s + d).failure(allowance, level) is not None for s, d in zip(runs, shifts)]))
 
 
 def test_the_gate_holds_its_error_rate_and_sees_half_a_unit():
-    """Calibration of the gate on Gaussian per-seed slopes (sd 0.05): false alarms at ERROR_RATE (allowance 0), and
-    power against a +-0.5 shift at the MoE cases' allowance, at 16 and 48 seeds (4000 runs each)."""
+    """Calibration of the gate on Gaussian per-seed slopes: false alarms at ERROR_RATE (allowance 0, sd 0.05, 16 and 48
+    seeds); and at the operating point `Check.power_against` reports, a 1/100 split level, allowance 0.15 and the sd at
+    which its power against +-0.5 is `validate.POWER`, the gate fails a +-0.5 error the bias -+0.15 opposes at that
+    rate (4000 runs each)."""
     rng = np.random.default_rng(1)
     for seeds in (16, 48):
         runs = rng.normal(0.0, 0.05, (4000, seeds))
         assert 0.04 < _fires(runs, 0.0) < 0.06, seeds         # ERROR_RATE +- 2.9 binomial sd at 4000 runs
-        assert _fires(runs, validate.SMALL_SIZES, shift=(-0.5, 0.5)) > 0.97, seeds
+    level, allowance, seeds = validate.ERROR_RATE / 100, 0.15, 16
+    low, high = 1e-3, 1.0           # per-seed sd: power_against falls as it rises (bisected)
+    for _ in range(60):
+        sd = (low + high) / 2
+        at = Check("delta", "x", 0.0, 0.0, sd / math.sqrt(seeds), seeds).power_against(validate.SHIFT, allowance, level)
+        low, high = (sd, high) if at > validate.POWER else (low, sd)
+    runs = rng.normal(0.0, sd, (4000, seeds))
+    fired = _fires(runs, allowance, shift=(validate.SHIFT - allowance, allowance - validate.SHIFT), level=level)
+    assert abs(fired - validate.POWER) < 3 * math.sqrt(validate.POWER * (1 - validate.POWER) / 4000), fired
 
 
 def _shifted(changes, axis="width"):
@@ -1755,8 +1805,8 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
     from tensor_engine.roles import blocks
     graph = deep_transformer(modern=True)
     block = {op.param.name for op in blocks(graph)["stream"].ops if op.param is not None}
-    checks = conformance(graph, ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER, base_depth={"stream": 2},
-                         batch=2, seq=8, seeds=DEPTH_SEEDS,
+    # a 1-unit move: seen at 2-16 blocks, so the cheaper sweep
+    checks = conformance(graph, ADAM, "depth", **{**DEPTH_RUN, "ratios": (1, 2, 4, 8)}, seeds=DEPTH_SEEDS,
                          edit_rules=_shifted({(name, "lr"): Fraction(1) for name in block}, "depth"))
     fired = _fired(checks, DEPTH_SIZES, "delta   res_mlp ")
     assert fired and "(upper bound)" in fired[0], validate.fired(checks, DEPTH_SIZES)

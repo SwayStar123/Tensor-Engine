@@ -182,6 +182,11 @@ def _raw(count):
     return raw_scale(g.counts, count, CountAnalysis(g.counts))
 
 
+def _accumulated(memory):
+    return RoundingNoise("W", BF16, Quantity(Mono(), 1.0), Quantity(Mono(), 1e-3), Quantity(Mono(), 1e-4), Mono(),
+                         memory, ()).accumulated({}, lambda t: 1.0, 1.0, points=4)
+
+
 def _rounding(step):
     return RoundingNoise("W", BF16, Quantity(Mono(), 1.0), step, Quantity(Mono(), 1e-4), Mono(), Mono(),
                          ()).variance({})
@@ -763,6 +768,8 @@ PLANTS = {
     "tensor_engine.precision.rounding:RoundingNoise.variance": Plant(
         lambda: _rounding(Undetermined("step RMS: open")), lambda: _rounding(Quantity(Mono(), 1e-3)),
         raises=DerivationError),
+    "tensor_engine.precision.rounding:RoundingNoise.accumulated": Plant(
+        lambda: _accumulated(Undetermined("memory: mixed")), lambda: _accumulated(Mono()), raises=DerivationError),
     "tensor_engine.precision.rounding:neighbours": Plant(
         lambda: neighbours(BF16, Fraction(2) * BF16.max), lambda: neighbours(BF16, Fraction(3, 7)), raises=ValueError),
     "tensor_engine.claims.schedules:_filter_dc_gain": Plant(

@@ -382,16 +382,17 @@ class Stated:
         return replace(self, at=self.at + sites, reasons=self.reasons + (f"{', '.join(sites)}: {why}",))
 
 
-def format_stated(stated) -> str:
+def format_stated(stated, issues=()) -> str:
     """One line per assumption, those stated at several ops merged by (family or name, statement, evidence) with the
-    ops listed, and how to check it."""
+    ops listed, and how to check it; then one per unresolved issue (`Derivation.unresolved`)."""
     groups: dict[tuple[str, str, str], tuple[list[str], list[str]]] = {}
     for item in stated:
         ops, reasons = groups.setdefault((item.family or item.name, item.statement, item.evidence), ([], []))
         ops += [op for op in item.at if op not in ops]
         reasons += [reason for reason in item.reasons if reason not in reasons]
-    return "\n".join(f"{name}{_at(ops)}: {statement}{_why(reasons)} [{how}]"
-                     for (name, statement, how), (ops, reasons) in groups.items())
+    return "\n".join([*(f"{name}{_at(ops)}: {statement}{_why(reasons)} [{how}]"
+                        for (name, statement, how), (ops, reasons) in groups.items()),
+                      *(f"unresolved: {issue}" for issue in issues)])
 
 
 def _at(ops) -> str:
@@ -715,6 +716,14 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   "traced key count reads as causal). Setup on a target refuses one in its parameter "
                   "shapes, FX operations or a value the trace reads in every build, at the target's example input "
                   "(`Traced.check_forward`); not one in a branch taken only for other input shapes.")
+
+
+def traced_extent_guards(guards: tuple[str, ...]) -> Stated:
+    """The conditions on input extents Dynamo's export traced the forward's Python branches under
+    (`frontend._extent_guards`)."""
+    return Stated("traced extent guards",
+                  f"The forward's Python control flow on input extents was traced where {'; '.join(guards)} (Dynamo's "
+                  "guards on the exported builds): a branch taken outside them is not seen by the derivation.")
 
 
 def structural_depth(axis: str, witness: float | None = None) -> Stated:

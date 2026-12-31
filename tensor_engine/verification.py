@@ -150,7 +150,8 @@ def counts(rules: Mapping) -> str:
 
 def summary(rules: Mapping) -> str:
     """`counts`, then the parameters at each level (with the coefficients there, where not all of theirs), then the
-    coefficients executed conformance did not pass, or passed only in part, on the model measured (`conformed`)."""
+    coefficients executed conformance did not pass, or passed only in part, on the model measured (`conformed`), then
+    the unresolved issues the coefficients rest on (their level stated)."""
     at: dict[Level, list[str]] = {level: [] for level in Level}
     for name, rule in rules.items():
         for level in Level:
@@ -165,4 +166,6 @@ def summary(rules: Mapping) -> str:
                     unverified.setdefault(key, []).append(f"{name} {c} ({axis})")
     return "\n".join([counts(rules), *(f"{level.value}: {', '.join(at[level])}" for level in reversed(Level)
                                         if at[level]),
-                      *(f"conformance {outcome}: {', '.join(cells)}" for outcome, cells in unverified.items())])
+                      *(f"conformance {outcome}: {', '.join(cells)}" for outcome, cells in unverified.items()),
+                      *(f"unresolved: {issue}" for issue in dict.fromkeys(
+                          i for rule in rules.values() for v in rule.verification.values() for i in v.issues))])

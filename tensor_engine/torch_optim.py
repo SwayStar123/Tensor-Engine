@@ -16,7 +16,7 @@ stream) dimension, which is the fan-in of W_q / W_up / the head but the fan-out 
 the polar factor; the group's parameters are projected onto it when the group is added, so the model starts on it) or
 "spectral_ball" (raw steps, singular values clipped at the init's spectral norm; weight decay allowed).
 `update_config` gives these from the engine descriptor (the side from the graph's structure,
-`torch_bridge.stream_sides`).
+`roles.stream_sides`).
 
 ``weight_decay`` (default 0): the engine's coupled decay (`calculus.Optimizer.weight_decay`: the step includes
 -lr * wd * theta), applied as ``theta <- theta (1 - lr wd)`` before the direction's step, as torch.optim.AdamW does and
@@ -91,17 +91,17 @@ def _polar(m: torch.Tensor) -> torch.Tensor:
     raise UnsupportedMeasurementError(f"stiefel retraction: Newton-Schulz did not converge in {steps} steps")
 
 
-def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> dict:
+def update_config(optimizer: Optimizer, param, geometry) -> dict:
     """How the engine descriptor updates one parameter (``param``: the engine Param; ``geometry``: its
-    `param_geometry.ParamGeometry`; ``side``: which of its vectors run along the residual stream, the unit vectors of a
-    per-row sphere, "in" or "out": `torch_bridge.stream_sides`): the transform it runs (read from the descriptor,
+    `param_geometry.ParamGeometry`, whose ``stream_side`` is the unit vectors of a per-row sphere, "in" by default):
+    the transform it runs (read from the descriptor,
     so the executed update is the one the rules were derived for) and its manifold, if any. ``direction``: the
     transform's name, by which experiments pick out groups (`EngineOptimizer` runs ``transform``)."""
     transform = optimizer.transform_for(param, geometry)
     if not transform.executable:
         raise UnsupportedMeasurementError(f"no torch execution for {optimizer.name} (transform {transform})")
     manifold = optimizer.manifold_for(param, geometry)
-    config = {"transform": transform, "direction": transform.name, "side": side}
+    config = {"transform": transform, "direction": transform.name, "side": geometry.stream_side or "in"}
     if manifold is None:
         return {**config, "sphere": False, "per": "matrix", "step": "raw"}
     config |= {"sphere": manifold.fixed_radius, "per": manifold.per.value, "step": manifold.step.value}
@@ -130,7 +130,18 @@ def layout_item(group) -> str:
     return item("layout", stored_layout(group))
 
 
-ENGINE_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: kept out of the state dict
+def _on_device(value, device):
+    """``value`` with every tensor in it moved to ``device``, its dtype kept."""
+    if isinstance(value, torch.Tensor):
+        return value.to(device=device)
+    if isinstance(value, dict):
+        return {key: _on_device(item, device) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_on_device(item, device) for item in value)
+    return value
+
+
+ENGINE_OBJECT_KEYS = ("transform", "optimizer")      # engine objects a group holds: a load keeps its own
 
 
 class EngineOptimizer(torch.optim.Optimizer):
@@ -300,16 +311,17 @@ class EngineOptimizer(torch.optim.Optimizer):
                              "its radius replaces decay, so it must be 0")
 
     def state_dict(self):
-        """torch's without the groups' transform and descriptor objects, so it is plain data."""
+        """torch's with each group's transform as its repr and no descriptor object, so it is plain data."""
         state = super().state_dict()
-        for group in state["param_groups"]:
-            for key in ENGINE_OBJECT_KEYS:
-                group.pop(key, None)
+        for saved, group in zip(state["param_groups"], self.param_groups):
+            saved.pop("optimizer", None)
+            saved["transform"] = repr(group["transform"])
         return state
 
     def load_state_dict(self, state_dict: dict) -> None:
-        """torch's, refusing saved groups whose contract is not the destination group's (a missing one included) or
-        that, loaded with this optimizer's transforms kept, would not pass `_validate`; on a refusal nothing changes.
+        """torch's, keeping each state's dtype, refusing saved groups of another transform, whose contract is not the
+        destination group's (a missing one included) or that, loaded with this optimizer's transforms kept, would not
+        pass `_validate`; on a refusal nothing changes.
         Refused while load-state-dict hooks are registered: the groups validated here are the ones installed, so a
         hook's edit would go unchecked or be reverted."""
         if hooks := [kind for kind, registered in (("pre", self._optimizer_load_state_dict_pre_hooks),
@@ -319,6 +331,10 @@ class EngineOptimizer(torch.optim.Optimizer):
                              "would go unchecked or be reverted; edit the state dict before loading instead")
         loaded = []
         for index, (saved, group) in enumerate(zip(state_dict["param_groups"], self.param_groups)):
+            if (stepped := saved.get("transform")) != repr(group["transform"]):
+                raise ValueError(f"param group {group.get('name', index)!r}: the saved state is of transform "
+                                 f"{stepped}, this group's is {group['transform']!r}: its state is not this "
+                                 "transform's")
             was, now = (None if g.get("contract") is None else tuple(g["contract"]) for g in (saved, group))
             if was != now:
                 if was is None or now is None:
@@ -335,6 +351,10 @@ class EngineOptimizer(torch.optim.Optimizer):
         super().load_state_dict(state_dict)
         for group, valid in zip(self.param_groups, loaded):
             group.update(valid)
+        ids = {saved_id: p for saved, group in zip(state_dict["param_groups"], self.param_groups)
+               for saved_id, p in zip(saved["params"], group["params"])}
+        for saved_id, state in state_dict["state"].items():    # torch's casts it to the parameter's dtype
+            self.state[ids[saved_id]] = _on_device(copy.deepcopy(state), ids[saved_id].device)
 
     @staticmethod
     def _norms(m: torch.Tensor, per: str, side: str) -> torch.Tensor:
@@ -447,8 +467,9 @@ class EngineOptimizer(torch.optim.Optimizer):
             if sphere:
                 state["radius"] = self._norms(matrix, per, side).clone()
             elif group["constraint"] == "spectral_ball":
-                # the init's norm: `step` has already applied the decay factor
-                state["radius"] = torch.linalg.matrix_norm(matrix, ord=2) / (1 - group["lr"] * group["weight_decay"])
+                # the init's norm: `step` has already applied decoupled decay's factor
+                keep = 1 if group["gradient_coupled_l2"] else 1 - group["lr"] * group["weight_decay"]
+                state["radius"] = torch.linalg.matrix_norm(matrix, ord=2) / keep
         state["t"] += 1
         g = grad.reshape(matrix.shape)
         if group["step"] == ManifoldStep.TANGENT.value:
