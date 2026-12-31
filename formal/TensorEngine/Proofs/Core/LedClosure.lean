@@ -13,7 +13,6 @@ def LeadTables (c : Cert) : Prop :=
   let (cache, av, leads) := Overlap.assessed ops c.streams
   c.averages = av.toArray ∧ c.leads = (ValueRows.supplement ops cache av leads).toArray
 
-set_option maxHeartbeats 1600000 in   -- `parse` unfolded whole
 theorem parse_leadTables {text : String} {c : Cert} (h : parse text = .ok c) :
     LeadTables (ready c) ∧ LeadTables (ready c).offMinima := by
   simp only [parse, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
