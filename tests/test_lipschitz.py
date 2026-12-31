@@ -745,6 +745,10 @@ def test_index_maps_keep_growth_and_refuse_key_taps(monkeypatch):
             m, op = _rewritten(patch, rewrite)
             return L.op_bound(op, [m.certificate.tensors[t.name] for t in op.inputs], None, m.model.ctx)
 
+    def filled(x, y):
+        f = x.labels[-1]
+        return term.co("mul", x, term.move((f,), term.Bc(f, f.dim), term.Const((), value=2.0)))
+
     def gathered(x, y):
         f = x.labels[-1]
         g = term.feature(f.dim, "#gathered")
@@ -762,10 +766,23 @@ def test_index_maps_keep_growth_and_refuse_key_taps(monkeypatch):
         key = term.Label("key", term.KEY, extent=7)
         return term.move((x.labels[-1], x.labels[0], key), term.Gat(x.labels[1], key, (0,) * 7), x)
 
+    def spread_keys(x, y):
+        key = term.Label("key", term.KEY, extent=1000)
+        return term.move((x.labels[-1], x.labels[0], x.labels[1], key), term.Bc(key, 1000), x)
+
     assert bound(repeated).keys.value == 7
+    assert bound(spread_keys).keys.value == 1000
+    assert bound(filled).inputs[0].value == 2
     assert bound(gathered).inputs[0].scale == Mono()
     assert isinstance(bound(joined).inputs[0].scale, str)
     assert any("taps are keys" in reason for reason in bound(windowed).size.reasons)
+    key, picked = term.Label("k", term.KEY, extent=5), term.Label("k7", term.KEY, extent=7)
+    m, op = _rewritten(monkeypatch, lambda x, y: term.move(
+        (*x.labels[:-1], picked, x.labels[-1]), term.Gat(key, picked, (0,) * 7),
+        term.Input((*x.labels[:-1], key, x.labels[-1]), 0)))
+    held = L.Measured("keys_l1", L.const(1.0), L.const(1.0), L.const(5.0))
+    read = L.op_bound(op, [held, held], None, m.model.ctx)
+    assert read.norm == "keys_l1" and (read.keys.value, read.size.value, read.inputs[0].value) == (7, 7, 7)
 
 
 def test_certify_composes_by_the_claim(monkeypatch):

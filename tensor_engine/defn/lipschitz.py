@@ -141,14 +141,17 @@ class _Walk:
         self.normalisers = len(sites(out))
         self.keys = {lab: self.xs[t.index].keys for t in term.walk(out) if isinstance(t, term.Input)
                      and self.xs[t.index].keys is not None for lab in t.labels if lab.sort == term.KEY}
-        for t in term.walk(out, bodies=False):    # a key a join or gather makes holds its parts' or picked keys
-            if isinstance(t, term.Move) and isinstance(t.ix, (term.Cat, term.Gat)) and t.ix.out is not None \
-                    and t.ix.out.sort == term.KEY:
-                parts = (t.ix.axes or (t.ix.out,) * len(t.args)) if isinstance(t.ix, term.Cat) else (t.ix.out,)
+        for t in term.walk(out, bodies=False):    # a key a move makes: its own entries, a join's every part's
+            if not isinstance(t, term.Move):
+                continue
+            read = {lab for a in t.args for lab in a.labels}
+            joined = t.ix.out if isinstance(t.ix, (term.Cat, term.Gat)) else None     # may keep its operand's label
+            for made in (lab for lab in t.labels if lab.sort == term.KEY and (lab == joined or lab not in read)):
+                parts = (t.ix.axes or (made,) * len(t.args)) if isinstance(t.ix, term.Cat) else (made,)
                 try:
-                    self.keys[t.ix.out] = sum((self.count((lab,)) for lab in parts), ZERO)
+                    self.keys[made] = sum((self.count((lab,)) for lab in parts), ZERO)
                 except _Unsized as e:
-                    self.keys[t.ix.out] = unbounded(f"{self.op.output.name}: its made key {e} has no count")
+                    self.keys[made] = unbounded(f"{self.op.output.name}: its made key {e} has no count")
         self.keys |= {lab: key_count(self.op, self.ctx) for lab in out.labels if lab.sort == term.KEY
                       and lab not in self.keys}
         slots = {lab for lab in out.labels if lab.sort != term.FEATURE}
@@ -242,9 +245,9 @@ class _Walk:
 
     def hull(self, fixed: list[_Fixed], fill=()) -> _State:
         """Fixed entries each one of ``fixed``'s or of ``fill``."""
-        return self.fixed(_Fixed(min(*(f.lo for f in fixed), *fill), max(*(f.hi for f in fixed), *fill),
-                                 min(*(f.floor for f in fixed), *map(abs, fill)),
-                                 _growth(self.op, "add", *(f.scale for f in fixed))))
+        return self.fixed(_Fixed(min([*(f.lo for f in fixed), *fill]), max([*(f.hi for f in fixed), *fill]),
+                                 min([*(f.floor for f in fixed), *map(abs, fill)]),
+                                 _growth(self.op, "add", *(f.scale for f in fixed), *(UNIT for v in fill if v))))
 
     def rule(self, t) -> _State:
         s = self.states
