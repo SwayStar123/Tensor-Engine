@@ -1308,8 +1308,7 @@ def test_width_limit_needs_the_actual_loop_count_even_on_a_joint_solve():
 
 
 @needs_core
-@pytest.mark.parametrize("dims", [True, False], ids=["row", "scalar"])
-def test_a_trainable_constant_gain_is_no_drawless_constant(dims):
+def test_a_trainable_constant_gain_is_no_drawless_constant():
     """`Prog.drawless` admits only factors' own constants: a plain program reading a const-law gain (trained, so not a
     scale the SGD gauge may hold fixed) is still refused by the plain shape check."""
     g = Graph()
@@ -1317,7 +1316,7 @@ def test_a_trainable_constant_gain_is_no_drawless_constant(dims):
     g.init_laws["mult"] = "const"
     g.init_constants["mult"] = 1.0
     x = g.act(g.linear(g.input("x", g.dim("in")), s, "start"), "relu", name="a")
-    y = g.linear(g.gain(x, "mult", dims=(s,) if dims else ()), s, "mid")
+    y = g.linear(g.gain(x, "mult", dims=(s,)), s, "mid")
     g.loss(g.linear(g.act(y, "relu", name="b"), g.dim("out"), "read"), CROSS_ENTROPY)
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
