@@ -6932,7 +6932,7 @@ class _Builder:
         if mask == "none":
             return Value(self.g.softmax(x.tensor, n1.name, mask="none", keys=shown.keys, queries=shown.queries,
                                         key_count=count), x.axes)
-        scores, keys = x.tensor, self.factor(*key_sizes)
+        scores, keys = x.tensor, self.visible_keys(n1, mask, query_sizes, key_sizes)
         if mask == "window":            # as `attention` masks a window
             scores = self.g.keymask(scores, n1.name + "_mask", "window", count=mask_count, queries=attending,
                                     keys=mask_count.size if isinstance(mask_count, Dim) else ONE)
@@ -7142,6 +7142,17 @@ class _Builder:
         if any(k < 1 for k in key_sizes):
             raise FrontendError(f"{n.name}: causal attention needs at least one key in every build")
 
+    def visible_keys(self, n, mask: str, query_sizes, key_sizes) -> Mono:
+        """The keys the longest row of mask law ``mask`` sees: every key, or causally (torch's top-left ``tril``)
+        min(queries, keys), the same of the two in every build."""
+        if mask != "causal":
+            return self.factor(*key_sizes)
+        for smaller, other in ((query_sizes, key_sizes), (key_sizes, query_sizes)):
+            if all(a <= b for a, b in zip(smaller, other)):
+                return self.factor(*smaller)
+        raise FrontendError(f"{n.name}: a causal row sees up to min(queries, keys) keys, and which of the two is "
+                            f"smaller differs between builds (queries {query_sizes}, keys {key_sizes})")
+
     def multihead_attention(self, n, mod):
         """Packed attention as projections, shared attention primitives, and an output projection."""
         if len(n.args) < 3:
@@ -7182,7 +7193,7 @@ class _Builder:
             if mask not in ("none", "causal"):
                 raise FrontendError(f"{n.target}: is_causal cannot be combined with this explicit attention mask")
             mask = "causal"
-        keys = self.factor(*key_sizes)
+        keys = self.visible_keys(n, mask, query_sizes, key_sizes)
         model_dim = x.axes[-1].dim
         separate = mod.in_proj_weight is None
         if not separate and (key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim):
@@ -9522,7 +9533,7 @@ class _Builder:
         attended, _ = self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
                                      q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
                                      mask=mask, mask_count=mask_count, attending=attending,
-                                     keys=self.factor(*key_sizes), dropout=rates,
+                                     keys=self.visible_keys(n, mask, query_sizes, key_sizes), dropout=rates,
                                      training=[True] * len(rates), prefix=n.name, output_name=n.name,
                                      attention_layout=False, query_axis=position_axis(n, q),
                                      key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes,
