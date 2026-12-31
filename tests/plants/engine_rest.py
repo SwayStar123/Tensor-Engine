@@ -6,6 +6,7 @@ import functools
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
+from unittest import mock
 
 import torch
 
@@ -28,6 +29,7 @@ from tensor_engine.parametric_verify import (_check_certificate, _check_family_p
                                              _verify_enumerated_disjunction, _verify_status, verify_atlas,
                                              verify_region)
 from tensor_engine.roles import MEAN_ZERO, _worst
+from tensor_engine.netsor import Combine
 from tensor_engine.seeded import _between
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import FEWER, check_robust
@@ -113,23 +115,49 @@ def _model(graph):
     return GraphModel(graph, d, parameterize(d, SGD), shape).double()
 
 
+class _Captured(Exception):
+    """Carries `min_width._grows`'s arguments out: the width search after it is not what the plant exercises."""
+
+
+def _grows_of(model, wanted) -> tuple:
+    """The arguments of the first `min_width._grows` call of ``model``'s min_widths whose steps ``wanted`` accepts."""
+    def spy(*args):
+        if wanted(args[1]):
+            raise _Captured(*args)
+        return "not the wanted chain"
+    try:
+        with mock.patch.object(min_width, "_grows", spy):
+            min_width.min_widths(model, 2.0, 0.25)
+    except _Captured as found:
+        return found.args
+    raise AssertionError("no `_grows` call with the wanted steps")
+
+
+def _scaled(steps) -> list:
+    return [step for step in steps if isinstance(step.instruction, Combine) and step.op.attrs.get("factor")]
+
+
 @functools.cache
 def _grows_args(fault: str | None):
-    """The arguments of `min_width._grows` on the last chain of an MLP (or the residual MLP): its hidden matrix's init
-    off by width^1/2 (``"sigma"``), its first matrix's (``"output"``); of the residual MLP (``"residual"``), one of its
-    multipliers scaling with width (``"multiplier"``)."""
-    if fault in ("residual", "multiplier"):
-        graph = residual_mlp(2, "tanh")
-        if fault == "multiplier":
-            graph.tensors["s0"].producer.attrs["factor"] = Mono.of(depth=Fraction(-1, 2), width=Fraction(-1, 2))
-        model = _model(graph)
-    else:
-        model = _model(mlp(depth=2, biases=False))
-        if fault is not None:
-            name = {"sigma": "W_h1", "output": "W_in"}[fault]
-            rule = model.rules[name]
-            model.rules[name] = replace(rule, init_std=rule.init_std + Mono.of(width=Fraction(1, 2)))
-    return calls(min_width, "_grows", lambda: min_width.min_widths(model, 2.0, 0.25))[-1][0]
+    """The arguments of `min_width._grows` on a chain of an MLP (or the last block of a residual MLP): its hidden
+    matrix's init off by width^1/2 (``"sigma"``), its first matrix's (``"output"``)."""
+    if fault == "residual":
+        return _grows_of(_model(residual_mlp(2, "tanh")), _scaled)
+    model = _model(mlp(depth=2, biases=False))
+    if fault is not None:
+        name = {"sigma": "W_h1", "output": "W_in"}[fault]
+        rule = model.rules[name]
+        model.rules[name] = replace(rule, init_std=rule.init_std + Mono.of(width=Fraction(1, 2)))
+    return _grows_of(model, lambda steps: any(step.op.param.name == "W_h1" for step in steps if step.op.param))
+
+
+def _grows_multiplier():
+    """`_grows` of the residual MLP with one of its stream multipliers scaling with width (set on the clean model's
+    op: deriving the multiplier-faulted graph only adds cost)."""
+    model, steps, matrices, dims = _grows_args("residual")
+    step = _scaled(steps)[0]
+    with mock.patch.dict(step.op.attrs, factor=step.op.attrs["factor"] + Mono.of(width=Fraction(-1, 2))):
+        return min_width._grows(model, steps, matrices, dims)
 
 
 def _gain_graph(law: str | None, pretrained: bool = False) -> Graph:
@@ -321,10 +349,10 @@ PLANTS = {
               clean=lambda graph=graph, name=clean: _between(_op(graph(), name), 0))
         for graph, name, clean in ((lambda: two_heads(True), "h1_detached", "h1"), (prenorm_mlp_stack, "stream", "act"),
                                    (lambda: readout_into_stack(frozen=True), "mid.up", "W_in"))),
-    "tensor_engine.min_width:_grows": tuple(
-        Plant(fault=lambda fault=fault: min_width._grows(*_grows_args(fault)),
-              clean=lambda clean=clean: min_width._grows(*_grows_args(clean)))
-        for fault, clean in (("sigma", None), ("output", None), ("multiplier", "residual"))),
+    "tensor_engine.min_width:_grows": (
+        *(Plant(fault=lambda fault=fault: min_width._grows(*_grows_args(fault)),
+                clean=lambda: min_width._grows(*_grows_args(None))) for fault in ("sigma", "output")),
+        Plant(fault=_grows_multiplier, clean=lambda: min_width._grows(*_grows_args("residual")))),
     "tensor_engine.own_rows:_missing": tuple(
         Plant(fault=lambda case=case: _missing(case), clean=lambda: _missing("constant gain"))
         for case in OWN_ROWS if case != "constant gain"),

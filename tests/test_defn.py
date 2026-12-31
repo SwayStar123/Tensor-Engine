@@ -34,7 +34,17 @@ def gradients(run, xs):
     return torch.autograd.grad(y, leaves, cotangent)
 
 
-@pytest.mark.parametrize("make,base,inputs", [pytest.param(*case, id=name) for name, case in corpus(KINDS).items()])
+# `corpus` cases the others cover: same lines of `tensor_engine/defn` and every `defn` / `executes_as`, and no attribute
+# value of their own that branches in a kernel or moves a term; the other users of `corpus` still run them
+COVERED = frozenset("""attention conformance_delta_rule conformance_depth_push conformance_depth_read
+conformance_keymask conformance_mix conformance_sinkhorn conformance_spatial_pool conformance_stop_gradient
+conformance_unfold conformance_zero contract_over_two depth_random head_selection head_selection_over lookup
+modern moe_unnormalized per_head pool_blocks pool_one_slot traced_batch_norm_1d traced_batch_norm_2d traced_layer_norm
+transformer""".split())
+
+
+@pytest.mark.parametrize("make,base,inputs", [pytest.param(*case, id=name) for name, case in corpus(KINDS).items()
+                                               if name not in COVERED])
 def test_term_runs_as_its_kernel(make, base, inputs):
     g = graph(make)
     own = {name: dim.base_size for name, dim in g.dims.items() if dim.base_size is not None}

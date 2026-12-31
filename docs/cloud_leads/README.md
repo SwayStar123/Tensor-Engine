@@ -142,7 +142,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 ## How the user works (from the lead's long-term notes)
 - **Candid critique over agreement.** If a premise of the task is wrong, say so in the PR. Don't build on it.
 - **Never lower the bar.** Reject shortcuts in your own and your subagents' work:
-  - weakened or deleted asserts;
+  - weakened or deleted asserts, unless CLAUDE.md's last-check rule allows it (surviving check named);
   - test inputs changed to hide failures;
   - `eps = 0` hacks, name-based special cases, silent fallbacks;
   - completeness claims without coverage.
@@ -220,7 +220,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `python -m tensor_engine.claims --write`
   - `python -m tensor_engine.claims.tp4_fixture --write`
   - `python -m tensor_engine.claims.coefficient_certificates --write`
-  - `python -m tests.gen_rulecheck_claims`
+  - `python -m tensor_engine.rulelang --write`
   - `python tools/behaviour_dump.py derivation --update [--only SHARD ...]`, only when every diff line is explained.
 
   `python tools/regen.py` runs all of them in dependency order (`GENERATORS` there). Each currency check but a frozen

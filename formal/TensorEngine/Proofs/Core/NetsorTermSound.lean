@@ -60,7 +60,7 @@ def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
     w * if h : i < n ∧ j < n then p.square μ W q ⟨i, h.1⟩ ⟨j, h.2⟩ else 0
   | "gaussian", [(some Ax.fixed, r), (some Ax.width, j)] =>
     w * if h : r < μ.dOut ∧ j < n then p.readRows p.zeroVec μ W ⟨r, h.1⟩ ⟨j, h.2⟩ else 0
-  -- `zero`, or a shape or law `compile` refuses (`leafParam`, `einRow`, `einSel`: "outside the program", "not square")
+  -- `zero`, or a shape or law `compile` refuses (`leafParam`, `einRow`, `einSel`: "outside the program", "neither the width nor fixed")
   | _, _ => 0
 
 /-- The labels of the node reading op input `k`. -/

@@ -253,6 +253,7 @@ structure Env.Fixed (env : Env) : Prop where
   attr : ∀ a, ∀ t ∈ env.attr a, t.Plain
   sizes : ∀ t ∈ env.op.inputSizes, t.Plain
   features : ∀ o ∈ env.op.inFeatures, ∀ t ∈ o, t.Plain
+  copies : ∀ o ∈ env.op.broadcastCopies, ∀ t ∈ o, t.Plain
   var : ∀ v : Var, v.unknown = false → ∀ s ts s', (env.var v).run s = .ok (ts, s') → ∀ t ∈ ts, t.Plain
 
 /-- `m'` is `m` at the point `x`: run from the substituted effects, it gives `m`'s value mapped by `f` and its
@@ -432,6 +433,7 @@ theorem Env.Fixed.congr {env env' : Env} (h : env.Fixed) (hop : env'.op = env.op
   attr a := Env.attr_congr hop a ▸ h.attr a
   sizes := hop ▸ h.sizes
   features := hop ▸ h.features
+  copies := hop ▸ h.copies
   var v hv := Env.var_congr hop ha hv ▸ h.var v hv
 
 theorem Env.lifted_str (env : Env) (s : Str) : Lifted (env.str s) := by
@@ -474,6 +476,14 @@ theorem Env.itemRead_commutes (env : Env) (hf : env.Fixed) (i : Nat) (r : ItemRe
       | some t => exact congrArg some (Exp.subst_plain axis x (hf.features _ ho t rfl))
     rw [hfix] at h
     exact Commutes.bind h fun o => Commutes.pure_eq (toList_map_subst o)
+  · simp only [throw_bind]
+    repeat' first | exact Commutes.throw _ | refine Commutes.ite ?_ ?_
+    refine Commutes.pure_eq ?_
+    simp only [Env.subst]
+    rcases ho : env.op.broadcastCopies[i]? with _ | _ | t
+    · rfl
+    · rfl
+    · simp [Exp.subst_plain axis x (hf.copies _ (List.mem_of_getElem? ho) t rfl)]
 
 theorem Env.copyDeviation_commutes (env : Env) (input : Nat) (a : String) :
     Commutes axis x (Option.map (List.map (Exp.subst axis x))) (env.copyDeviation input a)
@@ -575,11 +585,26 @@ theorem combinations_subst (args : List (String × List Exp)) :
       rw [← List.map_cons, List.flatMap_map]
       rfl
 
+theorem refuseNegated_subst (c : Claim) : ∀ args : List (String × List Exp),
+    refuseNegated c (args.map fun a => (a.1, a.2.map (Exp.subst axis x))) = refuseNegated c args
+  | [] => rfl
+  | (_, []) :: rest | (_, [_]) :: rest => by simp [refuseNegated_subst c rest]
+  | (_, _ :: _ :: _) :: rest => by simp [refuseNegated_subst c rest]
+
+theorem Commutes.refuseNegated (c : Claim) : ∀ args : List (String × List Exp),
+    Commutes axis x id (refuseNegated c args) (refuseNegated c args)
+  | [] => Commutes.pure _
+  | (_, []) :: rest | (_, [_]) :: rest => by simpa [Rules.refuseNegated] using Commutes.refuseNegated c rest
+  | (_, _ :: _ :: _) :: rest => by
+    simp only [Rules.refuseNegated]
+    exact Commutes.ite (Commutes.throw _) (Commutes.refuseNegated c rest)
+
 theorem Commutes.claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
     Commutes axis x (List.map (Exp.subst axis x)) (claimTerms c args present)
       (claimTerms c (args.map fun a => (a.1, a.2.map (Exp.subst axis x))) present) := by
   unfold Rules.claimTerms
-  rw [combinations_subst, List.foldlM_map]
+  rw [refuseNegated_subst, combinations_subst, List.foldlM_map]
+  refine Commutes.bind (Commutes.refuseNegated c args) fun _ => ?_
   refine Commutes.foldlM (fun acc env => ?_) _ []
   dsimp only
   rw [map_some_subst _ fun _ _ => rfl]
@@ -598,7 +623,8 @@ theorem Commutes.claimComponents (c : Claim) (args : List (String × List Exp)) 
     Commutes axis x (List.map fun p : Nat × List Exp => (p.1, p.2.map (Exp.subst axis x))) (claimComponents c args)
       (claimComponents c (args.map fun a => (a.1, a.2.map (Exp.subst axis x)))) := by
   unfold Rules.claimComponents
-  rw [combinations_subst, List.foldlM_map]
+  rw [refuseNegated_subst, combinations_subst, List.foldlM_map]
+  refine Commutes.bind (Commutes.refuseNegated c args) fun _ => ?_
   refine Commutes.foldlM (fun acc env => ?_) _ []
   rw [map_some_subst _ fun _ _ => rfl]
   exact Commutes.bind (Commutes.presentEach _ _ _ _) fun _ => Commutes.pure_eq (List.map_append ..).symm
@@ -708,6 +734,10 @@ theorem eval_commutes (env : Env) (hf : env.Fixed) : ∀ e : Expr, e.substFrag �
     cases count <;> dsimp only
     all_goals repeat' first | exact Commutes.throw _ | refine Commutes.ite ?_ ?_
     all_goals exact Commutes.bind (Commutes.nth _ _ _) fun _ => Commutes.pure _
+  | .under _ _ _ e, h | .testedUse _ _ _ _ e, h => by
+    simp only [Expr.substFrag] at h
+    simp only [eval]
+    exact eval_commutes env hf e h
   | .need e what, h => by
     simp only [Expr.substFrag] at h
     simp only [eval]
@@ -742,8 +772,12 @@ theorem eval_commutes (env : Env) (hf : env.Fixed) : ∀ e : Expr, e.substFrag �
   | .regime operand gain saturates _, h => by
     simp only [Expr.substFrag, Bool.and_eq_true] at h
     simp only [eval]
-    refine Commutes.bind (eval_commutes env hf operand h.1) fun os => Commutes.bind (Commutes.oneTerm os) fun o => ?_
+    refine Commutes.bind (eval_commutes env hf operand h.1) fun os => ?_
     refine Commutes.bind (eval_commutes env hf gain h.2) fun gs => Commutes.bind (Commutes.oneTerm gs) fun g => ?_
+    have hmu : ((env.subst axis x).p.bind (·.mu)).isNone = (env.p.bind (·.mu)).isNone := by
+      cases hp : env.p <;> simp [Env.subst, hp]
+    simp only [hmu, List.isEmpty_map]
+    refine Commutes.ite (Commutes.pure []) (Commutes.bind (Commutes.oneTerm os) fun o => ?_)
     have hr := Commutes.requireLe (axis := axis) (x := x) (o.add g) Exp.one
     rw [Exp.subst_add, Exp.subst_one] at hr
     exact Commutes.ite (Commutes.bind hr fun _ => Commutes.pure []) (Commutes.pure [])
