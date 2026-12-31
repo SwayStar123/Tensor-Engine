@@ -808,7 +808,7 @@ def dependentDefinitions (runtime : UseTable) : UseTable := Id.run do
 /-- The queries with one per dispatch head (first token) in front. A mutation is seen by the arms that reach it, so
     the replay finds a witness after about one evaluation per head instead of a scan of the whole list; an op
     nothing witnesses still meets every query. -/
-def representativesFirst (queries : Array (String × String)) : Array (String × String) := Id.run do
+def representativesFirst (queries : List (String × String)) : List (String × String) := Id.run do
   let mut heads : Std.HashSet String := {}
   let mut first := #[]
   let mut rest := #[]
@@ -819,7 +819,7 @@ def representativesFirst (queries : Array (String × String)) : Array (String ×
     else
       heads := heads.insert head
       first := first.push entry
-  return first ++ rest
+  return (first ++ rest).toList
 
 def validAnswer (answer : String) : Bool :=
   !answer.isEmpty && (answer.splitOn " ").all (fun word => word.toNat?.isSome)
