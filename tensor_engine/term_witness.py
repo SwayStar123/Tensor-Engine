@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import base64
 import math
-import struct
 from copy import deepcopy
 from dataclasses import dataclass, replace
 
@@ -23,8 +22,9 @@ from .liveness import Unexecuted, executed
 from .rulecheck_fields import token
 
 SIZE = 2        # the batch's witness extent (`liveness.executed`'s): the least at which no label is a singleton
-FIXED_TIERS = (16, 128)     # a fixed dim up to this extent is witnessed at its own: a second run for the ops the first
-# leaves with a fixed dim moved (a head dim of 64), every other dim still small
+# a fixed dim up to `FIXED_SMALL` is witnessed at its own extent in the first run; one up to `FIXED_MAX` in a second
+# run, at the largest such extent the first run's moved ops need (a head dim of 64), every other dim still small
+FIXED_SMALL, FIXED_MAX = 16, 128
 SEED = 0
 
 
@@ -49,8 +49,7 @@ class Unwitnessed(ValueError):
 
 def _floats(t: torch.Tensor) -> str:
     """A tensor's float64 entries, big-endian, in base64 (`-`: none)."""
-    values = t.reshape(-1).tolist()
-    return base64.b64encode(struct.pack(f">{len(values)}d", *values)).decode() if values else "-"
+    return base64.b64encode(t.detach().reshape(-1).numpy().astype(">f8").tobytes()).decode() if t.numel() else "-"
 
 
 def _tensors(ts) -> str:
@@ -166,10 +165,11 @@ def _witness(op, xs, w, out, ctx, seed: int) -> Witness | str:
 
 
 def cotangent(n: int) -> torch.Tensor:
-    """The witness cotangent over ``n`` root entries in label order: a fixed dyadic pattern in (-1, 1], nonconstant,
-    exact in float64 (`TermBind.cotangent`)."""
+    """The witness cotangent over ``n`` root entries in label order: the high 16 bits r of k 2654435761 mod 2^32 as
+    (2 r + 1) / 2^16 - 1, exact in float64, never 0 (`TermBind.cotangent` computes the same; a divergence between the
+    two fails the comparison, refusing, never binding)."""
     k = torch.arange(n, dtype=torch.int64)
-    return ((k * 40503) % 65536 + 1).to(torch.float64) / 32768 - 1
+    return (2 * ((k * 2654435761) % 2 ** 32 // 2 ** 16) + 1).to(torch.float64) / 2 ** 16 - 1
 
 
 def _root(interp, defn, tensor):
@@ -234,7 +234,7 @@ def _prime(k: int) -> int:
     return found[k]
 
 
-def sizes(graph, fixed_max: int = FIXED_TIERS[0]) -> dict[str, int]:
+def sizes(graph, fixed_max: int = FIXED_SMALL) -> dict[str, int]:
     """The witness extent of each dim, distinct across dims, so a term reading one dim where its kernel reads another
     mismatches: a fixed dim its own extent where that is at most ``fixed_max`` (else a prime: the core then refuses
     its labels); every other dim no regrouping makes a product a distinct prime (the most used first); a regrouped
@@ -313,37 +313,35 @@ def _run(graph, buffers, fixed_max: int) -> tuple[list, object]:
 
 def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
     """Each op with a valued term (by index): its witness, or why it has none. The graph runs as a copy with every dim
-    at its witness extent (`sizes`), once per tier of `FIXED_TIERS` while an op's fixed dim is moved."""
-    out: dict[int, Witness | str] = {}
-    for fixed_max in FIXED_TIERS:
-        wanted = {i for i, op in enumerate(graph.ops) if valued(op) is not None and
-                  (i not in out or isinstance(out[i], Moved))}
-        if wanted:
-            out |= _tier(graph, buffers, fixed_max, wanted)
-    return {i: str(w) if isinstance(w, Moved) else w for i, w in out.items()}
+    at its witness extent (`sizes`); a second run, at the largest fixed extent up to `FIXED_MAX` the first run moved
+    for an op, witnesses those ops."""
+    wanted = {i for i, op in enumerate(graph.ops) if valued(op) is not None}
+    out, moved = _tier(graph, buffers, FIXED_SMALL, wanted)
+    need = [graph.dims[n].extent for dims in moved.values() for n in dims if graph.dims[n].extent <= FIXED_MAX]
+    if need:
+        again, moved = _tier(graph, buffers, max(need), set(moved))
+        out |= again
+    return out | {i: f"its fixed dims {dims} are witnessed at other extents" for i, dims in moved.items()}
 
 
-class Moved(str):
-    """An op left unwitnessed in a tier because one of its fixed dims is moved there."""
-
-
-def _tier(graph, buffers, fixed_max: int, wanted: set[int]) -> dict[int, Witness | str]:
-    """The ops ``wanted``'s witnesses from one run, fixed dims up to ``fixed_max`` at their own extents."""
+def _tier(graph, buffers, fixed_max: int, wanted: set[int]) -> tuple[dict[int, Witness | str], dict[int, list]]:
+    """The ops ``wanted``'s witnesses (or reasons) from one run, fixed dims up to ``fixed_max`` at their own extents,
+    and those it leaves with a fixed dim moved, with those dims (the core refuses them: no data is sent)."""
     try:
         tape, model = _run(graph, buffers, fixed_max)
     # the extents break a contract the graph's sizes leave implicit; a rerun's fault (`_witness`) propagates
     except (Unwitnessed, Unexecuted, DerivationError, ValueError, RuntimeError) as e:
-        return {i: f"its graph does not run at the witness extents: {e}" for i in wanted}
+        return {i: f"its graph does not run at the witness extents: {e}" for i in wanted}, {}
     index = {id(op): i for i, op in enumerate(model.graph.ops)}
-    out = {}
+    out, moved = {}, {}
     for op, layer, xs, executed_out in tape:
         i = index[id(op)]
-        if i in out or i not in wanted:
+        if i in out or i in moved or i not in wanted:
             continue
-        moved = sorted({lab.dim.name for lab in valued(graph.ops[i])[1] if lab.dim is not None and
-                        lab.dim.extent is not None and lab.dim.extent != model.graph.dims[lab.dim.name].base_size})
-        if moved:       # the core refuses a fixed label at another extent: no data sent for it
-            out[i] = Moved(f"its fixed dims {moved} are witnessed at other extents")
+        dims = sorted({lab.dim.name for lab in valued(graph.ops[i])[1] if lab.dim is not None and
+                       lab.dim.extent is not None and lab.dim.extent != model.graph.dims[lab.dim.name].base_size})
+        if dims:
+            moved[i] = dims
             continue
         w = None if op.param is None else model.used_parameter(op, layer)
         ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
@@ -351,7 +349,7 @@ def _tier(graph, buffers, fixed_max: int, wanted: set[int]) -> dict[int, Witness
             out[i] = _witness(op, xs, w, executed_out, ctx, SEED + i)
         except Unwitnessed as e:
             out[i] = str(e)
-    return out
+    return out, moved
 
 
 def lines(graph, buffers=None) -> list[str]:

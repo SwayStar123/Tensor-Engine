@@ -14,8 +14,8 @@
    the core does not tie: the values of buffer and table leaves and of draws (a term reading one is bound relative to
    those values), and `prog`'s labelling. `pm` is the emitter's node correspondence, trusted as witness data: the core
    checks extents along it, but a wrong `pm` can give a program leaf another `vt` node's (free) leaf data. Residual:
-   the witnessed values are Python's torch run (trace faithfulness), compared in floats. `tol` = 10⁻¹²: float64 round-off at these extents is ~10⁻¹⁶ of the scale (largest seen on
-   llama-dense and the model zoo: 6·10⁻¹⁶). -/
+   the witnessed values are Python's torch run (trace faithfulness), compared in floats. `tol` = 10⁻¹²: float64
+   round-off at these extents is ~10⁻¹⁶ of the scale (largest seen on llama-dense and the model zoo: 6·10⁻¹⁶). -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.TermBind
@@ -46,12 +46,12 @@ def digit (c : Char) : Option Nat :=
   else if c == '+' then some 62 else if c == '/' then some 63 else none
 
 /-- Padded base64 as bytes. -/
-def unbase64 (s : String) : Except String (Array UInt8) := do
+def unbase64 (s : String) : Except String ByteArray := do
   let cs := s.toList.reverse.dropWhile (· == '=') |>.reverse
   if s.length % 4 != 0 || s.length - cs.length > 2 then throw "malformed base64"
   let mut acc := 0
   let mut bits := 0
-  let mut out : Array UInt8 := #[]
+  let mut out := ByteArray.emptyWithCapacity (cs.length * 3 / 4)
   for c in cs do
     let some v := digit c | throw s!"a base64 digit {c}"
     acc := acc * 64 + v
@@ -67,8 +67,8 @@ def tensor (s : String) : Except String (Array Float) := do
   if s == "-" then return #[]
   let b ← unbase64 s
   if b.size % 8 != 0 then throw "not a whole number of floats"
-  let word := fun k => (List.range 8).foldl (fun (acc : UInt64) j => acc * (256 : UInt64) + (b[8 * k + j]!).toUInt64) 0
-  pure ((List.range (b.size / 8)).map (Float.ofBits ∘ word)).toArray
+  let word := fun k => (List.range 8).foldl (fun (acc : UInt64) j => acc * 256 + (b.get! (8 * k + j)).toUInt64) 0
+  pure ((Array.range (b.size / 8)).map (Float.ofBits ∘ word))
 
 def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
 
@@ -108,10 +108,10 @@ def Witness.fits (w : Witness) (g : GOp) : Bool :=
   w.xs.length == g.encs.length && w.dxs.length == w.xs.length && w.w.isSome == g.param.isSome &&
     w.dw.isSome == g.param.isSome && w.du.length == w.xs.length + (if g.param.isSome then 1 else 0)
 
-/-- The witness cotangent over `n` root entries in label order: a fixed dyadic pattern in (-1, 1], exact in float64
-    (`term_witness.cotangent`). -/
+/-- The witness cotangent over `n` root entries in label order: the high 16 bits r of k 2654435761 mod 2^32 as
+    (2 r + 1) / 2^16 - 1, exact in float64, never 0 (`term_witness.cotangent`). -/
 def cotangent (n : Nat) : Array Float :=
-  ((List.range n).map fun k => Float.ofNat ((k * 40503) % 65536 + 1) / 32768 - 1).toArray
+  (Array.range n).map fun k => Float.ofNat (2 * (k * 2654435761 % 2 ^ 32 / 2 ^ 16) + 1) / 65536 - 1
 
 /-- Each entry of `got` within `tol · max(m, tiny)` of `want`'s (NaN never is). -/
 def close (got want : Array Float) : Bool :=

@@ -3244,8 +3244,7 @@ def _zoo_emitted(name: str):
 
 
 def _bound_terms(edit=None, model: str = "mlp") -> dict:
-    """The core's term binding (`term-bind`) of ``model``'s first certificate, each line through
-    ``edit(graph, line)``."""
+    """The core's term binding (`term-bind`) of ``model``'s first certificate, each line through ``edit(graph, line)``."""
     derivation, emitted = _emitted() if model == "mlp" else _zoo_emitted(model)
     lines = emitted.text.split("\n")
     return term_witness.bindings("\n".join(lines if edit is None else (edit(derivation.graph, l) for l in lines)))
@@ -3378,7 +3377,14 @@ TERM_PLANTS = {
                       "a factor leaf the certificate does not bind"),
     "floor": (_line_edit("act", "op", _field("prog", lambda op, p: p.replace(" in 0 _ 0 0 ", " in 0 positive 0 0 "))),
               "act", "prog", "an input floor the witnessed input breaks"),
-}
+} | {     # the core's base64 decoder, on the act's witnessed output
+    f"decoder: {why}": (_line_edit("act", "wit", _raw("y", lambda op, v, bad=bad: bad)), "act", "vt",
+                        f"a malformed witness: {reason}")
+    for why, bad, reason in (("a bad digit", "AA!A", "a base64 digit !"), ("three pads", "A===", "malformed base64"),
+                             ("a pad mid-string", "AA=A", "a base64 digit ="),
+                             ("a length not a multiple of 4", "AAAAA", "malformed base64"),
+                             ("three bytes", "AAAA", "not a whole number of floats"),
+                             ("five bytes", "AAAAAAA=", "not a whole number of floats"))}
 
 
 @needs_core
@@ -3432,3 +3438,39 @@ def test_the_zoo_binds_every_term_but_the_pinned_ones(model):
     found = {key: dict(Counter((graph.ops[i].kind, v) for i, v in verdicts.items() if v != "ok"))
              for key, verdicts in _bound_terms(model=model).items()}
     assert found == ZOO_UNBOUND[model]
+
+
+def _fixed_head(extent: int):
+    """A linear from a growing dim to a fixed one of ``extent`` (a head dim's), its output the loss."""
+    g = Graph()
+    d, f = g.dim("d", width=1), g.dim("f", base_size=extent)
+    g.loss(g.linear(g.input("x", d, encoding=DENSE), f, "W"), MSE)
+    return g
+
+
+@needs_core
+def test_an_op_with_a_fixed_dim_above_the_first_runs_is_witnessed_at_its_extent_and_binds():
+    """A fixed dim of 64 is moved in the first run (at most `FIXED_SMALL` kept) and kept in the second: the linear's
+    witness holds 64 and its term binds."""
+    g = _fixed_head(64)
+    derivation, (emitted, *_) = certificate.emit(lambda: derive_for(g, ADAM))
+    wit = next(l for l in emitted.text.split("\n") if l.startswith("wit 0 "))
+    assert "64" in re.search(r" ve=(\S+)", wit).group(1).split(";")
+    assert term_witness.bindings(emitted.text)["vt"][0] == "ok"
+
+
+def test_an_op_with_a_fixed_dim_above_the_second_runs_keeps_the_moved_refusal():
+    """A fixed dim of 200 (above `FIXED_MAX`) is moved in both runs: no witness data, the moved reason."""
+    assert term_witness.witnesses(_fixed_head(200))[0] == "its fixed dims ['f'] are witnessed at other extents"
+
+
+def test_a_second_run_that_fails_gives_its_reason_in_place_of_the_moved_one():
+    """The second run failing replaces the first run's moved entry with its own reason."""
+    run = term_witness._run
+
+    def failing(graph, buffers, fixed_max):
+        if fixed_max > term_witness.FIXED_SMALL:
+            raise ValueError("planted")
+        return run(graph, buffers, fixed_max)
+    with mock.patch.object(term_witness, "_run", failing):
+        assert term_witness.witnesses(_fixed_head(64))[0] == "its graph does not run at the witness extents: planted"
