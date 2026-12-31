@@ -50,7 +50,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And
 from ..defn import term
 from ..index_maps import IndexMap, Map
 from .base import (Accumulation, Dependence, Primitive,
-                   Sums, UnsupportedFirstStepError, backward_coherence, rescaled, stored_std,
+                   Sums, UnsupportedFirstStepError, backward_coherence, stored_std,
                    weight_gradient, weight_std, use_positions)
 from .base import forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
@@ -195,9 +195,6 @@ class Pool(Primitive):
         # the bias's gradient (per position) is the logits': p_j (v_j - out) times the output gradient
         param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
     claims = rule_set.claims()
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # linear in the values; the logits and the bias pinned
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)

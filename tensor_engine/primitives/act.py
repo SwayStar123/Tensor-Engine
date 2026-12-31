@@ -12,7 +12,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (ALL, BOUNDED, POSITIVE,
-                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
+                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes,
                    subgaussian, NONPOSITIVE, entry_ceiling)
 
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
@@ -253,10 +253,6 @@ class Act(Primitive):
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is
         return [passes(out, ALL if ACTIVATIONS[op.attrs["fn"]].preserves_values else ())]
-
-    def rescaling(self, op):
-        # a positively homogeneous activation (`activations.SCALE_CLASSES`): phi(c x) = c phi(x); the others pinned
-        return rescaled(op, {0: 1} if ACTIVATIONS[op.attrs["fn"]].scale == "homogeneous" else {})
 
 
 

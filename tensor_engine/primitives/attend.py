@@ -23,7 +23,7 @@ from ..defn import term
 from ..defn.key_sum import score_stated
 from ..defn.laws import row_note
 from .base import (MAPS, ZERO, Dependence, Primitive, Sums,
-                   UnsupportedFirstStepError, count_attrs, first_step_keys, rescaled, weights_logits)
+                   UnsupportedFirstStepError, count_attrs, first_step_keys, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, row_law, visible_rows)
 
 
@@ -115,9 +115,6 @@ class Attend(Primitive):
         reads_logits=True)
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + (ATTENTION_VALUE_WEIGHT_GRADIENT.name.upper(), ATTENTION_AVERAGE_ENERGY.name.upper())
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
 
     def dependence(self, op):
         # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they

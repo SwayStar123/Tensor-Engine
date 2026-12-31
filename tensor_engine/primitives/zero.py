@@ -6,7 +6,7 @@ from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import Primitive, Sums, rescaled
+from .base import Primitive, Sums
 
 
 def _expression(x):
@@ -33,9 +33,6 @@ class Zero(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 0})        # zeros whatever x
 
 
     def limit(self, op, model, xs, layer, name):

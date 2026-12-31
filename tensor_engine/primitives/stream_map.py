@@ -16,7 +16,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (Primitive, Sums, rescaled)
+from .base import (Primitive, Sums)
 
 
 def _expression(stream, value, depth=None):
@@ -57,9 +57,6 @@ class StreamMap(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[1]
-
-    def rescaling(self, op):
-        return rescaled(op, {1: 1})
 
     def entry_tail(self, op, tails):
         return tails[1]

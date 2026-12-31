@@ -11,7 +11,7 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (Primitive, Sums, equal, rescaled, weight_std)
+from .base import (Primitive, Sums, weight_std)
 
 
 def _root_mean(ma: float, mb: float, s: float) -> float:
@@ -76,9 +76,6 @@ class Lerp(Primitive):
 
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned
 
 
     # ----- execution -------------------------------------------------------------------------------------------------

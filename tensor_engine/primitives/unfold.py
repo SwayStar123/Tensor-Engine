@@ -9,7 +9,7 @@ from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout
 from ..index_maps import IndexMap, Map, keys_of
-from .base import Primitive, Sums, passes, rescaled
+from .base import Primitive, Sums, passes
 from .dependence import Gather
 from .spatial_pool import _pair, covers
 
@@ -30,8 +30,6 @@ class Unfold(Gather, Primitive):
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})
 
     @staticmethod
     def unfold(graph, x, dims, name, config):

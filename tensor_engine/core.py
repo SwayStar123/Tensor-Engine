@@ -201,6 +201,22 @@ def degrees(op, defn) -> Degrees | None:
     return Degrees(tuple(slot() for _ in op.inputs), slot())
 
 
+@verified(lambda op, defn, allowed: ())
+def joint(op, defn, allowed) -> tuple[tuple[tuple[Fraction, ...], Fraction], ...]:
+    """Rays along which the value is exactly homogeneous (`Degree.joint_sound`): weights over the inputs then the
+    parameter (``allowed`` slots only, by that index), each with its degree. Same domain as degrees. Every positive
+    combination of them holds too. Empty without the core."""
+    from .defn.reads import valued
+
+    wire, _ = valued(op, defn, "degrees")
+    tokens = iter(ask(f"degrees.joint {wire.partition(' ')[2]} {len(allowed)} {' '.join(map(str, allowed))}").split())
+
+    def number():
+        return Fraction(int(next(tokens), 0), int(next(tokens), 0))
+
+    return tuple((tuple(number() for _ in range(len(op.inputs) + 1)), number()) for _ in range(int(next(tokens))))
+
+
 @verified(lambda op, defn, slot, keep: False)
 def ray(op, defn, slot, keep) -> bool:
     """Value invariant under independent positive dilations per fibre of keep.

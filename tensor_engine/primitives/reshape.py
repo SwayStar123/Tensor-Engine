@@ -22,7 +22,7 @@ from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from ..index_maps import IndexMap, Map, Regroup
 from .base import (MAPS, NORMALISED, POSITION, SELECTS_ENTRIES,
                    Primitive, Sums, Tail, laid_out_pairwise,
-                   passes, rescaled)
+                   passes)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -639,9 +639,6 @@ class Reshape(Gather, Primitive):
         return Tail(kept.law, frozenset(d for d in kept.along
                                         if d in op.output.dims and self.local_along(op, d, 0) is True))
 
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)
 
 
     def _feature_order(self, op, before: tuple | None = None) -> tuple[int, ...] | None:

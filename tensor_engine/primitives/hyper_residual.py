@@ -21,8 +21,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, init_under, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import (ALL, Dependence, OwnGains, Primitive, Sums,
-                   backward_sum, gradient_formed, passes, rescaled, stream_depth_sums)
+from .base import (ALL, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, passes, stream_depth_sums)
 from .base import forward_accumulation
 
 FIXED_MIXING = Stated(
@@ -249,10 +248,6 @@ class HyperResidual(Primitive):
         return grads, cen
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def rescaling(self, op):
-        # mixing x stream + factor * write x branch: bilinear terms, the two scaled alike
-        return rescaled(op, {0: 1, 1: 1, 2: 0, 3: 0}, ({0: 1, 1: 1, 2: -1, 3: -1},))
-
     def dependence(self, op):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and
         # the writes across blocks, not a branch reading this block's stream through no fresh weight)

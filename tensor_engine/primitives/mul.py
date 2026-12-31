@@ -9,8 +9,7 @@ from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
-from .base import (Primitive, Sums, heavier,
-                   rescaled, scaled_tail, subgaussian)
+from .base import (Primitive, Sums, heavier, scaled_tail, subgaussian)
 
 
 def _expression(a, b):
@@ -68,9 +67,6 @@ class Mul(Primitive):
             return Law.FRAME if laws == [Law.FRAME, Law.FRAME] else Law.MEAN
         return Law.DIFFUSE if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT else Law.UNKNOWN
 
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})
 
 
     def limit(self, op, model, xs, layer, name):

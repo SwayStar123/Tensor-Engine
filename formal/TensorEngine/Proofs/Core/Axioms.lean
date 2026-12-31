@@ -89,6 +89,8 @@ namespace TensorEngine.Core
 #print axioms Degree.exact_sound
 #print axioms Degree.floor_sound
 #print axioms Degree.eval_agrees
+#print axioms Degree.joint_exact
+#print axioms Degree.joint_sound
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads
 #print axioms Premises.scan_sound

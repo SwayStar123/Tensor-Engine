@@ -5,7 +5,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import Primitive, Sums, rescaled
+from .base import Primitive, Sums
 
 
 def stream_updates(stream: Tensor, graph) -> list:
@@ -49,9 +49,6 @@ class Stream(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
 
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # the identity (`rescaling.gauges` ties the start to its block's output)
 
 
     def limit(self, op, model, xs, layer, name):

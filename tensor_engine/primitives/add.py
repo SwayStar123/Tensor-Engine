@@ -6,8 +6,7 @@ from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from ..graph import Graph, Tensor
-from .base import (FEATURES, SHIFTS, Primitive,
-                   Sums, equal, heavier, passes, rescaled, scaled_tail)
+from .base import (FEATURES, SHIFTS, Primitive, Sums, heavier, passes, scaled_tail)
 
 
 class Add(Primitive):
@@ -43,9 +42,6 @@ class Add(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = exponents.edge("add", None).rule_set(kind)
     claims = rule_set.claims()
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS | {FEATURES})] * len(op.inputs)     # a summand's shift is the sum's
