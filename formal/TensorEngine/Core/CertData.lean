@@ -320,18 +320,27 @@ def finiteOut (p : Scalar.Program) : Bool :=
   let v := (Scalar.analyze p { precision := .exact, zeros := [] } false false).value
   v.safe && v.range.finite
 
-/-- The ops' `hidden` in order, `fin` holding whether each tensor an earlier op made is finite (the latest first) and
-    `made` whether any op makes a tensor. -/
-def visibleSweep (made : String → Bool) : List (String × Bool) → List GOp → List GOp
+/-- Why tensor `x` may hold a non-finite entry, none where it is finite, by `fin` (the tensors earlier ops made, the
+    latest first) and `made` (whether any op makes it). -/
+def unfinite (made : String → Bool) (fin : List (String × Option String)) (x : String) : Option String :=
+  match fin.lookup x with
+  | some why => why
+  | none => if made x then some s!"{x} is made after its reader" else none
+
+/-- The ops' `hidden` in order, from the earlier ops' table `fin` (`unfinite`). -/
+def visibleSweep (made : String → Bool) : List (String × Option String) → List GOp → List GOp
   | _, [] => []
   | fin, g :: gs =>
-    let hidden := (g.ins.take g.encs.length).find? fun x => !((fin.lookup x).getD !(made x))
-    let g := { g with hidden := hidden.map (s!"its input {·} may hold a hidden key") }
-    g :: visibleSweep made ((g.out, hidden.isNone && g.term.any (finiteOut ·.1)) :: fin) gs
+    let root := (g.ins.take g.encs.length).findSome? fun x => (unfinite made fin x).map (x, ·)
+    let own := match g.term with
+      | some (p, _) => if finiteOut p then none else some s!"{g.out}'s program may leave an entry non-finite"
+      | none => some s!"{g.out} has no program"
+    { g with hidden := root.map fun (x, why) => s!"its input {x} may hold a hidden key ({why})" } ::
+      visibleSweep made ((g.out, (root.map (·.2)).orElse fun _ => own) :: fin) gs
 
-/-- Every op's `hidden`: none where each input it reads is finite, else why not. A tensor is finite where no op makes
-    it (a graph input) or the last earlier op making it reads finite inputs and its program keeps them finite
-    (`finiteOut`); one only a later op makes is not (`decideVisibles_sound`). -/
+/-- Every op's `hidden`: none where each input it reads is finite, else why not (naming the first cause). A tensor is
+    finite where no op makes it (a graph input) or the last earlier op making it reads finite inputs and its program
+    keeps them finite (`finiteOut`); one only a later op makes is not (`decideVisibles_sound`). -/
 def decideVisibles (ops : List GOp) : List GOp := visibleSweep (fun x => ops.any (·.out == x)) [] ops
 
 /-- Its init value's facts (`Scalar.atInit`) with these inputs' zero flags and its parameter's (`paramZero`). -/

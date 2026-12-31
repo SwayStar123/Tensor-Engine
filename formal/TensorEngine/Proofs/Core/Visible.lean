@@ -30,24 +30,37 @@ theorem FiniteBefore.lift {ops : List GOp} {n : Nat} {x : String} (h : FiniteBef
     · exact last i h ji ik hi
     · exact other h hi
 
-/-- What `visibleSweep`'s table says after the first `n` ops: a `true` is finite before `n`, an absent tensor no
-    earlier op makes. -/
-def Table (ops : List GOp) (n : Nat) (fin : List (String × Bool)) : Prop :=
-  ∀ x, (fin.lookup x = some true → FiniteBefore ops n x) ∧
+/-- What `visibleSweep`'s table says after the first `n` ops: a tensor with no reason is finite before `n`, an absent
+    one no earlier op makes. -/
+def Table (ops : List GOp) (n : Nat) (fin : List (String × Option String)) : Prop :=
+  ∀ x, (fin.lookup x = some none → FiniteBefore ops n x) ∧
     (fin.lookup x = none → ∀ j h, j < n → ops[j]? = some h → h.out ≠ x)
 
-theorem lookup_cons_self (x : String) (b : Bool) (fin : List (String × Bool)) :
+theorem lookup_cons_self (x : String) (b : Option String) (fin : List (String × Option String)) :
     ((x, b) :: fin).lookup x = some b := by
   simp [List.lookup]
 
-theorem lookup_cons_other {x y : String} (b : Bool) (fin : List (String × Bool)) (h : y ≠ x) :
+theorem lookup_cons_other {x y : String} (b : Option String) (fin : List (String × Option String)) (h : y ≠ x) :
     ((y, b) :: fin).lookup x = fin.lookup x := by
   have : (x == y) = false := by simpa using fun e => h e.symm
   simp [List.lookup, this]
 
+/-- A tensor the table gives no reason is finite before `n`. -/
+theorem unfinite_none {ops : List GOp} {n : Nat} {fin : List (String × Option String)} (table : Table ops n fin)
+    {x : String} (h : unfinite (fun x => ops.any (·.out == x)) fin x = none) : FiniteBefore ops n x := by
+  unfold unfinite at h
+  cases e : fin.lookup x with
+  | some why =>
+    rw [e] at h
+    exact (table x).1 (by rw [e, show why = none from h])
+  | none =>
+    rw [e] at h
+    simp only [ite_eq_right_iff, reduceCtorEq, imp_false, Bool.not_eq_true, List.any_eq_false, beq_iff_eq] at h
+    exact .input fun g hg => h g hg
+
 /-- Each op the sweep reads with no hidden key reads only tensors finite before it. -/
 theorem visibleSweep_sound (ops : List GOp) :
-    ∀ (gs : List GOp) (n : Nat) (fin : List (String × Bool)), ops.drop n = gs → Table ops n fin →
+    ∀ (gs : List GOp) (n : Nat) (fin : List (String × Option String)), ops.drop n = gs → Table ops n fin →
       ∀ k g, (visibleSweep (fun x => ops.any (·.out == x)) fin gs)[k]? = some g → g.hidden = none →
         ∀ x ∈ g.ins.take g.encs.length, FiniteBefore ops (n + k) x := by
   intro gs
@@ -58,22 +71,13 @@ theorem visibleSweep_sound (ops : List GOp) :
     have hn : ops[n]? = some o := by
       have := congrArg List.head? hdrop
       simpa [List.head?_drop] using this
-    -- every input the op reads is finite before it, where its decision found none hidden
-    have reads : (o.ins.take o.encs.length).find?
-        (fun x => !((fin.lookup x).getD !(ops.any (·.out == x)))) = none →
+    -- where the op's decision found no input with a reason, each input is finite before it
+    have reads : (o.ins.take o.encs.length).findSome?
+        (fun x => (unfinite (fun x => ops.any (·.out == x)) fin x).map (x, ·)) = none →
         ∀ y ∈ o.ins.take o.encs.length, FiniteBefore ops n y := by
       intro none y hy
-      have ok := List.find?_eq_none.mp none y hy
-      simp only [Bool.not_eq_eq_eq_not, Bool.not_true, Bool.not_eq_false] at ok
-      cases e : fin.lookup y with
-      | some b =>
-        rw [e] at ok
-        simp only [Option.getD_some] at ok
-        exact (table y).1 (by rw [e, ok])
-      | none =>
-        rw [e] at ok
-        simp only [Option.getD_none, Bool.not_eq_true', List.any_eq_false, beq_iff_eq] at ok
-        exact .input fun g hg => ok g hg
+      have ok := List.findSome?_eq_none_iff.mp none y hy
+      exact unfinite_none table (by simpa using ok)
     cases k with
     | zero =>
       simp only [visibleSweep, List.getElem?_cons_zero, Option.some.injEq] at hk
@@ -89,9 +93,14 @@ theorem visibleSweep_sound (ops : List GOp) :
       · subst e
         rw [lookup_cons_self]
         refine ⟨fun hb => ?_, fun h => by cases h⟩
-        simp only [Option.some.injEq, Bool.and_eq_true, Option.isNone_iff_eq_none, Option.any_eq_true] at hb
-        obtain ⟨none, p, hp, fin⟩ := hb
-        exact .made n o p (by omega) hn rfl (fun i h ni ik _ => by omega) (reads none) hp fin
+        simp only [Option.some.injEq, Option.orElse_eq_none_iff, Option.map_eq_none_iff] at hb
+        obtain ⟨none, own⟩ := hb
+        cases ht : o.term with
+        | none => rw [ht] at own; cases own
+        | some p =>
+          rw [ht] at own
+          simp only [ite_eq_left_iff, reduceCtorEq, imp_false, Bool.not_eq_false] at own
+          exact .made n o p (by omega) hn rfl (fun i h ni ik _ => by omega) (reads none) ht own
       · rw [lookup_cons_other _ _ e]
         refine ⟨fun hb => ((table y).1 hb).lift fun h hh => ?_, fun hnone j h hj hh => ?_⟩
         · rw [hn] at hh
