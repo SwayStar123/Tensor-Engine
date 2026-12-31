@@ -199,8 +199,8 @@ def _label_size(graph, op: Op, lab: term.Label, out: tuple, enc: Along) -> Mono 
     """A term label's size: a dim's; a batch label the graph's batch; a key or position label its count, else a key
     label its op's key count (`keys`, the graph's `Graph.counts.seq` where the op names none), an output position label
     its output's per-example position count (`index_maps.extents`); none where not derived. A sequence's count is
-    `Graph.counts.seq` only where neither it nor P_eff (`Graph.positions`, at most the count) moves along ``enc``'s
-    ray: else it is not derived."""
+    `Graph.counts.seq` where P_eff (`Graph.positions`, at most the count) grows no faster along ``enc``'s ray: else it
+    is not derived."""
     if lab.dim is not None:
         return lab.dim.size
     if lab.sort == term.BATCH:
@@ -218,8 +218,8 @@ def _label_size(graph, op: Op, lab: term.Label, out: tuple, enc: Along) -> Mono 
     from .index_maps import extents
     found = extents(graph)[op.output]
     if found.sequence:
-        still = all(m.at(enc.weights) == 0 for m in (graph.counts.seq, graph.positions))
-        return graph.counts.seq if still else None
+        bounded = graph.positions.at(enc.weights) <= graph.counts.seq.at(enc.weights)
+        return graph.counts.seq if bounded else None
     count = absolute(found.count)
     return count.scale if count is not None and count.source is None else None
 
