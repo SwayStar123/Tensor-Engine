@@ -89,7 +89,10 @@ TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
 MLP_SIZES = 0.15            # hidden widths 64-1024, fixed in / out: a one-hidden map's subleading 1/sqrt(n) terms
 TRANSFORMER_SIZES = 0.3     # d_model 32-256, two heads: a pre-norm block's subleading terms (norms, softmax rows)
-DEPTH_SIZES = 0.25          # 2-16 blocks: a residual stream's slopes over few blocks
+# 8-128 blocks at d_model 32: the correct rules' largest |slope - exponent| is 0.10 (held-out seeds 1000-1011, every
+# init law); at 2-16 blocks a residual stream's 1/L terms reached 0.28, so no allowance there could see 1/2 against them
+DEPTH_RUN = dict(ratios=(4, 16, 64), base=TRANSFORMER, base_depth={"stream": 2}, batch=2, seq=8)
+DEPTH_SIZES = 0.15
 # Growing channels read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
 # classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
 READOUT = Objective("value", "sum", "mean", "mean")
@@ -942,8 +945,9 @@ def test_transformer_width_head_change_is_seen():
 
 
 def test_transformer_depth():
-    checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=2, seq=8, seeds=DEPTH_SEEDS)
+    """Every gated row conforms, and its gate fails a 1/2 error in its exponent at `validate.POWER` with the finite-size
+    bias `DEPTH_SIZES` admits opposing it (`Check.power_against`)."""
+    checks = conformance(deep_transformer(modern=True), ADAM, "depth", **DEPTH_RUN, seeds=DEPTH_SEEDS)
     graph = deep_transformer(modern=True)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
@@ -953,7 +957,11 @@ def test_transformer_depth():
     assert {(c.quantity, c.name) for c in checks if c.bound and c.bound.stated is GROWN_MAP_ATTAINMENT} == updates
     assert all(c.bound.side == UPPER for c in checks if c.bound)
     damped = one_sided_damped(checks)
-    assert off([c for c in checks if (c.quantity, c.name) not in damped], DEPTH_SIZES) == []
+    gated = [c for c in checks if (c.quantity, c.name) not in damped]
+    assert off(gated, DEPTH_SIZES) == []
+    level = validate.ERROR_RATE / validate.n_tests(gated)
+    assert {str(c): c.power_against(validate.SHIFT, DEPTH_SIZES, level) for c in gated if isinstance(c, Check)
+            and c.power_against(validate.SHIFT, DEPTH_SIZES, level) < validate.POWER} == {}
 
 
 def _repeated_reads_graph() -> Graph:
@@ -1645,25 +1653,34 @@ def test_the_slope_is_the_seeds_mean_log_slope():
     assert validate.fit(x, seeds, 2, varying=False) == pytest.approx((*(v / 2 for v in whole), 1.0))
 
 
-def _fires(runs, allowance, shift=0.0) -> float:
+def _fires(runs, allowance, shift=0.0, level=validate.ERROR_RATE) -> float:
     """The fraction of ``runs`` (per-seed slopes, engine 0, fitted by `fit` over two ratios e apart) the gate at
-    ERROR_RATE fails, each shifted by ``shift`` (alternating in sign if a pair)."""
+    ``level`` fails, each shifted by ``shift`` (alternating in sign if a pair)."""
     shifts = np.resize(np.atleast_1d(shift), len(runs))
     def check(slopes):
         f = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1, varying=False)
         return Check("delta", "x", 0.0, f.slope, f.se, len(slopes))
-    return float(np.mean([check(s + d).failure(allowance, validate.ERROR_RATE) is not None
-                          for s, d in zip(runs, shifts)]))
+    return float(np.mean([check(s + d).failure(allowance, level) is not None for s, d in zip(runs, shifts)]))
 
 
 def test_the_gate_holds_its_error_rate_and_sees_half_a_unit():
-    """Calibration of the gate on Gaussian per-seed slopes (sd 0.05): false alarms at ERROR_RATE (allowance 0), and
-    power against a +-0.5 shift at the MoE cases' allowance, at 16 and 48 seeds (4000 runs each)."""
+    """Calibration of the gate on Gaussian per-seed slopes: false alarms at ERROR_RATE (allowance 0, sd 0.05, 16 and 48
+    seeds); and at the operating point `Check.power_against` reports, a 1/100 split level, allowance 0.15 and the sd at
+    which its power against +-0.5 is `validate.POWER`, the gate fails a +-0.5 error the bias -+0.15 opposes at that
+    rate (4000 runs each)."""
     rng = np.random.default_rng(1)
     for seeds in (16, 48):
         runs = rng.normal(0.0, 0.05, (4000, seeds))
         assert 0.04 < _fires(runs, 0.0) < 0.06, seeds         # ERROR_RATE +- 2.9 binomial sd at 4000 runs
-        assert _fires(runs, validate.SMALL_SIZES, shift=(-0.5, 0.5)) > 0.97, seeds
+    level, allowance, seeds = validate.ERROR_RATE / 100, 0.15, 16
+    low, high = 1e-3, 1.0           # per-seed sd: power_against falls as it rises (bisected)
+    for _ in range(60):
+        sd = (low + high) / 2
+        at = Check("delta", "x", 0.0, 0.0, sd / math.sqrt(seeds), seeds).power_against(validate.SHIFT, allowance, level)
+        low, high = (sd, high) if at > validate.POWER else (low, sd)
+    runs = rng.normal(0.0, sd, (4000, seeds))
+    fired = _fires(runs, allowance, shift=(validate.SHIFT - allowance, allowance - validate.SHIFT), level=level)
+    assert abs(fired - validate.POWER) < 3 * math.sqrt(validate.POWER * (1 - validate.POWER) / 4000), fired
 
 
 def _shifted(changes, axis="width"):
