@@ -391,7 +391,9 @@ def _eval_Regime(node, env) -> list:
             raise DerivationError(f"{env.op.kind} op {env.op.output.name!r} declares its parameter as a regime read, "
                                   "but has none")
         operand = env.p.grown if env.p.sigma is None else env.p.sigma
-        if operand is None and env.p.mu is None:  # no init, accumulated value or live update to constrain
+        # No present term to bound at exact zero. A pending update is not the current
+        # operand; its own Require runs in the change rule, even at this first step.
+        if operand is None:
             return []
     elif index is None or not 0 <= index < len(env.xs):
         raise DerivationError(f"{env.op.kind} op {env.op.output.name!r} declares the regime read of its input "

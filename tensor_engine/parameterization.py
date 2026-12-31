@@ -670,6 +670,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            qualified_by=premises[name],
                            role=roles[name], stock=stock_class(optimizer, r.param, r.geometry),
                            status=Status.STEPPED,
+                           refused=tuple(dict.fromkeys(v.issue for v in
+                                         d.unsound.get(("param", name), ()) + r.eps_failures)),
                            unit=gauge.unit, update=descriptors[name],
                            update_identity=update_identity(descriptors[name]), step_share=share,
                            past_crossover=past_crossovers(d, name, outputs[name], inherited,

@@ -914,7 +914,37 @@ def _rank_source(rank: Mono):
     return certificate._rank_source(Assumptions(transforms=(("W", "spectral width:1/2"),), update_ranks=(("W", rank),)))
 
 
+def _channel_premise(binding):
+    """The recipe records a shared forward; the local-only requirement would be missing from every replay."""
+    from tensor_engine import primitives, rulelang as r
+
+    graph = M.mlp(1, act="identity", biases=False)
+    op = graph.tensors["W_in"].producer
+    primitive = primitives.of(op)
+    rs = primitive._rules(op)
+    requirement = r.Require(r.Var("output_size"), "local bound")
+    if binding in ("grown", "conditional update"):
+        # Even the same symbolic update bound is uncovered if only the synthetic call executes it.
+        if binding == "conditional update":
+            requirement = r.Require(r.UPDATE, "conditional update bound")
+        effect = r.If(r.Absent(r.Var("mu")), r.NOTHING, r.If(r.Absent(r.Var("grown")), requirement, r.NOTHING))
+        guarded = replace(rs, delta=r.Do(effect, rs.delta))
+    else:
+        selected = r.Absent(r.Var("mu")) if binding == "frozen" else r.StrIn(r.Str("channel"), ("local",))
+        guarded = replace(rs, forward=r.Do(r.If(selected, requirement, r.NOTHING), rs.forward))
+    with mock.patch.object(primitive, "_rules", lambda current: guarded):
+        try:
+            return certificate.emit(lambda: derive_for(graph, ADAM))
+        except solve.DerivationError as error:
+            assert "no certificate for a context-dependent forward domain" in str(error)
+            raise
+
+
 PLANTS = {
+    "tensor_engine.certificate:emit": tuple(
+        Plant(lambda b=binding: _channel_premise(b), lambda: certificate.emit(lambda: derive_for(M.mlp(), ADAM)),
+              raises=solve.DerivationError, core=True)
+        for binding in ("channel", "frozen", "grown", "conditional update")),
     "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
                                                     lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
                                                     core=True),

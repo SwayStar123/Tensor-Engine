@@ -774,6 +774,23 @@ def _valued():
     return g, {"in": 8, "out": 4}
 
 
+def _unchecked_step(shift):
+    """The consumer was handed the clean derivation but a changed init, bypassing its forward check."""
+    graph = mlp(1, act="tanh", biases=False)
+    # Identical output names, but the executed activation, not the derivation's, requires bounded inputs.
+    d = derive_for(mlp(1, act="relu", biases=False), ADAM)
+    rules = parameterize(d, ADAM)
+    model = GraphModel(graph, d, rules, Shape(MLP_BASE, {"width": 1.0}, {}))
+    assert model.ctx.forward_scale("h0") == ONE
+    rules["W_in"] = replace(rules["W_in"], init_std=rules["W_in"].init_std + shift)
+    assert (model.ctx.forward_scale("h0") is None) == (shift != ONE)
+    try:
+        return step_constants(model, ADAM, betas=DEFAULT_BETAS)
+    except FirstStepRefused as error:
+        assert "input of act h0 must be O(1)" in str(error)
+        raise
+
+
 def _clean_step():
     return _step(*_readout())
 
@@ -988,6 +1005,7 @@ def _law_entries(along, entrywise):
 STEP = {
     "tensor_engine.step_constants:step_constants": (
         Plant(_tied_depth, _clean_step, raises=FirstStepRefused),
+        Plant(lambda: _unchecked_step(Mono.of(width=1)), lambda: _unchecked_step(ONE), raises=FirstStepRefused),
         Plant(lambda: _step(*_readout(), input_stats={"ghost": None}), _clean_step, raises=ValueError),
         Plant(lambda: _two_losses((0.7, 0.1, 0.1, 0.1)), _two_losses, raises=FirstStepRefused),
         Plant(lambda: _step(*_valued()), _clean_step, raises=FirstStepRefused),

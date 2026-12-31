@@ -1033,6 +1033,14 @@ class Primitive:
         ops with a parameter define it."""
         return semantics.param_activation(self._rules(op), op, xs, a, factor)
 
+    def conditional(self, op: Op) -> bool:
+        return not (self.runs_rule_set("forward") and self.runs_rule_set("delta")) or self._rules(op).conditional
+
+    def variant_domain(self, op: Op, scales, shared: bool) -> bool:
+        grown = scales is not None and scales.sigma is not None and scales.grown is not None
+        return (not self.runs_rule_set("forward") or grown and not self.runs_rule_set("delta")
+                or self._rules(op).variant_domain(grown, shared))
+
     def _rules(self, op):
         declared = self.rule_set
         if declared is None:

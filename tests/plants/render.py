@@ -35,6 +35,36 @@ HORIZON = Chain(Elementwise())
 COUPLED = Chain(Elementwise(), gradient_coupled_l2=True, coupled_decay=0.01)
 
 
+def _parameter_read(failed):
+    d = _adam()[0]
+    if failed:
+        failure = solve.Violation("h1", "backward", "invalid reading", Mono.of(width=1))
+        d = replace(d, unsound={("param", "W_in"): (failure,)})
+    return solve.parameter_read(None, d, "W_in")
+
+
+def _contract_input(matrix):
+    from tensor_engine import provenance
+    graph = mlp()
+    return provenance._contract_input(graph.tensors["W_in" if matrix else "b_in"].producer)
+
+
+def _falling_eps(fault):
+    """Suppress the support transfer only: identical invalid gradient, executable only under the mutant."""
+    from unittest.mock import patch
+    from tensor_engine import Assumptions, GradientScale, SHAMPOO2, validate
+    from tensor_engine.parameterization import rule_for
+
+    d = derive_for(mlp(1, act="tanh", biases=False), SHAMPOO2, Assumptions(gradient_scale=GradientScale.INIT))
+    if fault:
+        s = d.scales["W_in"]
+        d = validate.reading(d, d.scales | {"W_in": replace(s, mu=s.mu + Mono.of(width=1))})
+        with patch.object(solve, "parameter_read", lambda d, at, name, owner=None: at.params.get(name)):
+            mutant = parameterize(d, SHAMPOO2)
+            assert not mutant["W_in"].refused
+    return rule_for(parameterize(d, SHAMPOO2), "W_in", trainable=True)
+
+
 @functools.cache
 def _adam():
     d = derive_for(mlp(biases=False), ADAM)
@@ -272,7 +302,12 @@ PLANTS = {
               raises=DerivationError)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
+    "tensor_engine.solve:parameter_read": Plant(lambda: _parameter_read(True), lambda: _parameter_read(False),
+                                                 raises=solve.InvalidState),
+    "tensor_engine.provenance:_contract_input": Plant(lambda: _contract_input(False), lambda: _contract_input(True),
+                                                       raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (
+        Plant(lambda: _falling_eps(True), lambda: _falling_eps(False), raises=DerivationError),
         Plant(fault=lambda: _groups({name: r for name, r in _adam()[1].items() if name != "W_h1"}),
               clean=lambda: _groups(_adam()[1]), raises=DerivationError),
         Plant(fault=lambda: _groups({name: replace(r, refused=("not derived",)) if name == "W_h1" else r

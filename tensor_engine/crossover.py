@@ -306,6 +306,7 @@ class Reach:
     why: str | None = None
     tied: bool = False
     cycle: bool = False
+    violations: tuple = ()    # failed rule readings on diagnostic perturbations, not the unperturbed scales
 
     def __post_init__(self):
         if (self.direction == MIXED or self.coefficient is None) != (self.why is not None):
