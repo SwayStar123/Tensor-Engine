@@ -689,13 +689,13 @@ def test_a_gather_repeating_keys_grows_keys_l1_and_keys_by_their_multiplicity():
 # (`lipschitz_harness.check_bounds`), skipping only ops whose own rule is unbounded: dense, convolution (a non-trailing
 # layout) and sphere matrices (every op of nGPT's renormalised residual); attention's (a lookup, a draw, a residual
 # add; its softmax rows are sink_softmax's rule); normalisers (every norm kind, grouped, clamped), fixed maps and tables
-# and parameters entrywise and cropped; activations through a relu and nGPT's act (each one's constant:
-# `test_activation_constants_hold_on_a_grid`); and one model's ops of each other kind whose term has a node rule
+# and parameters entrywise and cropped; every activation with a Lipschitz rule;
+# and one model's ops of each other kind whose term has a node rule
 # (contractions, reductions, moves, softmax rows, fixed masks, an all-selecting top-k)
 @pytest.mark.parametrize("name, kinds", [
     ("traced_cnn", {"linear", "bias", "act", "spatial_pool", "position_reduce"}), ("ngpt_stack", None),
     ("dropout_attention", {"linear", "contract", "dropout", "attend", "reshape", "add"}),
-    ("norms", {"norm"}), ("fixed_maps", {"scale", "offset"}),
+    ("acts", {"act"}), ("norms", {"norm"}), ("fixed_maps", {"scale", "offset"}),
     ("coordinatewise", {"gain", "bias", "lerp"}),
     ("conformance:keymask", {"concat", "keymask"}), ("conformance:hyper_residual", {"expand", "hyper_residual"}),
     ("conformance:mix", {"mix"}), ("conformance:feature_softmax", {"feature_softmax", "grouped"}),
