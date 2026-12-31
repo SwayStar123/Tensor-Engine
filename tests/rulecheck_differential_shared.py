@@ -2986,8 +2986,8 @@ def _instrumented(impl, fn, reads, active_reads):
     return {**impl, fn: instrument}
 
 
-def _call_with_attribute_reads(args, reads, active_reads, tied=False):
-    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
+def _call_with_attribute_reads(args, reads, active_reads, tied=False, graph=None):
+    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied, graph=graph)
 
 
 def _replay_attribute_reads(args, reads, active_reads):
@@ -3058,11 +3058,11 @@ def _build_attribute_corpus(units=None):
             _collect_unit(unit, queries, failed)
         return queries, failed
 
-    def record(*args, tied=False):
+    def record(*args, tied=False, graph=None):
         reads = {}
         module._call = real       # instrument only the rule, excluding serialization's own attribute accesses
         try:
-            result = _call_with_attribute_reads(args, reads, active_reads, tied)
+            result = _call_with_attribute_reads(args, reads, active_reads, tied, graph)
         finally:
             module._call = record
         original = args[2]
