@@ -155,11 +155,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             index, beta = invalid[0]
             raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
         clocked = any(o.name == MOVING_BETA_STEP_BOUND.name for o in rule.decided)
-        if clocked and any(step is not None and step.exceeds(1 - Fraction(beta)) for beta, step in zip(own_betas, steps)):
+        if clocked and any(step is not None and step.exceeds(1 - Fraction(beta))
+                           for beta, step in zip(own_betas, steps)):
             raise DerivationError(f"{name}: its moving-beta step bound (`adam_clock_bound` (d)) holds while each gap "
                                   f"1 - beta stays at most the base's, and rendered betas {betas} from base betas "
                                   f"{own_betas} exceed it: take the base at the largest gaps rendered")
-        transform =(executed.transform_for(graph.params[name], geometry[name]) if executed is not None
+        transform = (executed.transform_for(graph.params[name], geometry[name]) if executed is not None
                      else rule.update[0] if rule.update is not None
                      else next((t for t in STOCK_TRANSFORMS if t.stock == rule.stock
                                 and (rule.update_identity is None or t.name == rule.update_identity[0])), None))

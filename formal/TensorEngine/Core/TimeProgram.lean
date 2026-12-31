@@ -363,7 +363,7 @@ def Reading.check (r : Reading) (i : Input) := gate i r.g r.v r.nonneg (derived 
 
 def Reading.transmitted (r : Reading) := Exp.smul r.g.1 r.gain
 
-/-- A gradient-sized step's cap may bind: its RMS is underived or `le` does not certify it at most one. -/
+/-- A gradient-sized step's cap may bind: its RMS is underived or `le` does not certify it no larger than the base's. -/
 def clipBinds (le : Exp → Bool) (bounded : Option Bool) (rms : Option Exp) : Bool :=
   bounded == some false && !rms.any le
 

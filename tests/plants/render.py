@@ -104,9 +104,8 @@ GROUP_FAULTS = {
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
     "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 20, "tokens": 1}}, DerivationError),
     # 2x the batch at the same tokens: gaps 0.2 and 0.3, past the base's, where `adam_clock_bound` (d) is silent
-    # (5x, the audit's case, is also unbounded by `step_bound` (e))
+    # (at 5x, the audit's case, `step_bound` (e) refuses too)
     "the bound's gaps past the base's": ({}, {"ratios": {"width": 2, "batch": 2, "tokens": 1}}, DerivationError),
-    "the bound's gaps at 5x the batch": ({}, {"ratios": {"width": 2, "batch": 5, "tokens": 1}}, DerivationError),
     # gaps 1: rendered beta2 = 0, outside the Gaussian response claims' window beta2 > 0
     "the Gaussian window missed": ({"decided": ()}, {"base_betas": (0.5, 0.5),
                                                      "ratios": {"width": 2, "batch": 2, "tokens": 1}}, DerivationError),

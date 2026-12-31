@@ -1327,7 +1327,7 @@ ZERO_PRODUCTS = Stated(
     "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "
     "vanish in the state dtype.")
 
-# H5 of the onset recurrence (`Proofs/Core/TimeStep.lean`): the core reads a stepping parameter's zero-gradient step as mu.
+# H5 of the onset recurrence (`Proofs/Core/TimeStep.lean`): it reads a stepping parameter's zero-gradient step as mu.
 ZERO_GRADIENT_FULL_STEP = Stated(
     "full step on a zero gradient",
     "With L2 coupled into a normalised step, lambda W alone reaches the normaliser on an exactly zero gradient "

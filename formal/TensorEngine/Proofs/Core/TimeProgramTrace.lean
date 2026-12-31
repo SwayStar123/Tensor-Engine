@@ -355,8 +355,8 @@ theorem schedule_trace (i : Input) : Trace i (schedule i) := (schedule_spec i).2
 /-- Discharge conditions apply even to a partial or refused schedule. -/
 theorem schedule_certified (i : Input) : Authorized i (schedule i) := (schedule_spec i).1
 
-/-- `time.clip` answering false is sound: the step is not gradient-sized with an unbounded cap, or its RMS `r` is at
-    most one wherever every axis is at least one (`w` the log sizes). -/
+/-- `time.clip` answering false is sound: the step is not gradient-sized with an unbounded cap, or its RMS's ratio `r`
+    to the base's does not grow at sizes at least the base's (`w` the log size ratios). -/
 theorem clip_sound {bounded : Option Bool} {rms : Option Exp} (h : clipBinds (·.le []) bounded rms = false) :
     bounded ≠ some false ∨
       ∃ r, rms = some r ∧ ∀ (A : Finset String) (w : String → ℝ), (∀ a, 0 ≤ w a) → val A w r ≤ 0 := by
