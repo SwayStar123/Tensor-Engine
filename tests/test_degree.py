@@ -405,14 +405,14 @@ def test_singleton_gather_broadcasts_its_only_read():
     check(op, out, [X])
 
 
-def test_a_coordinate_table_on_a_resized_grid_has_no_broadcast_proof():
+def test_a_coordinate_table_on_a_resized_grid_is_fixed_data():
+    """The degrees wire reads a predicate as fixed data on its labels, never by recomputing it on a resized grid."""
     op, x = unary()
     f = x.labels[1]
     one = t.move(x.labels, t.Gat(f, f, (1,)), x)
     unit = t.co("div", one, one)
     out = t.Defn(t.co("mul", x, t.co("add", unit, t.coord(f))))
-    torch.testing.assert_close(interpret(out, op, [X], None, CTX), X)
-    assert core.degrees(op, out).inputs == (None,)
+    check(op, out, [X])
 
 
 def test_one_slot_cannot_supply_two_incompatible_coordinate_maps():
@@ -775,3 +775,13 @@ def test_a_span_reads_as_free_tied_and_pinned_slots():
     rays = [((one, zero, one, zero, zero), one), ((one, zero, zero, one, zero), one), ((zero, one, one, zero, zero), one)]
     bilinear = spanned(op, rays)
     assert bilinear.degrees == {0: 1, 1: 1, 2: 0, 3: 0} and bilinear.ties == ({0: 1, 1: 1, 2: -1, 3: -1},)
+
+
+def test_a_detached_read_is_pinned():
+    """The gauge sweep reads a rescaling as a gradient identity, which a detach breaks: a slot read through a `Stop` is
+    pinned even where the value is homogeneous in it."""
+    g = Graph()
+    x = g.input("x", g.dim("features", base_size=4), encoding="dense")
+    op = g.stop_gradient(x, "held").producer
+    assert core.degrees(op, of(op).defn(op)).inputs == (1,)
+    assert of(op).rescaling(op).ties == ({0: 1},)

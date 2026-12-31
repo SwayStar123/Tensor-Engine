@@ -188,7 +188,11 @@ def rescaling(rule, op):
     # quadratic law with its own premise, never from a floor factorization.
     definition = term_for(rule, op)
     bound = floor_bound(op)
-    allowed = [len(op.inputs)] * (op.param is not None) + ([] if bound else list(range(len(op.inputs))))
+    # The gauge sweep reads a gradient identity: a slot read through a detach stays pinned.
+    detached = {len(op.inputs) if isinstance(n, term.Param) else n.index for s in term.walk(definition.out)
+                if isinstance(s, term.Stop) for n in term.walk(s.arg) if isinstance(n, (term.Input, term.Param))}
+    allowed = [s for s in [len(op.inputs)] * (op.param is not None) + ([] if bound else list(range(len(op.inputs))))
+               if s not in detached]
     exact = spanned(op, verified.joint(op, definition, allowed))
     if bound:
         return exact
