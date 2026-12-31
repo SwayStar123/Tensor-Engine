@@ -33,6 +33,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.base import key_axis
 from tensor_engine.primitives.expand import expand_copies, placed_sources
 from tensor_engine.primitives.hyper_residual import conformance_graph, identity
+from tensor_engine.primitives.keymask import objective
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
@@ -1405,6 +1406,50 @@ def test_head_sum_over_pair_scores_derives_and_executes():
     assert quantity(SUMMED, op) == g.counts.seq
     # the head sum keeps the pair values' key axis, the attention consumes it (`key_axis`)
     assert key_axis(g.tensors["index"]) is True and key_axis(g.tensors["attn"]) is False
+
+
+class TracedIndexer(nn.Module):
+    """`_indexer_graph`'s head sum traced: per-query head weights broadcast (``broadcast``: the size-1 axis inserted)
+    over the (query, key, head) relu scores."""
+
+    def __init__(self, width, seq, broadcast=2):
+        super().__init__()
+        self.seq, self.broadcast = seq, broadcast
+        self.emb = nn.Embedding(64, width)
+        self.wq, self.wk = nn.Linear(width, 32, bias=False), nn.Linear(width, 32, bias=False)
+        self.ww, self.head = nn.Linear(width, 4, bias=False), nn.Linear(width, 64)
+
+    def forward(self, idx):
+        x = F.rms_norm(self.emb(idx), (self.emb.embedding_dim,))
+        B, T = idx.shape
+        q, k = (w(x).view(B, T, 4, 8).transpose(1, 2) for w in (self.wq, self.wk))
+        scores = (q @ k.transpose(-1, -2)).relu().permute(0, 2, 3, 1)           # (B, Tq, Tk, H)
+        return self.head(x), objective(mix(self.ww(x).unsqueeze(self.broadcast), scores))
+
+
+def _traced_indexer(broadcast=2):
+    return trace(lambda **sizes: TracedIndexer(**sizes, broadcast=broadcast),
+                 lambda m: (torch.randint(0, 64, (2, m.seq)),), widths=None,
+                 axes={"width": (32, 64), "seq": (3, 12)}, layouts={"idx": "BT"}, objective=CROSS_ENTROPY)
+
+
+def test_a_traced_head_sum_over_pair_scores_counts_the_traced_keys():
+    """The traced head weights' gradient sums the keys of the pair values (the traced key extent, as the scores'
+    contraction counts them), so W_w's gradient grows with seq as W_q's does (both sum a query's keys)."""
+    from tensor_engine.primitives.mix import SUMMED
+    from tensor_engine.rulelang.semantics import quantity
+    g = _traced_indexer().graph
+    mixed = next(o for o in g.ops if o.kind == "mix")
+    assert mixed.attrs["keys"] == quantity(SUMMED, mixed) == Mono.of(seq=1)
+    assert mixed.attrs["keys"] == next(o for o in g.ops if o.kind == "contract").attrs["keys"]
+    d = derive_for(g, ADAM)
+    assert d.grad["ww.weight"] == d.grad["wq.weight"] == Mono.of(seq=1)
+
+
+def test_a_head_sum_broadcast_over_the_query_axis_is_refused():
+    """Weights broadcast over the values' query position (not their key) are refused, not read as pair values."""
+    with pytest.raises(FrontendError, match="the weights broadcast over the key axis only"):
+        _traced_indexer(broadcast=1)
 
 
 def test_composed_epsilon_cannot_lose_its_transfer_without_the_core(monkeypatch):

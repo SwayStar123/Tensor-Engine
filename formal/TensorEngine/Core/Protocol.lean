@@ -51,6 +51,12 @@ def rat : Parser Rat := do
   if den == 0 then throw "a zero denominator"
   pure (mkRat num den.toNat)
 
+/-- `p`, refusing any token it leaves unread. -/
+def whole {α : Type} (p : Parser α) : Parser α := do
+  let a ← p
+  if !(← get).isEmpty then throw "trailing input"
+  pure a
+
 def repeatP {α : Type} (p : Parser α) : Nat → Parser (List α)
   | 0 => pure []
   | k + 1 => do

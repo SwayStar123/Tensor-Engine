@@ -937,6 +937,9 @@ def test_incomparable_weight_gradient_counts():
     assert (row.length, row.gain, row.assumes) == (count, trained, (TRAINED_GAIN_READING, UNIFORM_GROWTH))
     (row,) = of(op).accumulations(op, derive(g, Assumptions(gradient_scale="init")))
     assert (row.length, row.gain, row.assumes) == (count, count * half, (UNIFORM_GROWTH,))
+    # its piecewise length has no single swamping power (`_gain_fraction`): stated, not an abort of the lint
+    (error,) = (e for e in accumulation_errors(derive(g), BF16, "nearest") if e.op == "embed")
+    assert error.rho is None and error.why == f"a piecewise length {count}: no single power of K0"
 
 
 def test_declared_lengths_and_gains():
@@ -955,8 +958,8 @@ def test_declared_lengths_and_gains():
     - pool over c slots: the normaliser's positive terms add aligned, c; the values (Theta(1)) times weights c^-1 give
       an output whose change w dv adds aligned (c^-1 c = 1): gain 1 - (-c) - 0 = c, read with `SPREAD_POOLING`; the
       denominator gradient at the training scale: aligned, c. The positional bias's slot j sums the logits' gradients
-      at its slot of the B x T / r blocks (uses fixed): K = B c^-1, independent blocks (P_eff = positions / r = K / B):
-      (B c^-1)^1/2.
+      at its slot of the B x T / r blocks (uses fixed): K = B c^-1, at least one, independent blocks (P_eff = positions
+      / r = K / B): max((B c^-1)^1/2, 1).
     - grouped W_q (broadcast, fan-in n, G members of head_dim fixed): the stacked (G head_dim x n) matrix's crossed
       fans give its init min(G^1/2 n^-1, n^-1/2), its trained output 1 on an O(1) input: forward over n terms, gain
       1 - sigma = max(G^-1/2 n, n^1/2) (n along width alone); the input gradient sums G x head_dim terms, aligned over
@@ -967,9 +970,9 @@ def test_declared_lengths_and_gains():
       only. expert_up's input gradient sums n x ff terms of which ff = n are nonzero: K = n; the backward rule's
       aligned sum over the active member, (k + N) / 2 + ... = n over the RMS over all members, is n - n/2 over the
       nonzero terms' RMS (N / k)^1/2 larger: n^1/2 (one member's fan-out). The gate's input gradient: one nonzero
-      score, K = gain = 1. A member's weight gradient: the B / n positions selecting it, (B n^-1)^1/2. All rest on the
-      route's balance, every-step selection and spread weights (`BALANCED_EXPOSURE`, `ROUTED_SELECTION`,
-      `SPREAD_ROUTING`).
+      score, K = gain = 1. A member's weight gradient: the B / n positions selecting it, at least one: max((B
+      n^-1)^1/2, 1). All rest on the route's balance, every-step selection and spread weights (`BALANCED_EXPOSURE`,
+      `ROUTED_SELECTION`, `SPREAD_ROUTING`).
     """
     half = Fraction(1, 2)
     n, b, groups, c = Mono.of(width=1), Mono.of(batch=1), Mono.of(groups=1), Mono.of(compression=1)
@@ -995,12 +998,14 @@ def test_declared_lengths_and_gains():
     routed_graph = derived(topk_moe(True))
     assert sums(None, "expert_up", routed_graph)["input gradient"] == (n, n * half, (trained, ALIGNED_MEMBERS) + routed)
     assert sums(None, "gate", routed_graph)["input gradient"] == (Mono(), Mono(), (trained,) + routed)
-    assert sums(None, "expert_up", routed_graph)["weight gradient"] == (b - n, (b - n) * half, routed)
+    assert sums(None, "expert_up", routed_graph)["weight gradient"] == (mono_max([b - n, ONE]),
+                                                                       mono_max([(b - n) * half, ONE]), routed)
     assert sums("reductions", "pooled") == {"reduction": (seq, seq * half, (INDEPENDENT_POSITIONS,))}
     assert sums("reductions", "mean") == {"reduction": (n, n, (ALIGNED_CHANGES, trained))}
     assert sums("pooled", "pooled") == {"denominator": (c, c, ()), "pooled values": (c, c, (SPREAD_POOLING, trained)),
                                         "denominator gradient": (c, c, (trained,)),
-                                        "weight gradient": (b - c, (b - c) * half, ())}
+                                        "weight gradient": (mono_max([b - c, ONE]), mono_max([(b - c) * half, ONE]),
+                                                            ())}
     assert sums("grouped", "W_q") == {"forward": (n, mono_max((n - groups * half, n * half)), (trained,)),
                                       "input gradient": (groups, mono_max((groups * half, groups - n * half)),
                                                          (trained, ALIGNED_MEMBERS)),

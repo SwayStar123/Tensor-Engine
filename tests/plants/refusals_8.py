@@ -222,7 +222,7 @@ def _matrices(transposed):
 
 
 def _stored(transposed):
-    return _stored_update_config(ADAM, *_grouped(), "in", transposed)
+    return _stored_update_config(ADAM, *_grouped(), transposed)
 
 
 CLAIM = Claim("c", "used", "said", (((("x", Fraction(1)),),)), "True")

@@ -16,6 +16,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, derive_for, exponents, parameterize, validate, verification
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, GradientScale
+from tensor_engine.batch_conformance import BATCH_ALLOWANCE
 from tensor_engine.bounds import UNDETERMINED, Bound
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
@@ -24,6 +25,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
+from tensor_engine.objectives import Objective
 from tensor_engine.liveness import Liveness
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
@@ -35,6 +37,7 @@ from tensor_engine.verification import Level, Verification, _follows_one, failed
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_id_law_premises as ids
 from tests.derivation_grid import BASE
 from tests.plants import Plant
+from tests.test_batch_duration import WEAK, batch_run
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
 from tests.test_own_rows import FORKS, Unrebuilt, failing_fork, held, reading, watchdog
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
@@ -46,6 +49,18 @@ AT = Check("forward", "h", 0.0, 0.01, 0.01, 8)      # within the allowance, powe
 OFF = replace(AT, measured=1.0)                     # a slope off by 1
 NOISY = replace(AT, measured=0.0, se=1.0)           # its spread hides a deviation the allowance admits
 BELOW = Deviation("forward", "h", UPPER, "a known deviation below the exponent")
+
+
+def _unlabelled() -> Graph:
+    """A loss no teacher labels: a value readout."""
+    g = Graph()
+    g.loss(g.linear(g.input("x", g.dim("in")), g.dim("out", width=1), "W"), Objective("value", "sum", "mean", "mean"))
+    return g
+
+
+def _refused_run(**kwargs) -> list[Check]:
+    """A one-seed run of a tiny MLP, or the refusal ``kwargs`` asks for."""
+    return batch_run(**{"base": {"in": 4, "hidden": 4, "out": 4}, "seeds": 1} | kwargs)
 
 
 def _stale(measured: float) -> list:
@@ -354,6 +369,14 @@ def _fewest_deciding(required: int, missing: int, rate: float) -> int:
 
 
 PLANTS = {
+    "tensor_engine.batch_conformance:batch_conformance": (
+        Plant(lambda: batch_run("sgd", "W_in", Fraction(1, 2), seeds=2), lambda: batch_run("sgd", seeds=2),
+              fired=lambda checks: bool(validate.fired(checks, BATCH_ALLOWANCE))),
+        *(Plant(lambda fault=fault: _refused_run(**fault), _refused_run, raises=UnsupportedMeasurementError,
+                silent=bool)
+          for fault in ({"training": replace(WEAK, mean_gradient=Mono.of(batch=1, tokens="-1/2"))},
+                        {"graph": _unlabelled()},
+                        {"base_lr": 10.0}))),               # diverging: its steps leave the logits' unit scale
     "tensor_engine.validate:_decides": tuple(
         Plant(lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5) - 1),
               lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5)))

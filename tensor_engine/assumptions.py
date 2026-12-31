@@ -2717,10 +2717,10 @@ GAUSSIAN_ACT_INPUT = Stated(
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
     "A LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation (sum_{i != j} "
-    "E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or correlations, "
-    "including those created by an earlier LayerNorm, violate this. The first-step rule plugs this expected mean "
-    "square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed width), as does "
-    "its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`).")
+    "E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; correlations, including those created "
+    "by an earlier LayerNorm, violate this, as does a common mean unless derived (its fluctuations are then read). The "
+    "first-step rule plugs this expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration "
+    "step, O(1/sqrt n) at fixed width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`).")
 
 # Stated by every non-centred norm (`primitives.norm.Norm`), read by its backward rule.
 BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
@@ -2842,6 +2842,21 @@ READER_TOUCHES_SHOWN = Stated(
     "reader touches a shown slot",
     "a read certain through a masked score rests on its downstream reader touching, in each row it reads, a slot the "
     "mask shows (a row-wide use: a softmax, a weighted sum), not only masked ones: `ReadsMask.mask_shows`'s `hneed`.")
+
+TERM_READ_FIELDS = Stated(
+    "term reads hold of the executed op",
+    "an op's reads composed from its term (`defn.reads`, the core's `reads.term`) hold of its executed run where no "
+    "theorem gives them. `readings_sound` proves pointwise position bounds (identity, prefix, pick, slice, table, "
+    "part), identity and prefix key bounds and, on a dense term only, a live path to each read entry; "
+    "`keyReading_lag` that a key row's lag rests on a shift free of the input; `keyRow_reads` and `keyReading_varies` "
+    "that a key normalizer reading the input through logits it does not recognise leaves the keys unknown and unsure. "
+    "Unproved: certain reads of a non-dense term (a mask, a guard, a recurrence), a window's, block's, permute's or "
+    "regroup's position laws, a gather's functional law (one input position per output one), the lag, feature links, "
+    "moves, detached and through flags, consumed key, locality verdicts and row count. Tested on the conformance "
+    "sites only: `soundness.check_index_map` checks the pulled positions (may and must, so the lag), feature parts, "
+    "every-ness and all-key and causal key reads against the executed backward, skipping reads through other ops; "
+    "`check_local_along` the locality verdicts; `check_extents` the position counts, a gather's functional law and "
+    "own-position rows. Moves, detached flags, the consumed key and the row count are tested by none.")
 
 EXTENTS_AT_LEAST_ONE = Stated(
     "input extents at least one",

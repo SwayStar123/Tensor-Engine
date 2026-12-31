@@ -20,8 +20,8 @@ from tensor_engine import liveness as live
 from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _parameter, at_zero, member
 from tensor_engine.along import Along, summand_cosines
 from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, Identity, Kronecker, Manifold,
-                                    MemoryClocks, Orthogonal, Rotated, _composed_memory_class, _outer_products,
-                                    _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
+                                    MemoryClocks, Orthogonal, Rotated, SpectralBall, _composed_memory_class,
+                                    _outer_products, _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
                                     full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
 from tensor_engine.stock_reading import _adam, _asgd, _rmsprop, _sgd, read_optimizer
@@ -125,6 +125,9 @@ def _assigned(applies, optimizer=SGD, manifold=None, settings=False):
             else assignment._update(param, geometry))
 
 
+COUPLED_L2 = Chain(Elementwise(), gradient_coupled_l2=True)
+
+
 def _normalised_clocks(clocks):
     """Declared ``clocks`` on a normalising manifold's step (fixed memory)."""
     param, geometry, _ = hidden()
@@ -191,7 +194,9 @@ CALCULUS = {
     "tensor_engine.calculus:Assignment._update": (
         Plant(lambda: _assigned(True, manifold=Manifold(step="tangent")), lambda: _assigned(True),
               raises=DerivationError),
-        Plant(lambda: _assigned(False), lambda: _assigned(True), raises=DerivationError)),
+        Plant(lambda: _assigned(False), lambda: _assigned(True), raises=DerivationError),
+        Plant(lambda: _assigned(True, COUPLED_L2, Manifold()), lambda: _assigned(True, COUPLED_L2, SpectralBall()),
+              raises=DerivationError)),
     "tensor_engine.calculus:Assignment.with_settings_for": Plant(
         lambda: _assigned(False, settings=True), lambda: _assigned(True, settings=True), raises=DerivationError),
     "tensor_engine.calculus:Chain.__init__": Plant(

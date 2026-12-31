@@ -168,6 +168,7 @@ namespace TensorEngine.Core
 #print axioms AxisImage.crop_sound
 #print axioms AxisImage.slots_sound
 #print axioms AxisImage.regroup_sound
+#print axioms AxisImage.pick_sound
 #print axioms Transport.analyse_sound
 #print axioms Transport.separate_sound
 #print axioms Transport.fixes_sound
@@ -1025,6 +1026,9 @@ namespace TensorEngine.Core.Term
 #print axioms time_upper
 #print axioms time_certain
 #print axioms normalizer_spec
+#print axioms keyReading_lag
+#print axioms keyReading_varies
+#print axioms keyRow_reads
 #print axioms selection_whole
 #print axioms rows_unknown
 #print axioms kept_key

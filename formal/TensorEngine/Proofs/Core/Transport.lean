@@ -38,7 +38,8 @@ def transpose (s : Step) (x : V) : V :=
 
 /-- An executed chain and its VJP. A radix, singleton insertion/removal or roll supplies
     the executed reindexing at a valid shape. A broadcast replicates, its VJP sums.
-    Coordinates can have any type; scalar arithmetic is exact (no floating rounding). -/
+    Coordinates can have any type; scalar arithmetic is exact (no floating rounding).
+    A step's offset `c` is the same in every run: the encoder emits no offset by a moving buffer. -/
 inductive Path : {A B : Type} → List Step → (A → B) →
     ((B → V) → A → V) → ((A → V) → B → V) → Prop
   | nil {A : Type} : Path (A := A) [] id id id
@@ -104,7 +105,8 @@ theorem separate_sound {n : Nat} {parts : List Nat} (h : separate n parts)
   simp [cat, h, i.isLt]
 
 /-- Each position coordinate read by a held map has its original storage slot, in both
-    directions. The encoder omits singleton positions and supplies the radix renamings. -/
+    directions. The encoder sends 0 for every feature label and one identity per other
+    label, singleton positions included. -/
 theorem fixes_sound {src dst : List Nat} (h : fixes src dst) {l : Nat} (hl : l ≠ 0) (i : Nat) :
     src[i]? = some l ↔ dst[i]? = some l := by
   have eq : placed src = placed dst := of_decide_eq_true h
