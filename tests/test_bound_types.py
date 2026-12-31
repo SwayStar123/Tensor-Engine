@@ -91,7 +91,7 @@ def test_every_untagged_upper_only_term_is_a_listed_exposure():
     assert set(_untagged()) == EXPOSED
 
 
-@pytest.mark.xfail(strict=True, reason="the `EXPOSED` kinds are untagged")
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the `EXPOSED` kinds are untagged")
 def test_no_upper_only_term_is_read_witnessed():
     """Every term an upper_only row types (at its op, gated on the op's structure) carries an upper-only tag: the typed
     run never reads it as a lower bound."""
