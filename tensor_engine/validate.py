@@ -3452,12 +3452,14 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 def _module_measured(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                      ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                      steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
-                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None, data_law=None) -> tuple:
+                     init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None, data_law=None,
+                     keep: Collection[tuple[str, str]] | None = None) -> tuple:
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``,
     under the loss boundary's declared objective (`_HeldObjective`, ``data_law`` its targets'): (`measure`'s data and
     `Executed` with no null check, the rows left unchecked, the signal and the unread rows (`_unverified_rows`, an open
     coefficient's `_rows_reached`)), and the null blocks' residues (`_live_blocks`); a gradient row at the layer its
-    init reading selects (`earliest_on`)."""
+    init reading selects (`earliest_on`). ``keep``: the rows kept (None: all); the class probes serve only "own" rows, the
+    gradient signals only "param", "own" and "update" rows."""
     if traced.objective_reduction is not None:
         raise UnsupportedMeasurementError("the module returns its objective, a reduction over the batch: module "
                                           "conformance reads per-example values, return them")
@@ -3614,8 +3616,9 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                             stored = ({n: params[n].detach().clone() for copies in blocks.values() for n in copies}
                                       if steps == 1 else {})
                             stepped = {n for n in blocks if rules[n].lr is not None and not zero("param", n)}
-                            found_signal = _gradient_signal(graph, inputs, traced, roles_at, held, stepped,
-                                                            objective, auxiliary)
+                            found_signal = {} if keep is not None and not {"param", "own", "update"} & {
+                                q for q, _ in keep} else _gradient_signal(graph, inputs, traced, roles_at, held,
+                                                                          stepped, objective, auxiliary)
                             if found_signal is None:
                                 unmatched |= stepped
                             for name, found in (found_signal or {}).items():
@@ -3638,8 +3641,9 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                          for name, (position, role) in positions.items()})
 
                             engine = {id(p): traced.engine_name(name) for name, p in model.named_parameters()}
-                            changes, skipped, probed = _class_changes(model, engine, rules, groups, decayed, probe,
-                                                                      uses, d.graph)
+                            changes, skipped, probed = ({}, {}, {}) if keep is not None and all(
+                                q != "own" for q, _ in keep) else _class_changes(
+                                model, engine, rules, groups, decayed, probe, uses, d.graph)
                             for key, found in probed.items():
                                 class_off.setdefault(key, set()).update(found)
                             unchecked.update(skipped)
@@ -3725,6 +3729,8 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
             by_key.pop(key, None)
         unchecked[key] = (f"at one block the stream row is its literal start alone, exactly zero ({still}), not a "
                           f"typical layer's change: the row has no slope along {axis}")
+    if keep is not None:
+        out = {ratio: {key: v for key, v in by_key.items() if key in keep} for ratio, by_key in out.items()}
     probed_first = optimizer if len(rows) == 1 else None
     first = probed_first if steps == 1 else None
     # rows resting on an unverified count or an open coefficient are undetermined (`Executed.unread`, as `measure`'s)
@@ -4338,8 +4344,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        seeds: int = 3, first_seed: int = 0, steps: int = 1, device="cpu",
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
-                       axes: Sequence[str] | None = None, data_law: DataLaw | None = None,
-                       level: float | None = None, past: bool = False,
+                       axes: Sequence[str] | None = None, rows: Collection[tuple[str, str]] | None = None,
+                       data_law: DataLaw | None = None, level: float | None = None, past: bool = False,
                        past_widest: float | None = None, own_row_budget: float | None = None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
@@ -4359,7 +4365,10 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     parameters. ``base_betas``: the executed steps' (`Traced.param_groups`), inside each group's beta domain. Seeds run
     from ``first_seed``. ``seq_len``: a unit gauge's (`Traced.apply_multipliers`). The gradients are measured
     before any step, so they are compared with the derivation's init reading (`gradient_reading`). ``axes``: the
-    traced axes measured (default: all). The gradients and updates read the declared objective (`_HeldObjective`;
+    traced axes measured (default: all). ``rows``: only these (quantity, name) rows of `expected_quantities` are
+    measured and checked (default: all, not an empty selection; the damped rows are not measured under it), the
+    probes and signals serving only other rows skipped (their findings are not reported); an "update" row
+    reads its parameter's "param" row, so asks for both. The gradients and updates read the declared objective (`_HeldObjective`;
     ``data_law``: a squared error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts
     read (`aligned_rows`; default: this call's tests' share, `ModuleConformance.level`). ``past``: where the axis's
     sweep crosses a located meeting its rows read or an open lr's (`_past_sweep`), also measure it at ``ratios`` carried
@@ -4380,6 +4389,10 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         raise ValueError("the trace has no scaling axes")
     if not expected_quantities(derivation.graph):
         raise ValueError("module conformance: the derivation has no quantity to measure")
+    if rows is not None and not rows:
+        raise ValueError("rows: an empty selection")
+    if rows is not None and (unknown := set(rows) - expected_quantities(derivation.graph, first_step=steps == 1)):
+        raise ValueError(f"rows {sorted(unknown)}: not measurable quantities of this derivation (`expected_quantities`)")
     if measured_axes is not None and (not measured_axes or set(measured_axes) - set(axes)):
         raise ValueError(f"axes {list(measured_axes)}: not a non-empty selection of the trace's axes {axes}")
     if isinstance(ratios, Mapping) and set(ratios) - set(axes):
@@ -4417,13 +4430,15 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     result.loss = _loss_read(derivation.graph, derivation.graph.return_inputs[0])
     # the eps checks' reading: `_module_measure` records the gradients before any step, whatever ``steps``
     compared = gradient_reading(derivation, derivation.assumptions.gradient_scale, True)[0].params
+    # `_checks` holds the damped rows to `eps_params`: under ``rows`` none is measured
+    left_out = frozenset() if rows is None else frozenset(("damped", name) for name in eps_params(derivation, optimizer))
     for axis in axes if measured_axes is None else measured_axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
         data, executed, unchecked, result.signal[axis], unverified = _module_measure(
             build, example, traced, derivation, rules, optimizer, axis, executed_ratios, base_lr=base_lr,
             base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,
-            stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len, data_law=data_law)
+            stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len, data_law=data_law, keep=rows)
         result.ratios[axis] = executed_ratios
         result.branches[axis] = dict(executed.branches)
         result.opened[axis] = executed.opened
@@ -4443,7 +4458,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         dropped |= ignored | unverified.keys()
         data = {ratio: {key: v for key, v in by_key.items() if key not in dropped} for ratio, by_key in data.items()}
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data,
-                               derivation.assumptions.gradient_scale, executed, step=steps,
+                               derivation.assumptions.gradient_scale, executed, step=steps, left_out=left_out,
                                own_row_budget=own_row_budget)
         eps, unchecked_eps = _eps_checks(derivation, rules, optimizer, axis, executed_ratios, result[axis],
                                          compared)
@@ -4458,6 +4473,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                   **{("eps", name): unchecked[("param", name)] for name in residue | cancelled},
                                   **({} if unexecuted is None else {("extents", "graph"): unexecuted})}
         got, expected = measured(result[axis]), expected_quantities(derivation.graph, first_step=steps == 1)
+        expected = expected if rows is None else expected & set(rows)
         # a first-step row may be unchecked with its reason (a later step, no node recording its uses)
         missing = expected - got - dropped - {key for key in result.unchecked[axis] if key[0] in ("update", "own")}
         hidden = missing & set(traced.unobservable)
@@ -4485,7 +4501,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                 build, example, traced, derivation, rules, optimizer, {**given, axis: past_ratios}, base_lr=base_lr,
                 base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps,
                 device=device, allow_unobservable=allow_unobservable,
-                init_law=init_law, seq_len=seq_len, axes=(axis,), data_law=data_law, level=result.level,
+                init_law=init_law, seq_len=seq_len, axes=(axis,), rows=rows, data_law=data_law, level=result.level,
                 own_row_budget=own_row_budget)
             result.sweeps[axis] = replace(result.sweeps[axis], unplaced=_unplaced(result.past[axis][axis]))
     return result
