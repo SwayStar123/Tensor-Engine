@@ -3,7 +3,7 @@
 Maximal sigma is the default; ``derive(init=...)`` pins a chosen init scale or zero."""
 import pytest
 
-from tensor_engine import ADAM, DerivationError, Graph, Mono, derive, parameterize
+from tensor_engine import ADAM, DerivationError, Envelope, Graph, Mono, derive, parameterize
 
 from tensor_engine.model_zoo.models import mlp
 
@@ -53,3 +53,12 @@ def test_an_unstable_set_of_inits_is_reported():
     """Pin both layers at unit std: activations must blow up, no stable parameterisation exists."""
     with pytest.raises(DerivationError):
         derive(mlp(), init={"W_in": Mono(), "W_h1": Mono()})
+
+
+@pytest.mark.parametrize("given", [-1, "zeros", "Zero", Envelope(((n(-1), n(-2)),)), Mono.of(width=-1, foo=-1)],
+                         ids=["number", "zeros", "Zero", "envelope", "foreign_axis"])
+def test_an_init_neither_a_mono_on_the_graphs_axes_nor_zero_is_refused(given):
+    """A given init the solver could not pin exactly (not a `Mono`, not "zero", or along an axis the graph does not
+    scale along) is refused by name, never dropped for the default."""
+    with pytest.raises(DerivationError, match="W_h1"):
+        derive(mlp(), init={"W_h1": given})

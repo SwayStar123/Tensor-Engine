@@ -22,7 +22,7 @@ from tests.plants import Plant, calls
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
 from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
-from tests.test_frontend_refusals import TOKENS, _Stacked
+from tests.test_frontend_refusals import TOKENS, _Branched, _Stacked
 from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGated, MixedStream, PostNorm, TupleStack,
                                          example as postnorm_example, stack)
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
@@ -100,6 +100,46 @@ def _doubled_executor():
 
     with mock.patch.object(GraphModel, "forward", doubled):
         return _mlp()
+
+
+class _Straight(torch.autograd.Function):
+    """tanh forward, identity backward: a custom backward the fx trace records as tanh's."""
+    @staticmethod
+    def forward(ctx, x):
+        return torch.tanh(x)
+
+    @staticmethod
+    def backward(ctx, gradient):
+        return gradient
+
+
+class _ZeroBranch(nn.Module):
+    """A zero-initialised projection of tanh of a hidden layer, its gradient stopped as ``stop`` says; a frozen zero
+    offset (read as an exact zero, not redrawn) on the input."""
+    def __init__(self, width, stop):
+        super().__init__()
+        self.stop = stop
+        self.inp, self.proj, self.out = nn.Linear(16, width), nn.Linear(width, width), nn.Linear(width, 4)
+        self.offset = nn.Parameter(torch.zeros(16), requires_grad=False)
+        nn.init.zeros_(self.proj.weight)
+        nn.init.zeros_(self.proj.bias)
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x + self.offset))
+        if self.stop == "no_grad":
+            with torch.no_grad():
+                t = torch.tanh(h)
+        else:
+            t = _Straight.apply(h) if self.stop == "function" else torch.tanh(h)
+        return self.out(h + self.proj(t))
+
+
+def _zero_branch(stop=None):
+    return trace(lambda width: _ZeroBranch(width, stop), lambda m: (torch.randn(8, 16),), (16, 32), {"x": "BF"})
+
+
+def _exported(written=False):
+    return trace(lambda width: _Branched(width, written), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
 
 GRAPH_CHECK_FAULTS = (_doubled_executor, lambda: _mlp("lock"), lambda: _mlp("integer parameter"),
@@ -455,7 +495,12 @@ PLANTS = {
               clean=lambda: frontend._mask_positions("m", [True, False, True, False], (4, 4)), raises=FrontendError)
         for mask, extents in (([True, False, True], (4, 4)), ([True, False, True, False], (6, 6)),
                               ([True, False, True, False], (4, 6)))),
-    "tensor_engine.frontend:_check_graph": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
+    "tensor_engine.frontend:_check_graph": tuple(
+        Plant(fault=lambda stop=stop: _zero_branch(stop), clean=_zero_branch, raises=FrontendError)
+        for stop in ("no_grad", "function")),
+    "tensor_engine.fx_rewrites:grad_modes_as_detach.<locals>.Run.run_node": Plant(
+        lambda: _exported(written=True), _exported, raises=FrontendError),
+    "tensor_engine.frontend:_check_graph_at": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
                                                  for fault in GRAPH_CHECK_FAULTS)
     + (Plant(lambda: _graph_checked(torch.zeros(2, 32, dtype=torch.float64)), _graph_checked,
              raises=FrontendError),),
