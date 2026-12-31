@@ -3783,7 +3783,7 @@ def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
     return None
 
 
-VIEW_READS = {*IDENTITY_METHODS, "unsqueeze", "expand", "double", "transpose", "permute"}
+VIEW_READS = {*IDENTITY_METHODS, "unsqueeze", "expand", "transpose", "permute"}
 
 
 _RATIONALS = sorted({Fraction(p, q) for q in range(1, EXPONENT_DENOMINATOR + 1) for p in range(-4 * q, 4 * q + 1) if p})
@@ -7453,7 +7453,7 @@ class _Builder:
             return replace(args[0], tensor=self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name))
         if n1.op == "call_method" and t in IDENTITY_METHODS:
             dtype = self.records[0][n1.name].dtype
-            if args[0].kind == "float" and not dtype.is_floating_point:
+            if args[0].kind == "float" and not aten_lowering.identity_cast(self.records[0][n1.args[0].name].dtype, dtype):
                 raise FrontendError(f"{n1.name}: {t} casts a float tensor to {dtype}, which is not an identity")
             return args[0]
         if t in POOL_FUNCTIONS:
@@ -8444,6 +8444,9 @@ class _Builder:
 
     def add(self, n, args) -> Value:
         self.positional_operands(n)
+        output = self.records[0][n.name]
+        if isinstance(output, torch.Tensor) and output.dtype == torch.bool:
+            return self.lowered(n)          # torch's sum of bools is their logical or (`aten_lowering.SCALAR`)
         if all(node.kwargs.get("alpha", 1) == 1 for node in self.groups[n.name]):
             return self.addition(n, *args)
         return self.combination(n, args, 1)

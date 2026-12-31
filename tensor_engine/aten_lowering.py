@@ -14,7 +14,6 @@ from functools import lru_cache
 import torch
 import torch.fx as fx
 from torch.fx.experimental.proxy_tensor import make_fx
-from torch.utils._pytree import tree_map
 
 from . import activations
 from .defn import term
@@ -59,9 +58,20 @@ def _power(a):
 
 
 def _scaled(fn):
-    """``self fn alpha * other`` (add and sub's ``alpha``)."""
-    return lambda a: co(fn, _t(a["self"]), _t(a["other"]) if a["alpha"] == 1 else co("mul", _t(a["other"]),
-                                                                                   literal(a["alpha"])))
+    """``self fn alpha * other`` (add and sub's ``alpha``); torch's add to a bool result is a logical or, at alpha 1."""
+    def law(a):
+        if a["result"] == torch.bool:
+            return _or(_t(a["self"]), _t(a["other"])) if a["alpha"] == 1 else None
+        other = _t(a["other"])
+        return co(fn, _t(a["self"]), other if a["alpha"] == 1 else co("mul", other, literal(a["alpha"])))
+    return law
+
+
+def identity_cast(source: torch.dtype, target: torch.dtype | None) -> bool:
+    """Whether a dtype cast is read as the identity: to a floating dtype, none (None or the same), or of a bool (0 and 1)
+    to int32 or int64, whose later arithmetic does not wrap as a narrow or unsigned integer's does."""
+    return target in (None, source) or target.is_floating_point or (source == torch.bool
+                                                                   and target in (torch.int32, torch.int64))
 
 
 def _elu(a):
@@ -181,8 +191,7 @@ SCALAR = {
     "pow": _power,
     "clone": lambda a: a["self"],
     "scalar_tensor": lambda a: literal(a["s"]),
-    "_to_copy": lambda a: a["self"] if "self" in a["booleans"] and a["dtype"] is not None
-    and a["dtype"].is_floating_point else None,
+    "_to_copy": lambda a: a["self"] if identity_cast(a["source"], a["dtype"]) else None,
     "gt": _compare("positive"), "lt": _compare("negative"),
     "ge": _compare("nonnegative"), "le": _compare("nonpositive"),
     "eq": _equal, "ne": lambda a: _not(_equal(a)),
@@ -199,15 +208,19 @@ SCALAR = {
     "where": _where,
     "detach": lambda a: term.Stop(a["self"]),
 }
-# the overloads whose torch gradient at a tie with a Scalar bound (none) their law (a + b ± |a - b|) / 2 (1/2) differs
-# from; clamp.Tensor splits a tie as the law does
+# at a tie with a Scalar bound torch passes no gradient where the law (a + b ± |a - b|) / 2 passes 1/2 (`ties_at_bound`)
 TIES = Stated(
     "lowered clamp ties",
     "a lowered clamp or hardtanh with a Scalar bound reads it through max/min = (a + b ± |a - b|) / 2, whose gradient "
     "at a tie (the input exactly at the bound) is 1/2, where torch's passes none: the derivation takes ties to carry "
     "no gradient mass (it fails where an input sits at a bound with positive probability and its own gradient there "
     "is nonzero)")
-TIED = {torch.ops.aten.clamp.default, torch.ops.aten.hardtanh.default}
+
+
+def ties_at_bound(target) -> bool:
+    """A clamp or hardtanh with Scalar bounds (the base overload), in place or not; clamp.Tensor splits a tie as the law
+    does."""
+    return packet(target) in ("clamp", "hardtanh") and target._overloadname == "default"
 
 
 def _maximum(over, x, counts):
@@ -309,16 +322,23 @@ def signature(gm: fx.GraphModule) -> tuple:
     """The lowered graph up to its tensors' extents: each call's op and arguments, a node by its position and a size
     list equal to the call's own output shape as ``"shape"``, a tensor constant by its value."""
     index, rows = {}, []
+
+    def encode(a, shape):
+        if isinstance(a, fx.Node):
+            return "node", index[a]
+        if isinstance(a, dict):
+            return tuple((key, encode(value, shape)) for key, value in sorted(a.items()))
+        if isinstance(a, (list, tuple)):
+            return "shape" if shape is not None and tuple(a) == shape else tuple(encode(v, shape) for v in a)
+        return a
+
     for k, node in enumerate(gm.graph.nodes):
         index[node] = k
         val = node.meta.get("val")
         shape = tuple(val.shape) if isinstance(val, torch.Tensor) else None
         constant = getattr(gm, node.target) if node.op == "get_attr" else None
         value = None if constant is None else (tuple(constant.shape), tuple(constant.reshape(-1).tolist()))
-        rows.append((node.op, str(node.target), value, tree_map(
-            lambda a: ("node", index[a]) if isinstance(a, fx.Node)
-            else "shape" if isinstance(a, (list, tuple)) and shape is not None and tuple(a) == shape else a,
-            (node.args, node.kwargs))))
+        rows.append((node.op, str(node.target), value, encode(node.args, shape), encode(node.kwargs, shape)))
     return tuple(rows)
 
 
@@ -404,9 +424,13 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
         tensors = [v for v in a.values() if isinstance(v, Lowered)]
         key = packet(node.target)
         if key in REDUCTIONS:
-            dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))
+            x, shape = tensors[0], node.args[0].meta["val"].shape
+            dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(shape))
+            # a literal keeps no labels; a broadcast against one leaves the literal's axes unlabelled
+            if shape and (not x.labels or any(shape[d] > 1 and x.labels[d] is None for d in dims)):
+                raise FrontendError(f"{node.target}: a reduction over an axis read as one entry (a fixed table read as "
+                                    "one literal), whose count is lost")
             counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]
-            x = tensors[0]
             if val.dtype == torch.bool and node.args[0].meta["val"].dtype != torch.bool:
                 x = Lowered(_not(_equal({"self": x.term, "other": 0})), x.labels)
             env[node] = _reduce(node, a, x, counts)
@@ -422,12 +446,13 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
         target = [lab for lab in labels if lab is not None]
         booleans = frozenset(n for n, v in arguments(node).items()
                              if isinstance(v, fx.Node) and v.meta["val"].dtype == torch.bool)
+        source = node.args[0].meta["val"].dtype if node.args and isinstance(node.args[0], fx.Node) else None
         out = co(name, tensors[0].term) if name is not None else law(
             {n: _expand(v.term, target) if isinstance(v, Lowered) else v for n, v in a.items()}
-            | {"booleans": booleans})
+            | {"booleans": booleans, "source": source, "result": val.dtype})
         if out is None:
             raise FrontendError(f"{node.target}: no scalar law for these operands")
-        if name is None and node.target in TIED:
+        if name is None and ties_at_bound(node.target):
             stated.add(TIES)
         env[node] = Lowered(out, labels)
     results = output.args[0] if isinstance(output.args[0], (tuple, list)) else (output.args[0],)
