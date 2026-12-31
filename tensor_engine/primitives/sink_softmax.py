@@ -38,7 +38,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import (MASKED, Dependence, Primitive, Sums,
+from .base import (MASKED, Dependence, PairCounts, Primitive, Sums,
                    UnsupportedFirstStepError, gradient_formed, visible_counts,
                    weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, row_visibility, softmax_pairs, softmax_sums
@@ -210,12 +210,16 @@ class SinkSoftmax(Primitive):
             raise FrontendError(f"{node.name}: sink shape {tuple(weight.shape)} is not the scores' features {feats}")
         builder.record_param(sink.param, weight)
         causal = bool(builder.literal(node, 2, "causal", False)[0])
-        shown = builder.traced_pair_counts(visible_counts(scores.tensor, MASKED), builder.sizes(node.args[0], -2),
-                                           builder.sizes(node.args[0], -1))
+        query_sizes, key_sizes = builder.sizes(node.args[0], -2), builder.sizes(node.args[0], -1)
+        # the masked scores' visible pairs, else every query (the first key's column) and the mask law's longest row
+        shown = visible_counts(scores.tensor, MASKED) or PairCounts(
+            builder.visible_keys(node, "causal" if causal else "none", query_sizes, key_sizes),
+            builder.factor(*query_sizes))
         out = builder.g.sink_softmax(scores.tensor, node.name, sink=sink.param, mask="causal" if causal else "none",
                                      keys=shown.keys, queries=shown.queries, zero_init=builder.is_zero(sink.param))
+        # one sink logit per (batch, query) row and feature: its uses leave out the keys (the rule sums them in a use)
         feature_axes = tuple(i for i, axis in enumerate(scores.axes) if axis.role == "feat")
-        out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
+        out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=(*feature_axes, len(scores.axes) - 1))
         return Value(out, list(scores.axes))
 
 

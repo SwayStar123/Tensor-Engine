@@ -355,7 +355,7 @@ def test_loss_scale_refuses_an_unproved_entry_law():
 def test_gradient_support_discharge_requires_declared_support(monkeypatch, undeclared):
     from tensor_engine.primitives import of
 
-    graph = lookup_mlp(vocab_grows=True, tied=not undeclared)
+    graph = lookup_mlp(vocab_grows=False, tied=not undeclared)
     if undeclared:
         primitive = of(graph.ops[0])
         monkeypatch.setitem(vars(primitive), "gradient_support", lambda op: None)
@@ -385,7 +385,7 @@ def test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support(g
 
     optimizer = Chain(Elementwise(moment="factored"), gradient_coupled_l2=True)
     training = MATCHED_SCALE
-    d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
+    d = derive_for(lookup_mlp(vocab_grows=False), optimizer)
     rules = parameterize(d, optimizer, gauge, training=training)
     tensors, stated = stored_tensors(d, optimizer, gauge, training=training)
     gradient = by_key(tensors)[Kind.GRADIENT, "embed", TRAINED]

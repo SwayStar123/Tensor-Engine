@@ -26,11 +26,15 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MON
 from tensor_engine.claims import CLAIMS, JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, is_mono
+from tensor_engine.graph import IdMap
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
-from tensor_engine.model_zoo.models import mlp
+from tensor_engine.model_zoo.models import lookup_mlp, mlp
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
+from tensor_engine.errors import DerivationError
+from tensor_engine.formats import BF16
+from tensor_engine.precision.rounding import rounding_noise
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS,
                                COVARIANCE_BOUND, MEAN_STATE_NOISE_RESPONSE,
@@ -256,6 +260,61 @@ def test_a_refused_routed_weight_gradient_refuses_only_its_own_schedule():
     assert all(isinstance(s.lr, Mono) and isinstance(s.eps, Mono) for name, s in schedules.items()
                if name != "E_routed")
 
+
+@pytest.mark.parametrize("grows", [True, False])
+def test_a_growing_tables_rows_refuse_their_schedule(grows):
+    """A token row of a vocab growing with width sees B x U / V of the step's tokens (the exposure a routed member's k
+    / N is): not derived, so its whole schedule is undetermined, naming the growing count; a fixed vocabulary's rows,
+    the other groups, keep theirs. Its rounding noise opens the step along the count's axis and refuses its memory."""
+    d = derive_for(lookup_mlp(vocab_grows=grows), ADAM)
+    schedules = parameter_schedules(d, ADAM, WEAK)
+    for name, s in schedules.items():
+        if grows and name == "embed":
+            assert isinstance(s.lr, Undetermined) and "rows read growing id counts n," in s.lr.reason
+            assert s.lr == s.eps == s.one_minus_beta2 == s.weight_decay
+            noise = rounding_noise(d, ADAM, WEAK, BF16)[name]
+            assert "width" in s.axes and "width" in noise.update.open.axes
+            with pytest.raises(DerivationError, match="rows read growing id counts"):
+                noise.accumulated({"width": 1.0}, lambda t: 1.0, 1.0)
+        else:
+            assert isinstance(s.lr, Mono), name
+
+
+
+def _table_read_twice(codes: Mono | None, top: dict) -> Graph:
+    """One table looked up at width-growing token ids; ``codes``: also at computed ids reaching that many rows;
+    ``top``: a top-2-of-8 route's extra dim scaling instead."""
+    g = Graph()
+    vocab, n, out = g.dim("vocab", width=1), g.dim("hidden", width=1), g.dim("out")
+    if codes is None:
+        experts = g.dim("experts", base_size=8, experts=1)
+        x = g.grouped(g.input("tokens", vocab), experts, n, "embed")
+        x = g.route(g.input("scores", experts, encoding="dense"), x, experts, g.dim("top", base_size=2, **top), "top")
+        g.loss(x, Objective("cross_entropy", "sum", "mean", "mean"))
+        return g
+    computed = g.input("codes", vocab)
+    computed.ids = IdMap(vocab, codes, 0, 4, 1, False, None, (), ())
+    x = g.add(g.linear(g.input("tokens", vocab), n, "embed"), g.linear(computed, n, "embed_codes", shared="embed"),
+              "sum")
+    g.loss(g.linear(g.act(g.linear(x, n, "W_h"), "relu", name="h"), out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_table_read_at_two_growing_counts_opens_along_both():
+    """A refused table's schedule moves along every growing count's axes, each named, not only the first count's."""
+    d = derive_for(_table_read_twice(Mono.of(width=1, codes=1), {}), ADAM)
+    s = parameter_schedules(d, ADAM, WEAK)["embed"]
+    assert {"width", "codes"} <= s.axes and "counts n, codes n" in s.lr.reason
+
+
+def test_a_refused_tables_opening_survives_an_exposure_on_its_axis():
+    """The growing count's axes are opened beside the exposure's, never cancelled against them: a positive exposure
+    power along width (planted on the derived exposures: a route's k / N has none) keeps width open."""
+    d = derive_for(_table_read_twice(None, {}), ADAM)
+    exposures, unit_errors = d.schedule_exposures
+    d.schedule_exposures = {**exposures, "embed": Exposure(Mono.of(width=1))}, unit_errors
+    s = parameter_schedules(d, ADAM, ROUTED)["embed"]
+    assert s.exposure.scale == Mono.of(width=1) and "width" in s.axes
 
 ROUTED = TrainingScale.noise_dominated("experts", duration_exponent=MATCHED)
 

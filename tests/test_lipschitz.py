@@ -324,6 +324,35 @@ def test_certify_module_reads_overflow_at_the_execution_dtype(dtype, caught):
     assert caught == any(f"reaches its {shown}" in r for r in out.size.reasons)
 
 
+class ScaledMeans(torch.nn.Module):
+    """A feature mean and a position mean, each times a constant the frontend fuses into the reduction's factor."""
+    def __init__(self, width: int):
+        super().__init__()
+        self.a, self.o = torch.nn.Linear(3, width), torch.nn.Linear(1, 3)
+
+    def forward(self, x):
+        return self.o(self.a(x).mean(-1, keepdim=True) * 8.0).mean(1) * 8.0
+
+
+def test_reduction_bounds_carry_their_fused_constant():
+    """A reduction's bound scales with the constant fused into its factor: the change ratio stays within the bound
+    (at most `TOL`) and reaches it (the constant is attained by inputs constant along the reduced axis)."""
+    from tensor_engine import trace
+
+    traced = trace(ScaledMeans, lambda m: (torch.randn(2, 5, 3),), widths=(4, 8), layouts={"x": "BTF"},
+                   objective=CROSS_ENTROPY)
+    torch.manual_seed(0)
+    certificate, engine = L.certify_module(traced, ScaledMeans(8).double(), {"width": 8}, 5)
+    x = torch.randn(2, 5, 3, dtype=torch.float64)
+    _, recorded = engine(None, record=True, inputs={"x": x})
+    values = {"x": x, **{name: per_layer[0] for name, per_layer in recorded.items()}}
+    reductions = [op for op in engine.graph.ops if op.kind in ("feature_reduce", "position_reduce")]
+    assert sorted(op.attrs.get("base_factor") for op in reductions) == [8.0, 8.0]
+    for op in reductions:
+        change, _ = OpCheck(engine, op, values, certificate, 5).worst(trials=2, steps=25)
+        assert 0.5 < change <= TOL, (op.kind, change)
+
+
 def position_reductions():
     """A mean and a sum over every position (a count that does not grow: `SEQ` executed), after a learned map and before
     another."""
