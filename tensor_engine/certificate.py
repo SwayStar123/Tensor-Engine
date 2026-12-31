@@ -30,7 +30,7 @@ from numbers import Rational
 from operator import index
 from typing import TYPE_CHECKING
 
-from . import core, measurable, overlap, primitives, rule_memo, rules, solve
+from . import core, measurable, onset, overlap, primitives, rule_memo, rules, solve
 from .assumptions import GAUSSIAN_INIT_DRAWS, Assumptions, Decision, ExactRank
 from .claims import solver_certificates as sc
 from .defn import memo, normalise, reads, term
@@ -171,22 +171,23 @@ def _moves(op: Op) -> str:
     return "?" if moves is None else ";".join(moves) or "-"
 
 
-def node_fields(graph, op: Op, zero: bool, enc: Along | None = None, bounded: bool = False) -> dict[str, str]:
+def node_fields(graph, op: Op, zeros: dict[str, bool], enc: Along | None = None, bounded: bool = False
+                ) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
     `Data`; `graph_lines` describes them): inputs and their declared encodings, output, stream (`-`: none), its term's
     program (`prog`: the core decides from it whether the output is exactly zero, the input it equals at init
     (`Core/ScalarInit.lean`) and its summed coordinates' input slots (`Core/ScalarSums.lean`); without a term, whether
-    its output is exactly zero), its parameter a sign-symmetric draw (`draw`) or of unknown value (`unk`:
-    `Core/Product.lean`'s trusted flag) and every coordinate it sums over parameter-indexed, its valued term (`vt`: the
-    core derives its slice and joint carries, `Core/SliceParity.lean`; given ``enc``, its labels' sizes `vd`) and its
-    overlap carries (``bounded``: `overlap.fields`')."""
+    its output is exactly zero, from ``zeros``: `init_zeros`), its parameter a sign-symmetric draw (`draw`) or of
+    unknown value (`unk`: `Core/Product.lean`'s trusted flag) and every coordinate it sums over parameter-indexed,
+    its valued term (`vt`: the core derives its slice and joint carries, `Core/SliceParity.lean`; given ``enc``, its
+    labels' sizes `vd`) and its overlap carries (``bounded``: `overlap.fields`')."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-",
             "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
             "out": token(op.output.name),
             "stream": "-" if stream is None else token(stream),
             **({"prog": token(guarded(op, defn))} if (defn := term_for(primitives.of(op), op)) is not None else
-               dict(zero="1" if zero else "0")),
+               dict(zero="1" if zeros[op.output.name] else "0")),
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
@@ -568,7 +569,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                 "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
-                **node_fields(graph, op, zeros[op.output.name], enc),
+                **node_fields(graph, op, zeros, enc),
                 "loss": "1" if op.output.name in losses else "0",
                 "seed": enc(objective_seed(graph, op.output)) if op.output.name in losses else "_",
                 **(dict(ign="1" if op.output.name in ignored else "0",
@@ -591,6 +592,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
         if op.param is not None:
             # GraphModel.factor: the fused literal at this use, independent of
             # the monomial, storage gauge and initialization. Absent means identity.
+            # Same literal as `factorBase` above; no core check ties the two yet.
             fields["adUse"] = str(Fraction(op.attrs.get("base_factor", 1.0)))
         if trainer is not None:
             fields.update(_trainer_fields(d, op, groups, enc, trainer.traced))
@@ -611,15 +613,24 @@ def lookup_counts(op, enc) -> dict:
     return {"lookup_ids": mono(ids, enc), "lookup_uses": mono(sequence_uses(op), enc)}
 
 
+def init_zeros(graph, zero) -> tuple[frozenset[str], dict[str, bool]]:
+    """`zero_at_init`, its tensor flags only where `node_fields` reads one, at an op without a term (the core decides a
+    term's exact zero from its `prog`): a constant no term rule evaluates is not refused unread. The sweep's refusal
+    guards a flag read as nonzero; with every op's zero decided by the core from its term, no flag is read."""
+    if all(term_for(primitives.of(op), op) is not None for op in graph.ops):
+        return onset.zero_params(graph, zero), {}
+    return zero_at_init(graph, zero)
+
+
 @memo.scope()
 def overlap_lines(graph, zero: frozenset[str], bounded: frozenset[str] = frozenset()) -> list[str]:
     """The bound lines the core's overlap decision reads (`Core/Overlap.lean`, the `overlap` request) for a graph whose
-    parameters ``zero`` are zero at init (`onset.zero_at_init`): each op's `node_fields` and parameter, the repeated
+    parameters ``zero`` are zero at init (`init_zeros`): each op's `node_fields` and parameter, the repeated
     blocks, and a `sigma` variable for every other parameter; the lookups named in ``bounded`` at their premise-free
     collision (`overlap.premises`)."""
-    zero_params, zeros = zero_at_init(graph, zero)
+    zero_params, zeros = init_zeros(graph, zero)
     lines = [f"op {i} " + " ".join(f"{k}={v}" for k, v in {
-        **node_fields(graph, op, zeros[op.output.name], bounded=op.output.name in bounded), "kind": op.kind,
+        **node_fields(graph, op, zeros, bounded=op.output.name in bounded), "kind": op.kind,
         "law": _law(op, zero_params),
         "mapped": "1" if op.param is not None and op.param.name in graph.fixed_inits else "0",
         "pname": token(op.param.name) if op.param is not None else "_"}.items()) for i, op in enumerate(graph.ops)]
@@ -882,7 +893,7 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
     with rule_memo.scope():      # one memo over the rules the lines evaluate: each term built once, not per call
         _rank_source(derivation.assumptions)
         graph = derivation.graph
-        zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
+        zero_params, zeros = init_zeros(graph, zero_init_params(derivation))
         from .parameterization import parameterize        # cycle: parameterization imports this module's users
         training = None if trainer is None else trainer.training
         rendered = None if optimizer is None else parameterize(derivation, optimizer, training=training)

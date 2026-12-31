@@ -34,6 +34,13 @@ def _listed():
     return aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_X, k), list(_X)) for k in range(2)])
 
 
+def _tabled(body):
+    """``body`` of an input and a fixed table, the table read as one literal, lowered and read."""
+    gm = aten_lowering.lower(body, [torch.randn(2, 3, 6), torch.ones(6)])
+    return aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_X, 0), list(_X)),
+                                        aten_lowering.Lowered(aten_lowering.literal(1.0), [])])
+
+
 _TABLE = torch.arange(6.0)       # a tensor constant of the lowered graph
 _ONE = ((2, 3, 6),)
 _TWO = ((2, 3, 6), (2, 3, 6))
@@ -96,5 +103,6 @@ PLANTS = {
             lambda: _read(torch.pow, _TWO),
             lambda: _read(lambda x: x + _TABLE, _ONE),
             lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE),
-            lambda: _read(lambda x: x.dim(), _ONE))),
+            lambda: _read(lambda x: x.dim(), _ONE),
+            lambda: _tabled(lambda x, c: x * c.sum(0)))),
 }

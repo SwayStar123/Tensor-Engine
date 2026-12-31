@@ -7,9 +7,11 @@ from fractions import Fraction
 from unittest import mock
 from urllib.parse import quote
 import pytest
-from tensor_engine import ADAM, Graph, Mono, assumptions, certificate, claims, core, derive_for, parameterize, rules, solve
+from tensor_engine import (ADAM, Graph, Mono, assumptions, certificate, claims, core, derive_for, onset, parameterize,
+                           rules, solve)
 from tensor_engine.assumptions import Assumptions, Decision, attained_divisors
 from tensor_engine.calculus import SGD
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Var
 from tensor_engine.graph import DENSE
 from tensor_engine.model_zoo import models as M
@@ -455,6 +457,12 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     attention, masked = M.attention_block(), self_masked_attention("blocks", False, grown=False)
     assert decided(attention, frozenset())["attn"][0] == Mono() and "attn" not in decided(attention, {"embed"})
     assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
+    # a keymask of zero scores, which no Python term rule evaluates: the onset sweep refuses it, the lines leave its
+    # zero to the core's reading of its program (`certificate.init_zeros`)
+    with pytest.raises(DerivationError, match="mask: computed from constants at init"):
+        onset.zero_at_init(masked, {"W_in"})
+    mask, = [line for line in certificate.overlap_lines(masked, frozenset({"W_in"})) if " out=mask " in line]
+    assert " prog=" in mask and " zero=" not in mask
 
     # A declared zero is available when binding the operand list. A solve-only zero must not
     # let replay restore the overlap without a bound score operand.
@@ -804,7 +812,8 @@ def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
     lines = [line for line in emitted.text.splitlines() if line != f"{scoped} b_h1"]
     assert f"{scoped} W_out" in lines and f"s{scoped} b_h1" in lines
     none = [line for line in lines if not line.startswith(scoped + " ")]
-    without, absent = certificate.check([certificate.rebound(emitted, ls) for ls in (lines, none)])
+    # Separate derivations: solves of one derivation share their premise records (`Chain.checkedChain`).
+    (without,), (absent,) = (certificate.check([certificate.rebound(emitted, ls)]) for ls in (lines, none))
     for refused in (without, absent):
         assert refused.step_blockers["grad", "b_h1"][0] == "unstated premise"
         assert premise in refused.steps["grad", "b_h1"]
@@ -1689,7 +1698,9 @@ def test_trained_order_binds_fused_literal_on_the_actual_use(site, affected):
             assert line.count(" adUse=") == 1 and literal in line and " adFactor=" not in line
             if indexed in controls:
                 old, base = controls[indexed]
-                assert old.replace(" adUse=1/2 ", literal) == line
+                # The literal fills its use and its factor scalar, nothing else.
+                assert old.replace(" adUse=1/2 ", literal).replace(
+                    " factorBase=1/2 ", f" factorBase={Fraction(value)} ") == line
                 assert base.bound_digest != e.bound_digest and base.steps == e.steps
             else:
                 controls[indexed] = line, e

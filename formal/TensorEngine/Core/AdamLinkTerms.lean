@@ -28,8 +28,13 @@ def Kernel.small (k : Kernel) (l : Nat) := match k.axes l with
 def axisOf (s : Site) (t : Valued) (axis : String) (j : Nat) (v : String) : Except String Axis := do
   let l := labelOf t.term j
   match l.sort with
-  | .batch => if v == "_" then return .batch
-  | .position | .key => if v == "_" then return .time
+  -- Batch and position sizes are plain counts (`Cert.boundSize`); a position count must not grow along `axis`.
+  -- Batch growth is harmless: a batch slot is one fixed index per world (`AdamLinkLayout.count`), never reduced
+  -- (`Kernel.small` excludes it).
+  | .batch => if let some (none, _) := Cert.boundSize v then return .batch
+  | .position | .key =>
+    if let some (none, e) := Cert.boundSize v then
+      if e.all fun (a, q) => a != axis || q == 0 then return .time
   | .feature =>
     match l.extent with
     | .dim x =>
@@ -38,14 +43,18 @@ def axisOf (s : Site) (t : Valued) (axis : String) (j : Nat) (v : String) : Exce
         if !x.isEmpty && 0 < l.base && e == [(axis,1)] &&
             name.all (some · == (Rules.Protocol.pctDecode x).toOption) then
           return .grow l.base
-    | .lit d => if v == "1" && 0 < l.base && d == l.base then return .fixed l.base
+    | .lit d =>
+      if let some (_, []) := Cert.boundSize v then
+        if 0 < l.base && d == l.base then return .fixed l.base
     | .div (.axis a) (.lit n) =>
       let src := labelOf t.term a
       if v == "_" && n > 0 && src.base > 0 && src.extent == .lit src.base &&
           src.base % n.toNat == 0 then return .fixed (src.base / n.toNat)
     | .unknown =>
       if let ([Shape.heads h _], Shape.heads a _) := (s.xs,s.y) then
-        if v == "_" && h > 0 && a > 0 && a % h == 0 then return .fixed (a/h)
+        -- An unknown multiplicity, or its emitted count, which must not grow.
+        let unknown := match Cert.boundSize v with | some (none, []) => true | _ => v == "_"
+        if unknown && h > 0 && a > 0 && a % h == 0 then return .fixed (a/h)
     | _ => pure ()
   | _ => pure ()
   throw s!"unsupported label extent/power at {j}"

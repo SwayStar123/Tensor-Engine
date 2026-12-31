@@ -30,10 +30,11 @@ from tensor_engine.defn.structure import support
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.claims.core import BetaPowerStep
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Var
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import AVERAGED, SUMMED, Reduction
+from tensor_engine.lp import Inexact
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.onset import DegenerateInit, onset, rows_recur, zero_at_init
@@ -46,6 +47,7 @@ from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.provenance import _routed_members, broadcast_parameter_means
 from tensor_engine.relative import LAMB
+from tensor_engine.rules import ParamScales
 from tensor_engine.sde import Undetermined
 from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment, UnitRMS
@@ -1241,9 +1243,117 @@ FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_movin
                                                                      [(1.5, "blocks"), (0.0, "blocks")],
                                                                      DerivationError)}
 
-PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH
+class _Replayed(Exception):
+    """Stops `_atlas_proposals` once its replay has been handed the rule lookup."""
+
+
+def _atlas_lookup(var: Var, rules: dict):
+    """The rule envelope an atlas of ``rules`` gives ``var`` to `_atlas_proposals`' replay: a refusal when it has none."""
+    atlas, lookups = solve.FaceAtlas(("width",), rules), []
+
+    def replay(d, graph, assumptions, reads, covered, project):
+        lookups.append(covered)
+        raise _Replayed
+
+    with mock.patch.object(solve, "_replay_rules", replay):
+        try:
+            list(_adam_transformer()._atlas_proposals(atlas))
+        except _Replayed:
+            pass
+    return lookups[0](var)
+
+
+_ATLAS_VAR = Var("mu", "W_q0")
+ATLAS_PROPOSALS = {
+    "tensor_engine.solve:Derivation._atlas_proposals.<locals>.covered": Plant(
+        lambda: _atlas_lookup(_ATLAS_VAR, {}), lambda: _atlas_lookup(_ATLAS_VAR, {_ATLAS_VAR: Mono.of(width=1)}),
+        raises=DerivationError, core=True)}
+
+_DIRECTION = {"width": Fraction(1)}
+
+
+def _copied() -> solve.Derivation:
+    return copy.copy(_adam_transformer())
+
+
+def _outside_domain() -> solve.Derivation:
+    d = _copied()
+    d.outside_domain = Undetermined("planted refusal")
+    return d
+
+
+def _refused_direction():
+    with mock.patch.object(solve.Derivation, "ray_refusal", lambda self, rates: Undetermined("planted refusal")):
+        _adam_transformer()._check_direction(_DIRECTION)
+
+
+def _face_point(point, evaluate):
+    """`_comparison_point` of a direction that needs its face, read at ``point`` and evaluated by ``evaluate``."""
+    d = _adam_transformer()
+    with (mock.patch.object(solve.Derivation, "_check_direction", lambda self, rates: None),
+          mock.patch.object(solve.Derivation, "_needs_face", lambda self, rates: True),
+          mock.patch.object(solve.Derivation, "_point_along", lambda self, rates: point),
+          mock.patch.object(solve, "_ray_evaluator", lambda d, rates: (None, None, evaluate))):
+        return d._comparison_point(_DIRECTION)
+
+
+def _missing(point):
+    raise KeyError("planted")
+
+
+def _empty_axis_init():
+    return derive_for(mlp(2), ADAM, init={"W_h1": Mono.from_dict({"": 1})})
+
+
+def _empty_axis_graph() -> Graph:
+    g = Graph()
+    g.loss(g.linear(g.linear(g.input("x", g.dim("in")), g.dim("hidden", **{"": 1}), "W"), g.dim("o"), "out"))
+    return g
+
+
+def _evaluated_mlp(scales=None, optimizer=ADAM):
+    d = derive_for(mlp(2), ADAM)
+    return solve.evaluate(d.source, d.scales if scales is None else scales, optimizer=optimizer)
+
+
+def _budgeted(budget):
+    d = _adam_transformer()
+    with mock.patch.object(solve, "MAX_CASES", budget):
+        return solve._propose_ray(d, (), (Mono.of(width=1),))
+
+
+RAY_SCOPED = {
+    "tensor_engine.solve:Derivation._validate_rates": guards(
+        lambda rates: _adam_transformer()._validate_rates(rates), (_DIRECTION,),
+        [({},), ({"width": Fraction(0)},), ({"width": Fraction(-1)},), ({"unknown": Fraction(1)},),
+         ({"width": 0.5},)]),
+    "tensor_engine.solve:Derivation._require_comparison_point": Plant(
+        lambda: _outside_domain()._require_comparison_point(), lambda: _adam_transformer()._require_comparison_point(),
+        raises=DerivationError),
+    "tensor_engine.solve:Derivation._check_direction": Plant(
+        _refused_direction, lambda: _adam_transformer()._check_direction(_DIRECTION), raises=DerivationError),
+    "tensor_engine.solve:Derivation._comparison_point.<locals>.replay": (
+        Plant(lambda: _face_point({}, lambda point: (point,)), lambda: _face_point({"a": 1}, lambda point: (point,)),
+              raises=DerivationError),
+        Plant(lambda: _face_point({"a": 1}, _missing), lambda: _face_point({"a": 1}, lambda point: (point,)),
+              raises=DerivationError)),
+    "tensor_engine.solve:_derive_stepped": Plant(_empty_axis_init, lambda: derive_for(mlp(2), ADAM),
+                                                 raises=DerivationError),
+    "tensor_engine.solve:_excluded_derivation": Plant(
+        lambda: solve._excluded_derivation(_empty_axis_graph(), Assumptions()),
+        lambda: solve._excluded_derivation(mlp(2), Assumptions()), raises=DerivationError),
+    "tensor_engine.solve:_propose_ray": Plant(lambda: _budgeted(0), lambda: _budgeted(solve.MAX_CASES), raises=Inexact),
+    "tensor_engine.solve:evaluate": (
+        Plant(lambda: _evaluated_mlp({}, "adam"), _evaluated_mlp, raises=TypeError),
+        Plant(lambda: _evaluated_mlp({"W_h1": ParamScales(ONE, Mono.from_dict({"": -1}))}), _evaluated_mlp,
+              raises=DerivationError)),
+}
+
+PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH | ATLAS_PROPOSALS | RAY_SCOPED
 
 NOT_CHECKS = {
+    "tensor_engine.onset:_BaseStep.__getattr__": "unplantable: it refuses every attribute the base step lacks, so no "
+                                                 "clean case returns",
     "tensor_engine.solve:_read_by_every_rule": "rewrites a verdict's owners to every rule, the reason given; its "
                                                "caller decides when",
     "tensor_engine.solve:_sampled_readers": "attributes the sampled joint-ray verdicts `_couplings` made to the rules "
