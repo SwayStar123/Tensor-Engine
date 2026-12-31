@@ -42,7 +42,7 @@ class Mul(Primitive):
         if not any(of(o).forward_zero(o, [False] * len(o.inputs), None if o.param is None else False)
                    for o in Graph.upstream_ops(op.inputs)):      # an op that is zero whatever its inputs
             return decl
-        return replace(decl, inputs=tuple(replace(m, passes=False, unsure=True) for m in decl.inputs))
+        return replace(decl, inputs=tuple(replace(m, passes=False, unsure=True, blind=True) for m in decl.inputs))
 
     @staticmethod
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:

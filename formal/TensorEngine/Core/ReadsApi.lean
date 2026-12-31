@@ -24,7 +24,7 @@
    `reads.term`, `reads.norms`, `reads.member`: label dictionary, upstream pair masks, topological nodes, root, input and
    output dim lists (`defn/reads.py`). The first returns per-input readings (a map as above, in `showReading`'s order:
    relation, block, kept, features, whole dims, passes, detached, lag, unsure, moves, covers; then keys, consumed,
-   through, absent, locals), then the row count. The second returns normalization sum nodes with their direct feature
+   through, blind, absent, locals), then the row count. The second returns normalization sum nodes with their direct feature
    inputs, if any. The last takes an input and a feature slot and returns its structural coverage bit. -/
 import TensorEngine.Core.ReadsDemand
 import TensorEngine.Core.Protocol
@@ -379,7 +379,7 @@ def showReading (r : Reading) : String :=
   " ".intercalate [rel, (r.block.getD "_"), showBit r.kept, features, showList id r.map.whole, showBit r.map.passes,
     showBit r.map.detached, toString r.map.lag, showBit r.map.unsure, showBit r.map.moves, showBit r.map.covers,
     (if r.needsTwo then r.keys ++ "2" else r.keys), showBit r.keyConsumed,
-    showBit r.through, showVerdict r.absent, showList showVerdict r.local_]
+    showBit r.through, showBit r.blind, showVerdict r.absent, showList showVerdict r.local_]
 
 def origin : Parser Origin := do
   match ← token with
