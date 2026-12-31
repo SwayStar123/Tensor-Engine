@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import math
 import re
 import struct
 from collections import Counter
@@ -16,7 +17,8 @@ from urllib.parse import quote
 import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, claims, core, derive_for, measurable,
-                           param_geometry, parameterize, provenance, rulecheck_fields, rules, solve, term_witness)
+                           param_geometry, parameterize, primitives, provenance, rulecheck_fields, rules, solve,
+                           term_witness)
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Decided, Decision, Structure,
                                       attained_divisors)
 from tensor_engine.calculus import SGD, SHAMPOO
@@ -24,6 +26,8 @@ from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
+from tensor_engine.defn import scalar, term
+from tensor_engine.defn.memo import term_for
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
@@ -3373,6 +3377,10 @@ TERM_PLANTS = {
     "box": (_line_edit("act", "wit", _raw("x", _shortened)), "act", "vt",
             "a witnessed tensor not over its node's box"),
     "degenerate": (_line_edit("act", "wit", _raw("y", _zeroed)), "act", "vt", "a degenerate witness"),
+    "a NaN output": (_line_edit("act", "wit", _raw("y", lambda op, v: _tensor([math.nan, *_values(v)[1:]]))), "act",
+                     "vt", DIFFERS),
+    "an infinite output": (_line_edit("act", "wit", _raw("y", lambda op, v: _tensor([-math.inf, *_values(v)[1:]]))),
+                           "act", "vt", DIFFERS),
     "untied factor": (_line_edit("linear", "op", lambda op, l: re.sub(r" adUse=\S+", "", l)), "linear", "vt",
                       "a factor leaf the certificate does not bind"),
     "floor": (_line_edit("act", "op", _field("prog", lambda op, p: p.replace(" in 0 _ 0 0 ", " in 0 positive 0 0 "))),
@@ -3408,33 +3416,84 @@ def test_a_term_its_witness_does_not_bind_is_unbound_with_its_reason(plant):
     assert set(bound[key].values()) - {reason} == {"ok"} and list(bound[key].values()).count(reason) == 1
 
 
-def _hidden_first(op, value: str) -> str:
-    """The first input's first entry at −∞ (a hidden key)."""
-    first, *rest = value.split(";")
-    return ";".join([_tensor([float("-inf"), *_values(first)[1:]]), *rest])
+def _program(op):
+    """``op``'s scalar program as `prog` sends it: its nodes and its wire before the key visibility."""
+    defn = term_for(primitives.of(op), op)
+    nodes, wire, _ = scalar._guarded(op, defn, "exact")
+    return nodes, wire
 
 
-def _regroup_as_copy(op, prog: str) -> str:
-    return prog.replace(" radix ", " copy ")
+def _asserting_nothing(op, prog: str) -> str:
+    """The program's key visibility at (1, 1), which asserts nothing."""
+    _, wire = _program(op)
+    assert prog.startswith(wire + " 0 0 ")
+    return wire + " 1 1 " + prog[len(wire) + 5:]
 
 
-PROGRAM_PLANTS = {  # plant -> (edit, the kind of the op it plants at, the program's reason) on attention_block
-    "a hidden key against its visibility": (_line_edit("softmax", "wit", _raw("x", _hidden_first)), "softmax",
-                                            "a key visibility the witnessed input breaks"),
-    "a regrouping read as a copy": (_line_edit("reshape", "op", _field("prog", _regroup_as_copy)), "reshape",
-                                    "not evaluable: a move not its term's"),
+def _relation_as_leaf(op, prog: str) -> str:
+    """Its mask's relation sent as a data-free leaf, at (1, 1)."""
+    return re.sub(r"rel <= (\d+) (\d+) 0 0", "leaf 0 0 0 0 1", _asserting_nothing(op, prog), count=1)
+
+
+def _pm_at(op, pm: str, n: int, value: str) -> str:
+    entries = pm.split(";")
+    entries[n] = value
+    return ";".join(entries)
+
+
+def _unshared_predicate(op, pm: str) -> str:
+    """The program's predicate node shares no `vt` node."""
+    nodes, _ = _program(op)
+    return _pm_at(op, pm, next(n for n, t in enumerate(nodes) if isinstance(t, term.Pred)), "_")
+
+
+def _both(*edits):
+    def edit(graph, line):
+        for e in edits:
+            line = e(graph, line)
+        return line
+    return edit
+
+
+VISIBLE = _line_edit("softmax", "op", _field("prog", _asserting_nothing))
+AS_LEAF = _line_edit("softmax", "op", _field("prog", _relation_as_leaf))
+PROGRAM_CLEAN = {   # name -> (edit, the kind of the op), each binding its program on attention_block
+    "a reshape's regrouping read off its vt node": (None, "reshape"),
+    "a softmax asserting nothing of its keys": (VISIBLE, "softmax"),
+    "its mask's relation as a leaf read off its vt predicate": (AS_LEAF, "softmax"),
+}
+PROGRAM_PLANTS = {  # name -> (edit, the kind of the op, the program's reason) on attention_block
+    "a key visibility claimed": (None, "softmax", "its key visibility is a claim the witness does not bind"),
+    "a regrouping read as a copy": (_line_edit("reshape", "op", _field("prog", lambda op, p: p.replace(" radix ",
+                                                                                                     " copy "))),
+                                    "reshape", "not evaluable: a move outside its instruction's class"),
+    "a move on an unshared operand": (_line_edit("reshape", "wit", _raw("pm", lambda op, v: _pm_at(op, v, 0, "_"))),
+                                      "reshape", "not evaluable: a move on another operand"),
+    "labels of another count": (_line_edit("reshape", "wit", _raw("pm", lambda op, v: _pm_at(op, v, 1, "0"))),
+                                "reshape", "its program's labels are not its term's"),
+    "a leaf no vt node computes": (_both(AS_LEAF, _line_edit("softmax", "wit", _raw("pm", _unshared_predicate))),
+                                   "softmax", "not evaluable: a leaf no shared vt node computes or supplies"),
 }
 
 
 @needs_core
-@pytest.mark.parametrize("plant", PROGRAM_PLANTS)
-def test_a_program_move_or_visibility_its_witness_breaks_is_unbound_and_unplanted_binds(plant):
-    """A softmax's key visibility claims each row shows a finite key: a witnessed hidden key unbinds its program; a
-    data-free move instruction stands for the `vt` move it shares (`pm`) only within its class (`standsFor`). Both
-    programs bind unplanted (the softmax's mask at −∞ on Float, the reshape's regrouping read off its `vt` node)."""
-    edit, kind, reason = PROGRAM_PLANTS[plant]
+@pytest.mark.parametrize("name", PROGRAM_CLEAN)
+def test_a_program_whose_moves_leaves_and_visibility_its_term_and_witness_fix_binds(name):
+    """A data-free move or leaf binds as the `vt` node it shares (`pm`), a mask at −∞, a key visibility asserting no
+    more than (1, 1) (the clean cases of `PROGRAM_PLANTS`)."""
+    edit, kind = PROGRAM_CLEAN[name]
     i = _first(_zoo_emitted("attention_block")[0].graph, kind)
-    assert _bound_terms(model="attention_block")["prog"][i] == "ok"
+    assert _bound_terms(edit, "attention_block")["prog"][i] == "ok"
+
+
+@needs_core
+@pytest.mark.parametrize("name", PROGRAM_PLANTS)
+def test_a_program_move_leaf_or_visibility_nothing_binds_is_unbound_with_its_reason(name):
+    """A key visibility claiming a row safe (a structural claim no witness binds), a move outside its instruction's
+    class or on an operand it does not share, labels not one to one with its term's, a leaf no shared `vt` node
+    computes or supplies: each leaves the program unbound with its reason."""
+    edit, kind, reason = PROGRAM_PLANTS[name]
+    i = _first(_zoo_emitted("attention_block")[0].graph, kind)
     assert _bound_terms(edit, "attention_block")["prog"][i] == reason
 
 
@@ -3444,7 +3503,9 @@ ZOO_UNBOUND = {     # model -> projection -> {(kind, the core's reason): ops}
     "lookup_mlp": {"vt": {}, "prog": {}},
     "prenorm_mlp_stack": {"vt": {("stream", "not evaluable: fold"): 1, ("residual", UNTIED): 1},
                           "prog": {("stream", NO_DATA): 1, ("residual", NO_DATA): 1}},
-    "attention_block": {"vt": {("contract", UNTIED): 1}, "prog": {("contract", UNTIED): 1}},
+    "attention_block": {"vt": {("contract", UNTIED): 1},
+                        "prog": {("contract", UNTIED): 1,
+                                 ("softmax", "its key visibility is a claim the witness does not bind"): 1}},
 }
 
 
