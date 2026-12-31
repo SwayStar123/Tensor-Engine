@@ -17,7 +17,7 @@ from experiments.models.frontier import REDUCED
 from tensor_engine import Assumptions, Graph, Mono, Propagation, trace
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import solve
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min, swept,
                                    sweeping, witness)
 from tensor_engine.exponents import carries_axis, free, freed, is_envelope, is_mono, without_axes
@@ -201,6 +201,39 @@ def test_within_an_enclosing_proof_only_reads_alike_on_its_slices_pass():
                                       _streams(swept_axis), _streams(swept_axis + GROWTH)) is None
         assert solve._constant_growth(lambda state: _streams(state["s"]["c"] + GROWTH), _streams(swept_axis),
                                       _streams(swept_axis + GROWTH)) == {("s", "c"): GROWTH}
+
+
+def _falling_step(refusal):
+    """A step growing by n where a probe of its box (`solve._falls`) falls, else by n^2. The probe lowers an O(1) input
+    and its rule then calls ``refusal(state)``, falling where that answers True: the upper corner reads nothing."""
+    def run(xs):
+        state, other = xs
+        return [state + n(width=5) if not ONE.le(other) and refusal(state) else state]
+
+    def step(state):
+        xs = [state["s"]["c"], ONE]
+        fell = solve._falls(run, xs, {}, run(xs), {0})
+        return _streams(xs[0] + (GROWTH if fell else GROWTH * 2))
+    return step
+
+
+def _capped(state):
+    """x <= n, refused on the swept state alone (its form outgrowing the cap, as a monomial cap can): none on a slice."""
+    if sweeping():
+        raise ScaleTooComplex("the probe outgrew the cap")
+    return state.le(n(width=1))
+
+
+@pytest.mark.parametrize("refusal", [lambda x: x.le(n(width=1)), _capped], ids=["read", "cap"])
+def test_the_proof_refuses_a_probe_refused_on_the_swept_state(refusal):
+    """A box probe refused on the swept state alone (a read unlike on its slices, a cap) was read as falling there: the
+    proof claimed growth n for ever, while the real step falls only until x > n, then grows by n^2."""
+    step = _falling_step(refusal)
+    states = [n(width=-1)]
+    for _ in range(4):
+        states.append(step(_streams(states[-1]))["s"]["c"])
+    assert any(y != x + GROWTH for x, y in zip(states[1:], states[2:]))
+    assert solve._constant_growth(step, _streams(states[0]), _streams(states[1])) is None
 
 
 S = n(s=1)                      # a swept axis; its slice t is s = t n (`_slice`)
