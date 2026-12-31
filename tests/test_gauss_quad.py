@@ -16,6 +16,8 @@ import torch
 
 from tensor_engine import constants, core, gauss_quad, mehler_tail, quad_table, torch_ops
 from tensor_engine.activations import ACTIVATIONS
+from tests import gauss_references
+from tests.gauss_references import DERIVATIVES, MP, program, run
 from tools import build_core
 from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound
 
@@ -25,34 +27,8 @@ SMOOTH = [name for name in PROGRAMS if not ACTIVATIONS[name].breakpoints and nam
 KINKED = [*(name for name in PROGRAMS if ACTIVATIONS[name].breakpoints), "leaky_relu@0.2"]
 
 
-def _run(instructions, x, ops):
-    """The slots of a program at var = x under the scalar operations ``ops`` (floats or mpmath)."""
-    slots = []
-    for text in instructions:
-        op, *args = text.split()
-        a = [slots[int(i)] for i in args] if op not in ("r",) else []
-        slots.append({"r": lambda: ops["rat"](Fraction(int(args[0]), int(args[1]))), "x": lambda: x,
-                      "pi": lambda: ops["pi"], "+": lambda: a[0] + a[1], "-": lambda: a[0] - a[1],
-                      "*": lambda: a[0] * a[1], "neg": lambda: -a[0], "sq": lambda: a[0] * a[0],
-                      "abs": lambda: abs(a[0]), "sign": lambda: ops["sign"](a[0]),
-                      "inv": lambda: 1 / a[0], "sqrt": lambda: ops["sqrt"](a[0]), "exp": lambda: ops["exp"](a[0]),
-                      "log1p": lambda: ops["log1p"](a[0]),
-                      "tanh": lambda: ops["tanh"](a[0]), "erf": lambda: ops["erf"](a[0]),
-                      "sin": lambda: ops["sin"](a[0]), "softplus": lambda: ops["softplus"](a[0])}[op]())
-    return slots
-
-
 FLOAT = {"rat": float, "pi": math.pi, "sqrt": math.sqrt, "exp": math.exp, "tanh": math.tanh, "erf": math.erf,
          "sign": np.sign, "sin": math.sin, "softplus": lambda v: math.log1p(math.exp(v))}
-MP = {"rat": lambda q: mpmath.mpf(q.numerator) / q.denominator, "pi": mpmath.pi, "sqrt": mpmath.sqrt,
-      "exp": mpmath.exp, "tanh": mpmath.tanh, "erf": mpmath.erf, "sin": mpmath.sin,
-      "log1p": mpmath.log1p,
-      "sign": mpmath.sign, "softplus": lambda v: mpmath.log(1 + mpmath.exp(v))}
-
-
-def _program(fn):
-    b = Program()
-    return b, ACTIVATIONS[fn].program(b, b.var())
 
 
 @pytest.mark.parametrize("shift", [False, True])
@@ -144,10 +120,10 @@ def test_the_core_reproduces_the_quad_tables_replies_at_every_hundredth_cell():
 def test_programs_exceed_the_executed_activations_by_at_most_their_stated_excess(fn):
     """At 1001 points of [-25, 25] (past softplus's threshold 20 and the decay cap below -18), each activation's
     program minus the executed torch function (float64) lies in [0, `Activation.program_excess`] up to float rounding."""
-    b, out = _program(fn)
+    b, out = program(fn)
     xs = np.linspace(-25, 25, 1001)
     executed = torch_ops.act(torch.tensor(xs, dtype=torch.float64), fn).numpy()
-    computed = np.array([_run(b.instructions, float(x), FLOAT)[out] for x in xs])
+    computed = np.array([run(b.instructions, float(x), FLOAT)[out] for x in xs])
     rounding = 1e-12 * np.maximum(1.0, np.abs(executed))
     excess = computed - executed
     assert np.all(excess >= -rounding), float(np.min(excess + rounding))
@@ -156,12 +132,12 @@ def test_programs_exceed_the_executed_activations_by_at_most_their_stated_excess
 
 def _reference(fn, p, r):
     """E fn(rZ)^p to 30 digits by mpmath quadrature of the program's real semantics, split at the kinks."""
-    b, out = _program(fn)
+    b, out = program(fn)
     with mpmath.workdps(30):
         r = mpmath.mpf(Fraction(r).numerator) / Fraction(r).denominator
 
         def density(z):
-            return _run(b.instructions, r * z, MP)[out] ** p * mpmath.exp(-z * z / 2)
+            return run(b.instructions, r * z, MP)[out] ** p * mpmath.exp(-z * z / 2)
         kinks = sorted({0, *(k / r for k in ACTIVATIONS[fn].breakpoints)})
         edges = sorted({-14, *[k for k in kinks if -14 < k < 14], 14})
         return mpmath.quad(density, edges) / mpmath.sqrt(2 * mpmath.pi)
@@ -223,12 +199,12 @@ def test_the_core_refuses_a_missing_output_slot(text):
 def test_parity_verdicts_tie_the_registry_odd_flag_and_hold_at_floats(fn):
     """The core certifies odd exactly the activations the registry declares odd (`Activation.odd`, which the Hermite
     enclosures do not read); each certified parity holds for the program's float values at 201 points of [-10, 10]."""
-    b, out = _program(fn)
+    b, out = program(fn)
     verdict, = gauss_quad.parities(tuple(b.instructions), (out,))
     assert (verdict == gauss_quad.ODD) == ACTIVATIONS[fn].odd, verdict
     sign = {gauss_quad.ODD: -1, gauss_quad.EVEN: 1}.get(verdict)
     for x in np.linspace(-10, 10, 201) if sign else ():
-        assert _run(b.instructions, -x, FLOAT)[out] == pytest.approx(sign * _run(b.instructions, x, FLOAT)[out],
+        assert run(b.instructions, -x, FLOAT)[out] == pytest.approx(sign * run(b.instructions, x, FLOAT)[out],
                                                                       rel=1e-12, abs=1e-12), x
 
 
@@ -249,10 +225,10 @@ def test_a_small_rms_sigmoid_correlation_is_certified_tight():
 
 def _hermite_reference(fn, r, k):
     """E fn(rZ) He_k(Z) to 30 digits (mpmath, the program's real semantics)."""
-    b, out = _program(fn)
+    b, out = program(fn)
     with mpmath.workdps(30):
         r = mpmath.mpf(Fraction(r).numerator) / Fraction(r).denominator
-        density = lambda z: _run(b.instructions, r * z, MP)[out] * mpmath.hermite(k, z / mpmath.sqrt(2)) \
+        density = lambda z: run(b.instructions, r * z, MP)[out] * mpmath.hermite(k, z / mpmath.sqrt(2)) \
             * mpmath.exp(-z * z / 2)    # noqa: E731
         return mpmath.quad(density, [-14, -4, 0, 4, 14]) / mpmath.sqrt(2 * mpmath.pi) / mpmath.sqrt(2) ** k
 
@@ -287,39 +263,13 @@ def test_uncorrelated_entries_keep_exactly_zero_covariance_through_an_activation
     np.testing.assert_allclose(np.diag(out.second(3)), 1.0, rtol=1e-15)
 
 
-def _corr_reference(f, r, rho):
-    """E f(rX) f(rY) / E f(rX)^2 at correlation rho to 30 digits (nested mpmath quadrature), f on mpmath numbers."""
-    with mpmath.workdps(30):
-        scale, rho = mpmath.mpf(r), mpmath.mpf(rho)
-        c = mpmath.sqrt(1 - rho ** 2)
-        edges = [-14, -3, 0, 3, 14]
-        inner = lambda x: mpmath.quad(lambda w: f(scale * (rho * x + c * w)) * mpmath.exp(-w * w / 2), edges)    # noqa: E731
-        cross = mpmath.quad(lambda x: f(scale * x) * mpmath.exp(-x * x / 2) * inner(x), edges) / (2 * mpmath.pi)
-        second = mpmath.quad(lambda x: f(scale * x) ** 2 * mpmath.exp(-x * x / 2), edges) / mpmath.sqrt(2 * mpmath.pi)
-        return cross / second
-
-
-def _program_function(fn):
-    b, out = _program(fn)
-    return lambda x: _run(b.instructions, x, MP)[out]
-
-
-def _sigmoid(x):
-    return 1 / (1 + mpmath.exp(-x))
-
-
-# fn' by hand (mpmath), independent of `Program.derivative`
-DERIVATIVES = {"tanh": lambda x: 1 - mpmath.tanh(x) ** 2,
-               "silu": lambda x: _sigmoid(x) * (1 + x * (1 - _sigmoid(x)))}
-
-
 @pytest.mark.parametrize(("fn", "rho", "width"), [("tanh", 0.9, 2e-6), ("silu", -0.7, 1e-7)])
 def test_mehler_enclosure_contains_the_reference(fn, rho, width):
     """`act_corr_bound` contains a 30-digit reference, within its stated width at r = 1, and `constants.act_corr` reads
     its midpoint."""
     lo, hi = act_corr_bound(fn, 1.0, rho)
-    reference = _corr_reference(_program_function(fn), 1.0, rho)
     with mpmath.workdps(30):
+        reference = gauss_references.reference(gauss_references.PROGRAM, fn, 1.0, rho)
         assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
     assert hi - lo < width, float(hi - lo)
     assert constants.act_corr(fn, 1.0, rho) == float((lo + hi) / 2)
@@ -330,11 +280,25 @@ def test_derivative_mehler_enclosure_contains_the_reference(fn, rho, width):
     """The derivative's `act_corr_bound` (`derivative=True`) contains a 30-digit reference computed from fn' written
     by hand, within its stated width at r = 1, and `constants.act_corr_map` reads its midpoint."""
     lo, hi = act_corr_bound(fn, 1.0, rho, derivative=True)
-    reference = _corr_reference(DERIVATIVES[fn], 1.0, rho)
     with mpmath.workdps(30):
+        reference = gauss_references.reference(gauss_references.DERIVATIVE, fn, 1.0, rho)
         assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
     assert hi - lo < width, float(hi - lo)
     assert constants.act_corr_map(fn, 1.0, derivative=True)(rho) == float((lo + hi) / 2)
+
+
+@pytest.mark.generated("gauss references")
+def test_the_stored_references_are_current():
+    """`golden/gauss_references.json` holds each reference of the tests above: its digest names the current reference
+    method and program, and `gauss_references.SAMPLE` recomputes to 28 digits (the quadrature's 30-digit promise)."""
+    stored, entries = gauss_references.golden(), gauss_references.entries()
+    assert stored.keys() == entries.keys()
+    for key, (source, fn, _, _) in entries.items():
+        assert stored[key]["digest"] == gauss_references.digest(source, fn), key
+    with mpmath.workdps(30):
+        difference = abs(mpmath.mpf(gauss_references.compute(*entries[gauss_references.SAMPLE]))
+                         - mpmath.mpf(stored[gauss_references.SAMPLE]["value"]))
+        assert difference < mpmath.mpf(10) ** -28
 
 
 def test_a_kinked_activation_keeps_its_correlation_on_the_totals_before_the_jump():
@@ -366,8 +330,8 @@ def test_the_higher_totals_certify_derivative_maps_near_one(fn, r, rho):
     assert lo >= sloped_lo and hi <= sloped_hi and hi - lo < (sloped_hi - sloped_lo) / 10
     assert constants.act_corr_map(fn, r, derivative=True)(rho) == float((lo + hi) / 2)
     if fn in DERIVATIVES:
-        reference = _corr_reference(DERIVATIVES[fn], r, rho)
         with mpmath.workdps(30):
+            reference = gauss_references.reference(gauss_references.DERIVATIVE, fn, r, rho)
             assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
 
 
@@ -441,11 +405,11 @@ def test_an_rms_range_holds_its_input():
 def test_derivative_programs_match_the_declared_derivatives(fn):
     """`Program.derivative` of each activation's program, at 241 points of [-6, 6] off every kink, equals the
     activation's declared numpy derivative (`Activation.derivative`) to float rounding."""
-    b, out = _program(fn)
+    b, out = program(fn)
     slope = b.derivative(out, 0)
     declared = constants.REGISTRY[fn].derivative
     xs = np.linspace(-6.0137, 5.9871, 241)
-    computed = np.array([_run(b.instructions, float(x), FLOAT)[slope] for x in xs])
+    computed = np.array([run(b.instructions, float(x), FLOAT)[slope] for x in xs])
     np.testing.assert_allclose(computed, declared(xs), rtol=1e-9, atol=1e-9)
 
 
@@ -464,12 +428,12 @@ def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative
     tangent = b.derivative(shifted, x)
     with mpmath.workdps(30):
         for point in (mpmath.mpf("0.7"), mpmath.mpf("-1.3")):
-            slots = _run(b.instructions, point, MP)
-            numerical = mpmath.diff(lambda v: _run(b.instructions, v, MP)[out], point)
+            slots = run(b.instructions, point, MP)
+            numerical = mpmath.diff(lambda v: run(b.instructions, v, MP)[out], point)
             assert float(slots[slope]) == pytest.approx(float(numerical), rel=1e-15)
             assert float(slots[inner]) == pytest.approx(float(mpmath.cos(3 * point)), rel=1e-15)
             assert float(slots[fixed]) == pytest.approx(float(point), rel=1e-15)
-            numerical = mpmath.diff(lambda v: _run(b.instructions, v, MP)[shifted], point)
+            numerical = mpmath.diff(lambda v: run(b.instructions, v, MP)[shifted], point)
             assert float(slots[tangent]) == pytest.approx(float(numerical), rel=1e-15)
 
 
