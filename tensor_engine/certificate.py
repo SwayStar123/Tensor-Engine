@@ -343,11 +343,6 @@ def _trainer_fields(d, op, groups, enc, traced):
         obj = d.graph.objectives[op.output]
         fields["adReduction"] = f"{obj.features}:{obj.positions}:{obj.batch}"
     defn = term_for(primitives.of(op), op)
-    # GraphModel.factor at the trace base: a fixed monomial evaluates to one; the
-    # fused literal (including the forward's SDPA scale) is separate. Never default a free factor.
-    if (op.param is None and op.has_factor and not op.is_free_scale and defn is not None
-            and any(isinstance(t, term.Fac) for t in term.walk(defn.out))):
-        fields["adFactor"] = str(Fraction(op.attrs.get("base_factor", 1.0)))
     projection = normalise.parts(defn.out) if defn is not None else None
     if projection:
         *_, floor, clamp = projection
@@ -380,6 +375,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
     inputs, own = solve.copy_cut_sites(graph, a)
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
+        defn = term_for(primitives.of(op), op)
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         head = {"factor": factor, "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
@@ -390,7 +386,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                 "seed": enc(objective_seed(graph, op.output)) if op.output.name in losses else "_",
                 **(dict(ign="1" if op.output.name in ignored else "0",
                         cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
-                   if term_for(primitives.of(op), op) is not None else
+                   if defn is not None else
                    dict(sends=";".join("0" if stopped or op.output.name not in gradients else "1"
                                        for stopped in backward_cuts(op)[0]) or "-",
                         live="1" if op.output.name in live_uses else "0")),
@@ -410,6 +406,11 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
             # GraphModel.factor: the fused literal at this use, independent of
             # the monomial, storage gauge and initialization. Absent means identity.
             fields["adUse"] = str(Fraction(op.attrs.get("base_factor", 1.0)))
+        elif (op.has_factor and not op.is_free_scale and defn is not None
+              and any(isinstance(t, term.Fac) for t in term.walk(defn.out))):
+            # GraphModel.factor at the trace base of a fixed factor (its monomial one there): the fused literal (the
+            # forward's SDPA scale included), which the term witness ties its factor leaf to (`TermBind.factorFault`)
+            fields["adFactor"] = str(Fraction(op.attrs.get("base_factor", 1.0)))
         if trainer is not None:
             fields.update(_trainer_fields(d, op, groups, enc, trainer.traced))
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))

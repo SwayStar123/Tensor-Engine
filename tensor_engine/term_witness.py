@@ -22,9 +22,9 @@ from .liveness import Unexecuted, executed
 from .rulecheck_fields import token
 
 SIZE = 2        # the batch's witness extent (`liveness.executed`'s): the least at which no label is a singleton
-# a fixed dim up to `FIXED_SMALL` is witnessed at its own extent in the first run; one up to `FIXED_MAX` in a second
-# run, at the largest such extent the first run's moved ops need (a head dim of 64), every other dim still small
-FIXED_SMALL, FIXED_MAX = 16, 128
+# a fixed dim up to `FIXED_SMALL` is witnessed at its own extent in the first run; one up to `FIXED_MAX` (a head dim, a
+# vocabulary) in a run for the ops holding it, at their fixed dims' own extents, every other dim as small as in the first
+FIXED_SMALL, FIXED_MAX = 16, 2 ** 18
 SEED = 0
 
 
@@ -234,10 +234,10 @@ def _prime(k: int) -> int:
     return found[k]
 
 
-def sizes(graph, fixed_max: int = FIXED_SMALL) -> dict[str, int]:
+def sizes(graph, keep: frozenset[str] = frozenset()) -> dict[str, int]:
     """The witness extent of each dim, distinct across dims, so a term reading one dim where its kernel reads another
-    mismatches: a fixed dim its own extent where that is at most ``fixed_max`` (else a prime: the core then refuses
-    its labels); every other dim no regrouping makes a product a distinct prime (the most used first); a regrouped
+    mismatches: a fixed dim its own extent where that is at most `FIXED_SMALL` or it is in ``keep`` (else a prime: the
+    core then refuses its labels); every other dim no regrouping makes a product a distinct prime (the most used first); a regrouped
     dim its parts' product; a quotient below 2 (a dim-free label's extent) has its numerator set to a multiple of its
     denominator, and two dims at one extent have one moved to its next multiple."""
     groups, extents = _shapes(graph)
@@ -246,7 +246,7 @@ def sizes(graph, fixed_max: int = FIXED_SMALL) -> dict[str, int]:
             for name in graph.dims}
     free = sorted((n for n in graph.dims if n not in derived), key=lambda n: (-uses[n], n))
     kept = {n: graph.dims[n].extent for n in free if graph.dims[n].extent is not None
-            and graph.dims[n].extent <= fixed_max}
+            and (graph.dims[n].extent <= FIXED_SMALL or n in keep)}
     primes = (p for k in range(10 ** 3) if (p := _prime(k)) not in kept.values())
     atoms = kept | {n: next(primes) for n in free if n not in kept}
     for _ in range(64):
@@ -291,9 +291,10 @@ def _collision(known, atoms, kept) -> dict[str, int]:
     return {}
 
 
-def _run(graph, buffers, fixed_max: int) -> tuple[list, object]:
-    """The tape of one forward of ``graph`` at the witness extents, every parameter redrawn, and its model."""
-    extents = sizes(graph, fixed_max)
+def _run(graph, buffers, keep: frozenset[str]) -> tuple[list, object]:
+    """The tape of one forward of ``graph`` at the witness extents (``keep``: `sizes`'), every parameter redrawn, and
+    its model."""
+    extents = sizes(graph, keep)
     small = deepcopy(graph, {id(d): replace(d, base_size=extents[d.name]) for d in graph.dims.values()})
     seq = next(n for n in range(3, 10 ** 3) if n not in extents.values())     # positions: an extent no dim holds
     small.counts.position_extents = {key: (seq, scale) for key, (_, scale) in small.counts.position_extents.items()}
@@ -313,22 +314,26 @@ def _run(graph, buffers, fixed_max: int) -> tuple[list, object]:
 
 def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
     """Each op with a valued term (by index): its witness, or why it has none. The graph runs as a copy with every dim
-    at its witness extent (`sizes`); a second run, at the largest fixed extent up to `FIXED_MAX` the first run moved
-    for an op, witnesses those ops."""
+    at its witness extent (`sizes`); the ops it leaves with fixed dims moved, each set of them up to `FIXED_MAX`, are
+    witnessed in a run keeping that set at its extents."""
     wanted = {i for i, op in enumerate(graph.ops) if valued(op) is not None}
-    out, moved = _tier(graph, buffers, FIXED_SMALL, wanted)
-    need = [graph.dims[n].extent for dims in moved.values() for n in dims if graph.dims[n].extent <= FIXED_MAX]
-    if need:
-        again, moved = _tier(graph, buffers, max(need), set(moved))
+    out, moved = _tier(graph, buffers, frozenset(), wanted)
+    tiers = {}
+    for i, dims in moved.items():
+        if all(graph.dims[n].extent <= FIXED_MAX for n in dims):
+            tiers.setdefault(frozenset(dims), set()).add(i)
+    for keep, ops in sorted(tiers.items(), key=lambda kv: sorted(kv[0])):
+        again, still = _tier(graph, buffers, keep, ops)
         out |= again
+        moved = {i: dims for i, dims in moved.items() if i not in ops} | still
     return out | {i: f"its fixed dims {dims} are witnessed at other extents" for i, dims in moved.items()}
 
 
-def _tier(graph, buffers, fixed_max: int, wanted: set[int]) -> tuple[dict[int, Witness | str], dict[int, list]]:
-    """The ops ``wanted``'s witnesses (or reasons) from one run, fixed dims up to ``fixed_max`` at their own extents,
-    and those it leaves with a fixed dim moved, with those dims (the core refuses them: no data is sent)."""
+def _tier(graph, buffers, keep: frozenset[str], wanted: set[int]) -> tuple[dict[int, Witness | str], dict[int, list]]:
+    """The ops ``wanted``'s witnesses (or reasons) from one run, fixed dims up to `FIXED_SMALL` or in ``keep`` at their
+    own extents, and those it leaves with a fixed dim moved, with those dims (the core refuses them: no data is sent)."""
     try:
-        tape, model = _run(graph, buffers, fixed_max)
+        tape, model = _run(graph, buffers, keep)
     # the extents break a contract the graph's sizes leave implicit; a rerun's fault (`_witness`) propagates
     except (Unwitnessed, Unexecuted, DerivationError, ValueError, RuntimeError) as e:
         return {i: f"its graph does not run at the witness extents: {e}" for i in wanted}, {}
