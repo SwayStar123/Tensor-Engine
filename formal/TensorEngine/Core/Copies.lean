@@ -18,10 +18,12 @@ def product : Node → Bool
   | .co _ fn _ => [some Fn.mul, some Fn.div].contains (Fn.ofName fn)
   | _ => false
 
-/-- A move that reads each operand coordinate once: every edge copies, regroups or rolls. -/
+/-- A move that reads each operand coordinate once: every edge copies, regroups or rolls untiled (a tiled roll repeats:
+    `Term.lean`'s `gather`). -/
 def oneToOne (es : List Movement) : Bool :=
   es.all fun (_, _, a) => match a with
-    | .copy | .radix .. | .roll .. => true
+    | .copy | .radix .. => true
+    | .roll _ _ tile => !tile
     | _ => false
 
 /-- Per node in order, whether it depends on the nodes `src` picks and the labels it copies them along (see above;
