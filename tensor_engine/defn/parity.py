@@ -104,7 +104,7 @@ def _node(x, args):
             return _product(args, _gathers(x))
         case term.Co():
             return _co(x, args)
-        case term.Red():
+        case term.Red() | term.Rec():           # a reduction, or a recurrence over positions: mixes its operands
             return par_generic(*map(_merged, args))
         case term.Pred() | term.Fac() | term.Buf() | term.Draw():
             return Parity()                 # fixed, or a fresh draw: independent of every source
