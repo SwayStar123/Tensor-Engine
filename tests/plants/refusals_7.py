@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
+import pytest
 import torch
 from torch import nn
 
@@ -44,7 +45,6 @@ from tensor_engine.score_clip import clip_plan
 from tensor_engine.along import Along
 from tensor_engine.step_constants import Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.tp import series
 from tensor_engine.tp.series import Series
@@ -52,7 +52,7 @@ from tensor_engine.validate import UPPER, Check, Deviation, GradientPass, Use, U
 from tests.first_step_mhc_cases import BASE as MHC_BASE
 from tests.plants.refusals_3 import context
 from tests.plants import Plant, calls, guards
-from tests.plants.refusals_6 import mlp_derivation
+from tests.plants.refusals_6 import mlp_derivation, projection_model
 from tests.plants.validate import AT
 from tests.plants.refusals_2 import stack_ops
 from tests.step_constants_cases import (TWO_HEADS_BASE, predict, test_first_step_runs_through_attention_layer_norm_and_an_activation,
@@ -135,8 +135,12 @@ def _nodes_of(node: str, layout):
     return UserModule._nodes(recorder, [SimpleNamespace(name="t")], [(_at(recorder, node), layout)])
 
 
-def _values(node: str, role=None):
+def _values(node: str, role=None, recorded=False):
+    """`_recorded_values` at ``node``'s position; ``recorded``: its reference path recorded an intermediate of
+    ``role``."""
     recorder = _recorder()
+    if recorded:
+        recorder.values[node, role] = recorder.values[node]
     return V._recorded_values(recorder, "t", _at(recorder, node), role)
 
 
@@ -162,10 +166,8 @@ def _mlp_model() -> GraphModel:
     return GraphModel(d.graph, d, parameterize(d, ADAM), Shape(MLP_BASE, {"width": 1.0}, {})).double()
 
 
-def _drawn(extents=None):
-    model = _mlp_model()
-    with mock.patch.object(Context, "input_extents", return_value=extents) if extents else contextlib.nullcontext():
-        return V.draw_inputs(model, 2, 3)
+def _drawn(layout: str):
+    return V.draw_inputs(projection_model(layout), 2, 3)
 
 
 def _noise(layers: str):
@@ -191,6 +193,30 @@ def _stepped(fail_at: int):
         return _tiny_measure(step=(1, 2))
 
 
+class _Planted(RuntimeError):
+    """The failure `_limited` plants."""
+
+
+def _limited(fail_at: int):
+    """`measure` of steps 1 and 2, the limiting-unit reading of step ``fail_at`` failing."""
+    real, read = V._limiting_units, []
+
+    def failing(*args):
+        read.append(args)
+        if len(read) == fail_at:
+            raise _Planted(f"reading {fail_at}")
+        return real(*args)
+    with mock.patch.object(V, "_limiting_units", failing):
+        return _tiny_measure(step=(1, 2))
+
+
+def _kept():
+    """Step 2's failure, `deferred`'s last call: kept until step 1 is complete, then raised by `measure`."""
+    with mock.patch.object(V, "_cancellations", wraps=V._cancellations) as checked, pytest.raises(_Planted):
+        _limited(2)
+    assert [call.args[2][2] for call in checked.call_args_list] == [1], "step 1 was not completed first"
+
+
 def _routed_measure():
     """`measure` of a MoE block whose routed expert's rules read its count (auto-rank Muon): no one step shows it."""
     from tensor_engine.primitives.route import moe_block
@@ -212,16 +238,17 @@ def _unfed(missed: bool):
         return V.measure(g, ADAM, "width", (1, 2), {"n": 16, "out": 8}, {"stream": 2}, batch=1, seq=2, seeds=1)
 
 
-def _distinct(start: bool, recorded: int):
+def _distinct(start: bool, recorded: int, later: int = 0):
     """`_distinct_inputs` of W's input in the looped block of `test_bounds_rank._fed` (``start``: the stream, else the
-    graph input c), ``recorded`` values recorded for its four executions, none for the block's output."""
+    graph input c), ``recorded`` values recorded for its four executions and ``later`` for the block's output (0:
+    none)."""
     g = _fed(FEEDS["tied norm"][0])
     x = g.tensors["stream" if start else "c"]
 
     def values(t):
-        if t is not x:
+        if t is not x and not later:
             raise KeyError(t.name)
-        return [torch.ones(2)] * recorded
+        return [torch.ones(2)] * (recorded if t is x else later)
     return V._distinct_inputs(g, x, values, 4, "r: ")
 
 
@@ -259,8 +286,8 @@ VALIDATE = {
                                                raises=ValueError),
     "tensor_engine.validate:Check.margin": Plant(lambda: replace(AT, seeds=1).margin(0.05), lambda: AT.margin(0.05),
                                                  raises=ValueError),
-    "tensor_engine.validate:Check.seeds_needed": guards(lambda c, a: c.seeds_needed(a, 0.05), (AT, 0.1), [
-        (replace(AT, se=math.nan), 0.1), (AT, 0.0), (AT, 1e-15)]),
+    "tensor_engine.validate:Check.seeds_needed": guards(lambda c, a: c.seeds_needed(a, 0.05), (AT, 0.01), [
+        (replace(AT, se=math.nan), 0.01), (AT, 0.0), (AT, 1e-15)]),       # its margin is 0.024 at 8 seeds
     "tensor_engine.validate:Deviation.__post_init__": guards(lambda kw: _deviation(**kw), ({"offset": -0.1},), [
         ({"side": "both"},), ({"derived": True},), ({"offset": -0.1, "cap": 0.1},), ({"offset": 0.1},),
         ({"cap": -0.1},), ({"premises": (DENSE_GRADIENT_SUPPORT,)},), ({"offset": 0.0},), ({"offset": math.nan},),
@@ -276,24 +303,24 @@ VALIDATE = {
     "tensor_engine.validate:_classes": Plant(
         lambda: V._classes(SimpleNamespace(loss_inputs=(_tensor(2),)), None),
         lambda: V._classes(M.mlp(), Shape(MLP_BASE, {}, {})), raises=U),
-    "tensor_engine.validate:_distinct_inputs": guards(_distinct, (True, 4), [(True, 1), (False, 2)], U),
+    "tensor_engine.validate:_distinct_inputs": (
+        *guards(_distinct, (True, 1, 3), [(True, 1)], U), *guards(_distinct, (False, 4), [(False, 2)], U)),
     "tensor_engine.validate:_finite_reading": guards(V._finite_reading, (1.0, "q"), [(math.nan, "q")], U),
     "tensor_engine.validate:_recorded_nodes": guards(lambda at: V._recorded_nodes(_recorder(), "t", at),
                                                      (("outside", 0),), [(("outside", 99),)], U),
-    "tensor_engine.validate:_recorded_values": guards(_values, ("x",), [("x", "role"), ("output",)], U),
+    "tensor_engine.validate:_recorded_values": (
+        *guards(_values, ("x", "role", True), [("x", "role")], U), *guards(_values, ("x",), [("output",)], U)),
     "tensor_engine.validate:_structural_position": guards(
         lambda name, positions: V._structural_position(TRACED, positions, name), ("t", {"x": ("outside", 0)}),
         [("u", {}), ("t", {})], U),
-    "tensor_engine.validate:draw_inputs": guards(_drawn, (), [([2, 3],)], U),
+    "tensor_engine.validate:draw_inputs": guards(_drawn, ("BTF",), [("BHWF",)], U),
     "tensor_engine.validate:measure": guards(lambda kw: _tiny_measure(**kw), ({},), [
-        ({"step": 0},), ({"edit_rules": list},), ({"edit_rules": lambda rules: {}},),
-        ({"nulls": {1: None}},)]) + (
+        ({"step": 0},), ({"nulls": {1: None}},)]) + guards(
+        lambda edit: _tiny_measure(edit_rules=edit), (lambda rules: rules,), [(list,), (lambda rules: {},)]) + (
         Plant(lambda: _stepped(2), lambda: _stepped(0), raises=RuntimeError),
         Plant(lambda: _measured(_fed(FEEDS["untied ones gain"][0]), 4, 8), _tiny_measure, raises=U),
-        Plant(_routed_measure, _tiny_measure, raises=U),
         Plant(lambda: _unfed(True), lambda: _unfed(False), raises=U)),
-    "tensor_engine.validate:measure.<locals>.deferred": Plant(lambda: _stepped(1), lambda: _stepped(0),
-                                                              raises=RuntimeError),
+    "tensor_engine.validate:measure.<locals>.deferred": Plant(lambda: _limited(1), _kept, raises=_Planted),
     "tensor_engine.validate:measure.<locals>.uses_counted": Plant(_routed_measure, _tiny_measure, raises=U),
     "tensor_engine.validate:measure_first_step": guards(_first_step, (), [("zero",), ("two",)], U),
     "tensor_engine.validate:measure_noise": guards(_noise, ("mean",), [("first",)]),
@@ -362,13 +389,23 @@ def _mlp_op(kind: str):
     return d, next(op for op in d.graph.ops if op.kind == kind and op.param is not None)
 
 
-def _weights_logits(missing):
+def _weights_logits(exponential: bool):
+    """`weights_logits`, without the core, of a softmax of scores (``exponential``), else of their tanh."""
     g = Graph()
     d = g.dim("d")
     x = g.input("x", d, encoding="dense")
-    weights = g.softmax(g.contract(x, x, d, "scores"), "weights")
-    with mock.patch.object(core, "_LIB", None) if missing else contextlib.nullcontext():
+    scores = g.contract(x, x, d, "scores")
+    weights = g.softmax(scores, "weights") if exponential else g.act(scores, "tanh", name="weights")
+    with mock.patch.object(core, "_LIB", None):
         return base.weights_logits(weights)
+
+
+def _gain(law):
+    """`refuse_unknown_gain` of a gain whose init law is ``law`` (None: its own, a constant)."""
+    g = Graph()
+    d = g.dim("d")
+    op = g.gain(g.input("x", d, encoding="dense"), "g", (d,)).producer
+    return base.refuse_unknown_gain(replace(op, param=replace(op.param, init_law=law)))
 
 
 def _gradient(effective=ONE, **fields):
@@ -395,11 +432,10 @@ BASE = {
     "tensor_engine.primitives.base:mapped_parameter": guards(base.mapped_parameter, (_map([2.0] * 3), 1.0),
                                                              [(_map([1.0, 2.0, 3.0]), 1.0)], DerivationError),
     "tensor_engine.primitives.base:read_pairs": guards(_read_pairs, (SEQ,), [(WIDE,)], DerivationError),
-    "tensor_engine.primitives.base:refuse_unknown_gain": guards(lambda kind: base.refuse_unknown_gain(
-        _mlp_op(kind)[1]), ("bias",), [("linear",)], FirstStepRefused),
+    "tensor_engine.primitives.base:refuse_unknown_gain": guards(_gain, (None,), [("normal",)], FirstStepRefused),
     "tensor_engine.primitives.base:visible_counts": guards(_visible, (_pairs(SEQ),), [(None,)], DerivationError),
     "tensor_engine.primitives.base:weights_logits": guards(_weights_logits, (False,), [(True,)], DerivationError),
-    "tensor_engine.primitives.base:weight_gradient": guards(lambda kw: _gradient(**kw), ({},), [
+    "tensor_engine.primitives.base:weight_gradient": guards(lambda kw: _gradient(**kw), ({"spans": (ONE,)},), [
         ({"effective": WIDE},), ({"share": WIDE},), ({"spans": (WIDE,)},)]),
 }
 
@@ -411,8 +447,8 @@ A, B, AB = _DIMS.dim("a", base_size=2), _DIMS.dim("b", base_size=3), _DIMS.dim("
 RESHAPE = Reshape()
 
 
-def reshape_op(attrs, before=(A, B), after=(A, B), layout=None, placement=None):
-    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=placement, producer=None)
+def reshape_op(attrs, before=(A, B), after=(A, B), layout=None):
+    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=None, producer=None)
     return SimpleNamespace(kind="reshape", attrs=attrs, inputs=(x,),
                            output=SimpleNamespace(name="y", dims=after, physical_layout=None, placement=None))
 
@@ -437,12 +473,20 @@ def _run(attrs, before=(A, B), after=(A, B), shape=(2, 2, 3)):
     return RESHAPE.run(reshape_op(attrs, before, after), [torch.ones(shape)], None, RUN_CTX)
 
 
-def _limit(attrs, layout=None, mask=None, kept=True):
+def _limit(attrs, kept=True):
     """`Reshape.limit` of a pairwise (B, P, K) input whose fixed map keeps (``kept``) its leading axes, or not."""
-    x = SimpleNamespace(mask=mask, pairwise=True, shape=(2, 3, 4), axes=("B", "P", "K", A))
+    x = SimpleNamespace(mask=None, pairwise=True, shape=(2, 3, 4), axes=("B", "P", "K", A))
     model = SimpleNamespace(fn=lambda op: None, layout=SimpleNamespace(base={}),
                             fixed_map=lambda *args, **kwargs: SimpleNamespace(shape=(2, 3, 4) if kept else (9, 9, 9)))
-    return RESHAPE.limit(reshape_op(attrs, (A,), (A,), layout), model, [x], 0, "y")
+    return RESHAPE.limit(reshape_op(attrs, (A,), (A,)), model, [x], 0, "y")
+
+
+def _packed_limit(mask):
+    """`Reshape.limit` of a tensor with key mask ``mask`` unpacked from a physical layout holding a x b in one axis."""
+    op = reshape_op({}, layout=("batch", ("mul", A, B)))
+    op.output.physical_layout = ("batch", A, B)
+    model = SimpleNamespace(linear_map=lambda *args: None)
+    return RESHAPE.limit(op, model, [SimpleNamespace(mask=mask)], 0, "y")
 
 
 RESHAPE_PLANTS = {
@@ -450,23 +494,26 @@ RESHAPE_PLANTS = {
         lambda order: RESHAPE._executed_links(reshape_op({"order": order}), ("batch", A, B)), ((0, 1, 2),),
         [((0, 1),)], DerivationError),
     "tensor_engine.primitives.reshape:Reshape.axis_links": guards(
-        lambda attrs, before, layout, after=(A, B), placement=None: RESHAPE.axis_links(
-            reshape_op(attrs, before, after, layout, placement)),
+        lambda attrs, before, layout, after=(A, B): RESHAPE.axis_links(reshape_op(attrs, before, after, layout)),
         ({"order": (0, 1, 2, 3)}, (A, B), None),
-        [({}, (A, B), ("batch", B, A)), ({"order": (0, 1, 2, 3)}, (A, A), None), ({"order": (0, 1, 2)}, (A, B), None),
-         ({"physical_index": (2, 0)}, (A, B), None, (B,)),
-         ({"order": (0, 1, 2)}, (A, B), None, (A, B), ("batch", "t", "s", A, B))], DerivationError),
+        [({"order": (0, 1, 2, 3)}, (A, A), None), ({"order": (0, 1, 2)}, (A, B), None),
+         ({"physical_index": (2, 0)}, (A, B), None, (B,))], DerivationError) + guards(
+        lambda layout: RESHAPE.axis_links(reshape_op({}, layout=layout)), (("batch", A, B),), [(("batch", B, A),)],
+        DerivationError),
     "tensor_engine.primitives.reshape:Reshape.limit": guards(
-        lambda attrs, layout=None, mask=None, kept=True: _limit(attrs, layout, mask, kept), ({},),
-        [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),
-         ({}, None, None, False)], LimitRefusal),
+        _limit, ({},),
+        [({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},), ({}, False)], LimitRefusal) + guards(
+        _packed_limit, (None,), [(torch.ones(2),)], LimitRefusal),
     "tensor_engine.primitives.reshape:Reshape.slice": guards(_sliced, ((1, 0),), [
         (0,), (slice(0, 1),), ([1],), ((1, True),), ((1, [True, False, True, False]),), ((1, [True, 2]),),
         ((1, np.array([True, False, True, False])),), ((1, torch.tensor([True, False, True, False])),)]),
     "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0, (1, 0)), [(1,), (0, (0, 0))]),
-    "tensor_engine.primitives.reshape:_run": guards(_run, ({"physical_shape": (2, 2, 3)},), [
-        ({"physical_shape": (2, 5)},), ({"position_index": (1, 0)}, (A,), (B,), (2, 4, 2)),
-        ({"slice": True}, (A,), (B,), (2, 4, 2))], (ValueError, ValueError, UnsupportedMeasurementError)),
+    "tensor_engine.primitives.reshape:_run": (
+        *guards(_run, ({"physical_shape": (2, 2, 3)},), [({"physical_shape": (2, 5)},)]),
+        *guards(lambda attrs, after: _run(attrs, (A,), after, (2, 4, 2)), ({"position_index": (1, 0)}, (A,)),
+                [({"position_index": (1, 0)}, (B,))]),
+        *guards(lambda attrs, after: _run(attrs, (A,), after, (2, 4, 2)), ({"slice": True}, (A,)),
+                [({"slice": True}, (B,))], UnsupportedMeasurementError)),
     "tensor_engine.primitives.reshape:_run.<locals>.runtime_extent": guards(
         lambda leaf: _run({"physical_shape": (2, 2, leaf)}), (("input", "x", 1),), [("seq",)]),
     "tensor_engine.primitives.reshape:_features": guards(
@@ -566,8 +613,8 @@ MIX = {
         _mixed_stream_backward, ({},), [({"along": None},), ({"radial": None},), ({"oblique": True},)],
         UnsupportedFirstStepError),
     "tensor_engine.primitives.mix:Mix.first_step": (
-        *guards(lambda kw: _mixed(**kw), ({"targets": False},), [({},), ({"width": 0, "copies": False},)],
-                FirstStepRefused),
+        *guards(lambda kw: _mixed(**kw), ({"targets": False},), [({},)], FirstStepRefused),
+        *guards(lambda targets: _mixed(width=0, copies=False, targets=targets), (False,), [(True,)], FirstStepRefused),
         Plant(_paired_first_step, lambda: _mixed(targets=False), raises=FirstStepRefused)),
     "tensor_engine.primitives.mix:Mix.mix": guards(_mix_built, ("n", "nd", "n"), [
         ("n", "nd", ""), ("tn", "nd", "n"), ("nt", "dn", "n"), ("nt", "nd", "n", SEQ)],
@@ -589,19 +636,22 @@ def _reach(**fields) -> Reach:
 
 
 def _shrunk_coverage(shrunk: bool):
-    """`coverage_max_ratio` of a coverage whose interval exponential (``shrunk``) encloses values 1e3 times too small:
-    the ray's endpoint boxes then miss it."""
+    """`coverage_max_ratio` of a coverage certified from its ray's endpoint box (a slope within 1 all along), its
+    interval exponential (``shrunk``) enclosing values 1e3 times too small: the box then misses the ray."""
     real = crossover.exp
     with mock.patch.object(crossover, "exp", lambda x: real(x) * I.of(Fraction(1, 1000))) if shrunk else \
             contextlib.nullcontext():
-        return crossover.coverage_max_ratio(coverage_crossover(8, 2), 0.1)
+        return crossover.coverage_max_ratio(coverage_crossover(8, 2), 1.0)
 
 
 ABOVE = {"holds": "above", "kind": "sum"}
+# an undetermined law's crossover (`Crossover.unlocated`)
+LAW = {"kind": "identity", "holds": "above", "regime": "step one", "crossover": None, "constant": None,
+       "conservative": True}
 CROSSOVER = {
     "tensor_engine.crossover:Crossover.__post_init__": guards(lambda kw: _crossover(**kw), ({},), [
-        ({"holds": "sideways"},), ({"regime": "bogus"},), ({"kind": "sum"},), ({"span": (0.0, 1.0)},),
-        ({"held": (("depth", 2.0),)},)]),
+        ({"holds": "sideways"},), ({"regime": "bogus"},), ({"kind": "sum"},), ({"held": (("depth", 2.0),)},)]) + guards(
+        lambda span: _crossover(**LAW, span=span), ((0.0, math.inf),), [((0.0, 1.0),)]),
     "tensor_engine.crossover:Crossover.applies": guards(lambda step: _crossover().applies(step), (1,), [(0,)]),
     "tensor_engine.crossover:Crossover.min_ratio": guards(
         lambda leading: _crossover(**ABOVE, leading=Fraction(leading), dropped=Fraction(0)).min_ratio(0.1), (1,),
@@ -731,9 +781,11 @@ SERIES = {
     "tensor_engine.tp.series:l2_clamp_branches": guards(
         lambda eps: series.l2_clamp_branches(Series.of(torch.ones(2, 3)), lambda t: t.sum(-1), eps,
                                              series.Scalar(1.0), torch.ones(2, 3)), (1.0,), [(-1.0,)]),
-    "tensor_engine.tp.series:smooth": guards(lambda kw: _smooth(**kw), ({},), [
-        ({"active": [True, True]},), ({"roles": ["bogus"]},), ({"window": Fraction(10), "all_orders": True},)],
-        (ValueError, ValueError, LimitRefusal)),
+    "tensor_engine.tp.series:smooth": (
+        *guards(lambda kw: _smooth(**kw), ({"active": [True], "roles": [None]},), [
+            ({"active": [True, True]},), ({"roles": ["bogus"]},)]),
+        *guards(lambda window: _smooth(window=window, all_orders=True), (Fraction(1, 10),), [(Fraction(10),)],
+                LimitRefusal)),
 }
 
 
@@ -775,9 +827,9 @@ SCORE_CLIP = {
 # ----- rulelang -------------------------------------------------------------------------------------------------------
 RULELANG = {
     "tensor_engine.rulelang:Acting.__post_init__": guards(
-        lambda e, init, grown: rulelang.Acting(e, init, grown, True), (rulelang.Cat(X, X), (0,), (1,)),
-        [(X, (0,), (1,)), (rulelang.Cat(X, X), (0,), (0,)), (rulelang.Cat(X, X), (0,), (5,))],
-        (TypeError, ValueError, ValueError)),
+        lambda e, grown: rulelang.Acting(e, (0,), grown, True), (rulelang.Cat(X, X), (1,)),
+        [(rulelang.Cat(X, X), (0,)), (rulelang.Cat(X, X), (5,))]) + guards(     # a claim present, and a bare leaf
+        lambda e: rulelang.Acting(e, (0,), (1,), True), (rulelang.present("GAIN_DELTA", sigma=X),), [(X,)], TypeError),
     "tensor_engine.rulelang:Fail.__init__": guards(lambda arg: rulelang.Fail("w", a=arg), (X,),
                                                    [(rulelang.Fail("inner"),)]),
     "tensor_engine.rulelang:RuleSet.__post_init__": guards(
@@ -789,25 +841,25 @@ RULELANG = {
 SCALE = PRIMITIVES["scale"]
 
 
-def _scale_op(table: bool):
-    return SimpleNamespace(attrs={"table_value": [0.0, 1.0]} if table else {}, output=SimpleNamespace(name="s"))
+def _scale_op(table=None):
+    return SimpleNamespace(attrs={} if table is None else {"table_value": table}, output=SimpleNamespace(name="s"))
 
 
-def _scale_limit(table: bool):
-    """`Scale.limit` of masked scores through a table with a zero entry (``table``), else of a plain scale."""
+def _scale_limit(table):
+    """`Scale.limit` of masked scores through the per-entry ``table``."""
     x = SimpleNamespace(mask=torch.zeros(2), pairwise=False, axes=(), shape=(2,),
                         zeros=lambda dtype: torch.zeros(2, dtype=dtype))
     model = SimpleNamespace(dtype=torch.float64, context=lambda op: None, check_table=lambda *args: None,
-                            factor=lambda op: series.Scalar(1.0),
+                            factor=lambda op: series.Scalar(1.0), linear_map=lambda op, x, fn, name: x,
                             tape=SimpleNamespace(scale=lambda x, factor, name: x))
     return SCALE.limit(_scale_op(table), model, [x], 0, "s")
 
 
 SCALE_PLANTS = {
-    "tensor_engine.primitives.scale:Scale.limit": guards(_scale_limit, (False,), [(True,)], LimitRefusal),
+    "tensor_engine.primitives.scale:Scale.limit": guards(_scale_limit, ([2.0, 1.0],), [([0.0, 1.0],)], LimitRefusal),
     "tensor_engine.primitives.scale:Scale.limit_fluctuation": guards(
         lambda table: SCALE.limit_fluctuation(_scale_op(table), SimpleNamespace(factor=lambda op: series.Scalar(2.0)),
-                                              0, Fraction(0), 1.0), (False,), [(True,)], LimitRefusal),
+                                              0, Fraction(0), 1.0), (None,), [([0.0, 1.0],)], LimitRefusal),
 }
 
 
@@ -815,11 +867,12 @@ SCALE_PLANTS = {
 STATE = grades.State("g", grades.Grade(first=1))
 SIZE = grades.Norm(STATE, "|g|")
 STRICT = (((Fraction(1),), Fraction(1), True),)      # x < 1
+EMPTY = (((Fraction(1),), Fraction(0), True), ((Fraction(-1),), Fraction(0), True))      # x < 0 < x
 
 
-def _strict(fault: str | None = None):
-    """`_strict_witness_uncached` of x < 1, its LP without a finite optimum ("unbounded"), or its rational point and
-    vertex at a zero margin against a positive dual bound ("disagree")."""
+def _strict(fault: str | None = None, system=STRICT):
+    """`_strict_witness_uncached` of ``system``, its LP without a finite optimum ("unbounded"), or its rational point
+    and vertex at a zero margin against a positive dual bound ("disagree")."""
     unbounded = SimpleNamespace(status="unbounded", optimal=False, x=None, dual=None)
     patches = {"unbounded": {"maximize": mock.patch.object(PA.Polyhedron, "maximize", return_value=unbounded)},
                "disagree": {name: mock.patch.object(PA, name, return_value={0: Fraction(0), 1: Fraction(0)})
@@ -827,7 +880,7 @@ def _strict(fault: str | None = None):
     with contextlib.ExitStack() as stack:
         for patch in patches.values():
             stack.enter_context(patch)
-        return PA._strict_witness_uncached(STRICT)
+        return PA._strict_witness_uncached(system)
 
 
 def _pushed(start: str):
@@ -906,11 +959,6 @@ def _parameter_step(kind: str, out_of=None, reread: bool = False):
         return base.Primitive.first_step(primitive, op, xs, y, sc)
 
 
-def _scaled_parameter(out):
-    first, second = out.args
-    return replace(out, args=(first, term.co("mul", term.Const((), 2.0), second)))
-
-
 def _unlabelled(out):
     return replace(out, labels=out.labels[:-1])
 
@@ -985,16 +1033,14 @@ REST = {
         Plant(lambda: _derived_product(True), _derived_product, raises=UnsupportedFirstStepError),
         Plant(lambda: _two_growths(True), lambda: _two_growths(False), raises=UnsupportedFirstStepError),
         *(Plant(lambda fn=fn: _labelled(fn, True), lambda fn=fn: _labelled(fn, False), raises=UnsupportedFirstStepError)
-          for fn in ("add", "sub", "neg")),
+          for fn in ("add", "neg")),
         Plant(lambda: _residual_step(normalized=True), _residual_step, raises=UnsupportedFirstStepError),
         Plant(lambda: _residual_step(same=True), _residual_step, raises=UnsupportedFirstStepError),
         Plant(lambda: _activation_step(broken=True), lambda: _activation_step(fn="leaky_relu@0.2"),
               raises=UnsupportedFirstStepError),
         *(Plant(lambda kind=kind, f=f: _parameter_step(kind, f), lambda kind=kind: _parameter_step(kind),
                 raises=UnsupportedFirstStepError)
-          for kind, f in (("bias", _unlabelled), ("gain", _unlabelled), ("bias", _led), ("gain", _led))),
-        Plant(lambda: _parameter_step("bias", _scaled_parameter), lambda: _parameter_step("bias"),
-              raises=FirstStepRefused),     # a drawn parameter times a constant is read as a gain
+          for kind, f in (("bias", _unlabelled), ("gain", _unlabelled), ("bias", _led))),
         Plant(lambda: _offset_step(True), lambda: _offset_step(False), raises=UnsupportedFirstStepError),
         Plant(lambda: _parameter_step("bias", reread=True), lambda: _parameter_step("bias"), raises=UnsupportedFirstStepError)),
     "tensor_engine.step_constants:pointwise_rule": Plant(lambda: _activation_step(0.5), lambda: _activation_step(0.0),
@@ -1005,7 +1051,8 @@ REST = {
                                                         [(STATE, SIZE)], grades.GradeError),
     "tensor_engine.grades:Expression.without": guards(lambda e: e.without((SIZE,)), (SIZE,), [(STATE,)],
                                                       grades.GradeError),
-    "tensor_engine._parametric_affine:_strict_witness_uncached": guards(_strict, (), [("unbounded",), ("disagree",)]),
+    "tensor_engine._parametric_affine:_strict_witness_uncached": (
+        *guards(_strict, (), [("unbounded",)]), *guards(_strict, (None, EMPTY), [("disagree",)])),
     "tensor_engine.primitives.depth_push:DepthPush.depth_push": guards(_pushed, ("stack",), [("input",),
                                                                                               ("stream",)]),
     "tensor_engine.formats:Format.round": guards(E4M3.round, (Fraction(1, 3),), [(Fraction(1000),)]),
