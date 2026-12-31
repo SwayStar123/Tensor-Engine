@@ -891,8 +891,7 @@ def _unstated(e, premises: set[str], op: str | None):
 @cache
 def _sgd_relu():
     """mlp2_relu's derivation under SGD and its one certificate."""
-    d = derive_for(GRAPHS["mlp2_relu"](), SGD)
-    _, (e,) = certificate.emit(lambda: d)
+    d, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
     return d, e
 
 
