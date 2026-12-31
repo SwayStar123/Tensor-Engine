@@ -985,6 +985,40 @@ def test_transformer_depth(init_law):
     assert off([c for c in checks if (c.quantity, c.name) not in damped], DEPTH_SIZES) == []
 
 
+def _repeated_reads_graph() -> Graph:
+    """An encoder stream every decoder block reads directly (W_read; no norm between), a conditioning vector c, computed
+    once, that every decoder block adds to its write through no per-block weight, and c2, which every block multiplies
+    by its own gate (W_g's output, mean zero over the blocks)."""
+    g = Graph()
+    vocab, d, d_ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("d_ff", width=1)
+    tokens = g.input("tokens", vocab)
+    e = g.stream(g.linear(tokens, d, "enc_embed"), "enc", depth=Mono.of(depth=1))
+    up = g.act(g.linear(g.norm(e, "enc_ln"), d_ff, "enc_up"), "gelu", name="enc_act")
+    e = g.residual(e, g.linear(up, d, "enc_down"), "enc_res", scale=Mono.of(depth=-1))
+    c, c2 = g.linear(tokens, d, "cond"), g.linear(tokens, d, "cond2")
+    h = g.stream(g.linear(tokens, d, "dec_embed"), "dec", depth=Mono.of(depth=1))
+    r = g.act(g.linear(e, d_ff, "W_read"), "gelu", name="read_act")
+    h = g.residual(h, g.linear(r, d, "W_o"), "res_x", scale=Mono.of(depth=-1))
+    m = g.act(g.linear(g.norm(h, "ln_mlp"), d_ff, "W_up"), "gelu", name="act")
+    h = g.residual(h, g.add(g.linear(m, d, "W_down"), c, "write"), "res_mlp", scale=Mono.of(depth=-1))
+    film = g.mul(c2, g.linear(g.norm(h, "ln_g"), d, "W_g"), "film")
+    h = g.residual(h, film, "res_g", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+def test_reads_every_block_repeats_sum_over_the_blocks():
+    """The encoder's stream and c are read by all L decoder blocks, so their gradients sum the blocks' terms
+    (`solve._block_reads`): independent at init through W_read's per-block weights and c2's gates, coherent through c's
+    identity path (`solve._free_reads`). At L 4-32 with the residual factor exactly 1/L (base depth 1: no base-constant bend), every
+    row conforms; one block's term alone (L^-1/2 too small for the encoder), c read independent or c2 aligned does not."""
+    graph = _repeated_reads_graph()
+    checks = conformance(graph, ADAM, "depth", ratios=(4, 8, 16, 32), base={"vocab": 64, "d_model": 32, "d_ff": 64},
+                         base_depth={"enc": 1, "dec": 1}, batch=4, seq=4, seeds=DEPTH_SEEDS)
+    assert measured(checks) == expected_quantities(graph, first_step=True)
+    assert off(checks, DEPTH_SIZES) == []
+
+
 @pytest.mark.parametrize("rank", [1, 2])
 @pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
 def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
