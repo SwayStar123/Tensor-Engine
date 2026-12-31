@@ -46,7 +46,9 @@ theorem fwdHyp_linearInit_of_claim {op : OpInfo} (hk : op.kind = "linear") {σ k
     (upper_fmul (c := c2) (fun N hN => ⟨hρ0 N hN, (hb N hN).2⟩) (fun N _ => sq_nonneg _) hk2)
     (n := fun N => N ^ val A r (fans op).1)
     (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, EQ_nonneg nn X, fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _)⟩
-    (fun N hN => ?_)
+    1 (fun N hN => ?_)
+  rw [one_mul]
+  refine le_of_eq ?_
   rw [EQ_linear_init m nn kf sd W X N (by exact_mod_cast hm N) (count_pos_c hn N hN) (hW2 N) (hX2 N) (horth N)
     (hsd N) (hind N), sizeRatio_mul (A := A) (r := r) nn (fans op).1 hN]
   ring

@@ -43,9 +43,11 @@ theorem forward_residual_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
     (upper_fmul (c := c2) (fun N hN => ⟨hρ0 N hN, (hb N hN).2⟩) (fun N _ => sq_nonneg _) hk2) (fun N _ => rfl)
     ⟨fun N _ => sq_nonneg _, fun N _ => div_nonneg (Finset.sum_nonneg fun l _ =>
       integral_nonneg fun ω => sq_nonneg _) (Nat.cast_nonneg _),
-      fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _)⟩ (fun N hN => ?_)
+      fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _)⟩ 1 (fun N hN => ?_)
   have hLpos : (0 : ℝ) < L N := count_pos_c hL N hN
   have hP : (0 : ℝ) < N ^ val A r d := Real.rpow_pos_of_pos (by linarith) _
+  rw [one_mul]
+  refine le_of_eq ?_
   rw [residual_forward_identity_holds (L N) (a N) (x0 N) (b N) (hb2 N) (horth N) (hb0 N)]
   unfold sizeRatio
   field_simp

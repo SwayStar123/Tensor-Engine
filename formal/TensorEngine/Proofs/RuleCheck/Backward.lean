@@ -2,6 +2,7 @@
    output gradient's scale g), op by op. Quantities are the gradients' mean squares. -/
 import TensorEngine.Proofs.RuleCheck.DeltaBasic
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
+import TensorEngine.Proofs.RuleCheck.Delta2Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
@@ -218,48 +219,26 @@ theorem backward_mul_sound (op : OpInfo) (hk : op.kind = "mul") (x y : Exp) (xr 
     (p : Option ParamScales) (factor : Option Exp) (a : Assumptions) (s : Effects) (out : List (Option Exp))
     (s' : Effects) (h : (ruleBackward op (x :: y :: xr) g p factor a).run s = .ok (out, s'))
     (qgx qgy qg qx qy : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hy : Upper A r qy y)
-    (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg qy)
-    (hidx : ∀ N : ℝ, 1 ≤ N → qgx N = qg N * qy N) (hidy : ∀ N : ℝ, 1 ≤ N → qgy N = qg N * qx N) :
+    (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg qy) (K : ℝ)
+    (hidx : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (qg N * qy N)) (hidy : ∀ N : ℝ, 1 ≤ N → qgy N ≤ K * (qg N * qx N)) :
     ∃ mx my, out = [some mx, some my] ∧ Upper A r qgx mx ∧ Upper A r qgy my := by
   simp [ruleBackward, hk, nth, need, Claim.exponent, Claim.termValue, MUL_BACKWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  obtain ⟨Cg, hCg0, hCg⟩ := upper_nonneg_const hg
-  obtain ⟨Cx, hCx0, hCx⟩ := upper_nonneg_const hx
-  obtain ⟨Cy, hCy0, hCy⟩ := upper_nonneg_const hy
-  refine ⟨_, _, rfl, ⟨Cg * Cy, fun N hN => ?_⟩, ⟨Cg * Cx, fun N hN => ?_⟩⟩
-  · have hN0 : 0 < N := by linarith
-    rw [hidx N hN]
-    simp only [List.foldl_nil, val_add, val_one, zero_add]
-    calc qg N * qy N ≤ (Cg * N ^ (2 * val A r g)) * (Cy * N ^ (2 * val A r y)) :=
-          mul_le_mul (hCg N hN) (hCy N hN) (h0.2.2 N hN) (mul_nonneg hCg0 (Real.rpow_nonneg hN0.le _))
-      _ = _ := by rw [mul_add, Real.rpow_add hN0]; ring
-  · have hN0 : 0 < N := by linarith
-    rw [hidy N hN]
-    simp only [List.foldl_nil, val_add, val_one, zero_add]
-    calc qg N * qx N ≤ (Cg * N ^ (2 * val A r g)) * (Cx * N ^ (2 * val A r x)) :=
-          mul_le_mul (hCg N hN) (hCx N hN) (h0.2.1 N hN) (mul_nonneg hCg0 (Real.rpow_nonneg hN0.le _))
-      _ = _ := by rw [mul_add, Real.rpow_add hN0]; ring
+  exact ⟨_, _, rfl, upper_of_val_eq (upper_of_le_mul hg hy h0.1 h0.2.2 K hidx) (by simp),
+    upper_of_val_eq (upper_of_le_mul hg hx h0.1 h0.2.1 K hidy) (by simp)⟩
 
 /-- `backward` of a (pre-norm) residual: claims.ADD_BACKWARD to the stream (dy) and claims.RESIDUAL_BACKWARD to the
     branch (factor · dy, ms = k² ms(dy)). -/
 theorem backward_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false)
     (xs : List Exp) (g k : Exp) (p : Option ParamScales) (a : Assumptions) (s : Effects) (out : List (Option Exp))
     (s' : Effects) (h : (ruleBackward op xs g p (some k) a).run s = .ok (out, s'))
-    (qgs qgb qg kk : ℝ → ℝ) (hg : Upper A r qg g) (hkk : Upper A r kk k) (h0 : Nonneg qg ∧ Nonneg kk)
-    (hids : ∀ N : ℝ, 1 ≤ N → qgs N = qg N) (hidb : ∀ N : ℝ, 1 ≤ N → qgb N = kk N * qg N) :
+    (qgs qgb qg kk : ℝ → ℝ) (hg : Upper A r qg g) (hkk : Upper A r kk k) (h0 : Nonneg qg ∧ Nonneg kk) (K : ℝ)
+    (hids : ∀ N : ℝ, 1 ≤ N → qgs N ≤ K * qg N) (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * qg N)) :
     ∃ ms mb, out = [some ms, some mb] ∧ Upper A r qgs ms ∧ Upper A r qgb mb := by
   simp [ruleBackward, hk, hn, need, residualFactor, Claim.exponent, Claim.termValue, ADD_BACKWARD,
     RESIDUAL_BACKWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  obtain ⟨Cg, hCg0, hCg⟩ := upper_nonneg_const hg
-  obtain ⟨Ck, hCk0, hCk⟩ := upper_nonneg_const hkk
-  refine ⟨_, _, rfl, ⟨Cg, fun N hN => ?_⟩, ⟨Ck * Cg, fun N hN => ?_⟩⟩
-  · rw [hids N hN]; simpa using hCg N hN
-  · have hN0 : 0 < N := by linarith
-    rw [hidb N hN]
-    simp only [List.foldl_nil, val_add, val_one, zero_add]
-    calc kk N * qg N ≤ (Ck * N ^ (2 * val A r k)) * (Cg * N ^ (2 * val A r g)) :=
-          mul_le_mul (hCk N hN) (hCg N hN) (h0.1 N hN) (mul_nonneg hCk0 (Real.rpow_nonneg hN0.le _))
-      _ = _ := by rw [mul_add, Real.rpow_add hN0]; ring
+  exact ⟨_, _, rfl, upper_of_val_eq (upper_of_single hg K hids h0.1) (by simp),
+    upper_of_val_eq (upper_of_le_mul hkk hg h0.2 h0.1 K hidb) (by simp [add_comm])⟩
 
 end TensorEngine.Rules

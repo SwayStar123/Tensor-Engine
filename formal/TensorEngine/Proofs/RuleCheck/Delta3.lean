@@ -496,15 +496,15 @@ theorem delta_stream_sound (op : OpInfo) (hk : op.kind = "stream") (x : Exp) (xr
 theorem delta_scale_sound (op : OpInfo) (hk : op.kind = "scale") (k : Exp) (ctx : Ctx) (hf : ctx.factor = some k)
     (x : Exp) (xr : List Exp) (dx : Option Exp) (dr : List (Option Exp)) (p : Option ParamScales) (s : Effects)
     (ts : List Exp) (s' : Effects) (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s'))
-    (qz qdx kk : ℝ → ℝ) (hdx : OptScale A r qdx dx) (hkk : Upper A r kk k) (h0 : Nonneg qdx ∧ Nonneg kk)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N = kk N * qdx N) : UpperSum A r qz ts := by
+    (qz qdx kk : ℝ → ℝ) (hdx : OptScale A r qdx dx) (hkk : Upper A r kk k) (h0 : Nonneg qdx ∧ Nonneg kk) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (kk N * qdx N)) : UpperSum A r qz ts := by
   have heq : (delta op (x :: xr) (dx :: dr) p ctx).run s
       = (GAIN_FORWARD.present [("sigma", some k), ("x", dx)]).run s := by
     rw [← claimTerms_opts]
     simp [delta, hk, hf, nth, need, ctxFactor]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then kk else if nm = "x" then qdx else fun _ => 0
-  refine present_sound_opt _ _ ts s s' h Q ?_ ?_ ?_ qz ⟨1, fun N hN => le_of_eq ?_⟩
+  refine present_sound_opt _ _ ts s s' h Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
   · intro n N hN
     have := h0.1 N hN; have := h0.2 N hN
     simp only [Q]; split_ifs <;> first | assumption | exact le_refl _
@@ -512,6 +512,6 @@ theorem delta_scale_sound (op : OpInfo) (hk : op.kind = "scale") (k : Exp) (ctx 
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl <;> simp [Q] <;> first | exact hkk | exact hdx
   · terms_ok GAIN_FORWARD
-  · simp [claimSum, termProd, GAIN_FORWARD, Q, hid N hN]
+  · simp [claimSum, termProd, GAIN_FORWARD, Q]
 
 end TensorEngine.Rules

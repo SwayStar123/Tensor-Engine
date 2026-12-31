@@ -26,8 +26,8 @@ theorem forward_contract_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
     (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx qy kk n : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
-    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N = kk N * n N * qx N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
+    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (kk N * n N * qx N * qy N)) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
   have heq : (forwardPrim op (x :: y :: rest) p ctx).run s
       = (CONTRACT_INIT_FORWARD.exponent [("a", x), ("b", y), ("size", o), ("factor", k)]).run s := by
     simp [forwardPrim, hk, hsame, hcoh, ho, hf, nth, need, ctxFactor]
@@ -41,12 +41,13 @@ theorem forward_contract_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
   · simp only [CONTRACT_INIT_FORWARD, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
     simp
     exact ⟨hx, hy, upper_count hn, hkk⟩
-  · refine ⟨1, fun N hN => ?_⟩
+  · refine ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
     have hn0 : 0 ≤ n N := count_nonneg hn N hN
-    simp [claimSum, termProd, CONTRACT_INIT_FORWARD, Q, hid N hN]
+    congr 1
+    simp [claimSum, termProd, CONTRACT_INIT_FORWARD, Q]
     rw [← Real.rpow_natCast, ← Real.rpow_mul hn0]
     norm_num
-    linarith
+    ring
 
 /-- `forward` of a self-contraction (the diagonal score): claims.CONTRACT_SELF_DIAGONAL gives E[S_qq] = k d s²
     (a coherent sum); its second moment is that squared up to the fluctuation, which the claim does not formalize:

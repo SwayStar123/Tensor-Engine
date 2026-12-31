@@ -1,8 +1,8 @@
 /- The remaining lower-bound hypotheses of per-op theorems, derived: a concatenation's output scale (the backward rule
    divides by it, `BwdHyp.concatTraining`'s `hcatq`) from its parts' lower bounds and claims.CONCAT_FORWARD's exact
    size-weighted mean, when one part's term dominates the others (a computable check); the flat update's rank and cap
-   (`updateGains_flat_sound`'s `hrq`, `hRq`) from the sizes themselves: r = min(fan_in, fan_out) and the cap R are
-   counts, exact powers of N. -/
+   (`updateGains_flat_sound`'s `hrq`, `hRq`) from the sizes themselves: r = min(fan_in, fan_out) and the cap R read as
+   the exact real powers N^val. -/
 import TensorEngine.Proofs.RuleCheck.Bridge3Rule
 import TensorEngine.Proofs.RuleCheck.Concat
 import TensorEngine.Proofs.RuleCheck.LowerBasic

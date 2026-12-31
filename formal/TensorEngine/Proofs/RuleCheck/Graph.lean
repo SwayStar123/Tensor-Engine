@@ -136,8 +136,8 @@ theorem localSound_linear_init (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
     (σ k : Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
     (hng : pretrainedShape (some ⟨some σ, μ, g⟩) = false)
     (hcoh : initCoherent op ctx.assumptions = false) (qx qy s2 kk n : ℝ → ℝ) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
-    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg qx ∧ Nonneg kk)
-    (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * s2 N * (n N * qx N)) :
+    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * s2 N * (n N * qx N))) :
     LocalSound A r (forwardNode op [i] (some ⟨some σ, μ, g⟩) ctx) [qx] qy := by
   intro es e he hes
   obtain ⟨ts, eff, hrun, _, hmax⟩ := forwardNode_ok he
@@ -146,7 +146,7 @@ theorem localSound_linear_init (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
   | cons hx hrest =>
     cases hrest
     obtain ⟨m, hm, hU⟩ := forward_linear_init_sound hr op hk _ σ k [] μ g ctx hf hcoh {} ts eff hrun qy s2 qx kk n hs2 hx
-      hkk hn h0 hid
+      hkk hn h0 K hid
     rw [hm] at hmax
     cases hmax
     exact hU

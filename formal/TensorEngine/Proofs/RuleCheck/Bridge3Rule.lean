@@ -67,12 +67,12 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N * n N ^ 2 ≤ K * qg N) : BwdHyp A r op xs p f a qg [qgx]
   | mul {op : OpInfo} {a : Assumptions} {x y : Exp} {xr : List Exp} {p : Option ParamScales} {f : Option Exp}
       {qg qgx qgy qx qy : ℝ → ℝ} (hk : op.kind = "mul") (hx : Upper A r qx x) (hy : Upper A r qy y)
-      (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg qy) (hidx : ∀ N : ℝ, 1 ≤ N → qgx N = qg N * qy N)
-      (hidy : ∀ N : ℝ, 1 ≤ N → qgy N = qg N * qx N) : BwdHyp A r op (x :: y :: xr) p f a qg [qgx, qgy]
+      (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg qy) (K : ℝ) (hidx : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (qg N * qy N))
+      (hidy : ∀ N : ℝ, 1 ≤ N → qgy N ≤ K * (qg N * qx N)) : BwdHyp A r op (x :: y :: xr) p f a qg [qgx, qgy]
   | residual {op : OpInfo} {a : Assumptions} {xs : List Exp} {k : Exp} {p : Option ParamScales}
       {qg qgs qgb kk : ℝ → ℝ} (hk : op.kind = "residual") (hn : op.normalized = false) (hkk : Upper A r kk k)
-      (h0 : Nonneg qg ∧ Nonneg kk) (hids : ∀ N : ℝ, 1 ≤ N → qgs N = qg N)
-      (hidb : ∀ N : ℝ, 1 ≤ N → qgb N = kk N * qg N) : BwdHyp A r op xs p (some k) a qg [qgs, qgb]
+      (h0 : Nonneg qg ∧ Nonneg kk) (K : ℝ) (hids : ∀ N : ℝ, 1 ≤ N → qgs N ≤ K * qg N)
+      (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * qg N)) : BwdHyp A r op xs p (some k) a qg [qgs, qgb]
   | residualNormalized {op : OpInfo} {a : Assumptions} {xs : List Exp} {k σs : Exp} {μ gr : Option Exp}
       {qg qgs qgb kk qa : ℝ → ℝ} (hk : op.kind = "residual") (hn : op.normalized = true) (hkk : Upper A r kk k)
       (hqa : Upper A r qa σs) (h0 : Nonneg qg ∧ Nonneg kk ∧ Nonneg qa) (K : ℝ)

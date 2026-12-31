@@ -100,7 +100,8 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
         chq q1 c N * chq q2 c N)) : DeltaHyp A r op p ctx (q1 :: q2 :: rest) qz
   | scale {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k : Exp} {q1 : ChangeQ} {rest : List ChangeQ}
       {qz : ChangeQ} {kk : ℝ → ℝ} (hk : op.kind = "scale") (hf : ctx.factor = some k) (hkk : Upper A r kk k)
-      (hn : Nonneg kk ∧ ∀ c, Nonneg (chq q1 c)) (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N = kk N * chq q1 c N) :
+      (hn : Nonneg kk ∧ ∀ c, Nonneg (chq q1 c)) (K : ℝ)
+      (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (kk N * chq q1 c N)) :
       DeltaHyp A r op p ctx (q1 :: rest) qz
   | gain {op : OpInfo} {σ mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ}
       {qw qmu qG : ℝ → ℝ} (hk : op.kind = "gain") (hw : OptScale A r qw σ) (hmu : OptScale A r qmu mu)

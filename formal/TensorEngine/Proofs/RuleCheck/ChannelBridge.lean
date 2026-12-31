@@ -489,11 +489,12 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     simp only [List.map_cons] at h
     exact delta_mul_sound op hk _ _ _ _ _ _ _ _ s ts s' h _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c)
       ⟨hn.1, hn.2.1, (hn.2.2 c).1, (hn.2.2 c).2⟩ K (hid c)
-  | scale hk hf hkk hn hid =>
+  | scale hk hf hkk hn K hid =>
     refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>
     simp only [List.map_cons] at h
-    exact delta_scale_sound op hk _ { ctx with channel := chName c } hf _ _ _ _ _ s ts s' h _ _ _ (h1.ch c) hkk ⟨hn.2 c, hn.1⟩ (hid c)
+    exact delta_scale_sound op hk _ { ctx with channel := chName c } hf _ _ _ _ _ s ts s' h _ _ _ (h1.ch c) hkk
+      ⟨hn.2 c, hn.1⟩ K (hid c)
   | gain hk hw hmu hG hn K hid => exact deltaHyp_gain_sound hk hw hmu hG hn K hid
   | lerp hk hw hmu hG hn K hid => exact deltaHyp_lerp_sound hk hw hmu hG hn K hid
   | contract hk ho hf hag hG hkk hn K hid =>

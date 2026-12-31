@@ -46,10 +46,10 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     {} out s' h _ qg _ _ _ hg hw hx hn h0 K hid)
   | softmax hk hkeys hn h0 K hid =>
     exact slots1 (backward_softmax_sound hr op hk _ hkeys _ g _ _ a {} out s' h _ qg _ hg hn h0 K hid)
-  | mul hk hx hy h0 hidx hidy =>
-    exact slots2 (backward_mul_sound op hk _ _ _ g _ _ a {} out s' h _ _ qg _ _ hg hx hy h0 hidx hidy)
-  | residual hk hn hkk h0 hids hidb =>
-    exact slots2 (backward_residual_sound op hk hn _ g _ _ a {} out s' h _ _ qg _ hg hkk h0 hids hidb)
+  | mul hk hx hy h0 K hidx hidy =>
+    exact slots2 (backward_mul_sound op hk _ _ _ g _ _ a {} out s' h _ _ qg _ _ hg hx hy h0 K hidx hidy)
+  | residual hk hn hkk h0 K hids hidb =>
+    exact slots2 (backward_residual_sound op hk hn _ g _ _ a {} out s' h _ _ qg _ hg hkk h0 K hids hidb)
   | residualNormalized hk hn hkk hqa h0 K hids hidb =>
     exact slots2 (backward_residual_normalized_sound op hk hn _ g _ _ _ _ a {} out s' h _ _ qg _ _ hg hkk hqa h0 K
       hids hidb)
