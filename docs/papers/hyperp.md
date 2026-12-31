@@ -145,7 +145,7 @@ General setup [tex:491-500]: SlimPajama, context 4K, batch 2M tokens, Chinchilla
 
 ### 9b. Discrepancies with our files
 
-Compared against `docs/research/hyperp.md` (no HyperP entry in `tests/references.py`; grep found none).
+Compared against `docs/research/hyperp.md`. `tests/references.py` records Table 1's width part as `HYPERP_TABLE1` (LR mult. has no width factor on any row); the engine agrees at full rank and reads $n^{-1/2}$ for hidden matrices past a fixed per-step rank (`HYPERP_TABLE1_FIXED_RANK`, a `KNOWN_DISAGREEMENTS` entry).
 
 - `docs/research/hyperp.md:76` says Theorem 3 "Uses L = 2d residual branches (attention + MLP per block)"; the paper states only Res. mult. $1/\sqrt{2d}$ in Table 1 [tex:384] and does not say $L=2d$ (see 9a).
 - `docs/research/hyperp.md:198` states a sparsity law "L* = 0.505 S^-0.171 + 1.973"; this expression does not appear in `neurips_2023.tex` (grep for 0.505, 0.171, 1.973 finds nothing). It may come from a figure image (`moe_s_scaling_laws.png`: "Right: Optimal loss follows a power law in the MoE sparsity" [tex:634]) which was not checked.
@@ -154,3 +154,15 @@ Compared against `docs/research/hyperp.md` (no HyperP entry in `tests/references
 - `docs/research/hyperp.md:69` and `:72` ($\alpha_L=L^{-1}\Rightarrow\eta=O(L)$ in the raw-gradient case and $O(1)$ in the normalised case) match [tex:1098, tex:1139].
 - `docs/research/hyperp.md:11-23` ("relative update $\|\Delta W\|_F/\|W\|_F=\eta$ ... by construction") restates [tex:191], which says the relative update magnitude "is constant for a given layer" without writing it as exactly $\eta$.
 - Our note's remaining Table 1, Eq. 2, Eq. 8, batch-law and Tables 4-13 transcriptions were compared with the TeX and match (Table numbering in our note follows the order of appearance: main-text tables 1-3, appendix tables 4-13).
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed); `% [tex:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`neurips_2023.tex` (Table 1, the HyperP rows of Embedding/Vector, Unembedding and Hidden Weights):
+
+```tex
+& HyperP & $\propto 1/\sqrt{d}$ & $\propto1$ & — & $\propto 1$ & 0 \\ % [tex:372]
+& HyperP & $\propto 1/\sqrt{d}$ & $\propto1$ & — & $\propto 1$ & 0 \\ % [tex:378]
+& HyperP & $ \propto1/(T^{0.32}\sqrt{d})$ & $\propto 1/\sqrt{d_{in}}$ & $1/\!\sqrt{2d}$ & $\propto 1$ & 0\\ % [tex:384]
+```
