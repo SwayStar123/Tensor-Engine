@@ -104,8 +104,8 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
       mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nx N hN))
     cases hso : op.supportOver with
     | none =>
-      rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ (some g) none
-        none xr _ s (.inl hso)] at hd
+      rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x (some σ) (some g)
+        none none xr _ s (.inl hso)] at hd
       simp [sumOpt_none3, linearUpdates, linearInit, linearGrown, List.map_map] at hd
       obtain ⟨rfl, rfl⟩ := hd
       simp only [List.drop_length, List.map_nil, List.append_nil]

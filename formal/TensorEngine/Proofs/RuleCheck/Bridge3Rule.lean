@@ -1,5 +1,6 @@
 /- The part of `Proofs/RuleCheck/Bridge3.lean` with the results about the rule model's records and helpers. -/
 import Mathlib.Probability.Independence.Basic
+import TensorEngine.Proofs.RuleCheck.DeltaBasic
 import TensorEngine.Proofs.RuleCheck.ForwardBasic
 import TensorEngine.Proofs.RuleCheck.GenRules
 
@@ -17,13 +18,13 @@ variable {A : Finset String} {r : String → ℝ}
     of its per-op theorem; `qs` are the quantities of the gradient contributions to its input slots, in order. -/
 inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp → Option ParamScales → Option Exp →
     Assumptions → (ℝ → ℝ) → List (ℝ → ℝ) → Prop
-  | linearAligned {op : OpInfo} {a : Assumptions} {xs : List Exp} {σ gr k : Exp} {μ : Option Exp}
-      {qg qgx s2 qG kk n : ℝ → ℝ} (hk : op.kind = "linear") (htr : a.gradientScale = "training")
-      (hst : structureOf op a = pure "aligned") (hroute : op.routedOutput = none) (hs2 : Upper A r s2 σ)
+  | linearAligned {op : OpInfo} {a : Assumptions} {xs : List Exp} {gr k : Exp} {σ μ : Option Exp}
+      {qg qgx s2 qG kk n : ℝ → ℝ} (hk : op.kind = "linear") (htr : a.gradientScale = "training" ∨ σ = none)
+      (hst : structureOf op a = pure "aligned") (hroute : op.routedOutput = none) (hs2 : OptScale A r s2 σ)
       (hG : Upper A r qG gr) (hkk : Upper A r kk k)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2) (h0 : Nonneg qg ∧ Nonneg s2 ∧ Nonneg qG ∧ Nonneg kk)
       (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N + kk N * qG N * n N ^ 2 * qg N)) :
-      BwdHyp A r op xs (some ⟨some σ, μ, some gr⟩) (some k) a qg [qgx]
+      BwdHyp A r op xs (some ⟨σ, μ, some gr⟩) (some k) a qg [qgx]
   | linearInit {op : OpInfo} {a : Assumptions} {st : String} {xs : List Exp} {σ k : Exp} {μ gr : Option Exp}
       {qg qgx s2 kk n : ℝ → ℝ} (hk : op.kind = "linear") (hst : structureOf op a = pure st)
       (hno : a.gradientScale ≠ "training" ∨ gr = none) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
@@ -31,15 +32,16 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N)) :
       BwdHyp A r op xs (some ⟨some σ, μ, gr⟩) (some k) a qg [qgx]
   | linearNonaligned {op : OpInfo} {a : Assumptions} {st : String} {rk : Option RankSetting} {gs xs : List Exp}
-      {σ gr k : Exp} {μ : Option Exp} {qg qgx s2 qG kk Gq n : ℝ → ℝ} (hk : op.kind = "linear")
-      (htr : a.gradientScale = "training") (hst : structureOf op a = pure st) (hna : st ≠ "aligned")
+      {gr k : Exp} {σ μ : Option Exp} {qg qgx s2 qG kk Gq n : ℝ → ℝ} (hk : op.kind = "linear")
+      (htr : a.gradientScale = "training" ∨ σ = none) (hst : structureOf op a = pure st) (hna : st ≠ "aligned")
       (hroute : op.routedOutput = none) (hrank : rankOf op a = pure rk)
       (hug : updateGains (fans op).2 (fans op).1 st (backwardPositionsOf op) rk = pure gs)
-      (hs2 : Upper A r s2 σ) (hG : Upper A r qG gr) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
+      (hne : σ = none → gs ≠ [])
+      (hs2 : OptScale A r s2 σ) (hG : Upper A r qG gr) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2)
       (h0 : Nonneg qg ∧ Nonneg s2 ∧ Nonneg qG ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N + Gq N * (qg N * kk N * qG N))) :
-      BwdHyp A r op xs (some ⟨some σ, μ, some gr⟩) (some k) a qg [qgx]
+      BwdHyp A r op xs (some ⟨σ, μ, some gr⟩) (some k) a qg [qgx]
   | normRms {op : OpInfo} {a : Assumptions} {x σ : Exp} {xr : List Exp} {μ gr f : Option Exp}
       {qg qgx qw qx : ℝ → ℝ} (hk : op.kind = "norm") (hfb : op.floorBound = false) (hl : op.normKind ≠ "l2")
       (hll : op.normKind ≠ "layer")

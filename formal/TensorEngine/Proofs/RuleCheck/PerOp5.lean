@@ -101,7 +101,7 @@ theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (
     mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nG N hN)) (ndx N hN))
   have uAC := upperSum_append uA uC (q := fun N => Gq N * (kk N * qmu N * qx N) +
     Gq N * (kk N * qG N * qdx N)) (fun N _ => le_refl _)
-  rw [delta_linear_run op hk ctx st hst rk hrank gs hug pg k hf hpg x σ mu gr dx xr dr s hun] at h
+  rw [delta_linear_run op hk ctx st hst rk hrank gs hug pg k hf hpg x (some σ) mu gr dx xr dr s hun] at h
   by_cases hsh : ctx.channel = "shared"
   · cases dx with
     | none =>

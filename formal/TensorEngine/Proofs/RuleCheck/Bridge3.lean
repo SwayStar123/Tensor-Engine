@@ -28,12 +28,14 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
   rw [backward_of_unbroadcast hb hu] at h
   cases hyp with
   | linearAligned hk htr hst hroute hs2 hG hkk hn h0 K hid =>
-    exact slots1 (backward_linear_sound hr op hk a htr hst hroute _ g _ _ _ _ {} out s' h _ qg _ _ _ _ hg hs2 hG hkk hn h0 K hid)
+    exact slots1 (backward_linear_sound hr op hk a _ htr hst hroute _ g _ _ _ {} out s' h _ qg _ _ _ _ hg hs2 hG
+      hkk hn h0 K hid)
   | linearInit hk hst hno hs2 hkk hn h0 K hid =>
     exact slots1 (backward_linear_init_sound hr op hk a _ hst _ g _ _ _ _ hno {} out s' h _ qg _ _ _ hg hs2 hkk hn h0 K
       hid)
-  | linearNonaligned hk htr hst hna hroute hrank hug hs2 hG hkk hGq hn h0 K hid =>
-    exact slots1 (backward_linear_nonaligned_sound hr op hk a htr _ hst hna hroute _ hrank _ hug _ g _ _ _ _ {} out s' h _ qg
+  | linearNonaligned hk htr hst hna hroute hrank hug hne hs2 hG hkk hGq hn h0 K hid =>
+    exact slots1 (backward_linear_nonaligned_sound hr op hk a _ htr _ hst hna hroute _ hrank _ hug hne _ g _ _ _ {}
+      out s' h _ qg
       _ _ _ _ _ hg hs2 hG hkk hGq hn h0 K hid)
   | normRms hk hfb hl hll hw hx h0 K hid =>
     exact slots1 (backward_norm_rms_sound hr op hk hfb hl hll _ _ g _ _ _ _ a {} out s' h _ qg _ _ hg hw hx h0 K hid)
@@ -111,9 +113,9 @@ def BOp.node (b : BOp) : BNode where
     | .ok (out, _) => out
     | .error _ => []
 
-/-- **Backward graph soundness from the claims.** Every op's rule succeeds and has its per-op hypotheses
-    (`BwdHyp`, with `qslot b` the quantities of its contributions to its input slots), ops read only earlier
-    tensors, a tensor's gradient is at most a constant times its seed plus the sum of the contributions reading it
+/-- **Backward graph soundness from the claims.** Every op's rule succeeds at its output's gradient and has its
+    per-op hypotheses (`BwdHyp`, with `qslot b` the quantities of its contributions to its input slots), ops read only
+    earlier tensors, a tensor's gradient is at most a constant times its seed plus the sum of the contributions reading it
     (the chain rule: `hsum`), an op whose output has no gradient contributes nothing (`hdead`), no op's input is
     broadcast (`hbc`: the broadcast pullback, `Rules.pullback`, is not covered). Then every tensor's
     gradient has the scale the backward pass computes. -/
@@ -126,7 +128,8 @@ theorem backward_graph_sound_of_claims (hr : ∀ a, 0 ≤ r a) (ops : List BOp) 
     (nslot : ∀ b, ∀ x ∈ qslot b, Nonneg x)
     (hdead : ∀ b ∈ ops, G b.output = none → ∀ t (N : ℝ), 1 ≤ N → slotSum b.inputs (qslot b) t N = 0)
     (hbc : ∀ b ∈ ops, b.op.broadcastCopies = [] ∧ b.op.broadcastUnbound = false)
-    (hok : ∀ b ∈ ops, ∀ g, ∃ out s', (backward b.op b.xs g b.p b.factor b.a).run {} = .ok (out, s'))
+    (hok : ∀ b ∈ ops, ∀ g, G b.output = some g →
+      ∃ out s', (backward b.op b.xs g b.p b.factor b.a).run {} = .ok (out, s'))
     (hyp : ∀ b ∈ ops, BwdHyp A r b.op b.xs b.p b.factor b.a (q b.output) (qslot b)) :
     ∀ t e, G t = some e → Upper A r (q t) e := by
   refine backward_graph_sound_gen hr ops BOp.node seed G hG htopo q seedQ (fun b => slotSum b.inputs (qslot b)) K hsum
@@ -143,7 +146,7 @@ theorem backward_graph_sound_of_claims (hr : ∀ a, 0 ≤ r a) (ops : List BOp) 
         simp only [decide_eq_true_eq] at heq
         exact hnot (heq ▸ (List.of_mem_zip hjq).1)
   · intro b hb g hgo hout t
-    obtain ⟨out, s', hrun⟩ := hok b hb g
+    obtain ⟨out, s', hrun⟩ := hok b hb g hgo
     have hslots := bwdHyp_slots hr (hyp b hb) g hout (hbc b hb).1 (hbc b hb).2 out s' hrun
     have : bcontrib G b.node t = (b.inputs.zip out).filterMap fun (j, c) => if j = t then c else none := by
       have hgo' : G b.output = some g := hgo

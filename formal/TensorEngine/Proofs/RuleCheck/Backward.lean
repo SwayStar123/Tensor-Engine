@@ -1,5 +1,6 @@
 /- Soundness of the model's backward rules (`Rules.backward`: the loss gradient's scale w.r.t. each input, given the
    output gradient's scale g), op by op. Quantities are the gradients' mean squares. -/
+import TensorEngine.Proofs.RuleCheck.DeltaBasic
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
@@ -20,68 +21,95 @@ variable {A : Finset String} {r : String → ℝ}
     claims.LINEAR_BACKWARD_RANDOM, E[(Wᵀ g)_j²] = k² s² Σ_i E[g_i²] = kk s2 n qg (n = fan_out), plus
     claims.LINEAR_BACKWARD_ALIGNED for the grown part, k c x_j Σ_i g_i² (squared: kk qG n² qg). -/
 theorem backward_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (a : Assumptions)
-    (htr : a.gradientScale = "training") (hst : structureOf op a = pure "aligned")
-    (hroute : op.routedOutput = none) (xs : List Exp) (g σ gr k : Exp)
+    (σ : Option Exp) (htr : a.gradientScale = "training" ∨ σ = none) (hst : structureOf op a = pure "aligned")
+    (hroute : op.routedOutput = none) (xs : List Exp) (g gr k : Exp)
     (μ : Option Exp) (s : Effects) (out : List (Option Exp)) (s' : Effects)
-    (h : (ruleBackward op xs g (some ⟨some σ, μ, some gr⟩) (some k) a).run s = .ok (out, s'))
-    (qgx qg s2 qG kk n : ℝ → ℝ) (hg : Upper A r qg g) (hs2 : Upper A r s2 σ) (hG : Upper A r qG gr)
+    (h : (ruleBackward op xs g (some ⟨σ, μ, some gr⟩) (some k) a).run s = .ok (out, s'))
+    (qgx qg s2 qG kk n : ℝ → ℝ) (hg : Upper A r qg g) (hs2 : OptScale A r s2 σ) (hG : Upper A r qG gr)
     (hkk : Upper A r kk k) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2)
     (h0 : Nonneg qg ∧ Nonneg s2 ∧ Nonneg qG ∧ Nonneg kk) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N + kk N * qG N * n N ^ 2 * qg N)) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
-  have heq : (ruleBackward op xs g (some ⟨some σ, μ, some gr⟩) (some k) a).run s
-      = (LINEAR_BACKWARD_RANDOM.exponent [("sigma", σ), ("fan_out", (fans op).2), ("g", g), ("factor", k)] >>=
-          fun t1 => LINEAR_BACKWARD_ALIGNED.exponent [("grown", gr), ("fan_out", (fans op).2), ("g", g),
-            ("factor", k)] >>= fun t2 => pure [maxList (t1 ++ t2)]).run s := by
-    simp [ruleBackward, hk, htr, hst, hroute, need]
-  rw [heq] at h
-  obtain ⟨t1, s1, h1, h'⟩ := run_bind_ok' _ _ _ _ _ h
-  obtain ⟨t2, st2, h2, h''⟩ := run_bind_ok' _ _ _ _ _ h'
-  have hout := Prod.mk.inj (ok_pure_inj h'')
-  let Q1 : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_out" then (fun N => n N ^ 2)
-    else if nm = "g" then qg else kk
-  let Q2 : String → ℝ → ℝ := fun nm => if nm = "grown" then qG else if nm = "fan_out" then (fun N => n N ^ 2)
-    else if nm = "g" then qg else kk
-  have u1 : UpperSum A r (fun N => max K 0 * (kk N * s2 N * n N * qg N)) t1 := by
-    refine exponent_sound _ _ t1 s s1 h1 Q1 ?_ ?_ _ ⟨max K 0, fun N hN => le_of_eq ?_⟩
-    · intro _ _ p _ N hN
-      simp only [Q1]; split_ifs
-      exacts [h0.2.1 N hN, sq_nonneg _, h0.1 N hN, h0.2.2.2 N hN]
-    · simp only [LINEAR_BACKWARD_RANDOM, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q1]
-      simp
-      exact ⟨hs2, upper_count hn, hg, hkk⟩
-    · have hn0 : 0 ≤ n N := count_nonneg hn N hN
-      congr 1
-      simp [claimSum, termProd, LINEAR_BACKWARD_RANDOM, Q1]
-      rw [← Real.rpow_natCast, ← Real.rpow_mul hn0]
-      norm_num
-      ring
-  have u2 : UpperSum A r (fun N => max K 0 * (kk N * qG N * n N ^ 2 * qg N)) t2 := by
-    refine exponent_sound _ _ t2 s1 st2 h2 Q2 ?_ ?_ _ ⟨max K 0, fun N hN => le_of_eq ?_⟩
-    · intro _ _ p _ N hN
-      simp only [Q2]; split_ifs
-      exacts [h0.2.2.1 N hN, sq_nonneg _, h0.1 N hN, h0.2.2.2 N hN]
-    · simp only [LINEAR_BACKWARD_ALIGNED, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q2]
-      simp
-      exact ⟨hG, upper_count hn, hg, hkk⟩
-    · congr 1
-      simp [claimSum, termProd, LINEAR_BACKWARD_ALIGNED, Q2]
-      ring
-  have u := upperSum_append u1 u2 (q := qgx) (fun N hN => by
-    have hn0 : 0 ≤ n N := count_nonneg hn N hN
-    have p1 : 0 ≤ kk N * s2 N * n N * qg N :=
-      mul_nonneg (mul_nonneg (mul_nonneg (h0.2.2.2 N hN) (h0.2.1 N hN)) hn0) (h0.1 N hN)
-    have p2 : 0 ≤ kk N * qG N * n N ^ 2 * qg N :=
-      mul_nonneg (mul_nonneg (mul_nonneg (h0.2.2.2 N hN) (h0.2.2.1 N hN)) (sq_nonneg _)) (h0.1 N hN)
-    calc qgx N ≤ K * (kk N * s2 N * n N * qg N + kk N * qG N * n N ^ 2 * qg N) := hid N hN
-      _ ≤ max K 0 * (kk N * s2 N * n N * qg N + kk N * qG N * n N ^ 2 * qg N) :=
-          mul_le_mul_of_nonneg_right (le_max_left _ _) (add_nonneg p1 p2)
-      _ = _ := by ring)
-  have hlen1 := exponent_length _ _ t1 s s1 h1
-  obtain ⟨m, hm⟩ := maxList_some (ts := t1 ++ t2) (by
-    intro he; rw [List.append_eq_nil_iff] at he; rw [he.1] at hlen1; simp [LINEAR_BACKWARD_RANDOM] at hlen1)
-  refine ⟨m, ?_, upper_of_upperSum hr u hm⟩
-  rw [← hout.1, hm]
+  cases σ with
+  | none =>
+    have heq : (ruleBackward op xs g (some ⟨none, μ, some gr⟩) (some k) a).run s
+        = ((fun ts => [maxList ts]) <$> LINEAR_BACKWARD_ALIGNED.exponent [("grown", gr), ("fan_out", (fans op).2),
+            ("g", g), ("factor", k)]).run s := by
+      simp [ruleBackward, hk, hst, hroute, need]
+    rw [heq] at h
+    obtain ⟨ts, h1, rfl⟩ := run_map_ok _ _ _ _ _ h
+    let Q : String → ℝ → ℝ := fun nm => if nm = "grown" then qG else if nm = "fan_out" then (fun N => n N ^ 2)
+      else if nm = "g" then qg else kk
+    obtain ⟨m, hm, hU⟩ := exponent_sound_max hr _ (by simp [LINEAR_BACKWARD_ALIGNED]) _ ts s s' h1 Q
+      (fun _ _ p _ N hN => by
+        simp only [Q]; split_ifs
+        exacts [h0.2.2.1 N hN, sq_nonneg _, h0.1 N hN, h0.2.2.2 N hN])
+      (by
+        simp only [LINEAR_BACKWARD_ALIGNED, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
+        simp
+        exact ⟨hG, upper_count hn, hg, hkk⟩)
+      qgx ⟨K, fun N hN => (hid N hN).trans_eq (by
+        rw [(hs2 : ∀ N : ℝ, 1 ≤ N → s2 N = 0) N hN]
+        congr 1
+        simp [claimSum, termProd, LINEAR_BACKWARD_ALIGNED, Q]
+        ring)⟩
+    exact ⟨m, by rw [hm], hU⟩
+  | some σ =>
+    replace htr : a.gradientScale = "training" := htr.resolve_right (by simp)
+    replace hs2 : Upper A r s2 σ := hs2
+    have heq : (ruleBackward op xs g (some ⟨some σ, μ, some gr⟩) (some k) a).run s
+        = (LINEAR_BACKWARD_RANDOM.exponent [("sigma", σ), ("fan_out", (fans op).2), ("g", g), ("factor", k)] >>=
+            fun t1 => LINEAR_BACKWARD_ALIGNED.exponent [("grown", gr), ("fan_out", (fans op).2), ("g", g),
+              ("factor", k)] >>= fun t2 => pure [maxList (t1 ++ t2)]).run s := by
+      simp [ruleBackward, hk, htr, hst, hroute, need]
+    rw [heq] at h
+    obtain ⟨t1, s1, h1, h'⟩ := run_bind_ok' _ _ _ _ _ h
+    obtain ⟨t2, st2, h2, h''⟩ := run_bind_ok' _ _ _ _ _ h'
+    have hout := Prod.mk.inj (ok_pure_inj h'')
+    let Q1 : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_out" then (fun N => n N ^ 2)
+      else if nm = "g" then qg else kk
+    let Q2 : String → ℝ → ℝ := fun nm => if nm = "grown" then qG else if nm = "fan_out" then (fun N => n N ^ 2)
+      else if nm = "g" then qg else kk
+    have u1 : UpperSum A r (fun N => max K 0 * (kk N * s2 N * n N * qg N)) t1 := by
+      refine exponent_sound _ _ t1 s s1 h1 Q1 ?_ ?_ _ ⟨max K 0, fun N hN => le_of_eq ?_⟩
+      · intro _ _ p _ N hN
+        simp only [Q1]; split_ifs
+        exacts [h0.2.1 N hN, sq_nonneg _, h0.1 N hN, h0.2.2.2 N hN]
+      · simp only [LINEAR_BACKWARD_RANDOM, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q1]
+        simp
+        exact ⟨hs2, upper_count hn, hg, hkk⟩
+      · have hn0 : 0 ≤ n N := count_nonneg hn N hN
+        congr 1
+        simp [claimSum, termProd, LINEAR_BACKWARD_RANDOM, Q1]
+        rw [← Real.rpow_natCast, ← Real.rpow_mul hn0]
+        norm_num
+        ring
+    have u2 : UpperSum A r (fun N => max K 0 * (kk N * qG N * n N ^ 2 * qg N)) t2 := by
+      refine exponent_sound _ _ t2 s1 st2 h2 Q2 ?_ ?_ _ ⟨max K 0, fun N hN => le_of_eq ?_⟩
+      · intro _ _ p _ N hN
+        simp only [Q2]; split_ifs
+        exacts [h0.2.2.1 N hN, sq_nonneg _, h0.1 N hN, h0.2.2.2 N hN]
+      · simp only [LINEAR_BACKWARD_ALIGNED, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q2]
+        simp
+        exact ⟨hG, upper_count hn, hg, hkk⟩
+      · congr 1
+        simp [claimSum, termProd, LINEAR_BACKWARD_ALIGNED, Q2]
+        ring
+    have u := upperSum_append u1 u2 (q := qgx) (fun N hN => by
+      have hn0 : 0 ≤ n N := count_nonneg hn N hN
+      have p1 : 0 ≤ kk N * s2 N * n N * qg N :=
+        mul_nonneg (mul_nonneg (mul_nonneg (h0.2.2.2 N hN) (h0.2.1 N hN)) hn0) (h0.1 N hN)
+      have p2 : 0 ≤ kk N * qG N * n N ^ 2 * qg N :=
+        mul_nonneg (mul_nonneg (mul_nonneg (h0.2.2.2 N hN) (h0.2.2.1 N hN)) (sq_nonneg _)) (h0.1 N hN)
+      calc qgx N ≤ K * (kk N * s2 N * n N * qg N + kk N * qG N * n N ^ 2 * qg N) := hid N hN
+        _ ≤ max K 0 * (kk N * s2 N * n N * qg N + kk N * qG N * n N ^ 2 * qg N) :=
+            mul_le_mul_of_nonneg_right (le_max_left _ _) (add_nonneg p1 p2)
+        _ = _ := by ring)
+    have hlen1 := exponent_length _ _ t1 s s1 h1
+    obtain ⟨m, hm⟩ := maxList_some (ts := t1 ++ t2) (by
+      intro he; rw [List.append_eq_nil_iff] at he; rw [he.1] at hlen1; simp [LINEAR_BACKWARD_RANDOM] at hlen1)
+    refine ⟨m, ?_, upper_of_upperSum hr u hm⟩
+    rw [← hout.1, hm]
 
 /-- `backward` of an RMS norm or a centred norm, read by a claim `C` of shape g + gain - x (mean(dx²) ≤
     mean(u²)/R², u = gain · dy): the gradient times the gain over the input's RMS. The input RMS enters with

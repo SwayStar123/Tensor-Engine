@@ -60,50 +60,74 @@ theorem backward_linear_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : o
     acts on x with the fans swapped (`update_gains(fan_out, fan_in, ...)`, gains `gs` with `hGq`):
     ms ≤ K (kk s2 n qg + kk qG Gq qg). -/
 theorem backward_linear_nonaligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear")
-    (a : Assumptions) (htr : a.gradientScale = "training") (st : String) (hst : structureOf op a = pure st)
+    (a : Assumptions) (σ : Option Exp) (htr : a.gradientScale = "training" ∨ σ = none) (st : String)
+    (hst : structureOf op a = pure st)
     (hna : st ≠ "aligned") (hroute : op.routedOutput = none) (rk : Option RankSetting) (hrank : rankOf op a = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).2 (fans op).1 st (backwardPositionsOf op) rk = pure gs)
-    (xs : List Exp) (g σ gr k : Exp)
+    (hne : σ = none → gs ≠ [])
+    (xs : List Exp) (g gr k : Exp)
     (μ : Option Exp) (s : Effects) (out : List (Option Exp)) (s' : Effects)
-    (h : (ruleBackward op xs g (some ⟨some σ, μ, some gr⟩) (some k) a).run s = .ok (out, s'))
-    (qgx qg s2 qG kk Gq n : ℝ → ℝ) (hg : Upper A r qg g) (hs2 : Upper A r s2 σ) (hG : Upper A r qG gr)
+    (h : (ruleBackward op xs g (some ⟨σ, μ, some gr⟩) (some k) a).run s = .ok (out, s'))
+    (qgx qg s2 qG kk Gq n : ℝ → ℝ) (hg : Upper A r qg g) (hs2 : OptScale A r s2 σ) (hG : Upper A r qG gr)
     (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2)
     (h0 : Nonneg qg ∧ Nonneg s2 ∧ Nonneg qG ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N + Gq N * (qg N * kk N * qG N))) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
   obtain ⟨ng, ns2, nG, nkk, nGq⟩ := h0
-  simp [ruleBackward, hk, htr, hst, hna, hroute, hrank, hug, need] at h
-  obtain ⟨ts, h1, rfl⟩ := run_map_ok' (fun ts => [maxList (ts ++ List.map (fun gain => ((g.add k).add gr).add gain) gs)])
-    _ _ _ _ h
-  let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_out" then (fun N => n N ^ 2)
-    else if nm = "g" then qg else kk
-  have u1 : UpperSum A r (fun N => kk N * s2 N * n N * qg N) ts := by
-    refine exponent_sound _ _ ts s s' h1 Q (fun _ _ p _ N hN => by
-      simp only [Q]; split_ifs
-      exacts [ns2 N hN, sq_nonneg _, ng N hN, nkk N hN]) ?_ _ ⟨1, fun N hN => le_of_eq ?_⟩
-    · simp only [LINEAR_BACKWARD_RANDOM, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
-      simp
-      exact ⟨hs2, upper_count hn, hg, hkk⟩
-    · have hn0 : 0 ≤ n N := count_nonneg hn N hN
-      simp [claimSum, termProd, LINEAR_BACKWARD_RANDOM, Q]
-      rw [← Real.rpow_natCast, ← Real.rpow_mul hn0]
-      norm_num
-      ring
-  have h2 : Upper A r (fun N => qg N * kk N * qG N) ((g.add k).add gr) :=
-    upper_mul (upper_mul hg hkk ng nkk) hG (nonneg_mul ng nkk) nG
-  have u2 := upperSum_map_add hGq h2 nGq (nonneg_mul (nonneg_mul ng nkk) nG) 1 (q := fun N =>
-    Gq N * (qg N * kk N * qG N)) (fun N _ => le_of_eq (by ring))
-  have u2' : UpperSum A r (fun N => Gq N * (qg N * kk N * qG N))
-      (gs.map fun gain => ((g.add k).add gr).add gain) :=
-    upperSum_congr u2 (by simp [List.map_map, Function.comp_def]; intros; ring)
-  have u := upperSum_of_le (upperSum_append u1 u2' (q := fun N => kk N * s2 N * n N * qg N +
-    Gq N * (qg N * kk N * qG N)) (fun N _ => le_refl _)) K hid (fun N hN => add_nonneg
-      (mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (ns2 N hN)) (count_nonneg hn N hN)) (ng N hN))
-      (mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (ng N hN) (nkk N hN)) (nG N hN))))
-  have hlen := exponent_length _ _ ts s s' h1
-  obtain ⟨m, hm⟩ := maxList_some (ts := ts ++ gs.map fun gain => ((g.add k).add gr).add gain) (by
-    intro he; rw [List.append_eq_nil_iff] at he; rw [he.1] at hlen; simp [LINEAR_BACKWARD_RANDOM] at hlen)
-  exact ⟨m, by rw [hm], upper_of_upperSum hr u hm⟩
+  cases σ with
+  | none =>
+    have heq : (ruleBackward op xs g (some ⟨none, μ, some gr⟩) (some k) a).run s
+        = (pure [maxList (gs.map fun gain => ((g.add k).add gr).add gain)] : RuleM _).run s := by
+      simp [ruleBackward, hk, hst, hna, hroute, hrank, hug, need]
+    rw [heq] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    have h2 : Upper A r (fun N => qg N * kk N * qG N) ((g.add k).add gr) :=
+      upper_mul (upper_mul hg hkk ng nkk) hG (nonneg_mul ng nkk) nG
+    have u2 := upperSum_map_add hGq h2 nGq (nonneg_mul (nonneg_mul ng nkk) nG) 1 (q := fun N =>
+      Gq N * (qg N * kk N * qG N)) (fun N _ => le_of_eq (by ring))
+    have u2' : UpperSum A r (fun N => Gq N * (qg N * kk N * qG N))
+        (gs.map fun gain => ((g.add k).add gr).add gain) :=
+      upperSum_congr u2 (by simp [List.map_map, Function.comp_def]; intros; ring)
+    have u := upperSum_of_le u2' K (fun N hN => (hid N hN).trans_eq (by
+      rw [(hs2 : ∀ N : ℝ, 1 ≤ N → s2 N = 0) N hN]; ring)) (fun N hN =>
+        mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (ng N hN) (nkk N hN)) (nG N hN)))
+    obtain ⟨m, hm⟩ := maxList_some (ts := gs.map fun gain => ((g.add k).add gr).add gain) (by simpa using hne rfl)
+    exact ⟨m, by rw [hm], upper_of_upperSum hr u hm⟩
+  | some σ =>
+    replace htr : a.gradientScale = "training" := htr.resolve_right (by simp)
+    replace hs2 : Upper A r s2 σ := hs2
+    simp [ruleBackward, hk, htr, hst, hna, hroute, hrank, hug, need] at h
+    obtain ⟨ts, h1, rfl⟩ := run_map_ok' (fun ts => [maxList (ts ++ List.map (fun gain => ((g.add k).add gr).add gain) gs)])
+      _ _ _ _ h
+    let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_out" then (fun N => n N ^ 2)
+      else if nm = "g" then qg else kk
+    have u1 : UpperSum A r (fun N => kk N * s2 N * n N * qg N) ts := by
+      refine exponent_sound _ _ ts s s' h1 Q (fun _ _ p _ N hN => by
+        simp only [Q]; split_ifs
+        exacts [ns2 N hN, sq_nonneg _, ng N hN, nkk N hN]) ?_ _ ⟨1, fun N hN => le_of_eq ?_⟩
+      · simp only [LINEAR_BACKWARD_RANDOM, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
+        simp
+        exact ⟨hs2, upper_count hn, hg, hkk⟩
+      · have hn0 : 0 ≤ n N := count_nonneg hn N hN
+        simp [claimSum, termProd, LINEAR_BACKWARD_RANDOM, Q]
+        rw [← Real.rpow_natCast, ← Real.rpow_mul hn0]
+        norm_num
+        ring
+    have h2 : Upper A r (fun N => qg N * kk N * qG N) ((g.add k).add gr) :=
+      upper_mul (upper_mul hg hkk ng nkk) hG (nonneg_mul ng nkk) nG
+    have u2 := upperSum_map_add hGq h2 nGq (nonneg_mul (nonneg_mul ng nkk) nG) 1 (q := fun N =>
+      Gq N * (qg N * kk N * qG N)) (fun N _ => le_of_eq (by ring))
+    have u2' : UpperSum A r (fun N => Gq N * (qg N * kk N * qG N))
+        (gs.map fun gain => ((g.add k).add gr).add gain) :=
+      upperSum_congr u2 (by simp [List.map_map, Function.comp_def]; intros; ring)
+    have u := upperSum_of_le (upperSum_append u1 u2' (q := fun N => kk N * s2 N * n N * qg N +
+      Gq N * (qg N * kk N * qG N)) (fun N _ => le_refl _)) K hid (fun N hN => add_nonneg
+        (mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (ns2 N hN)) (count_nonneg hn N hN)) (ng N hN))
+        (mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (ng N hN) (nkk N hN)) (nG N hN))))
+    have hlen := exponent_length _ _ ts s s' h1
+    obtain ⟨m, hm⟩ := maxList_some (ts := ts ++ gs.map fun gain => ((g.add k).add gr).add gain) (by
+      intro he; rw [List.append_eq_nil_iff] at he; rw [he.1] at hlen; simp [LINEAR_BACKWARD_RANDOM] at hlen)
+    exact ⟨m, by rw [hm], upper_of_upperSum hr u hm⟩
 
 /-! ### the normalised (nGPT) residual -/
 
