@@ -317,6 +317,20 @@ theorem bandRow_oneOf {ax : Nat → Option Ax} {r : Ax} {ls : List Nat} {v : Nat
     rw [hao] at haw
     cases haw
 
+theorem bandRow_sub {ax : Nat → Option Ax} {ls lb : List Nat} {o w o' w' : Nat} (h : bandRow ax ls = some (o, w))
+    (hsub : ∀ l ∈ lb, l ∈ ls) (h' : bandRow ax lb = some (o', w')) : o' = o ∧ w' = w := by
+  obtain ⟨-, -, hox, hwx, hu⟩ := bandRow_spec h
+  obtain ⟨ho', hw', hox', hwx', -⟩ := bandRow_spec h'
+  refine ⟨?_, ?_⟩
+  · rcases hu o' (hsub o' ho') (by rw [hox']; decide) with e | e
+    · exact e
+    · rw [e, hwx] at hox'
+      cases hox'
+  · rcases hu w' (hsub w' hw') (by rw [hwx']; decide) with e | e
+    · rw [e, hox] at hwx'
+      cases hwx'
+    · exact e
+
 theorem blockFans_spec {ax : Nat → Option Ax} {ls : List Nat} {o b a : Nat} (h : blockFans ax ls = some (o, b, a)) :
     (ls.filter (ax · != some Ax.unit) = [o, b, a] ∨ ls.filter (ax · != some Ax.unit) = [b, o, a] ∨
       ls.filter (ax · != some Ax.unit) = [b, a, o]) ∧
@@ -1435,6 +1449,24 @@ theorem emitBlocks_ok {d mt k : Nat} {tr : Bool} {f : Nat → Expr} {js : Array 
   obtain ⟨-, -, -, he⟩ := hstep r hr
   exact (idxIn_ok he).1
 
+theorem blockGvars_ok {C : Ctx} {q : String} {d : Nat} {tr : Bool} {f : Nat → Expr} {js : Array Nat} {s : ℚ}
+    (h : C.blockGvars (Entries.lookup p) q d tr f = .ok (js, s)) :
+    ∃ kk mt, idxIn p.params q = .ok kk ∧ (Entries.lookup p).mats q d = .ok mt ∧ sigma C.c C.g q = .ok s ∧
+      js.size = d ∧ ∀ r < d, p.instrs[js.getD r 0]? = some (Instr.mk (mt + r) tr kk (f r) false) := by
+  unfold Ctx.blockGvars at h
+  simp only [liftE_except] at h
+  rw [Time.bind_ok] at h
+  obtain ⟨kk, hkk, h⟩ := h
+  rw [Time.bind_ok] at h
+  obtain ⟨mt, hmt, h⟩ := h
+  rw [Time.bind_ok] at h
+  obtain ⟨s', hs, h⟩ := h
+  rw [Time.bind_ok] at h
+  obtain ⟨js', hjs, h⟩ := h
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((pure_ok_iff _ _).1 h)
+  obtain ⟨hjsz, hins⟩ := emitBlocks_ok hjs
+  exact ⟨kk, mt, hkk, hmt, hs, hjsz, hins⟩
+
 /-- A matrix instruction's G-var: its block (transposed if `tr`) applied to its input at its base constant. -/
 theorem ev_gvar (hwf : p.Wf) {j m kk : Nat} {tr : Bool} {e : Expr}
     (hj : p.instrs[j]? = some (Instr.mk m tr kk e false)) :
@@ -1553,20 +1585,11 @@ theorem inv_einBlock (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List 
   obtain ⟨hq, hlaw, -, ⟨ls', hlf⟩, hlfv, -, hfan, -, hshape⟩ := block_ok hblk
   obtain ⟨hsw, hbr⟩ := hshape rfl
   simp only [ctxOf, ← axAt_eq S.wd] at hq hlaw hlf hlfv hfan hsw hbr h
-  by_cases hd : (countOf t o == 0) = true
-  · rw [if_pos hd] at h
-    refuse h
-  rw [if_neg hd] at h
   rw [Time.bind_ok] at h
-  obtain ⟨kk, hkk, h⟩ := h
-  rw [Time.bind_ok] at h
-  obtain ⟨mt, hmt, h⟩ := h
-  rw [Time.bind_ok] at h
-  obtain ⟨s, hs, h⟩ := h
-  rw [Time.bind_ok] at h
-  obtain ⟨js, hjs, h⟩ := h
+  obtain ⟨⟨js, s⟩, hbg, h⟩ := h
   obtain rfl := ((pure_ok_iff _ _).1 h).symm
-  obtain ⟨hjsz, hins⟩ := emitBlocks_ok hjs
+  obtain ⟨kk, mt, hkk, hmt, hs, hjsz, hins⟩ := blockGvars_ok hbg
+  dsimp only
   obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
   have hsc := param_scale S.pos S.mem S.sh hq hs hmem (μ := μ) (y := y)
   rw [hidx] at hsc
@@ -1606,7 +1629,7 @@ theorem inv_einBlock (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List 
 theorem inv_einRows (S : Setup c p y g t n D) {k a lf o w : Nat} {ls args : List Nat} {es : Array Expr} {x : ℚ}
     (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args) (hargs : args = [a, lf] ∨ args = [lf, a])
     (ha : FInv c p μ y W g t a (.rows o w es x)) {cl : Cls}
-    (h : (ctxOf c g t D).einRows (Entries.lookup p) ls args lf o w es x = .ok cl) : FInv c p μ y W g t k cl := by
+    (h : (ctxOf c g t D).einRows (Entries.lookup p) ls args lf w es x = .ok cl) : FInv c p μ y W g t k cl := by
   have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
   have hops : ∀ a ∈ args, a < k := fun a ha => (t.evaluable_node S.ev hk).2.1 a (by simpa [Term.Node.operands, hnd])
   have hlfk : lf < k := hops lf (by rcases hargs with rfl | rfl <;> simp)
@@ -1614,25 +1637,16 @@ theorem inv_einRows (S : Setup c p y g t n D) {k a lf o w : Nat} {ls args : List
   simp only [liftE_except] at h
   rw [Time.bind_ok] at h
   obtain ⟨⟨q, o', b⟩, hblk, h⟩ := h
-  obtain ⟨hq, hlaw, -, ⟨ls', hlf⟩, hlfv, -, hfan, hshape, -⟩ := block_ok hblk
+  obtain ⟨hq, hlaw, -, ⟨ls', hlf⟩, hlfv, hsum, hfan, hshape, -⟩ := block_ok hblk
   obtain ⟨hsb, hbw⟩ := hshape rfl
-  simp only [ctxOf, ← axAt_eq S.wd] at hq hlaw hlf hlfv hfan hsb hbw h
-  by_cases ho : (o' != o) = true
-  · rw [if_pos ho] at h
-    refuse h
-  rw [if_neg ho] at h
-  simp only [bne_iff_ne, ne_eq, not_not] at ho
+  simp only [ctxOf, ← axAt_eq S.wd] at hq hlaw hlf hlfv hfan hsb hbw h hsum
+  obtain ⟨ho, -⟩ := bandRow_sub ha.1 (hsum a (by rcases hargs with rfl | rfl <;> simp)) hsb
   subst o'
   rw [Time.bind_ok] at h
-  obtain ⟨kk, hkk, h⟩ := h
-  rw [Time.bind_ok] at h
-  obtain ⟨mt, hmt, h⟩ := h
-  rw [Time.bind_ok] at h
-  obtain ⟨s, hs, h⟩ := h
-  rw [Time.bind_ok] at h
-  obtain ⟨js, hjs, h⟩ := h
+  obtain ⟨⟨js, s⟩, hbg, h⟩ := h
   obtain rfl := ((pure_ok_iff _ _).1 h).symm
-  obtain ⟨hjsz, hins⟩ := emitBlocks_ok hjs
+  obtain ⟨kk, mt, hkk, hmt, hs, hjsz, hins⟩ := blockGvars_ok hbg
+  dsimp only
   obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
   have hsc := param_scale S.pos S.mem S.sh hq hs hmem (μ := μ) (y := y)
   rw [hidx] at hsc

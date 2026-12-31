@@ -27,6 +27,17 @@ theorem trainCheck_first {c : Cert} {p : Prog} (h : trainCheck c p = .ok ()) {k 
     by_cases hp : p.plain = false <;> simp [trainCheck, hf, hp, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
   | none => simpa using List.find?_eq_none.1 hf k (List.mem_range.2 hk)
 
+/-- The trained tape has no band: every matrix of the program is its parameter's only one. -/
+theorem trainCheck_single {c : Cert} {p : Prog} (h : trainCheck c p = .ok ()) {q : String} (hq : q ∈ p.mats) :
+    p.mats.count q = 1 := by
+  have hpos : 0 < p.mats.count q := List.count_pos_iff.2 hq
+  by_contra hne
+  have hany : p.mats.any (1 < p.mats.count ·) = true := List.any_eq_true.2 ⟨q, hq, by simp only [decide_eq_true_eq]; omega⟩
+  have hf : (List.range p.instrs.length).find? (!p.firstUse ·) = none :=
+    List.find?_eq_none.2 fun k hk => by simpa using trainCheck_first h (List.mem_range.1 hk)
+  by_cases hp : p.plain = false <;>
+    simp [trainCheck, hf, hp, hany, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+
 /-- A first use is its matrix's use in its orientation. -/
 theorem Prog.useOf_self {p : Prog} {k : ℕ} {i : Instr} (hf : p.firstUse k = true) (hk : p.instrs[k]? = some i) :
     p.useOf i.mat i.tr = some i := by
@@ -1460,7 +1471,7 @@ theorem Prog.val_rowOf (θ : Idx (p.matrices μ) n → ℝ) {t : String} {b : Bo
   rfl
 
 /-- **The SGD step is the gradient step of the network `compile_sound` describes.** For op `g` of parameter `q` on
-    tensor `t` (`s` the step factor `μ.stepAt n (params.idxOf q)`): where `q` is a single square matrix, its entry is `s` times
+    tensor `t` (`s` the step factor `μ.stepAt n (params.idxOf q)`): where `q` is a square matrix, its entry is `s` times
     the cotangent row of `g.out` at `i` times the row of `t` at `j`; where `q` is a drawn vector (an input layer's
     column or a bias: a summand of `g`'s row), `s` times the cotangent row of `g.out` at `i`; where `q` is the readout's,
     its row `r` entry is `s` times ℓ′_r(κy + b) times the row of `t` at `i`; where `q` is the readout bias (`rbias`),
@@ -1469,7 +1480,7 @@ theorem Prog.val_rowOf (θ : Idx (p.matrices μ) n → ℝ) {t : String} {b : Bo
     ones (`noZero`). -/
 theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (θ : Idx (p.matrices μ) n → ℝ)
     {g : GOp} (hg : g ∈ c.ops) {q t : String} (hq : g.param = some q) (hins : g.ins = [t]) :
-    (p.mats.count q = 1 → (p.rows.any fun r => r.tensor == g.out && r.backward) = true →
+    (q ∈ p.mats → (p.rows.any fun r => r.tensor == g.out && r.backward) = true →
       ∀ (hm : p.mats.idxOf q < p.matrices μ) (a b : Fin n),
         p.delta noZero μ θ (⟨p.mats.idxOf q, hm⟩, a, b) =
           μ.stepAt n (p.params.idxOf q) * p.val noZero (p.model μ θ) θ g.out true a *
@@ -1492,10 +1503,9 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
   refine ⟨fun hmq hrow hm a b => ?_, fun hqv' hrow hm a b => ?_, fun hsc r hm a b => ?_, fun hb r hm a b => ?_,
     fun x hx => ?_⟩
   · obtain ⟨d, hd⟩ := Prog.rowOf_grad hrow
-    have hmq' : q ∈ p.mats := List.count_pos_iff.1 (by omega)
+    have hmq' := hmq
     rcases h1 with h | h
-    · simp [hd] at h
-      exact absurd hmq h
+    · simp [hd, trainCheck_single hk hmq] at h
     obtain ⟨he, hb⟩ := h
     obtain ⟨e, hte, hue⟩ := (Option.any_eq_true _ _).1 he
     obtain ⟨d', hd', hud⟩ := (Option.any_eq_true _ _).1 hb

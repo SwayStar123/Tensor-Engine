@@ -1738,6 +1738,8 @@ def test_a_band_of_rows_compiles_to_square_blocks_and_their_sum(kind):
     r, = certificate.check([e])
     assert r.limit["gradient"] == (("merge",), None, ""), r.limit
     assert all("fixed digits" not in reason and "rectangular" not in reason for _, _, reason in r.limit.values())
+    # No per-block step law: the trained tape (and the end-to-end scope) refuses the band program.
+    assert "compiles false: a band's block of matrices has no stated step law" in core.ask("witness\n" + e.text).splitlines()
 
 
 @needs_core

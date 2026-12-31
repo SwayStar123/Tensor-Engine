@@ -34,11 +34,12 @@ def Prog.firstUse (p : Prog) (k : Nat) : Bool := match p.instrs[k]? with
   | none => false
 
 /-- The program trains every parameter of the certificate by the maximal-update plain step, and each instruction is its
-    matrix's only use in its orientation. The certificate's `plain` transform is momentum- and decay-free SGD (a trusted
+    matrix's only use in its orientation; a band's block of matrices (no per-block step law) is refused. The certificate's `plain` transform is momentum- and decay-free SGD (a trusted
     premise: the certificate carries no optimizer identity). -/
 def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
   if !p.plain then throw "the trained tape excludes moment instructions and literal, moment or scalar-map reads"
   if let some k := (List.range p.instrs.length).find? (!p.firstUse ·) then throw s!"instruction {k}: shares its matrix"
+  if p.mats.any (1 < p.mats.count ·) then throw "a band's block of matrices has no stated step law"
   if !c.streams.isEmpty then throw "the trained tape excludes repeated blocks"
   let internal := members (c.ops.map (·.out))
   if !(inputCut c).fixed.isEmpty || c.ops.any (fun g =>

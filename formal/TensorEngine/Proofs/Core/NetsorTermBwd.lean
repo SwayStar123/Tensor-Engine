@@ -510,16 +510,10 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
     rw [Time.bind_ok] at ho
     obtain ⟨⟨q, o', b⟩, hblk, ho⟩ := ho
     rw [Time.bind_ok] at ho
-    obtain ⟨kk, hkk, ho⟩ := ho
-    rw [Time.bind_ok] at ho
-    obtain ⟨mt, hmt, ho⟩ := ho
-    rw [Time.bind_ok] at ho
-    obtain ⟨sg, hsg, ho⟩ := ho
-    rw [Time.bind_ok] at ho
-    obtain ⟨js, hjs, ho⟩ := ho
+    obtain ⟨⟨js, sg⟩, hbg, ho⟩ := ho
     simp only [pure_ok_iff] at ho
     subst ho
-    obtain ⟨hjsz, hins⟩ := emitBlocks_ok hjs
+    obtain ⟨kk, mt, hkk, hmt, hsg, hjsz, hins⟩ := blockGvars_ok hbg
     have hfa := hfi a ((hops a hmem').trans hk)
     rw [hcl] at hfa
     refine ⟨(fun h => by cases h), fun a' d' hsome => ?_⟩
@@ -706,20 +700,14 @@ theorem send_ein_rows (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls a
   rw [Time.bind_ok] at ho
   obtain ⟨⟨q, o, b⟩, hblk, ho⟩ := ho
   rw [Time.bind_ok] at ho
-  obtain ⟨kk, hkk, ho⟩ := ho
-  rw [Time.bind_ok] at ho
-  obtain ⟨mt, hmt, ho⟩ := ho
-  rw [Time.bind_ok] at ho
-  obtain ⟨sg, hsg, ho⟩ := ho
-  rw [Time.bind_ok] at ho
-  obtain ⟨js, hjs, ho⟩ := ho
+  obtain ⟨⟨js, sg⟩, hbg, ho⟩ := ho
   simp only [pure_ok_iff] at ho
   subst ho
   refine ⟨(fun h => by cases h), fun a' d' hsome => ?_⟩
   simp only [Option.some.injEq, Prod.mk.injEq] at hsome
   obtain ⟨rfl, rfl⟩ := hsome
   refine ⟨rfl, fun _ => ⟨⟨e, x, hcl⟩, fun cc hc => ?_⟩⟩
-  obtain ⟨hjsz, hins⟩ := emitBlocks_ok hjs
+  obtain ⟨kk, mt, hkk, hmt, hsg, hjsz, hins⟩ := blockGvars_ok hbg
   obtain ⟨hq, hlaw, hargs, ⟨ls', hlf⟩, hlfv, hsum, hfan, -, hshape⟩ := block_ok hblk
   obtain ⟨hsw, hbr⟩ := hshape rfl
   simp only [ctxOf, ← axAt_eq S.wd, leaveOut_fst] at hq hlaw hlf hlfv hfan hsw hbr hsum hargs
@@ -1605,20 +1593,6 @@ theorem send_co_band (S : Setup c p y g t n D) {cs : Array Cls}
       scale _ (by simp) _ (by simp) _ _ _ _ _ hcls.2 hcls.1 hc.1 (by rw [hmv.1 rfl _ _ rfl, add_comm])) .nil)
 
 /-- A band of rows' map scatters to the same band and width coordinates, summing only singleton axes. -/
-theorem bandRow_sub {ax : Nat → Option Ax} {ls lb : List Nat} {o w o' w' : Nat} (h : bandRow ax ls = some (o, w))
-    (hsub : ∀ l ∈ lb, l ∈ ls) (h' : bandRow ax lb = some (o', w')) : o' = o ∧ w' = w := by
-  obtain ⟨-, -, hox, hwx, hu⟩ := bandRow_spec h
-  obtain ⟨ho', hw', hox', hwx', -⟩ := bandRow_spec h'
-  refine ⟨?_, ?_⟩
-  · rcases hu o' (hsub o' ho') (by rw [hox']; decide) with e | e
-    · exact e
-    · rw [e, hwx] at hox'
-      cases hox'
-  · rcases hu w' (hsub w' hw') (by rw [hwx']; decide) with e | e
-    · rw [e, hox] at hwx'
-      cases hwx'
-    · exact e
-
 theorem rows_entry (S : Setup c p y g t n D) {cs : Array Cls} {a o w o' w' : Nat} {ls : List Nat}
     (hfo : bandRow (axAt c g t) ls = some (o, w)) (hsub : ∀ l ∈ t.labelsOf a, l ∈ ls) {es : Array Expr} {x : ℚ}
     (hca : cs.getD a default = .rows o' w' es x) (hfa : FInv c p μ y W g t a (.rows o' w' es x))

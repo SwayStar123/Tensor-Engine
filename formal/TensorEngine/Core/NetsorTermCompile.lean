@@ -442,9 +442,9 @@ theorem indexedSources_eq (c : Cert) : (indexedSources c).read = source c := by
   simp only [indexedSources, he]
   rfl
 
-/-- A row or scalar carries an expression and a power of n. A finite family (`band`)
-    carries one scalar per coordinate, a band of rows (`rows`, band label `o`, width `w`) one row per coordinate. Only the loss readout (`ro`) seeds the reverse pass.
-    The other classes describe a parameter leaf or the selected external input. -/
+/-- A row or scalar carries an expression and a power of n. A finite family (`band`) carries one scalar per
+    coordinate, a band of rows (`rows`, band `o`, width `w`) one row per coordinate. Only the loss readout (`ro`)
+    seeds the reverse pass. The other classes describe a parameter leaf or the selected external input. -/
 inductive Cls
   | row (w : Nat) (e : Expr) (x : Rat)
   | scal (e : Expr) (x : Rat)
@@ -466,9 +466,8 @@ inductive Cot
   | rows (o w : Nat) (es : Array Expr) (x : Rat)
 deriving Inhabited, Repr
 
-/-- Op boundaries distinguish width rows, finite scalar families and bands of rows (one width row per
-    coordinate of a fixed label read separately). A family's cotangent is stored divided by n, like the loss
-    gradient in the seed. -/
+/-- Op boundaries distinguish width rows, finite scalar families and bands of rows. A family's cotangent is stored
+    divided by n, like the loss gradient in the seed. -/
 inductive Port
   | row (e : Expr)
   | band (es : Array Expr)
@@ -877,28 +876,28 @@ def block (ls args : List Nat) (a lf w : Nat) (band : Bool) : Except Refusal (St
       (C.t.labelsOf lf).all (fun l => (labelOf C.t.term l).sort == .feature) then pure (q, o, b)
   else throw why
 
+/-- One G-var per block `r < d` of `q`'s band of matrices on input `e r` (transposed if `tr`), and `q`'s init
+    exponent. -/
+def blockGvars (q : String) (d : Nat) (tr : Bool) (e : Nat → Expr) : m (Array Nat × Rat) := do
+  let k ← E.const q
+  let mt ← E.mats q d
+  let s ← liftE (sigma C.c C.g q)
+  let js ← emitBlocks E d mt k tr e
+  pure (js, s)
+
 /-- A row `e` (`x`, width `w`) through a block of square matrices `lf` (band `o`): one G-var per block, a band of
     rows. -/
 def einBlock (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
   let (q, o, b) ← liftE (C.block ls args (other args lf) lf w false)
-  let d := countOf C.t o
-  if d == 0 then throw s!"{C.g.out}: a band of rows needs a declared fixed count"
-  let k ← E.const q
-  let mt ← E.mats q d
-  let s ← liftE (sigma C.c C.g q)
-  let js ← emitBlocks E d mt k false fun _ => e
-  pure (.rows o b (js.map Expr.g) (x + s + 1/2))
+  let js ← C.blockGvars E q (countOf C.t o) false fun _ => e
+  pure (.rows o b (js.1.map Expr.g) (x + js.2 + 1/2))
 
-/-- A band of rows `es` (`x`, band `o`, width `w`) contracted over both with a block of square matrices `lf`: one
-    G-var per row, summed. -/
-def einRows (ls args : List Nat) (lf o w : Nat) (es : Array Expr) (x : Rat) : m Cls := do
-  let (q, o', b) ← liftE (C.block ls args (other args lf) lf w true)
-  if o' != o then throw s!"{C.g.out}: {q} is not contracted on its operand's band"
-  let k ← E.const q
-  let mt ← E.mats q es.size
-  let s ← liftE (sigma C.c C.g q)
-  let js ← emitBlocks E es.size mt k false fun r => es.getD r (.lit 0)
-  pure (.row b (Expr.sum (js.toList.map Expr.g)) (x + s + 1/2))
+/-- A band of rows `es` (`x`, width `w`) contracted over its band and width with a block of square matrices `lf`:
+    one G-var per row, summed. -/
+def einRows (ls args : List Nat) (lf w : Nat) (es : Array Expr) (x : Rat) : m Cls := do
+  let (q, _, b) ← liftE (C.block ls args (other args lf) lf w true)
+  let js ← C.blockGvars E q es.size false fun r => es.getD r (.lit 0)
+  pure (.row b (Expr.sum (js.1.toList.map Expr.g)) (x + js.2 + 1/2))
 
 /-- Contraction `ls` of a row `e` (`x`, width `w`) with matrix leaf `lf` (labels fan-out, fan-in): a G-var (a square
     matrix contracted on its fan-in), a finite family of moments, or the loss readout. -/
@@ -1101,7 +1100,7 @@ def node (fw : Wires) (cs : Array Cls) (n : Nat) : m Cls := do
     | [_, lf], [.row w e x, .param] | [lf, _], [.param, .row w e x] => C.einRow E ls args lf w e x
     | [_, lf], [.sel f, .param] | [lf, _], [.param, .sel f] => C.einSel E ls args lf f
     | [_, lf], [.band f es x, .param] | [lf, _], [.param, .band f es x] => C.einBand E ls args lf f es x
-    | [_, lf], [.rows o w es x, .param] | [lf, _], [.param, .rows o w es x] => C.einRows E ls args lf o w es x
+    | [_, lf], [.rows _ w es x, .param] | [lf, _], [.param, .rows _ w es x] => C.einRows E ls args lf w es x
     | _, _ => throw s!"{C.g.out}: a contraction outside the program"
   | .co _ fn args => C.co E cs ls fn args
   | .red _ over a _ =>
@@ -1211,11 +1210,8 @@ def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) := do
     if !C.tracked cs a then return Option.none
     let .row v _ _ := cs.getD a default | throw s!"{C.g.out}: a gradient outside the program"
     let (q, _, _) ← liftE (C.block ls args a (other args a) v false)
-    let k ← E.const q
-    let mt ← E.mats q ds.size
-    let s ← liftE (sigma C.c C.g q)
-    let js ← emitBlocks E ds.size mt k true fun r => ds.getD r (.lit 0)
-    pure (some (a, .row v (Expr.sum (js.toList.map Expr.g)) (xd + s + 1/2)))
+    let js ← C.blockGvars E q ds.size true fun r => ds.getD r (.lit 0)
+    pure (some (a, .row v (Expr.sum (js.1.toList.map Expr.g)) (xd + js.2 + 1/2)))
   | .band _ ds xd, .ein _ args => args.filterMapM fun a => do
     if !C.tracked cs a then return Option.none
     let .row w _ _ := cs.getD a default | throw s!"{C.g.out}: a gradient outside the program"
@@ -1230,11 +1226,8 @@ def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) := do
       return some (a, .band o xs (xd + (← liftE (sigma C.c C.g q)) + 1))
     if let .rows o w es _ := cs.getD a default then
       let (q, _, _) ← liftE (C.block ls args a (other args a) w true)
-      let k ← E.const q
-      let mt ← E.mats q es.size
-      let s ← liftE (sigma C.c C.g q)
-      let js ← emitBlocks E es.size mt k true fun _ => d
-      return some (a, .rows o w (js.map Expr.g) (xd + s + 1/2))
+      let js ← C.blockGvars E q es.size true fun _ => d
+      return some (a, .rows o w (js.1.map Expr.g) (xd + js.2 + 1/2))
     let .row w _ _ := cs.getD a default | throw s!"{C.g.out}: a gradient outside the program"
     let q ← liftE C.param
     let j ← E.emit (Instr.mk (← E.mat q) true (← E.const q) d false)
@@ -1592,11 +1585,11 @@ theorem rsqrt (cs a) : lift (C.rsqrtArg cs e.positive a) =
   commute
 
 theorem node (fw cs n) : lift (C.node e fw cs n) = C.node (entries σ e) fw cs n := by
-  unfold Ctx.node Ctx.leafParam Ctx.einRow Ctx.einBlock Ctx.einRows Ctx.einSel Ctx.einBand Ctx.co Ctx.coRow Ctx.act
+  unfold Ctx.node Ctx.leafParam Ctx.einRow Ctx.einBlock Ctx.einRows Ctx.blockGvars Ctx.einSel Ctx.einBand Ctx.co Ctx.coRow Ctx.act
   commute rsqrt analyse emitBlocks
 
 theorem send (cs n dy) : lift (C.send e cs n dy) = C.send (entries σ e) cs n dy := by
-  unfold Ctx.send Ctx.partialRow Ctx.toward
+  unfold Ctx.send Ctx.partialRow Ctx.toward Ctx.blockGvars
   commute rsqrt analyse emitBlocks
 
 theorem fwd (c D f i) : lift (fwdOp e c D f i) = fwdOp (entries σ e) c D f i := by

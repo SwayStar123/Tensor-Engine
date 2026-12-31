@@ -128,45 +128,34 @@ def rowVal (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
     (i : Fin n) (r : Nat) : ℝ :=
   (l.lookup u).elim 0 (Port.val p μ W i r)
 
+/-- A coordinatewise sum of two families of equal size, at coordinate r. -/
+theorem ev_zipWith_add (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) (r : Nat)
+    {ds es : Array Expr} (hsize : ds.size = es.size) :
+    p.ev p.zeroVec μ W ((ds.zipWith Expr.add es).getD r (.lit 0)) i =
+      p.ev p.zeroVec μ W (ds.getD r (.lit 0)) i + p.ev p.zeroVec μ W (es.getD r (.lit 0)) i := by
+  by_cases hr : r < ds.size
+  · have h' : r < es.size := hsize ▸ hr
+    simp [Array.getD_eq_getD_getElem?, hr, h', Prog.ev_add]
+  · have h' : ¬r < es.size := hsize ▸ hr
+    simp [Array.getD_eq_getD_getElem?, hr, h', Prog.ev_lit]
+
 theorem Port.val_plus (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) (r : Nat)
     {a : Option Port} {b total : Port} (hs : Port.plus a b = some total) :
     total.val p μ W i r = a.elim 0 (Port.val p μ W i r) + b.val p μ W i r := by
   rcases a with _ | (d | ds | ds)
   · obtain rfl := Option.some.inj hs
     simp [Option.elim]
-  · cases b with
-    | row e =>
-      obtain rfl := Option.some.inj hs
-      exact p.ev_add _ _ _ _ _
-    | band _ | rows _ => contradiction
-  · cases b with
-    | row _ | rows _ => contradiction
-    | band es =>
-      simp only [Port.plus] at hs
-      split at hs
-      next he =>
-        obtain rfl := Option.some.inj hs
-        have hsize := beq_iff_eq.mp he
-        by_cases hr : r < ds.size
-        · have h' : r < es.size := hsize ▸ hr
-          simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_add, mul_add]
-        · have h' : ¬r < es.size := hsize ▸ hr
-          simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_lit]
-      · contradiction
-  · cases b with
-    | row _ | band _ => contradiction
-    | rows es =>
-      simp only [Port.plus] at hs
-      split at hs
-      next he =>
-        obtain rfl := Option.some.inj hs
-        have hsize := beq_iff_eq.mp he
-        by_cases hr : r < ds.size
-        · have h' : r < es.size := hsize ▸ hr
-          simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_add]
-        · have h' : ¬r < es.size := hsize ▸ hr
-          simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_lit]
-      · contradiction
+  all_goals cases b
+  all_goals simp only [Port.plus] at hs
+  all_goals try contradiction
+  · obtain rfl := Option.some.inj hs
+    exact p.ev_add _ _ _ _ _
+  all_goals split at hs
+  all_goals try contradiction
+  all_goals obtain rfl := Option.some.inj hs
+  all_goals rename_i he
+  · simp only [Port.val, Option.elim, ev_zipWith_add p μ W i r (beq_iff_eq.mp he), mul_add]
+  · simp only [Port.val, Option.elim, ev_zipWith_add p μ W i r (beq_iff_eq.mp he)]
 
 theorem lookup_snoc_ne {β : Type} {l : List (String × β)} {u t : String} (hu : u ≠ t) (e : β) :
     (l ++ [(t, e)]).lookup u = l.lookup u := by
