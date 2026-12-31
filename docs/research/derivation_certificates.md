@@ -20,7 +20,8 @@ by the core, traced graph data, a user declaration, a fact a witness check binds
 listed is refused. The strict check reads each analysis at its safe value (the one under which the checker asserts
 less), and a coefficient certified only with the sent value is uncertified `trusted <key>`; an analysis without a safe
 value, sent off its absent spelling, leaves every coefficient of its solve uncertified; each declared value is a stated
-premise `declared <key>=<value> [at <op>]`. The bound lines' SHA-256 (computed in Lean) is echoed; `check` refuses any other and a verdict set other than the solve's solved and pinned
+premise `declared <key>=<value> [at <op>]`. Witness checks bind `vt`/`prog` to each op's executed kernel (`wit`, the
+first solve's: `Core/TermBind.lean`) and `xf`/`sx` to the executed `EngineOptimizer` (`xw`: `Core/OptimBind.lean`). The bound lines' SHA-256 (computed in Lean) is echoed; `check` refuses any other and a verdict set other than the solve's solved and pinned
 exponents. The lex order is the core's (`Cert.objective`: op rank, each parameter's init then update scale at first
 use, then a free multiplier; unjustified pins stay objectives), and a `var` line naming no exponent of the graph is
 refused (`Cert.varFault`), as is a graph exponent with no `var` line (`Cert.unnumbered`, `Divisor.absent`: an absent

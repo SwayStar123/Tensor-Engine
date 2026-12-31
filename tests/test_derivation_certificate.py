@@ -3500,3 +3500,21 @@ def test_the_zoo_binds_every_term_but_the_pinned_ones(model):
     found = {key: dict(Counter((graph.ops[i].kind, v) for i, v in verdicts.items() if v != "ok"))
              for key, verdicts in _bound_terms(model=model).items()}
     assert found == ZOO_UNBOUND[model]
+
+
+@needs_core
+@pytest.mark.parametrize("renders", [True, False], ids=["rendered", "unrendered"])
+def test_an_unrendered_optimizer_group_leaves_its_descriptor_unbound(renders):
+    """`certificate._witness_lines`: a parameter whose group `torch_bridge.param_groups` does not render gets a reason
+    line, `- no param group renders`, which the core reads as its descriptor unbound (`Optim.bindingOf`); a rendered
+    one is bound."""
+    def emit():
+        return certificate.emit(lambda: derive_for(M.mlp(), SGD), SGD)[1][0]
+    if renders:
+        emitted = emit()
+    else:
+        with mock.patch("tensor_engine.torch_bridge.param_groups", lambda *args, **kwargs: []):
+            emitted = emit()
+    report, = certificate.check([emitted], certificate.TRUSTED)
+    unrendered = "no optimizer witness (no param group renders)"
+    assert report.bindings and all((why == unrendered) != renders for why in report.bindings.values()), report.bindings
