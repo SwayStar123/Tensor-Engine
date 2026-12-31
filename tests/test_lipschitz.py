@@ -670,21 +670,6 @@ def test_a_concat_along_keys_counts_every_parts_keys():
     assert tensors["scores"].keys.value == sum(tensors[t.name].keys.value for t in op.inputs)
 
 
-def test_a_gather_repeating_keys_grows_keys_l1_and_keys_by_their_multiplicity():
-    """Ids (-5, 0, ..., 0) along a key of 5 read key 0 seven times: a keys_l1 bound of 1 becomes 7, its change too, and
-    the output holds 7 keys."""
-    from tensor_engine.defn import lipschitz as rule, term
-    m = made("conformance:keymask")
-    op = next(op for op in m.model.graph.ops if op.output.name == "probs")
-    key, picked = term.Label("k", term.KEY, extent=5), term.Label("k7", term.KEY, extent=7)
-    x = term.Input((term.B, term.P, key), 0)
-    walk = rule._Walk(op, [L.Measured("keys_l1", L.const(1.0), L.const(1.0), L.const(5.0))], None, m.model.ctx,
-                      "keys_l1")
-    bound = walk.bound(term.Move((term.B, term.P, picked), (x,), term.Gat(key, picked, (-5,) + (0,) * 6)))
-    assert bound.norm == "keys_l1" and bound.keys.value == 7
-    assert bound.size.value >= 7 and bound.inputs[0].value >= 7
-
-
 # Primitive Lipschitz bounds hold at random points and at the worst points a gradient ascent on the ratio finds
 # (`lipschitz_harness.check_bounds`), skipping only ops whose own rule is unbounded: dense, convolution (a non-trailing
 # layout) and sphere matrices (every op of nGPT's renormalised residual); attention's (a lookup, a draw, a residual
@@ -707,6 +692,80 @@ def test_primitive_bounds_hold(name, kinds):
     failures = check_bounds(made(name), [op for op, reasons in survey(name)
                                          if not reasons and (kinds is None or op.kind in kinds)])
     assert not failures, "\n".join(failures)
+
+
+def _gained(x, y) -> dict:
+    """Terms whose max-norm change passes a gain or a copy before it meets the factor ``y``, over a feature of ``x``."""
+    from tensor_engine.defn import term
+    f = x.labels[-1]
+
+    def times(c, a):
+        return term.co("mul", term.Const((), value=c), a)
+
+    largest = term.red("max", (f,), x)
+    e = term.co("exp", term.co("sub", x, term.Stop(largest)))
+    softmax = term.co("div", e, term.red("sum", (f,), e))
+    return {"scaled": term.co("mul", times(0.5, x), y),
+            "copied": term.co("mul", term.move(x.labels, term.Bc(f, f.dim), largest), y),
+            "twice": term.co("mul", times(0.1, times(0.1, softmax)), y)}
+
+
+def _rewritten(monkeypatch, rewrite):
+    """The corpus case with a product whose term is ``rewrite`` of its operands' terms: (case, op, the term)."""
+    from tensor_engine.defn import run, term
+    m = made("modern_transformer")
+    op = next(op for op in m.model.graph.ops if op.kind == "mul")
+    out = rewrite(*of(op).defn(op).out.args)
+    monkeypatch.setattr(type(of(op)), "defn", lambda self, o: term.Defn(
+        out, lambda xs, w, ctx: run.node_value(out, out, o, xs, w, ctx)))
+    return m, op
+
+
+@pytest.mark.parametrize("which", ["scaled", "copied", "twice"])
+def test_a_gain_scales_a_max_norm_change_once(which, monkeypatch):
+    """Operands held in max with every entry below 1."""
+    m, op = _rewritten(monkeypatch, lambda x, y: _gained(x, y)[which])
+    names = [t.name for t in op.inputs]
+    held = {n: dataclasses.replace(m.certificate.tensors[n], norm="max") for n in names}
+    small = dataclasses.replace(m, certificate=dataclasses.replace(m.certificate, tensors={**m.certificate.tensors,
+                                                                                           **held}),
+                                values={**m.values, **{n: 0.1 * m.values[n] for n in names}})
+    assert max(small.values[n].abs().max() for n in names) < 1
+    failures = check_bounds(small, [op])
+    assert not failures, "\n".join(failures)
+
+
+def test_index_maps_keep_growth_and_refuse_key_taps(monkeypatch):
+    """A gather of a whole growing axis has a constant of no growth; a join of fixed parts the growth of all of them,
+    not the first's; a window whose taps are keys has no rule; moves off the executed axes count the keys they make."""
+    from tensor_engine.defn import term
+
+    def bound(rewrite):
+        with monkeypatch.context() as patch:
+            m, op = _rewritten(patch, rewrite)
+            return L.op_bound(op, [m.certificate.tensors[t.name] for t in op.inputs], None, m.model.ctx)
+
+    def gathered(x, y):
+        f = x.labels[-1]
+        g = term.feature(f.dim, "#gathered")
+        return term.move((*x.labels[:-1], g), term.Gat(f, g, slice(None)), x)
+
+    def joined(x, y):
+        parts = term.Const((), value=1.0), term.Const((), value=lambda ctx: 1.0)
+        return term.co("mul", x, term.move(x.labels[-1:], term.Cat(x.labels[-1]), *parts))
+
+    def windowed(x, y):
+        at, tap = term.Label("at", term.POSITION), term.Label("tap", term.KEY, extent=2)
+        return term.move((x.labels[0], at, *x.labels[2:]), term.Aff(x.labels[1], at, tap, kernel=2), x)
+
+    def repeated(x, y):
+        key = term.Label("key", term.KEY, extent=7)
+        return term.move((x.labels[-1], x.labels[0], key), term.Gat(x.labels[1], key, (0,) * 7), x)
+
+    assert bound(repeated).keys.value == 7
+    assert bound(gathered).inputs[0].scale == Mono()
+    assert isinstance(bound(joined).inputs[0].scale, str)
+    assert any("taps are keys" in reason for reason in bound(windowed).size.reasons)
 
 
 def test_certify_composes_by_the_claim(monkeypatch):

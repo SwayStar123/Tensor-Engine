@@ -84,12 +84,11 @@ def bound(primitive, op, xs: list, weight, ctx) -> OpBound:
     if defn is None:
         raise NotImplementedError(f"{op.kind}: no Lipschitz rule and no term")
     try:
-        placed = _placed(op, defn.out)
+        placed, why = _placed(op, defn.out), "its term places features off the executed axes certify measures"
     except ValueError as e:     # a tensor with no executed axis per feature dim (`lipschitz.feature_axes`)
-        return _moved(op, defn.out, xs) or no_rule(op, f"no bound derived: {e}")
+        placed, why = False, e
     if not placed:
-        return _moved(op, defn.out, xs) or no_rule(
-            op, "no bound derived: its term places features off the executed axes certify measures")
+        return _Walk(op, xs, weight, ctx, "max").moved(defn.out) or no_rule(op, f"no bound derived: {why}")
     norms = {x.norm for x in xs}
     for norm in dict.fromkeys((*norms, "rms") if len(norms) == 1 else ("rms",)):
         try:
@@ -97,18 +96,6 @@ def bound(primitive, op, xs: list, weight, ctx) -> OpBound:
         except _NoNorm:
             continue
     return no_rule(op, "no bound derived: a node of its term has no rule in RMS")
-
-
-def _moved(op, out, xs: list) -> OpBound | None:
-    """A term of moves takes each output entry from an input entry (or a fill of 0 or -inf): its largest entry is kept
-    whatever axes hold the features. None: not moves alone."""
-    nodes = term.walk(out)
-    if not all(isinstance(n, term.Input) or isinstance(n, term.Move) and getattr(n.ix, "fill", 0) in (0, -math.inf)
-               for n in nodes):
-        return None
-    read = {n.index for n in nodes if isinstance(n, term.Input)}
-    return OpBound(("max",) * len(xs), tuple(UNIT_BOUND if i in read else ZERO for i in range(len(xs))),
-                   largest(*(xs[i].size_in("max") for i in read)), "max", keys=xs[0].keys if len(xs) == 1 else None)
 
 
 def _placed(op, out) -> bool:
@@ -148,8 +135,20 @@ class _Walk:
         self.op, self.xs, self.weight, self.ctx, self.norm = op, xs, weight, ctx, norm
         self.states: dict[int, _State] = {}
 
-    def bound(self, out) -> OpBound:
-        self.normalisers = len(sites(out))
+    def moved(self, out) -> OpBound | None:
+        """A term of moves takes each output entry from an input entry (or a fill of 0 or -inf): its largest entry is
+        kept whatever axes hold the features. None: not moves alone."""
+        nodes = term.walk(out)
+        if not all(isinstance(n, term.Input) or isinstance(n, term.Move) and getattr(n.ix, "fill", 0) in (0, -math.inf)
+                   for n in nodes):
+            return None
+        self.count_keys(out)
+        read = {n.index for n in nodes if isinstance(n, term.Input)}
+        return OpBound(("max",) * len(self.xs), tuple(UNIT_BOUND if i in read else ZERO for i in range(len(self.xs))),
+                       largest(*(self.xs[i].size_in("max") for i in read)), "max", keys=self.output_keys(out))
+
+    def count_keys(self, out):
+        """The key count of each KEY label."""
         self.keys = {lab: self.xs[t.index].keys for t in term.walk(out) if isinstance(t, term.Input)
                      and self.xs[t.index].keys is not None for lab in t.labels if lab.sort == term.KEY}
         for t in term.walk(out, bodies=False):    # a key a join or gather makes holds its parts' or picked keys
@@ -162,6 +161,16 @@ class _Walk:
                     self.keys[t.ix.out] = unbounded(f"{self.op.output.name}: its made key {e} has no count")
         self.keys |= {lab: key_count(self.op, self.ctx) for lab in out.labels if lab.sort == term.KEY
                       and lab not in self.keys}
+
+    def output_keys(self, out) -> Bound | None:
+        slots = {lab for lab in out.labels if lab.sort != term.FEATURE}
+        return next((self.keys[lab] for lab in slots if lab.sort == term.KEY), None) or next(
+            (self.xs[t.index].keys for t in term.walk(out) if isinstance(t, term.Input) and self.xs[t.index].keys
+             is not None and slots == {lab for lab in t.labels if lab.sort != term.FEATURE}), None)
+
+    def bound(self, out) -> OpBound:
+        self.normalisers = len(sites(out))
+        self.count_keys(out)
         for node in term.walk(out, bodies=False):
             self.states[id(node)] = self.rule(node)
         s = self.states[id(out)]
@@ -169,10 +178,7 @@ class _Walk:
             raise _NoNorm
         op = self.op
         inputs = tuple(s.change.get(i, ZERO) for i in range(len(op.inputs)))
-        slots = {lab for lab in out.labels if lab.sort != term.FEATURE}
-        keys = next((self.keys[lab] for lab in slots if lab.sort == term.KEY), None) or next(
-            (self.xs[t.index].keys for t in term.walk(out) if isinstance(t, term.Input) and self.xs[t.index].keys
-             is not None and slots == {lab for lab in t.labels if lab.sort != term.FEATURE}), None)
+        keys = self.output_keys(out)
         also = {"max": s.top} if s.norm != "max" and s.top is not None and s.own else {}
         also |= {n: size for n, (size, _) in s.alt.items()
                  if n not in (s.norm, *also) and size is not None and (n != "keys_l1" or keys is not None)}
@@ -241,6 +247,12 @@ class _Walk:
         top = const(max(abs(entries.lo), abs(entries.hi)), entries.scale)
         norm = norm or self.norm
         return _State(norm, top if top.value == 0 else _times(self.ones(norm, node), top), top, fixed=entries)
+
+    def hull(self, fixed: list[_Fixed], fill=()) -> _State:
+        """Fixed entries each one of ``fixed``'s or of ``fill``."""
+        return self.fixed(_Fixed(min(*(f.lo for f in fixed), *fill), max(*(f.hi for f in fixed), *fill),
+                                 min(*(f.floor for f in fixed), *map(abs, fill)),
+                                 _growth(self.op, "add", *(f.scale for f in fixed))))
 
     def rule(self, t) -> _State:
         s = self.states
@@ -323,9 +335,10 @@ class _Walk:
             return size, {s: _times(v, k) for s, v in change.items()}
         size, change = one(x.norm, x.size, x.change)
         peak = _times(x.top, top)
-        top = peak if not fill or peak is None else largest(peak, const(fill))
-        return replace(x, size=size, change=change, top=top,
-                       change_top={s: v * top for s, v in x.change_top.items()},
+        if fill and peak is not None:
+            peak = largest(peak, const(fill))
+        return replace(x, size=size, change=change, top=peak,
+                       change_top={} if top is None else {s: _times(top, v) for s, v in x.change_top.items()},
                        alt={n: one(n, *held) for n, held in x.alt.items()})
 
     def param(self, t) -> _State:
@@ -525,9 +538,7 @@ class _Walk:
             return refused
         sa, sb = self.states[id(a)], self.states[id(b)]
         if sa.fixed is not None and sb.fixed is not None:
-            fa, fb = sa.fixed, sb.fixed
-            return self.fixed(_Fixed(min(fa.lo, fb.lo), max(fa.hi, fb.hi), min(fa.floor, fb.floor),
-                                     _growth(self.op, "add", fa.scale, fb.scale)))
+            return self.hull([sa.fixed, sb.fixed])
         if sa.fixed is not None:
             a, b, sa, sb = b, a, sb, sa
         if sb.fixed is not None:
@@ -589,9 +600,13 @@ class _Walk:
         fixed = [x for x in (a, b) if self.states[id(x)].fixed is not None]
         if len(fixed) == 1 and not _features(fixed[0].labels):
             return self.mixed(t, fixed[0], b if fixed[0] is a else a, summed)
-        if any(lab.sort != term.FEATURE for lab in summed):
-            return self.weighted(t, a, b)
         heads = [lab for lab in A & B & out if lab.sort == term.FEATURE]
+        keyed = any(lab.sort != term.FEATURE for lab in summed)
+        if keyed:       # Hölder over one key: the weights p in keys_l1, their features heads of the values v
+            p, v = (a, b) if set(_features(a.labels)) <= B else (b, a)
+            if not (len(summed) == 1 and summed[0].sort == term.KEY and summed[0] in A & B
+                    and set(_features(p.labels)) <= set(_features(v.labels)) & out):
+                return self.no("no bound derived: it sums over slots other than one key its weights hold in keys_l1")
         try:
             h = self.count(heads)
             own = [self.count(lab for lab in summed if lab in x and lab not in (A & B)) for x in (A, B)]
@@ -599,10 +614,18 @@ class _Walk:
             n_out = self.count(_features(t.labels))
         except _Unsized as e:
             return self.no(f"no bound derived: its label {e} has no entry count")
+        s = least(h ** 0.5, self.spread()) if heads and self.spread() is not None else h ** 0.5
+        if keyed:       # per entry |sum_k p_k v_k| <= ||p||_1 max_k |v_k|; over the heads sum_h max_k ||v_kh||^2
+            sp, sv = self.to(self.states[id(p)], p, "keys_l1"), self.to(self.states[id(v)], v, "rms")
+            if sp.size is None or sv.size is None or sv.top is None:
+                return self.no("no bound derived: its weights have no bound in keys_l1")
+            values = least(s * sv.size, sv.top)         # <= s^2 N max_k RMS(v_k)^2
+            change = _plus({k: _times(c, values) for k, c in sp.change.items()},
+                           {k: _times(c, s * sp.size) for k, c in sv.change.items()})
+            return _State("rms", sp.size * values, sp.size * sv.top, change, own=True)
         sa, sb = (self.to(self.states[id(x)], x, "rms") for x in (a, b))
         if sa.size is None or sb.size is None:
             return self.no("no bound derived: an operand has no bound in RMS")
-        s = least(h ** 0.5, self.spread()) if heads and self.spread() is not None else h ** 0.5
         # each operand's slot (l2) and largest head (l2), from its RMS (and l1 and max where held)
         l1 = [self.to(x, node, "l1").size for x, node in zip((sa, sb), (a, b))]
         whole = [_least(k ** 0.5 * x.size, y) for k, x, y in zip(n, (sa, sb), l1)]
@@ -641,29 +664,6 @@ class _Walk:
         literal = isinstance(f, term.Const) and not callable(f.value)
         k = const(mass.max().item(), UNIT if literal else self.states[id(f)].fixed.scale)
         return self.scale(self.states[id(x)], {"rms": k, "max": k, "l1": k, "keys_l1": None}, k)
-
-    def weighted(self, t, a, b) -> _State:
-        """sum_k p_k v_k over one key both operands index, p in keys_l1 with no features but heads: per entry
-        |sum_k p_k v_k| <= ||p||_1 max_k |v_k|, and over a slot's features sum_h max_k ||v_kh||^2 <= s^2 N max_k
-        RMS(v_k)^2 (s^2 the head count, or the spread premise)."""
-        A, B, out = set(a.labels), set(b.labels), set(t.labels)
-        summed = [lab for lab in A | B if lab not in out]
-        key = summed[0] if len(summed) == 1 and summed[0].sort == term.KEY and summed[0] in A & B else None
-        p, v = (a, b) if set(_features(a.labels)) <= B else (b, a)
-        if key is None or not set(_features(p.labels)) <= set(_features(v.labels)) & out:
-            return self.no("no bound derived: it sums over slots other than one key its weights hold in keys_l1")
-        try:
-            h = self.count(_features(p.labels))
-        except _Unsized as e:
-            return self.no(f"no bound derived: its label {e} has no entry count")
-        sp, sv = self.to(self.states[id(p)], p, "keys_l1"), self.to(self.states[id(v)], v, "rms")
-        if sp.size is None or sv.size is None or sv.top is None:
-            return self.no("no bound derived: its weights have no bound in keys_l1")
-        s = least(h ** 0.5, self.spread()) if self.spread() is not None else h ** 0.5
-        values = least(s * sv.size, sv.top)
-        change = _plus({k: _times(c, values) for k, c in sp.change.items()},
-                            {k: _times(c, s * sp.size) for k, c in sv.change.items()})
-        return _State("rms", sp.size * values, sp.size * sv.top, change, own=True)
 
     def spread(self) -> Bound | None:
         from ..primitives import of
@@ -734,11 +734,9 @@ class _Walk:
         xs = [self.states[id(a)] for a in args]
         if all(x.fixed is not None for x in xs):
             fill = [getattr(ix, "fill", 0.0)] if isinstance(ix, term.Aff) and ix.mode == "zeros" else []
-            lo = min(*(x.fixed.lo for x in xs), *fill)
-            hi = max(*(x.fixed.hi for x in xs), *fill)
-            if not math.isfinite(lo) or not math.isfinite(hi):
+            if not all(map(math.isfinite, fill)):
                 return self.no("no bound derived: a fixed fill of -inf")
-            return self.fixed(_Fixed(lo, hi, min(*(x.fixed.floor for x in xs), *map(abs, fill)), xs[0].fixed.scale))
+            return self.hull([x.fixed for x in xs], fill)
         match ix:
             case term.Bc() | term.Drop():
                 return self.broadcast(xs[0], args[0].labels, t.labels)
@@ -780,16 +778,24 @@ class _Walk:
         change = _plus(*({k: _times(v, s) for k, v in x.change.items()} for s, x in zip(share, xs)))
         return _State(norm, size, tops, change, change_top, own=all(x.own for x in xs))
 
+    def selection(self, axis, out, mult: Bound) -> dict:
+        """The gains of entries along the feature ``axis`` read by ``out`` (None: one entry), each at most ``mult``
+        times: l1 by mult, RMS by sqrt(mult n_in / n_out)."""
+        n_out = UNIT_BOUND if out is None else self.count((out,))
+        return {"rms": (mult * self.count((axis,)) / n_out) ** 0.5, "l1": mult}
+
     def window(self, t, ix, a, x) -> _State:
         """Each output slot reads one input slot per tap (or the fill): per-slot norms kept, l1 times the taps where the
         tap is a feature; a fill adds its value as an entry (-inf: absent). Along a feature without taps: a crop or pad,
-        each output entry one input entry, RMS times sqrt(n_in / n_out)."""
+        each output entry one input entry (`selection`)."""
         try:
             if ix.axis.sort == term.FEATURE and ix.window.sort == term.FEATURE and ix.tap is None \
                     and (ix.stride, ix.kernel, ix.mode) == (1, 1, "zeros") and ix.fill in (0, -math.inf):
-                gain = {"rms": (self.count((ix.axis,)) / self.count((ix.window,))) ** 0.5}
+                gain = self.selection(ix.axis, ix.window, UNIT_BOUND)
             elif ix.axis.sort == term.FEATURE or ix.window.sort == term.FEATURE:
                 return self.no("no bound derived: a window along a feature")
+            elif ix.tap is not None and ix.tap.sort == term.KEY:
+                return self.no("no bound derived: a window whose taps are keys")
             else:   # keys_l1 has no rule along the keys it sums over
                 taps = ix.tap is not None and ix.tap.sort == term.FEATURE
                 gain = {"l1": self.count((ix.tap,)) if taps else UNIT_BOUND,
@@ -801,8 +807,7 @@ class _Walk:
 
     def gather(self, t, ix, x) -> _State:
         """Fixed entries along one label: an entry read m times (at most the ids' count where the label has none) grows
-        l1 by m, RMS by sqrt(m n_in / n_out) along a feature, and keys_l1 by m along slots; max and the other per-slot
-        norms are kept."""
+        keys_l1 by m along slots, and along a feature as `selection` says; max and the other per-slot norms are kept."""
         try:
             n = int(self.count((ix.axis,)).value)
             ids = range(n)[ix.ids] if isinstance(ix.ids, (slice, int)) else [i % n for i in ix.ids]
@@ -811,14 +816,14 @@ class _Walk:
         except _Unsized as e:
             if ix.axis.sort == term.FEATURE:
                 return self.no(f"no bound derived: its label {e} has no entry count")
-            n, mult = None, const(1 if isinstance(ix.ids, (slice, int)) else len(ix.ids))
+            mult = const(1 if isinstance(ix.ids, (slice, int)) else len(ix.ids))
         if ix.axis.sort != term.FEATURE:
             return self.scale(x, {"keys_l1": mult})
         try:
-            share = (mult * n / (UNIT_BOUND if ix.out is None else self.count((ix.out,)))) ** 0.5
+            gain = self.selection(ix.axis, ix.out, mult)
         except _Unsized:
-            share = None
-        return self.scale(x, {"rms": share, "l1": mult})
+            gain = {"rms": None, "l1": mult}
+        return self.scale(x, gain)
 
     def rows(self, t) -> _State | None:
         """Softmax rows e^(x - shift) / (sum e^(x - shift) [+ e^(b - shift)]), the shift constant along the row: a

@@ -200,17 +200,11 @@ def _sum_bounds(gain: float | None = None) -> list[str]:
         return check_bounds(m, ops)
 
 
-def _count(label):
-    """The entries of ``label`` at b_h1's walk's shape (no key counts)."""
-    walk = _bias_walk()[0]
-    fresh = lipschitz_term._Walk(walk.op, walk.xs, walk.weight, walk.ctx, "rms")
-    fresh.keys = {}
-    return fresh.count((label,))
-
+NOT_CHECKS = {
+    "tensor_engine.defn.lipschitz:_Walk.count": "its raise is control flow: each caller turns it into a refusal reason",
+}
 
 LIPSCHITZ = {
-    "tensor_engine.defn.lipschitz:_Walk.count": guards(_count, (term.Label("taps", term.FEATURE, extent=3),),
-                                                       [(term.Label("p", term.POSITION),)], lipschitz_term._Unsized),
     "tests.lipschitz_harness:check_bounds": Plant(lambda: _sum_bounds(0.5), _sum_bounds, fired=bool,
                                                   silent=lambda failures: not failures),
     "tensor_engine.defn.lipschitz:_Walk.bound": guards(_bias_bound, ("rms",), [("max",)], lipschitz_term._NoNorm),
