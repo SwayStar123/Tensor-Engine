@@ -6,18 +6,19 @@
    (`Core/TermEval`, Float) equals the executed output and `Valued.vjp` at the fixed `cotangent` equals each input's
    and the parameter's witnessed gradient (one with no autograd path: exactly zero), each entry finite and within
    `tol · max(m, tiny)`, `m` the largest witnessed magnitude of that tensor; the output, every gradient
-   with a path and every input and parameter the term reads are nonzero and not constant; each factor leaf equals the
-   op line's fused literal (`adUse`, `adFactor`). Its scalar program (`prog`, read as a valued term by `ofProgram`)
-   is bound under the same comparison, its extents (checked as the term's) and context leaves those of the `vt` nodes
-   it shares (`pm`; a data-free move, checked within its instruction's class, or leaf is the `vt` node it shares),
-   and its input floors holding of the witnessed inputs; its key visibility is the core's (`Cert.decideVisibles`,
-   reported per normalised row: `row`), not a wire claim. A mask (in `vt` or `prog`) is −∞ in this Float evaluation
-   only; `Num ℝ` and the proofs never see it. A fold is evaluated as its step (`evaluated`), as run.py executes it.
+   with a path and every input and parameter the term reads are nonzero and not constant; each factor leaf but a free
+   one equals the op line's fused literal (`adUse`, `adFactor`). Its scalar program (`prog`, read as a valued term by
+   `ofProgram`) is bound under the same comparison, its extents (checked as the term's) and context leaves those of the
+   `vt` nodes it shares (`pm`; a data-free move, checked within its instruction's class, or leaf is the `vt` node it
+   shares), and its input floors holding of the witnessed inputs; its key visibility is the core's
+   (`Cert.decideVisibles`, reported per normalised row: `row`), not a wire claim. A mask (in `vt` or `prog`) is −∞ in
+   this Float evaluation only; `Num ℝ` and the proofs never see it. A fold is evaluated as its step, as run.py
+   executes it (`evaluated`).
    This is a finite differential at one point (class 2): not a proof that the term is the kernel. Free witness data
-   the core does not tie: the values of buffer and table leaves and of draws (a term reading one is bound relative to
-   those values), and `prog`'s labelling. `pm` is the emitter's node correspondence, trusted as witness data: the core
-   checks extents, labels (one to one) and operands along it, and a wrong `pm` can only make the program evaluate
-   another `vt` node's data, which the comparison with the kernel then judges. Residual:
+   the core does not tie: the values of buffer and table leaves, of draws and of a free factor's leaf (a term reading
+   one is bound relative to those values), and `prog`'s labelling. `pm` is the emitter's node correspondence, trusted as
+   witness data: the core checks extents, labels (one to one) and operands along it, and a wrong `pm` can only make the
+   program evaluate another `vt` node's data, which the comparison with the kernel then judges. Residual:
    the witnessed values are Python's torch run (trace faithfulness), compared in floats. `tol` = 10⁻¹²: float64
    round-off at these extents is ~10⁻¹⁶ of the scale (largest seen on llama-dense and the model zoo: 6·10⁻¹⁶). -/
 import TensorEngine.Core.CertData
@@ -150,11 +151,12 @@ def ratOf (s : String) : Option Rat :=
   | [a, b] => do let n ← a.toInt?; let d ← b.toNat?; if d == 0 then none else some (mkRat n d)
   | _ => none
 
-/-- Why a factor leaf of `t` is not the op line's fused literal (`adUse` with a parameter, else `adFactor`). -/
+/-- Why a factor leaf of `t` is not the op line's fused literal (`adUse` with a parameter, else `adFactor`); a free
+    factor's leaf is witness data (the run's value of a multiplier the solve decides: no certificate value fixes it). -/
 def factorFault (g : GOp) (t : Valued) (leaf : Nat → Option (Array Float)) : Option String :=
   let key := if g.param.isSome then "adUse" else "adFactor"
   let factors := t.suppliedNodes.filter fun n => t.val n matches .factor
-  if factors.isEmpty then none
+  if factors.isEmpty || g.factor == some none then none
   else match ratOf (Rules.Protocol.str g.fields key "-") with
     | none => some "a factor leaf the certificate does not bind"
     | some q => if factors.all fun n => (leaf n).any fun v => close v #[(ofRat q : Float)] then none
