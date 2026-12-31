@@ -1400,11 +1400,11 @@ def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 /-- Its ops with the core's split reads (`Split.decide`) and copy cuts (`GOp.decideCopies`). -/
-def Cert.withCuts (c : Cert) : Cert :=
+def Cert.withCuts (c : Cert) : List GOp :=
   let a := (Protocol.assumptions c.assume).toOption
   let split := Split.decide (c.ops.map (·.node c)) c.streams (DepthTie.decide (c.ops.map (·.node c)) c.streams)
     fun out => a.all (initCoherent { kind := "", outputName := out })
-  { c with ops := List.zipWith (fun g s => { g.decideCopies c.streams a with split := s }) c.ops split }
+  List.zipWith (fun g s => { g.decideCopies c.streams a with split := s }) c.ops split
 
 /-- The certificate's lines, read as `r` reads them (`Trust.Reading`; the other requests read the wire as sent). -/
 def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
@@ -1413,7 +1413,8 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
                         calls := #[], whys := [], assume := [], stated := [], decided := [], decidedOps := [] }
   let c ← (text.splitOn "\n").foldlM (line r) empty
   let c := { c with ops := decideLives (decideZeros (withReads (withSizes c.dims c.ops))) }
-  let c := Cert.withCuts { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
+  let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
+  let c : Cert := { c with ops := c.withCuts }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   if let some why := c.varFault then throw why
   let targets := c.lp.steps.map (·.target)
