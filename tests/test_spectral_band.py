@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 import pytest
 
-from tensor_engine import (ADAM, Graph, Mono, assumptions, backward_scale, certificate, core, derive_for, parameterize,
-                           provenance)
+from tensor_engine import (ADAM, LAMB, Graph, Mono, Sphere, assumptions, backward_scale, certificate, core, derive_for,
+                           parameterize, provenance)
 from tensor_engine.exponents import Var
 from tensor_engine.graph import DENSE
 from tensor_engine.objectives import MSE
@@ -253,6 +253,7 @@ def test_token_band_keeps_the_trained_signal_law():
     ("middle", " tokenCount=8192 ", " tokenCount=0 "),
     ("middle", " tokenCount=8192 ", " tokenCount=1" + "0" * 45 + " "),
     ("middle", " tokenPowers=1 ", " tokenPowers=width:30 "),
+    ("middle", " tokenPowers=1 ", " tokenPowers=batch:1 "),     # off the ray, the count alone grows: `slopes`
     ("middle", " detached=0 ", " detached=1 "),
     ("middle", " ov=M:0:_ ", " ov=M:0:0 "),
     ("smooth", "%20p%20", "%20k%20"),
@@ -270,19 +271,38 @@ def test_an_unproved_token_band_keeps_the_independence_gate(out, old, new):
         "random backward independence, decided by the engine")
 
 
-@pytest.mark.parametrize("edit", ["dim", "xw"])
-def test_the_token_band_reads_the_core_family_and_step(edit):
-    """`Spectral.familyAxes`: a dim varying with an axis neither fan grows with joins the family the band must cover;
-    `Optim.readsWeight`: without its optimizer witness, middle's step is not shown to read its weight only through its
-    decay. Either way the band is withdrawn and the independence gate stays."""
+def test_an_off_ray_axis_leaves_the_token_band():
+    """`Spectral.familyAxes` is the solve's ray: the band is substituted per solve and its bounds hold on every ray of
+    the family, so an axis off this ray that the fans do not grow with (a dim of its own here) withdraws nothing."""
+    _, e = _tokens()
+    report = _check_edit(e, [*e.text.splitlines(), "dim extra extra:1"])
+    assert report.steps["grad", "first"] == "certified"
+    assert "per_token_step0_backward" in report.step_reads["grad", "first"][0]
+
+
+def test_without_its_optimizer_witness_the_token_band_is_withdrawn():
+    """`Optim.readsWeight`: without its optimizer witness, middle's step is not shown to read its weight only through
+    its decay, so the band is withdrawn and the independence gate stays."""
     _, e = _tokens()
     lines = e.text.splitlines()
-    edited = [*lines, "dim extra extra:1"] if edit == "dim" else [l for l in lines if not l.startswith("xw middle ")]
+    edited = [l for l in lines if not l.startswith("xw middle ")]
     assert edited != lines
-    report = _check_edit(e, edited)
-    assert report.steps["grad", "first"].startswith(
+    assert _check_edit(e, edited).steps["grad", "first"].startswith(
         "uncertified: the backward row of middle to first: linear_backward_random rests on "
         "random backward independence, decided by the engine")
+
+
+@pytest.mark.parametrize("optimizer", [Sphere(ADAM), LAMB], ids=["sphere", "lamb"])
+def test_a_weight_reading_step_gets_no_token_band(optimizer):
+    """`Optim.readsWeight` end to end: a retraction onto the sphere or a trust ratio reads the weight, and no step the
+    core models binds either, so the band Adam earns here (`test_token_band_keeps_the_trained_signal_law`) is
+    withdrawn: the random backward product keeps its own claim."""
+    g, _ = _tokens()
+    _, (e,) = certificate.emit(lambda: derive_for(g, optimizer), optimizer)
+    report, = certificate.check([e], certificate.TRUSTED)
+    key = "grad", "first"
+    read = str(report.step_reads.get(key)) + report.steps[key]
+    assert "per_token_step0_backward" not in read and "linear_backward_random" in read, read
 
 
 def test_the_token_band_does_not_certify_the_training_read():
@@ -305,7 +325,7 @@ def test_the_token_band_does_not_certify_the_training_read():
 def test_token_band_requires_a_single_source_use():
     """Plant another read in the local suffix. No nominal role or axis changed."""
     _, e = _tokens()
-    lines = [l.replace("pname=_", "pname=middle").replace("law=-", "law=gaussian").replace(
+    lines = [l.replace("pname=_", "pname=middle vmap=0 pview=0").replace("law=-", "law=gaussian").replace(
         "store=-", "store=normal") if " out=smooth " in l else l for l in e.text.splitlines()]
     result = _check_edit(e, lines).steps["grad", "first"]
     assert "middle to first" in result and assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in result

@@ -1,6 +1,8 @@
 /- The parameters the core reads as value-mapped (`CertData.mappedParams`, each use's `GOp.mapped`): exactly those an
    `op` line declares read through a value-changing map at some use (`vmap=1`, traced graph data on a viewed use). A
-   parameter no use maps is read at its stored law by every use (`GOp.paramZero`, Spectral, the column carry). -/
+   parameter no use maps is read at its stored law by every use (`GOp.paramZero`, Spectral, the column carry).
+   `parse` passes `mappedParams text` to every op's `gop`, which sets `GOp.mapped` to its parameter's membership (a
+   definition, not proved here); `gop` refuses a parameter use without `vmap` and `pview`. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Cert

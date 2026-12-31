@@ -92,7 +92,7 @@ def opKeys : List Entry :=
    derived "vd",                                  -- its term labels' sizes, each its dim's (CertData.withSizes)
    derived "mapped",                              -- some use's `vmap` (CertData.mappedParams)
    derived "weightRead",                          -- the bound step's (Optim.readsWeight)
-   derived "familyAxes",                          -- the dims', ray's and token count's axes (Spectral.familyAxes)
+   derived "familyAxes",                          -- the solve's ray (Spectral.familyAxes)
    -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
    -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same
    checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",
@@ -120,8 +120,9 @@ def opKeys : List Entry :=
     -- detached use, probe floors
     "group", "reused", "depthTied", "groups", "ball", "pview", "rawOrder", "tr", "store", "adInit", "execTranspose",
     "detached", "adFloorPolicy",
-    -- the use reads its parameter through a value-changing map: the traced chain is no storage view
-    -- (`frontend._parameter_operation`); only on a viewed use (`pview`, CertData.gop)
+    -- the use reads its parameter through a value-changing map (`ParameterMap.value_changing`: the frontend's
+    -- classification of the traced chain, a storage view or exact cast being none, else probed as an entrywise map,
+    -- `_parameter_operation`); sent on every parameter use, 1 only on a viewed one (`pview`, CertData.gop)
     "vmap"].map graph)
 
 /-- Every `assume` key: the derivation's stated assumptions and the trainer's declared run. -/

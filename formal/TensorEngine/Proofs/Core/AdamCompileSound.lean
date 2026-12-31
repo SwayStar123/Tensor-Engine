@@ -23,7 +23,7 @@ private def dense (a b : String) (i o : String) :=
 private def param (name divisor powers : String) :=
   " factor=1 adUse=1 groups=0 law=gaussian store=normal execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1" ++
   " adBase=2:1/5:1/2:1/20 adGauge=2:1/2:" ++ divisor ++
-  " adPowers=" ++ powers ++ " adInit=normal adDecay=1/10 adBetas=9/10:19/20 adStep=adam:1:1:1:0 pname=" ++ name
+  " adPowers=" ++ powers ++ " adInit=normal adDecay=1/10 adBetas=9/10:19/20 adStep=adam:1:1:1:0 vmap=0 pview=0 pname=" ++ name
 
 private def group (name lr eps wd : String) : List String :=
   ["xf " ++ name ++ " normalised entry 1 1 0", "sx " ++ name ++ " adam_step_bound adam_damping 1 0 0 0",

@@ -1256,7 +1256,7 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
     all free of unknowns and read as `r` reads them (`Trust.read`); its `oname` is its output, its `draw` and `unk` its
     parameter's stored law's (`store`: `primitives.base.sign_symmetric_draw`, `unknown_value`), its `mapped` whether its
     parameter is one of `mapped` (`mappedParams`, by parameter token). -/
-def gop (r : Trust.Reading) (tokens : List String) (mapped : List String := []) :
+def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
     Except String (GOp × Trust.Notes) := do
   let wire := Protocol.parseFields tokens
   if let some (key, _) := wire.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
@@ -1278,6 +1278,8 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String := []) 
   if cut.any fun s => s.elim (Protocol.str f "pname" "_" == "_") (arity ≤ ·) then
     throw "a cut slot the op does not have"
   let param := Protocol.str f "pname" "_" != "_"
+  -- a parameter use says whether it is viewed and value-mapped: an absent `vmap` would read as no map
+  if param && ["vmap", "pview"].any fun k => (f.lookup k).isNone then throw "a parameter use without its vmap and pview"
   if Protocol.str f "vmap" "0" == "1" && Protocol.str f "pview" "0" != "1" then
     throw "a value map on a use without a parameter view"
   let program ← match Protocol.str f "prog" "-" with

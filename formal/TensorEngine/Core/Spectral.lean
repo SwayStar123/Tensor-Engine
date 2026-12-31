@@ -122,14 +122,15 @@ def tokenReply (rows cols count seq : String) (axes : List String) : Bool :=
   | some a, some b, some t => t.accept ⟨a,b⟩
   | _, _, _ => false
 
-/-- The family a use's token band covers: each axis a dim's size, the ray or its token count varies with. It holds the
-    ray's (`tokenReading_sound` needs no more); the rest only adds obligations. -/
-def familyAxes (c : Cert) (g : GOp) : List String :=
-  let monos := (Protocol.str g.fields "tokenPowers" :: c.dims.map (·.2)).filterMap (Protocol.parseMono · |>.toOption)
-  ((monos.flatten ++ c.weights).filter (·.2 != 0)).map (·.1) |>.eraseDups
+/-- The family a use's token band covers: the solve's ray. The band is substituted per solve (`tokenReading`) and its
+    bounds hold on every ray of the family (`Tokens.Valid.ray`, `Tokens.Valid.finite`, evaluated over `t.axes`), so
+    this ray is the scope the solve's coefficient needs; an axis off it scales nothing they read on it, and an axis
+    growing only the token count is refused by `slopes`, which reads every axis. Python's one premise for all solves
+    (`backward_scale.budgets`) covers the graph's and the solve's axes instead. -/
+def familyAxes (c : Cert) : List String := (c.weights.filter (·.2 != 0)).map (·.1)
 
 def tokens (c : Cert) (g : GOp) : Option Tokens :=
-  tokenFamily (Protocol.str g.fields "tokenCount") (Protocol.str g.fields "tokenPowers") (familyAxes c g)
+  tokenFamily (Protocol.str g.fields "tokenCount") (Protocol.str g.fields "tokenPowers") (familyAxes c)
 
 /-- Only the random matrix term of a backward edge. No patch scatter,
     grouped reduction, value map or in-place renormalisation. -/

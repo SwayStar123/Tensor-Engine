@@ -41,7 +41,7 @@ def passes_shift(op, zero):
     if not zero or op.param.pretrained is not None:
         return False
     prog = token(guarded(op, term_for(of(op), op)))
-    view = f"vmap={int(op.value_mapped)} pview={int('parameter_map' in op.attrs)}"
+    view = f"vmap={int(op.value_mapped)} pview={int(op.attrs.get('parameter_map') is not None)}"
     line = f"op 0 in=x out=y pname=p law=zero {view} prog={prog}"
     return core.passes(line).get("y") == 0
 
