@@ -992,9 +992,10 @@ def _stepped(optimizer) -> certificate.Emitted:
 
 
 def _witnessed(optimizer, edit=list):
-    """It with its lines edited by ``edit``, checked strictly as a derivation whose bound lines these are."""
+    """It with its lines edited by ``edit``, checked as a derivation whose bound lines these are, Python's analyses read
+    as sent (`trusted`: an unbound descriptor then reaches the step coefficients' own witness gate)."""
     e = _stepped(optimizer)
-    return certificate.check([certificate.rebound(e, edit(e.text.split("\n")))])[0]
+    return certificate.check([certificate.rebound(e, edit(e.text.split("\n")))], certificate.TRUSTED)[0]
 
 
 def _plain(lines: list[str]) -> list[str]:
@@ -1003,7 +1004,7 @@ def _plain(lines: list[str]) -> list[str]:
 
 
 def _off_lr():
-    """mlp's Adam certificate whose witnesses run each group at 1% above its rendered lr, checked strictly."""
+    """mlp's Adam certificate whose witnesses run each group at 1% above its rendered lr, checked as `_witnessed`."""
     rendered = torch_bridge.param_groups
 
     def off(*args, **kwargs):
@@ -1013,7 +1014,7 @@ def _off_lr():
         return groups
     with mock.patch.object(torch_bridge, "param_groups", off):
         emitted = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)[1][0]
-    return certificate.check([emitted])[0]
+    return certificate.check([emitted], certificate.TRUSTED)[0]
 
 
 def _witness_unbound(name: str):
