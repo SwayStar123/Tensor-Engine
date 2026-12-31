@@ -1,6 +1,6 @@
 /- The claims' exponent readings as data: the Lean model of `tensor_engine/claims/core.py`'s `Claim.terms`,
    `Claim.exponent`, `Claim.coef`, `Claim.value` and `rules._present`. The data itself (`TensorEngine/Rules/Claims/`,
-   one module per claim) is GENERATED from the Python claims by `tests/gen_rulecheck_claims.py`, so the model and the
+   one module per claim) is GENERATED from the Python claims by `python -m tensor_engine.rulelang --write`, so the model and the
    engine read the same coefficients. Lean core only. -/
 import TensorEngine.Rules.Exp
 

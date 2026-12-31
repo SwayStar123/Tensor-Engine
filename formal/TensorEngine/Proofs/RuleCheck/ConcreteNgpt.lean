@@ -112,7 +112,7 @@ theorem nodeHyp_normNoGain {op : OpInfo} {i : Nat} {ctx : Ctx} {xe : Exp} {q : N
 theorem nodeHyp_residualNormalized {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d σs μ gr : Exp}
     {ods : Fin 4 → List Exp} {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "residual")
     (hn : op.normalized = true) (hf : ctx.factor = some k) (hd : op.depth = some d)
-    (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
+    (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) = pure (ods c))
     (hc : ResidualNormalizedClaims A r (q i) (q j) qz k σs μ ods) :
     NodeHyp A r ⟨op, [i, j], some ⟨some σs, some μ, some gr⟩, ctx, some s⟩ [q i, q j] qz := by
   obtain ⟨qv, kk, qa, qmu, D, Kf, Kv, K, hkk, hqa, hmu, hD, h0, hF, hv, ⟨nv, nzP, nzG⟩, hzero, hP, hG⟩ := hc
@@ -158,22 +158,22 @@ theorem Ngpt.evaluate_eq :
 def Ngpt.lowerSet (i : Nat) : Bool := [0, 1, 2, 3, 4, 5].contains i
 
 theorem Ngpt.hsg14 : ∀ c, sumGains (Ex.depth 1) (chHow (Ngpt.ops[14]'(by decide)).op (Ngpt.ops[14]'(by decide)).ctx.assumptions c)
-    one = pure (Deep.ods c) := by
+    = pure (Deep.ods c) := by
   intro c
   match c with
-  | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 1 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 3 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
+  | 0 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 1 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 2 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 3 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
 
 theorem Ngpt.hsg19 : ∀ c, sumGains (Ex.depth 1) (chHow (Ngpt.ops[19]'(by decide)).op (Ngpt.ops[19]'(by decide)).ctx.assumptions c)
-    one = pure (Deep.ods c) := by
+    = pure (Deep.ods c) := by
   intro c
   match c with
-  | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 1 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 3 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
+  | 0 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 1 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 2 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 3 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
 
 theorem Ngpt.kinds : ∀ k (hk : k < Ngpt.ops.length),
     ((Ngpt.ops[k]).op.kind == "add") = false ∧ ((Ngpt.ops[k]).op.kind == "bias") = false ∧
@@ -325,7 +325,7 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     | 10, _ =>
       exact nodeHyp_attend hr (gs := [one]) (op := (Ngpt.ops[10]'(by decide)).op)
         (ctx := (Ngpt.ops[10]'(by decide)).ctx)
-        (p := none) rfl rfl (eq_pure_of_run (pureLike_effectiveCount _ _ _) (by decide +kernel))
+        (p := none) rfl rfl (eq_pure_of_run (pureLike_effectiveCount _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_valueChangeGains _ _) (by decide +kernel)) hattn
     | 11, _ =>

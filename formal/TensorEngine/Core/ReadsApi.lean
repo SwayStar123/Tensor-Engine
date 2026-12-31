@@ -3,7 +3,8 @@
    Tokens: an int is decimal; a rational `<num> <den>`; an optional int `_` or an int; ids (leaves, dims) are tokens
    without whitespace. A count expression is `c <n>`, `d <id> <extent>`, `l <id>`, `+ <k> e…`, `* <k> e…`, `/ e e`,
    `s e <start> <stop> <step>`, `M <k> e…` (max), `m <k> e…` (min), `o <kind> <exact> <k> e…`, and in a floor
-   `B e` for `bound e`. A span is `F` (free), `N` (not derived) or `E e`. A floor is `_` or a count expression.
+   `B e` for `bound e`. An extent is a count expression not topped by `M` / `m`; a span is `F` (free), `N` (not
+   derived) or `E <extent>`. A floor is `_` or a count expression.
    A flat read is `<must> <may> <anyRead 0|1> <every 0|1> <k>
    (<dim> <j> (<lo> <hi>)…)… <missing>`, a position set `_` (every one) or `<k> <int>…`; a read is a flat read then
    `<k>` blocks. A map is its relation (`identity`, `pfx`, `across`, `all`, `permute`, `gather`, `regroup`, `top`,
@@ -15,16 +16,17 @@
    Ops: `reads.pull <ev> <F> <k> <input>… <span> <k> <dim>… <read>` answers `<k> <read>…` (`pullAt`);
    `reads.pullev <k> <input>… <span> <k> <dim>… <read>` answers the reads and the thresholds `<k> (<k> <id>… <F>)…`
    (`pullEventually`); `reads.join <read> <read>`; `reads.seed <F> <floor>` (`seedAt`); `reads.seedev <floor>`;
-   `reads.mask <queries> <keys> <count> <width> <ratio> <b> <c>` answers lag or `_`, then short 0|1;
+   `reads.mask <queries> <keys> <count> <width> <ratio> <b> <c>` (keys, count, width extents) answers lag or `_`,
+   then short 0|1;
    `reads.flow <form> <k> <rows>… <j> <life>… <caps>` returns rows (zone, life, thresholds one/two, short);
    `reads.demand <use> <x> <y> <k> <needs>… <j> <siblings>… <key> <inherited> <full> <uniform>`
    `whole` gives value classes, siblings give lag and separation. Returns need, unlocated flag, lag (`_` if unsure).
-   `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
+   `reads.atleast <F> <extent> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
    `reads.term`, `reads.norms`, `reads.member`: label dictionary, upstream pair masks, topological nodes, root, input and
    output dim lists (`defn/reads.py`). The first returns per-input readings (a map as above, in `showReading`'s order:
    relation, block, kept, features, whole dims, passes, detached, lag, unsure, moves, covers; then keys, consumed,
-   through, absent, locals), then the row count. The second returns normalization sum nodes with their direct feature
+   through, blind, absent, locals), then the row count. The second returns normalization sum nodes with their direct feature
    inputs, if any. The last takes an input and a feature slot and returns its structural coverage bit. -/
 import TensorEngine.Core.Member
 import TensorEngine.Core.ReadsDemand
@@ -64,11 +66,17 @@ def cexprF : Nat → Parser CExpr
 
 def cexpr : Parser CExpr := do cexprF (← get).length
 
+/-- An extent: a count expression whose top is no max / min (`Span.plain`). -/
+def extent : Parser CExpr := do
+  let e ← cexpr
+  unless (Span.expr e).plain do throw "an extent is no max or min"
+  pure e
+
 def span : Parser Span := do
   match ← token with
   | "F" => pure .free
   | "N" => pure .none
-  | "E" => .expr <$> cexpr
+  | "E" => .expr <$> extent
   | t => throw s!"expected a span, got '{t}'"
 
 def floor : Parser (Option CExpr) := do
@@ -378,7 +386,7 @@ def showReading (r : Reading) : String :=
   " ".intercalate [rel, (r.block.getD "_"), showBit r.kept, features, showList id r.map.whole, showBit r.map.passes,
     showBit r.map.detached, toString r.map.lag, showBit r.map.unsure, showBit r.map.moves, showBit r.map.covers,
     (if r.needsTwo then r.keys ++ "2" else r.keys), showBit r.keyConsumed,
-    showBit r.through, showVerdict r.absent, showList showVerdict r.local_]
+    showBit r.through, showBit r.blind, showVerdict r.absent, showList showVerdict r.local_]
 
 def origin : Parser Origin := do
   match ← token with
@@ -429,16 +437,16 @@ def op : Parser String := do
       pure (showFlat f ++ " " ++ showThresholds ts)
   | "reads.mask" =>
       let q ← span
-      let keys ← cexpr
-      let count ← cexpr
-      let width ← cexpr
+      let keys ← extent
+      let count ← extent
+      let width ← extent
       let ratio ← optInt
       let b ← nat
       let (lag, impossible) := maskLag q keys count width ratio b (← nat)
       pure (((lag.map toString).getD "_") ++ if impossible then " 1" else " 0")
   | "reads.atleast" => do
       let F ← nat
-      let e ← cexpr
+      let e ← extent
       pure (toString (atLeastAt F e (← int)))
   | "reads.pairs" => return showBit (aligned (← repeatP origin (← nat)))
   | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" => do

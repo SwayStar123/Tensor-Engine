@@ -151,6 +151,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   accumulated sum acts like one update when the input direction varies (the alignment assumption), and anything
   about momentum / EMA steps (not rank one) or batch > 1 beyond linearity
 - [x] bias / add / offset: E[(X+Y)²] = E X² + E Y² (independent, one mean zero); (x+y)² ≤ 2(x²+y²) for deltas (`add_forward`, `add_bound`)
+- [x] Scalar regions: `Chart.Jet.slope_sound` certifies the derivative of `z g(z)` from the Euler derivative of
+  a continuous cofactor, including quotients with a removable kink such as `z / (1 + |z|)`. Unit moments and
+  distributional transfer remain separate checks and assumptions (`CHART_LAW`).
 - [x] act — relu: E[relu(z)²] = v/2 exactly (`act_relu_forward`; `constants.act_rms` reads it); tanh / silu / sigmoid /
   gelu: bounds and brackets. `act_lipschitz` / `act_backward`: one constant and conjunct per activation the rule routes
   to them, over its executed op / VJP (identity, relu, relu6, hardsigmoid, hardswish, tanh, gelu, gelu_tanh, silu,
@@ -199,6 +202,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   (pre-norm and normalized stream): its input (μP logits) is n^-1/2 at init but changes by Θ(1)
 
 ## L2 — backward rules (`rules.backward`)
+- Scalar charts (`Chart.profile_sound`): the real reverse tape agrees with forward selection everywhere
+  (pointwise max/min split ties equally), and with the derivative off a countable set of transverse ties.
+  The torch boundary is differential-tested; moment and secant transfer still require `CHART_LAW`.
 - [x] linear: `Ops.linearT` is the adjoint / VJP of `Ops.linear` (`linear_backward_adjoint`, HasDerivAt);
   E[(Wᵀg)_j²] = k² s² Σ g_i² for W independent of g (`linear_backward_random`, gradient-independence
   stated as an assumption); grown aligned part (a xᵀ)ᵀ g = x (a·g) (`linear_backward_aligned`; flat / sign
@@ -616,7 +622,7 @@ Since done (`docs/done.md`):
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
 - [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all four
   change channels with requirements and emits, backward, param_activation and their helpers, every kind; claims'
-  coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
+  coefficients generated from the Python claims by `tensor_engine/rulelang/lean.py`, one module per claim), evaluated
   by the `rulecheck` exe
 - [x] One source for 44 of 44 kinds in the Lean model (P0.8.2): their rules are rule-language data
   (`tensor_engine/rulelang`, `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang

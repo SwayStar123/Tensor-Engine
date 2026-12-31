@@ -45,12 +45,26 @@ theorem mem_claimTerms_aux (c : Claim) : ∀ (l : List (List (String × Exp))) (
       exact hacc _ (List.mem_append_right _ (List.getElem_mem _))
     · exact hrest e' he' t ht m hm
 
+/-- `refuseNegated` only fails: a successful run leaves the effects. -/
+theorem refuseNegated_run (c : Claim) : ∀ (args : List (String × List Exp)) {s s' : Effects} {u : Unit},
+    (refuseNegated c args).run s = .ok (u, s') → s' = s
+  | [], _, _, _, h => (Prod.mk.inj (Except.ok.inj h)).2.symm
+  | (_, []) :: rest, _, _, _, h | (_, [_]) :: rest, _, _, _, h =>
+    refuseNegated_run c rest (by simpa [refuseNegated] using h)
+  | (_, _ :: _ :: _) :: rest, _, _, _, h => by
+    simp only [refuseNegated] at h
+    split at h
+    · cases h
+    · exact refuseNegated_run c rest h
+
 /-- A claim's term on a combination of its arguments is among the terms a successful `claimTerms` returns. -/
 theorem mem_claimTerms {c : Claim} {vals : List (String × List Exp)} {s s' : Effects} {ts : List Exp}
     (h : (claimTerms c vals false).run s = .ok (ts, s')) {e : List (String × Exp)} (he : e ∈ combinations vals)
     {t : List (String × Rat)} (ht : t ∈ c.terms) {m : Exp} (hm : c.termValue e t = .ok m) : m ∈ ts := by
   unfold claimTerms at h
-  exact (mem_claimTerms_aux c _ [] s ts s' (by simpa using h)).2 e he t ht m hm
+  obtain ⟨_, _, hr, hf⟩ := run_bind_ok' _ _ _ _ _ h
+  obtain rfl := refuseNegated_run c vals hr
+  exact (mem_claimTerms_aux c _ [] _ ts s' (by simpa using hf)).2 e he t ht m hm
 
 /-- A sequence's run: its effect's, then its value's. -/
 theorem eval_seq_run {env : Env} {a b : Expr} {s s' : Effects} {ts : List Exp}
