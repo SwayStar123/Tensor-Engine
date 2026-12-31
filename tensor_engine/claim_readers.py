@@ -2,7 +2,8 @@
 `claims/`. A function naming a claim (or a dataclass field a call fills with its name,
 ``Activation.lipschitz_claim``) *reads* it when a reading of it (`COMPUTES`, or a fact) is used in a computation,
 followed through locals, resolved calls, fields and returns (`_Flow`); otherwise it *mentions* it (a listing, a
-message, a guard that only raises). A primitive's rule-language rules read the claims they evaluate. A nested function
+message, a guard that only raises). A primitive's rule-language rules read the claims they evaluate, a function those
+of the shared helper expression (`helpers.X`) it evaluates. A nested function
 counts with its enclosing one. Mutable field/slot stores without established receiver identity and lifetime stay
 mentions. `used_by_references` / `resolves` check the claims' `used_by` links."""
 from __future__ import annotations
@@ -811,6 +812,24 @@ def _evaluator_claims(read: dict[str, list[str]], flow: _Flow, labels: dict) -> 
     return out
 
 
+def _expression_readings(trees: dict[str, ast.Module]) -> dict[str, list[str]]:
+    """Claim -> the engine functions evaluating a shared helper's expression (``helpers.X``) that reads it."""
+    from .rulelang import Expr, SumGains, claim_names, helpers, walk
+    out: dict[str, list[str]] = {}
+    for module, tree in trees.items():
+        for label, function in _definitions(tree.body, module):
+            for node in ast.walk(function):
+                if not (isinstance(node, ast.Attribute) and ast.unparse(node.value) == "helpers"):
+                    continue
+                e = getattr(helpers, node.attr, None)
+                if not isinstance(e, Expr):
+                    continue
+                summed = [helpers.SUM_GAINS] if any(isinstance(n, SumGains) for n in walk(e)) else []
+                for claim in claim_names([e, *summed]):
+                    out.setdefault(claim, []).append(label)
+    return out
+
+
 @cache
 def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], dict[str, frozenset[str]],
                         dict[str, tuple[str, ...]]]:
@@ -818,8 +837,10 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]],
     and -> the functions whose reading of it only the relaxed search follows (`unresolved`)."""
     from . import claims, rulelang
     from .primitives import PRIMITIVES
-    read, named, flow, labels, unresolved = _function_readings(
-        {_label(path): ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()})
+    trees = {_label(path): ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()}
+    read, named, flow, labels, unresolved = _function_readings(trees)
+    for claim, found in _expression_readings(trees).items():
+        read.setdefault(claim, []).extend(found)
     helpers = _evaluator_claims(read, flow, labels)
     for primitive in PRIMITIVES.values():
         cls = type(primitive)

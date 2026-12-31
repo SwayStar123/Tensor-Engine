@@ -114,18 +114,24 @@ theorem addLo_holds {qz qx qy : ℝ → ℝ} {ca cb : Cert} {m : Exp} {l n1 : �
         hy' (by positivity) (by linarith)
       rwa [h4, show (√la - √la / 2) ^ 2 = la / 4 by nlinarith [Real.sq_sqrt hla.le]] at this
 
-/-- The engine's `add` exponent (claims.ADD_FORWARD through `forwardNode`) is the componentwise max of its two
-    inputs'. -/
+/-- The engine's `add` exponent (claims.ADD_FORWARD, or the joint reading, through `forwardNode`) is the componentwise
+    max of its two inputs'. -/
 theorem add_rule_get {op : OpInfo} (hk : op.kind = "add") {p : Option ParamScales} (hng : pretrainedShape p = false)
     {inputs : List ℕ} {ctx : Ctx} {x y m : Exp} (h : (forwardNode op inputs p ctx).rule [x, y] = some m) :
     ∀ z, get m z = max (get x z) (get y z) := by
   obtain ⟨ts, eff, hrun, -, hmax⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  simp [forwardPrim, hk, nth, need, Claim.exponent, ADD_FORWARD] at hrun
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
-  simp [maxList] at hmax
-  subst hmax
-  simp
+  by_cases hm : ctx.moment = "orthogonal addends" ∨ ctx.moment = "unread"
+  · simp [forwardPrim, hk, nth, need, Claim.exponent, ADD_FORWARD, if_pos hm] at hrun
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
+    simp [maxList] at hmax
+    subst hmax
+    simp
+  · simp [forwardPrim, hk, nth, need, if_neg hm] at hrun
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
+    simp [maxList] at hmax
+    subst hmax
+    simp
 
 variable {Ω : Type*} [MeasurableSpace Ω]
 

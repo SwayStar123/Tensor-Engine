@@ -11,6 +11,7 @@
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Present
 import TensorEngine.Proofs.RuleCheck.RequiresMono
+import TensorEngine.Proofs.RuleCheck.RuleRun
 import TensorEngine.Rules.Forward
 
 namespace TensorEngine.Rules
@@ -231,9 +232,11 @@ theorem claimTerms_single (c : Claim) (vals : List (String × List Exp)) (presen
     (h : (claimTerms c vals present).run s = .ok (ts, s')) :
     (if present then c.present (e.map fun (n, v) => (n, some v)) else c.exponent e).run s = .ok (ts, s') := by
   unfold claimTerms at h
-  rw [hcomb] at h
-  simp only [List.foldlM_cons, List.foldlM_nil, List.nil_append] at h
-  cases present <;> simpa using h
+  obtain ⟨_, _, hr, hf⟩ := run_bind_ok' _ _ _ _ _ h
+  obtain rfl := refuseNegated_run c vals hr
+  rw [hcomb] at hf
+  simp only [List.foldlM_cons, List.foldlM_nil, List.nil_append] at hf
+  cases present <;> simpa using hf
 
 theorem evalArgs_names (env : Env) :
     ∀ (a : Args) {s : Effects} {vals : List (String × List Exp)} {s' : Effects},

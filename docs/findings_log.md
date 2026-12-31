@@ -3,6 +3,34 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
+
+`context_count` (refereed corrections to F200-V13, `fleet/V13`). One sequence's gradient G = Σ_u g_u x_uᵀ has P_eff = T
+Σ|x_u|²|g_u|² / tr(K_x K_g): a joint statistic of input and cotangent, the product of their coherences only for
+independent ones (one-hot lookup rows whose cotangent carries the token, share a: joint a / V, product a / V²). The
+brief's V13 "up to 5.8x joint over product" is not reproduced: no count or coherence ratio of `results.json` gives it
+(max 1.68). Levels, not slopes: an equicorrelated joint kernel gives T / (1 + (T − 1)ρ), within 2x of min(T, 1/ρ). On a
+causal value map the law gives P = T for distinct inputs and H_T ~ ln T for identical ones. The (ln T)²/(3ζ(3)) of an
+earlier draft (Σ_j (Σ_{i≥j} 1/i²)² → 3ζ(3), not the brief's ζ(2)) is a participation ratio of energies, not this
+statistic, so it is not stated. The engine's read analysis only refuses: a stepped parameter whose cotangent reaches any
+mixing read (a key side, a value average, a pool, an op of no index map, a softmax coupling one query's keys for a use
+on the scores; any path) has its lr, eps and decay refused where the context grows or shrinks (`Rule.step_limits`: the
+declared seq, P_eff or use count, a traced input's position extent, a key or query count; a stream update reaches its
+later layers' reads; decided in the verified core, `ContextReads.run_sound`), their other axes' exponents and its
+forward kept. Equal causal weighting is not decided from the graph (ALiBi gives an O(1) window, so Θ(T)), so no value
+map reads T^0. The others read the declared P_eff, stated with the in-batch 2φ/B omitted. Clocks and decay along seq are
+not derived. Position-row gradient T^−1 holds (V13 −0.99, −1.00).
+## 2026-12-31 — A noise-only run reads the SDE factors along tokens only with Gaussian labels and enough steps
+
+Executed duration conformance (`training_conformance`, axis "tokens"). Labels sampled from the init softmax give
+cross-entropy innovations a Bernoulli skew, which Adam turns into a drift: slope biases up to 0.2 against the stated
+`Innovations.GAUSSIAN`. Targets softmax plus a Gaussian of the label's covariance diag(p) - p p^T remove it (batch: bias
+<= 0.005, was up to 0.12). Two finite-size biases remain, both shrinking toward the limit: Adam's second moment over
+heavy-tailed per-example steps (W_in: 0.18 / 0.03 / -0.01 at 64 / 256 / 1024 base steps, batch 1; -0.01 at 64 steps,
+batch 16), and the fixed task's restoring force, which grows as lr K ~ D^1/2 where the iso-horizon family scales it away
+(rises with base lr). Adam's beta clocks are not read by the displacement (an EMA's unit gain, `sde_step_diffusion`);
+heavy ball's beta1 is, through its gain.
+
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 
 Since 8566d08bf5 (cl-autop-diff-bugs) the exact non-lazy check reads an attained-compared row's attained terms, as the
