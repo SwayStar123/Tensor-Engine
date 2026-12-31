@@ -271,8 +271,9 @@ theorem training_guard {c : Cert} {j : ℕ} {env : Env} {claims read : List Stri
     simp only [trainedRests, bne_iff_ne.mpr hs, beq_self_eq_true,
       Bool.and_self, ite_true]
     exact List.mem_map.mpr ⟨_, List.mem_filter.mpr ⟨hc, by decide⟩, rfl⟩
+  have hne : Claims.LINEAR_BACKWARD_RANDOM.name ≠ statedReading trainedPremise := by decide
   simp only [unstated, Option.map_eq_none_iff, List.find?_eq_none] at h
-  exact ⟨hm, by simpa using h _ hm⟩
+  exact ⟨hm, by simpa [hne] using h _ hm⟩
 
 /-- The generated random backward term actually binds fan_out to the
     orientation selected by the wire's transpose flag. -/

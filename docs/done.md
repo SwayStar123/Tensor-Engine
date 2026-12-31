@@ -3340,3 +3340,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   of every replay of the op; `readShare_sound` proves it the largest read row's share up to constants, both sides.
   7 step coefficients certified (mlp, lookup_mlp, gpt). Engine finding: `vocabulary.read_share` reads `1 / uses` for
   position ids read by more uses than ids, and counts an input's prefix copies as ids.
+- **Duration conformance (2026-12-31).** `training_conformance` (was `batch_conformance`) runs along tokens at a fixed
+  batch as well as along batch over fixed data: each parameter's displacement orthogonal to its init against Delta, and
+  each decayed init's lost share against ISO_HORIZON's fixed decay horizon, neither read from the schedule under
+  test. Targets are the init softmax plus a Gaussian of the label's covariance (zero mean gradient, Gaussian
+  innovations); a mean-dominated scale is refused. Planted +-1/2 on lr, heavy ball's beta1 and weight decay fire on each axis; null calibrated on held-out
+  seeds (|bias| <= 0.06 at 0.15). The run derives each step's loss seed once: 2.5x faster.

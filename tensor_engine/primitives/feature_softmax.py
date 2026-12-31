@@ -22,7 +22,7 @@ from functools import cache, lru_cache, partial
 
 import numpy as np
 
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..defn import term
@@ -162,9 +162,6 @@ class FeatureSoftmax(Primitive):
         if "groups" in op.attrs:
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     def lipschitz(self, op, xs, weight, ctx):
         if "groups" in op.attrs:

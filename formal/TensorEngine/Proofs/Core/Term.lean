@@ -585,13 +585,29 @@ theorem analyse_certain (t : Term) (d : Dense t) (b : Build) {i : Nat} {r : Reac
   obtain ⟨hm, ls, hi⟩ := (hmem a).1 ha
   exact ⟨a.node, ls, hi, analyse_witness t d b o a hm har x (box_same hc hx)⟩
 
-/-- A bounded sum must be a denominator over exactly the numerator entries, with at most one extra exponential. -/
+theorem shifted_spec (t : Term) (k a : Nat) :
+    (shifted t k a).1 = a ∧ (shifted t k a).2 = none ∨
+      ∃ u c, node t a = .co u "sub" [(shifted t k a).1, c] ∧ (shifted t k a).2 = some c ∧
+        k ∉ (node t c).labels := by
+  unfold shifted
+  split
+  · rename_i u z c h
+    split
+    · exact .inl ⟨rfl, rfl⟩
+    · rename_i hk
+      exact .inr ⟨u, c, h, rfl, by simpa using hk⟩
+  · exact .inl ⟨rfl, rfl⟩
+
+/-- A bounded sum must be a denominator over exactly the numerator entries, with at most one extra exponential. Its
+    logits are the exponent, or the exponent's minuend where the subtrahend (the shift) lacks the summed label. -/
 theorem normalizer_spec {t : Term} {n : Node} {r : Normalizer} (h : normalizer t n = some r) :
     ∃ ls e d te a z,
       n = .co ls "div" [e, d] ∧ node t e = .co te "exp" [a] ∧ r.axis ∈ te ∧
       node t r.total = .red z [r.axis] e true ∧
       (if r.extra then ∃ u v w y, node t d = .co u "add" [r.total, v] ∧ node t v = .co w "exp" [y]
-       else d = r.total) := by
+       else d = r.total) ∧
+      (r.logits = a ∧ r.shift = none ∨
+        ∃ u c, node t a = .co u "sub" [r.logits, c] ∧ r.shift = some c ∧ r.axis ∉ (node t c).labels) := by
   unfold normalizer at h
   simp only [bind, Option.bind, pure, Pure.pure] at h
   split at h <;> try contradiction
@@ -607,6 +623,7 @@ theorem normalizer_spec {t : Term} {n : Node} {r : Normalizer} (h : normalizer t
     obtain ⟨rfl, hk⟩ := guardOk
     cases h
     simp_all [Node.labels]
+    simpa [Node.labels] using shifted_spec t _ _
   · split at h <;> try contradiction
     simp_all [guard, and_assoc]
     split at h <;> try contradiction
@@ -616,6 +633,79 @@ theorem normalizer_spec {t : Term} {n : Node} {r : Normalizer} (h : normalizer t
     obtain ⟨rfl, hk⟩ := guardOk
     cases h
     simp_all [Node.labels]
+    simpa [Node.labels] using shifted_spec t _ _
+
+/-- What a key row stands on: a recognised row's scores are input `i` (`keyScores`), a free one's shift reads `i` on
+    no gradient path, and an unrecognised (`varies`) row is neither causal nor free. -/
+theorem keyRow_spec {t : Term} {i : Nat} {row : KeyRow} (h : keyRow t i = some row) :
+    ∃ r, normalizer t (node t t.root) = some r ∧
+      (row.varies = false → keyScores t r.axis r.logits = some (i, row.causal)) ∧
+      (row.free = true → shiftFree t i r.shift = true) ∧
+      (row.varies = true → row.causal = false ∧ row.free = false) := by
+  unfold keyRow at h
+  cases hr : normalizer t (node t t.root) with
+  | none => simp [hr, bind, Option.bind] at h
+  | some r =>
+    refine ⟨r, rfl, ?_⟩
+    simp only [hr, bind, Option.bind, pure, guard] at h
+    split at h <;> try contradiction
+    split at h
+    · rename_i causal hk
+      cases h
+      refine ⟨fun _ => ?_, fun hf => hf, fun hv => by cases hv⟩
+      split at hk
+      · rename_i j c hs
+        split at hk
+        · rename_i hj
+          cases hk
+          simp at hj
+          simp [hs, hj]
+        · contradiction
+      · contradiction
+    · split at h <;> try contradiction
+      cases h
+      refine ⟨?_, ?_, ?_⟩ <;> simp
+
+/-- A key normalizer reading input `i` through its logits always yields a key row: the generic reading never stands
+    for it. -/
+theorem keyRow_reads {t : Term} {i : Nat} {r : Normalizer} (hr : normalizer t (node t t.root) = some r)
+    (hk : (labelOf t r.axis).sort = .key) (hi : readsInput t i r.logits = true) : ∃ row, keyRow t i = some row := by
+  have key : ((labelOf t r.axis).sort == .key) = true := by rw [hk]; rfl
+  unfold keyRow
+  simp only [hr, key, bind, Option.bind, guard, ite_true, pure]
+  split <;> simp [hi]
+
+/-- The causal lag a key row adds (input position 0 never read) stands on a shift reading input `i` on no gradient
+    path: else the reading keeps its own lag or none. -/
+theorem keyReading_lag (t : Term) (i : Nat) (a : Reading) :
+    (keyReading t i a).map.lag = a.map.lag ∨ (keyReading t i a).map.lag = 0 ∨
+      ∃ r, normalizer t (node t t.root) = some r ∧ shiftFree t i r.shift = true := by
+  unfold keyReading
+  split
+  · exact .inl rfl
+  · rename_i row hk
+    obtain ⟨r, hr, -, hf, -⟩ := keyRow_spec hk
+    simp only
+    split
+    · rename_i hc
+      simp only [Bool.and_eq_true] at hc
+      exact .inr (.inr ⟨r, hr, hf (by simp_all)⟩)
+    · exact .inr (.inl rfl)
+
+/-- An unrecognised key row claims no lag and unknown keys (or the lone key of a one-key normalizer, whose output is
+    constant), unsure and blind: no row analysis clears it. -/
+theorem keyReading_varies {t : Term} {i : Nat} {row : KeyRow} (a : Reading) (h : keyRow t i = some row)
+    (hv : row.varies = true) :
+    (keyReading t i a).map.unsure = true ∧ (keyReading t i a).blind = true ∧ (keyReading t i a).map.lag = 0 ∧
+      ((keyReading t i a).keys = "top" ∨ (keyReading t i a).keys = "identity" ∧ (keyReading t i a).map.detached = true) := by
+  obtain ⟨_, -, -, -, hvv⟩ := keyRow_spec h
+  have hc := (hvv hv).1
+  unfold keyReading
+  simp only [h, hv, hc]
+  split <;> simp_all
+  by_cases e : row.extra = false <;> by_cases n : (labelOf t row.axis).nonempty = true <;>
+    by_cases x : (labelOf t row.axis).extent = Size.lit 1 <;> by_cases y : (labelOf t row.axis).cap = some 1 <;>
+    simp_all
 
 /-! ### Recurrences -/
 

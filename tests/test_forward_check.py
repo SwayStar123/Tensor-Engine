@@ -736,7 +736,7 @@ def test_a_target_with_a_hook_is_refused():
     model = Denoiser(256, capped=False)
     model.mid.register_forward_hook(lambda module, args, output: output * 2)
     _refused_unchanged(traced, derivation, rules, model, {"width": 256},
-                       r"mid: module hooks run code the trace does not see")
+                       r"mid: module hook .* runs code the trace does not see")
 
 
 class Mixed(nn.Module):

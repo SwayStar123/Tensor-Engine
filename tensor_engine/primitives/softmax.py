@@ -11,7 +11,7 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from .. import core, provenance, rulelang, rules, softmax_moments
+from .. import core, rulelang, rules, softmax_moments
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
@@ -155,9 +155,6 @@ class Softmax(Primitive):
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     def lipschitz(self, op, xs, weight, ctx):
         # per (query, feature) row over its visible keys, dp = p (ds - <p, ds>): ||dp||_1 is ds's mean absolute

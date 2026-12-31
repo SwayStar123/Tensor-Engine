@@ -229,7 +229,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            memory := ← opt f "memory", erase := bool f "erase", nearIdentity := bool f "near_identity",
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
            copyAxisSize := ← opt f "copy_axis_size", fixedSums := ← boolList f "fixed_sums",
-           defect := ← opt f "defect" }
+           defect := ← opt f "defect", broadcastCopies := ← optList f "bcopies",
+           broadcastUnbound := bool f "bunbound" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none
@@ -242,7 +243,7 @@ def context (f : Fields) : Except String Ctx := do
     | some s => (s.splitOn ";").mapM parseDeviation
   return { assumptions := ← assumptions f, channel := str f "channel" "shared", factor := ← opt f "factor",
            exact := ← opt f "exact", deviationAxis := if deviationAxis == "-" then "" else deviationAxis,
-           deviations, jointLaw := bool f "joint_law" }
+           deviations, moment := ← pctDecode (str f "moment" "unread") }
 
 def parseFields (toks : List String) : Fields :=
   toks.map fun t => match t.splitOn "=" with

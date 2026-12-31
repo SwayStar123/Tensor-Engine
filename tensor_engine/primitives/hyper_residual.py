@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-from .. import provenance, rulelang, rules
+from .. import rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
                            STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES, Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
@@ -281,9 +281,6 @@ class HyperResidual(Primitive):
     def changes(self, op, d, z0, z1, dp, pz0):
         return ((d[1] and not z1[0]) or (not z0[1] and d[0])            # dM X1 + M0 dX
                 or (d[2] and not z1[3]) or (not z0[2] and d[3]))        # dc b1 + c0 db
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(provenance.par_mul(xs[1], xs[0]), provenance.par_mul(xs[2], xs[3]))
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

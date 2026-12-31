@@ -445,9 +445,6 @@ class Norm(Primitive):
         return Tail(NORMALISED, over=frozenset(over))
 
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
@@ -458,8 +455,8 @@ class Norm(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import Along, fixed_dims
-        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns, scaled,
-                                      with_profile)
+        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns,
+                                      mapped_uses, scaled, with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs["norm_kind"]
         if why := not_feature_statistics(op):
@@ -467,8 +464,15 @@ class Norm(Primitive):
         ctx, x = sc.ctx, xs[0]
         n = reduction_count(op, ctx)
         unit, eps, floor = _rms_form(op, ctx, n)
-        # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
-        ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
+        # LayerNorm's expected centred mean square, of the fluctuations about a derived mean (a Gaussian map's rows: 0;
+        # none derived: read as 0, stated); RMSNorm uses the uncentred one
+        mean = None if x.along is None else x.along.mean
+        if mean is None and x.row == GAUSSIAN_ROWS:
+            mean = 0.0
+        if kind == "layer" and mean is None:
+            sc.state(LAYER_NORM_UNCORRELATED)
+        centring = kind == "layer" and 0.0 < (mean or 0.0) ** 2 < 1.0
+        ms = expected_statistic(kind == "layer", x.rms, mean or 0.0, n)
         r = ms / (ms + eps) if ms + eps else 0.0      # a zero clamped input is refused below
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
         gain = next((t for t in term.walk(term_for(self, op).out) if isinstance(t, term.Param)), None)
@@ -539,17 +543,24 @@ class Norm(Primitive):
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
         # 3 dof / (dof + 2) (the coordinates of a uniform direction)
         kurt = 3 * dof / (dof + 2) if gaussian else x.kurt
+        # the normalised entries' correlations are their fluctuations' where centring removed a mean
+        normalised_uses, rho, rho_across = x.uses, x.rho, x.rho_across
+        if centring:
+            normalised_uses = None if x.uses is None else mapped_uses(x.uses, lambda c: centred_correlation(c, mean))
+            rho = centred_correlation(rho, mean)
+            rho_across = None if rho_across is None else centred_correlation(rho_across, mean)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            xhat = Stat(unit * math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
-                        uses=x.uses, positions=x.positions, along=along)
+            xhat = Stat(unit * math.sqrt(r), rho, kurt=kurt, rho_across=rho_across, uses=normalised_uses,
+                        positions=x.positions, along=along)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
-                        row=dims if settled else None, structured=True, along=along)
+                        row=dims if settled else None, structured=True, along=along,
+                        uses=normalised_uses if centring else None)
 
     def _clamp_negligible(self, op, ms, n, floor, gaussian, fixed, sc):
         """Refuse a clamp at ``floor`` (x / max(||x||, floor)) unless its rows (n m < floor^2) change every first-step
@@ -1001,3 +1012,17 @@ def reduction_count(op, ctx) -> int:
     over = op.attrs["over"]
     return ctx.numel([e for e in over.extents if isinstance(e, Dim)]) // over.groups \
         * math.prod(ctx.position_count(e.expr) for e in over.extents if not isinstance(e, Dim))
+
+
+def expected_statistic(centred: bool, rms: float, mean: float, n: int) -> float:
+    """The expected mean square a norm divides by, of entries of RMS ``rms`` and mean ``mean`` of it: a LayerNorm's is
+    that of their fluctuations (centring is shift-invariant) less 1/n (claim `centred_mean_square` on the fluctuations,
+    uncorrelated where the entries are independent); else rms^2."""
+    return CENTRED_MEAN_SQUARE.evaluate(ms=rms ** 2 * max(1.0 - mean ** 2, 0.0), n=n) if centred else rms ** 2
+
+
+def centred_correlation(rho: float, mean: float) -> float:
+    """The correlation of two entries' fluctuations from their uncentred one ``rho``, both of mean ``mean`` of their
+    RMS: (rho - m^2) / (1 - m^2); constant entries (m^2 = 1) have none (0)."""
+    m2 = mean * mean
+    return rho if not m2 else (rho - m2) / (1.0 - m2) if m2 < 1.0 else 0.0

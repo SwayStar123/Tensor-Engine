@@ -157,49 +157,57 @@ theorem forward_bias_zero_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
     simp; exact ⟨hx, hb⟩
   · exact ⟨K, fun N hN => (hid N hN).trans_eq (by simp [claimSum, termProd, ADD_FORWARD, Q])⟩
 
-/-- The max of two terms bounds `K` times the sum of two quantities of their scales. -/
-private theorem max2_sound (hr : ∀ a, 0 ≤ r a) {qz qx qy : ℝ → ℝ} {x y : Exp} (hx : Upper A r qx x)
-    (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + qy N)) : ∃ m, maxList [x, y] = some m ∧ Upper A r qz m := by
-  obtain ⟨C1, hC1⟩ := hx
-  obtain ⟨C2, hC2⟩ := hy
-  refine ⟨_, rfl, upper_of_upperSum (ts := [x, y]) hr ⟨max K 0 * (max C1 0 + max C2 0), fun N hN => ?_⟩ rfl⟩
-  have p1 := Real.rpow_nonneg (show (0 : ℝ) ≤ N by linarith) (2 * val A r x)
-  have p2 := Real.rpow_nonneg (show (0 : ℝ) ≤ N by linarith) (2 * val A r y)
-  have e1 := (hC1 N hN).trans (mul_le_mul_of_nonneg_right (le_max_left C1 0) p1)
-  have e2 := (hC2 N hN).trans (mul_le_mul_of_nonneg_right (le_max_left C2 0) p2)
-  have hs : qx N + qy N ≤ (max C1 0 + max C2 0) * (N ^ (2 * val A r x) + N ^ (2 * val A r y)) := by
-    nlinarith [le_max_right C1 0, le_max_right C2 0]
-  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero]
-  calc qz N ≤ K * (qx N + qy N) := hid N hN
-    _ ≤ max K 0 * (qx N + qy N) :=
-        mul_le_mul_of_nonneg_right (le_max_left K 0) (add_nonneg (h0.1 N hN) (h0.2 N hN))
-    _ ≤ max K 0 * ((max C1 0 + max C2 0) * (N ^ (2 * val A r x) + N ^ (2 * val A r y))) :=
-        mul_le_mul_of_nonneg_left hs (le_max_right K 0)
-    _ = _ := by ring
-
-/-- `forward` of `add`: claims.ADD_FORWARD (orthogonal parts) or claims.ADD_BOUND (any parts); under the joint law
-    (`jointLaw`) the max of the two inputs' scales. -/
+/-- `forward` of `add`: claims.ADD_FORWARD (orthogonal parts), or both inputs' terms where the core shows no
+    orthogonality (`ctx.moment`: the joint reading, stated under `init sum separation`). -/
 theorem forward_add_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "add") (x y : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx qy : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + qy N)) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  cases hj : ctx.jointLaw
-  · have heq : (forwardPrim op (x :: y :: rest) p ctx).run s = (ADD_FORWARD.exponent [("a", x), ("b", y)]).run s := by
-      simp [forwardPrim, hk, hj, nth, need]
+  by_cases hm : ctx.moment = "orthogonal addends" ∨ ctx.moment = "unread"
+  swap
+  · have heq : (forwardPrim op (x :: y :: rest) p ctx).run s = (pure [x, y] : RuleM (List Exp)).run s := by
+      simp [forwardPrim, hk, nth, need, if_neg hm]
     rw [heq] at h
-    let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else qy
-    refine exponent_sound_max hr _ (by simp [ADD_FORWARD]) _ ts s s' h Q ?_ ?_ qz ?_
-    · simp only [ADD_FORWARD, List.mem_cons, List.mem_singleton, forall_eq_or_imp, forall_eq, List.forall_mem_cons,
-        Q]
-      simp; exact ⟨h0.1, h0.2⟩
-    · simp only [ADD_FORWARD, List.mem_cons, forall_eq_or_imp, Scaled, List.forall_mem_cons, lookupE, Q]
-      simp; exact ⟨hx, hy⟩
-    · exact ⟨K, fun N hN => (hid N hN).trans_eq (by simp [claimSum, termProd, ADD_FORWARD, Q])⟩
-  · simp [forwardPrim, hk, hj, nth, need] at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (Except.ok.inj h)
-    exact max2_sound hr hx hy h0 K hid
+    have hts : ts = [x, y] := by
+      have h' : (Except.ok ([x, y], s) : Except String (List Exp × Effects)) = .ok (ts, s') := h
+      cases h'
+      rfl
+    subst hts
+    obtain ⟨m, hmax⟩ := maxList_some (ts := [x, y]) (by simp)
+    refine ⟨m, hmax, upper_of_upperSum hr ?_ hmax⟩
+    obtain ⟨Cx, hCx⟩ := hx
+    obtain ⟨Cy, hCy⟩ := hy
+    refine ⟨max K 0 * (max Cx 0 + max Cy 0), fun N hN => ?_⟩
+    have ha : 0 ≤ N ^ (2 * val A r x) := Real.rpow_nonneg (by linarith) _
+    have hb : 0 ≤ N ^ (2 * val A r y) := Real.rpow_nonneg (by linarith) _
+    have hqx := h0.1 N hN
+    have hqy := h0.2 N hN
+    have hx' : qx N ≤ max Cx 0 * N ^ (2 * val A r x) :=
+      (hCx N hN).trans (mul_le_mul_of_nonneg_right (le_max_left _ _) ha)
+    have hy' : qy N ≤ max Cy 0 * N ^ (2 * val A r y) :=
+      (hCy N hN).trans (mul_le_mul_of_nonneg_right (le_max_left _ _) hb)
+    have hK : K * (qx N + qy N) ≤ max K 0 * (qx N + qy N) :=
+      mul_le_mul_of_nonneg_right (le_max_left _ _) (by linarith)
+    have hcx : 0 ≤ max Cx 0 := le_max_right _ _
+    have hcy : 0 ≤ max Cy 0 := le_max_right _ _
+    have hk0 : 0 ≤ max K 0 := le_max_right _ _
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero]
+    calc qz N ≤ max K 0 * (qx N + qy N) := (hid N hN).trans hK
+      _ ≤ max K 0 * (max Cx 0 * N ^ (2 * val A r x) + max Cy 0 * N ^ (2 * val A r y)) :=
+          mul_le_mul_of_nonneg_left (add_le_add hx' hy') hk0
+      _ ≤ max K 0 * (max Cx 0 + max Cy 0) * (N ^ (2 * val A r x) + N ^ (2 * val A r y)) := by
+          rw [mul_assoc]; apply mul_le_mul_of_nonneg_left _ hk0; nlinarith
+  have heq : (forwardPrim op (x :: y :: rest) p ctx).run s = (ADD_FORWARD.exponent [("a", x), ("b", y)]).run s := by
+    simp [forwardPrim, hk, nth, need, if_pos hm]
+  rw [heq] at h
+  let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else qy
+  refine exponent_sound_max hr _ (by simp [ADD_FORWARD]) _ ts s s' h Q ?_ ?_ qz ?_
+  · simp only [ADD_FORWARD, List.mem_cons, List.mem_singleton, forall_eq_or_imp, forall_eq, List.forall_mem_cons, Q]
+    simp; exact ⟨h0.1, h0.2⟩
+  · simp only [ADD_FORWARD, List.mem_cons, forall_eq_or_imp, Scaled, List.forall_mem_cons, lookupE, Q]
+    simp; exact ⟨hx, hy⟩
+  · exact ⟨K, fun N hN => (hid N hN).trans_eq (by simp [claimSum, termProd, ADD_FORWARD, Q])⟩
 
 /-- `forward` of `offset` (x + c, c an O(1) constant): claims.ADD_FORWARD with b = ONE; `qc` is c², bounded. -/
 theorem forward_offset_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "offset") (x : Exp) (rest : List Exp)
@@ -255,43 +263,36 @@ theorem forward_scale_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind 
     simp; exact ⟨hkk, hx⟩
   · exact ⟨1, fun N hN => by simp [claimSum, termProd, GAIN_FORWARD, Q, hid N hN]⟩
 
-/-- A claim of one term, the product of its two inputs (claims.MUL_FORWARD, claims.MONOMIAL_EXPONENT): `K` times
-    the product of their quantities has the sum of their scales. -/
-private theorem product_sound (hr : ∀ a, 0 ≤ r a) (c : Claim) (a b : String) (hab : a ≠ b)
-    (hc : c.terms = [[(a, 1), (b, 1)]]) (x y : Exp) (ts : List Exp) (s s' : Effects)
-    (h : (c.exponent [(a, x), (b, y)]).run s = .ok (ts, s'))
-    (qz qx qy : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N * qy N)) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  let Q : String → ℝ → ℝ := fun nm => if nm = a then qx else qy
-  refine exponent_sound_max hr c (by simp [hc]) _ ts s s' h Q ?_ ?_ qz ?_
-  · simp only [hc, List.mem_singleton, forall_eq, List.forall_mem_cons, Q]
-    simp [hab.symm]; exact ⟨h0.1, h0.2⟩
-  · simp only [hc, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
-    simp [hab, hab.symm]; exact ⟨hx, hy⟩
-  · exact ⟨K, fun N hN => (hid N hN).trans_eq (by simp [claimSum, termProd, hc, Q, hab.symm])⟩
-
-/-- `forward` of `mul` under the declared law: claims.MUL_FORWARD, E[(XY)²] = E[X²] E[Y²] for independent
-    factors. -/
+/-- `forward` of `mul`: claims.MUL_FORWARD, or claims.MONOMIAL_EXPONENT where the core shows no independence
+    (`ctx.moment`). The bound E[(XY)²] ≤ K E[X²] E[Y²] is a hypothesis: independence gives it with K = 1, the
+    monomial's moment premises in general. -/
 theorem forward_mul_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "mul") (x y : Exp) (rest : List Exp)
-    (p : Option ParamScales) (ctx : Ctx) (hj : ctx.jointLaw = false) (s : Effects) (ts : List Exp) (s' : Effects)
+    (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx qy : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
+    (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N * qy N)) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
+  by_cases hm : ctx.moment = "independent product factors" ∨ ctx.moment = "unread"
+  swap
+  · have heq : (forwardPrim op (x :: y :: rest) p ctx).run s
+        = (MONOMIAL_EXPONENT.exponent [("partial", x), ("factor", y)]).run s := by
+      simp [forwardPrim, hk, nth, need, if_neg hm]
+    rw [heq] at h
+    let Q : String → ℝ → ℝ := fun nm => if nm = "partial" then qx else qy
+    refine exponent_sound_max hr _ (by simp [MONOMIAL_EXPONENT]) _ ts s s' h Q ?_ ?_ qz ?_
+    · simp only [MONOMIAL_EXPONENT, List.mem_singleton, forall_eq, List.forall_mem_cons, Q]
+      simp; exact ⟨h0.1, h0.2⟩
+    · simp only [MONOMIAL_EXPONENT, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
+      simp; exact ⟨hx, hy⟩
+    · exact ⟨K, fun N hN => (hid N hN).trans_eq (by simp [claimSum, termProd, MONOMIAL_EXPONENT, Q])⟩
   have heq : (forwardPrim op (x :: y :: rest) p ctx).run s = (MUL_FORWARD.exponent [("a", x), ("b", y)]).run s := by
-    simp [forwardPrim, hk, hj, nth, need]
-  exact product_sound hr _ _ _ (by decide) rfl x y ts s s' (heq ▸ h) qz qx qy hx hy h0 1
-    (fun N hN => (hid N hN).trans_le (one_mul _).ge)
-
-/-- `forward` of `mul` under the joint law (`jointLaw`): claims.MONOMIAL_EXPONENT, from ‖XY‖₂ ≤ ‖X‖₂ ‖Y‖₂ H_X H_Y
-    (claims.MONOMIAL_UPPER at k = (1, 1), any coupling; `fwdHyp_mulJoint_of_claim`), so K = (H_X H_Y)². -/
-theorem forward_mul_joint_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "mul") (x y : Exp)
-    (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (hj : ctx.jointLaw = true) (s : Effects) (ts : List Exp)
-    (s' : Effects) (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
-    (qz qx qy : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N * qy N)) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  have heq : (forwardPrim op (x :: y :: rest) p ctx).run s
-      = (MONOMIAL_EXPONENT.exponent [("partial", x), ("factor", y)]).run s := by
-    simp [forwardPrim, hk, hj, nth, need]
-  exact product_sound hr _ _ _ (by decide) rfl x y ts s s' (heq ▸ h) qz qx qy hx hy h0 K hid
+    simp [forwardPrim, hk, nth, need, if_pos hm]
+  rw [heq] at h
+  let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else qy
+  refine exponent_sound_max hr _ (by simp [MUL_FORWARD]) _ ts s s' h Q ?_ ?_ qz ?_
+  · simp only [MUL_FORWARD, List.mem_singleton, forall_eq, List.forall_mem_cons, Q]
+    simp; exact ⟨h0.1, h0.2⟩
+  · simp only [MUL_FORWARD, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
+    simp; exact ⟨hx, hy⟩
+  · exact ⟨K, fun N hN => (hid N hN).trans_eq (by simp [claimSum, termProd, MUL_FORWARD, Q])⟩
 
 end TensorEngine.Rules

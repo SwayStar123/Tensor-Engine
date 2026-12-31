@@ -262,7 +262,8 @@ open TensorEngine.Core.Term
 /-- On the smooth evaluable fragment, a constant adjoint slice kills
     every contrast between two of its coordinates. As in `support_sound`
     the codec supplies the projection, here of the input VJP; stopped
-    operands stay fixed in both derivatives. -/
+    operands stay fixed in both derivatives. `ns` is not tied to `t`: no evidence for `copies`' encoding, so not in
+    its `proved` entry. -/
 theorem contrast_zero {t : Valued} (ht : t.evaluable) (env : Env ℝ) (hs : t.Smooth env)
     {dy : Tensor ℝ} (hdy : Reads dy (· ∈ t.labelsOf t.term.root))
     {n i : Nat} {ls : List Nat} (hn : n < t.term.nodes.size) (leaf : t.nd n = .input i ls)

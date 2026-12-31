@@ -437,7 +437,7 @@ def mixed (L : p.Library) (g : p.Gate c i) (t : ℕ)
     slot and step on the full stored training trajectory. -/
 def Both (L : p.Library) (g : p.Gate c i) : Prop :=
   (∀ par factor ass effects,
-    (backward g.op [Exp.one,Exp.one] (dyPower c.axis) par factor ass).run effects =
+    (ruleBackward g.op [Exp.one,Exp.one] (dyPower c.axis) par factor ass).run effects =
       .ok ([some (edgePower c.axis),some (edgePower c.axis)], effects)) ∧
   ∀ (x : p.Pos) (a : p.Col) (ha : a.val < p.width i) (t : ℕ), t ≤ p.run.steps →
     ∀ b : Bool, OrderAt (physical L g t x a ha b)
@@ -445,9 +445,9 @@ def Both (L : p.Library) (g : p.Gate c i) : Prop :=
 
 private lemma rule {ordered : Bool} (g : p.Gate c i ordered) (par : Option ParamScales) (factor : Option Exp)
     (ass : Assumptions) (effects : Effects) :
-    (backward g.op [Exp.one,Exp.one] (dyPower c.axis) par factor ass).run effects =
+    (ruleBackward g.op [Exp.one,Exp.one] (dyPower c.axis) par factor ass).run effects =
       .ok ([some (edgePower c.axis),some (edgePower c.axis)], effects) := by
-  simp [backward, g.kind, Claims.MUL_BACKWARD]
+  simp [ruleBackward, g.kind, Claims.MUL_BACKWARD]
   rfl
 
 def Joint (L : p.Library) (g : p.Gate c i) : Prop :=
@@ -521,7 +521,7 @@ def mixed (t : ℕ) (x : b.Pos) (a : (P).Col) (ha : a.val < (P).width i) (slot :
 
 def Both : Prop :=
   (∀ par factor ass effects,
-    (backward g.op [Exp.one,Exp.one] (dyPower c.axis) par factor ass).run effects =
+    (ruleBackward g.op [Exp.one,Exp.one] (dyPower c.axis) par factor ass).run effects =
       .ok ([some (edgePower c.axis),some (edgePower c.axis)], effects)) ∧
   ∀ (x : b.Pos) (a : (P).Col) (ha : a.val < (P).width i) (t : ℕ), t ≤ T →
     ∀ slot : Bool, OrderAt (physical D L g t x a ha slot)
@@ -722,7 +722,8 @@ private def fields : List String := [
   "call 8 forward xs=$21:1 p=1 sigma=$12:1 mu=$13:1 grown=$13:1 channel=shared"]
 
 private def rests : List String := [
-  "unbuilt change independence", "sum term moments", "symmetric activation input",
+  "backward alignment", "declared P_eff", "tested-use noncancellation", "unbuilt change independence",
+  "sum term moments", "symmetric activation input",
   "trained random backward independence", "random backward independence", "activation gradient independence",
   "conditionally Gaussian update coherence", "attained accumulated update", "attained grown action on a new vector",
   "bounded radial share",

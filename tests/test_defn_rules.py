@@ -14,6 +14,112 @@ def _repeated():
     return graph, (x, y), t.Input((t.B, t.P, i, j), 0)
 
 
+def test_pair_contraction_binds_only_shared_trailing_features():
+    from types import SimpleNamespace
+    import torch
+    from tensor_engine.primitives import of
+    g, inputs, q = _repeated()
+    b, p, i, j = q.labels
+    key = t.Label("source", t.KEY)
+    k = t.Input((b, key, i, j), 1)
+    pairs = b, p, key
+    for bad in (
+        t.ein(pairs, q, t.Input((b, key, i, t.feature(j.dim, "/other")), 1)),  # equal dims, private sums
+        t.ein((*pairs, j), q, k),  # non-trailing sum
+        t.ein((b, key, p), q, k),
+        t.ein(pairs, t.Input((b, p, key, i, j), 0), k),
+        t.ein((p, key), q, k),
+    ):
+        with pytest.raises(DerivationError, match="Gram law"):
+            g.define(t.Defn(bad), inputs, "wrong")
+    assert not g.ops
+    # Reversed ports and repeated dims: retain one occurrence, or flatten both.
+    xs = [torch.arange(n, n + 12, dtype=torch.float64).reshape(1, 3, 2, 2).requires_grad_() for n in (0, 7)]
+    for axes, pattern in [((i,), "bpid,bkid->bpki"), ((), "bpid,bkid->bpk")]:
+        y = g.define(t.Defn(t.ein(pairs + axes, k, q)), inputs, pattern)
+        values = dict(zip(inputs, xs))
+        op = y.producer
+        result = of(op).run(op, [values[x] for x in op.inputs], None, SimpleNamespace(factor=lambda _: 1.))
+        reference = torch.einsum(pattern, *xs)
+        torch.testing.assert_close(result, reference)
+        seed = torch.arange(reference.numel(), dtype=reference.dtype).reshape_as(reference)
+        torch.testing.assert_close(torch.autograd.grad(result, xs, seed), torch.autograd.grad(reference, xs, seed))
+
+
+def test_growing_pair_spellings_derive_as_the_shipped_contraction():
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tensor_engine.parameterization import PRODUCT_COEFFICIENTS, rule_for
+    from tests.generality_probes import RESPELLINGS
+
+    length = Mono.of(length=1)
+
+    def coefficients(spelling):
+        g = Graph(seq=length, uses=length)
+        d = g.dim("d", width=1, base_size=8)
+        x = g.linear(g.input("x", g.dim("feats", base_size=8), encoding="dense"), d, "lift")
+        q, k, v = (g.linear(x, d, n) for n in "qkv")
+        if spelling is None:
+            s = g.contract(q, k, q.dims, "scores")
+        else:
+            ports = (t.Input((t.B, axis, t.feature(d)), i)
+                     for i, axis in enumerate((t.P, t.Label("source", t.KEY))))
+            s = g.define(t.Defn(RESPELLINGS[spelling].term(*ports)), [q, k], "scores")
+        y = g.attend(g.softmax(s, "prob", mask="none"), v, "mix")
+        g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
+        result = derive_for(g, ADAM)
+        assert not result.unsound and not result.violations and result.stepped == g.params.keys()
+        rules = parameterize(result, ADAM)
+        coefficients = {name: tuple(getattr(rule_for(rules, name, True), field) for field in PRODUCT_COEFFICIENTS)
+                        for name in g.params}
+        return result.grad, result.issues, result.stated, coefficients
+
+    expected = coefficients(None)
+    for spelling in ("scores_ein", "scores_reduce"):
+        assert coefficients(spelling) == expected
+
+
+def test_coordinatewise_key_producers_bind_the_same_sequence_axis():
+    import torch
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.generality_probes import scores
+
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    xs = [g.input(n, d, encoding="dense") for n in "qk"]
+    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
+            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
+    activated = g.define(t.Defn(scores(q, t.co("tanh", k))), xs, "activated")
+    scaled = g.define(t.Defn(scores(q, t.co("mul", k, t.Const((), .25)))), xs, "scaled")
+    model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
+    a, b = torch.tensor([[[1.], [2.]]]), torch.tensor([[[3.], [5.]]])
+    values = dict(zip(xs, (a, b)))
+    for op in g.ops:
+        values[op.output] = model.execute(op, [values[x] for x in op.inputs], 0)
+    torch.testing.assert_close(values[activated], a @ b.tanh().mT)
+    torch.testing.assert_close(values[scaled], a @ (.25 * b).mT)
+
+
+def test_pair_operands_need_the_full_sequence_and_the_core(monkeypatch):
+    from tensor_engine import core
+    from tests.generality_probes import attention, scores
+
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    inputs = [g.input(n, d, encoding="dense") for n in ("q", "k", "memory")]
+    key = t.Label("source", t.KEY)
+    q, k, v = (t.Input((t.B, axis, t.feature(d)), slot) for slot, axis in enumerate((t.P, key, key)))
+    g.counts.position_extents[("memory", 1)] = (3, Mono())
+    for expr, ports in ((scores(q, k), [inputs[0], inputs[2]]), (attention(q, k, v), inputs)):
+        with pytest.raises(DerivationError, match="full sequence position"):
+            g.define(t.Defn(expr), ports, "short")
+    monkeypatch.setattr(core, "_LIB", None)
+    for expr in (scores(q, k), t.red("sum", q.labels[-1:], t.co("mul", q, k)), attention(q, k, v)):
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            g.define(t.Defn(expr), [*inputs[:2], inputs[1]], "unverified")
+    assert not g.ops
+
+
 @pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])
 def test_a_repeated_parameter_axis_cannot_move_to_the_last_occurrence(op):
     graph, inputs, a = _repeated()

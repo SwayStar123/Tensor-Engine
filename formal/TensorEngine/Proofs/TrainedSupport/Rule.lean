@@ -35,7 +35,7 @@ private lemma attained {g b m : Exp} {e : RE Tag Vec}
     must still verify the graph-to-IR and scaling hypotheses at every use. -/
 theorem rule (op : OpInfo) (hk : op.kind = "mul") (g x y : Exp) (p : Option ParamScales)
     (factor : Option Exp) (a : Assumptions) (s : Effects) :
-    ∃ mx my, (backward op [x, y] g p factor a).run s = .ok ([some mx, some my], s) ∧
+    ∃ mx my, (ruleBackward op [x, y] g p factor a).run s = .ok ([some mx, some my], s) ∧
       B.Attained A r t B.lin.expr g y mx ∧
       B.Attained A r t (.lip Ops.silu (B.act.row B.i).expr) g x my := by
   have ha : (RE.lip Ops.silu (B.act.row B.i).expr).Poly := ⟨⟨3 / 2, by norm_num, silu_lipschitz⟩, (B.act.row B.i).poly⟩

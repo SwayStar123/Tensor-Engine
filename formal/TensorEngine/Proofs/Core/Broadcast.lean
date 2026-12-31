@@ -34,10 +34,19 @@ private theorem Lifted.fold {f : α → β → RuleM α} (h : ∀ a b, Lifted (f
 private theorem liftedRaw (r : Except String α) : Lifted (StateT.lift r : RuleM α) :=
   ⟨r, fun _ => by cases r <;> rfl⟩
 
+private theorem liftedRefuse (c : Claim) : ∀ args : List (String × List Exp), Lifted (refuseNegated c args)
+  | [] => Lifted.pure ()
+  | (_, []) :: rest | (_, [_]) :: rest => by simpa using liftedRefuse c rest
+  | (_, _ :: _ :: _) :: rest => by
+    simp only [refuseNegated]
+    split
+    · exact Lifted.throw _
+    · exact liftedRefuse c rest
+
 private theorem liftedClaim (c : Claim) (args : List (String × List Exp)) (p : Bool) :
     Lifted (claimTerms c args p) := by
   unfold claimTerms
-  refine Lifted.fold (fun _ _ => ?_) _ _
+  refine Lifted.bind (liftedRefuse c args) fun _ => Lifted.fold (fun _ _ => ?_) _ _
   split <;> exact Lifted.bind (liftedRaw _) fun _ => Lifted.pure _
 
 variable (ms : List (String × Option Exp × Bool))
@@ -392,6 +401,7 @@ theorem agreeingReads_subst_witness :
     constructor
     · intro u
       cases u <;> simp [env, Env.attr]
+    · simp [env]
     · simp [env]
     · simp [env]
     · intro v hv s ts s' h t ht

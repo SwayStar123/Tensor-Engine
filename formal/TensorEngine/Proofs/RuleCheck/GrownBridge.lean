@@ -212,7 +212,7 @@ theorem grownDelta_norm (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {σ g : Exp} {ctx 
     `qg ≤ K kk qmu D (qx + qy)`. -/
 theorem grownDelta_residual_normalized {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "residual")
     (hn : op.normalized = true) {k d : Exp} (hf : ctx.factor = some k) (hd : op.depth = some d) {ods : List Exp}
-    (hsg : sumGains d (opDepthCoherencePolicy op ctx.assumptions "shared") one = pure ods)
+    (hsg : sumGains d (opDepthCoherencePolicy op ctx.assumptions "shared") = pure ods)
     {qx qy : ℝ → ℝ} {qmu kk qa D qg : ℝ → ℝ} (hmu : Upper A r qmu g) (hkk : Upper A r kk k)
     (hqa : Upper A r qa σ) (hD : UpperSum A r D ods)
     (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg qa ∧ Nonneg D) (K : ℝ)

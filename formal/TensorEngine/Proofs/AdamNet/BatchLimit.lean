@@ -144,7 +144,7 @@ theorem raw_mul_backward_rule (A : Finset String) (ray : String → ℝ)
     {dy u v : RE Tag Vec} (hd : dy.Poly) (hu : u.Poly) (hv : v.Poly)
     (op : OpInfo) (hk : op.kind = "mul") (g x y : Exp) (p : Option ParamScales)
     (factor : Option Exp) (a : Assumptions) (effects : Effects) :
-    ∃ mx my, (backward op [x,y] g p factor a).run effects = .ok ([some mx, some my], effects) ∧
+    ∃ mx my, (ruleBackward op [x,y] g p factor a).run effects = .ok ([some mx, some my], effects) ∧
       B.RawEnergy s P A ray t dy v g y mx ∧ B.RawEnergy s P A ray t dy u g x my := by
   dsimp only [RawEnergy]
   simp_rw [B.rawRow_eq s P hf ht]
