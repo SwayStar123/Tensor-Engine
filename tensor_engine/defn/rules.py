@@ -600,8 +600,11 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         registered = on_join and structure.activation(replace(node, args=tuple(
             term.Input(a.labels, i) for i, a in enumerate(node.args))))
         if base in boundaries and not local and not registered:
-            require(node in boundaries and original in paths, original,
-                    "a support and cotangent transfer across a registry boundary")
+            from .. import core
+            missing = "a support and cotangent transfer across a registry boundary"
+            if not core.available():
+                missing += "\n" + core.UNAVAILABLE.name + ": cannot certify a scalar region"
+            require(node in boundaries and original in paths, original, missing)
         if (registered or structure.activation(original) or node in boundaries) and (not local or not use_chart):
             # Registry boundaries retain their own domain, alignment and no-core contracts.
             from ..primitives.act import executed
@@ -634,7 +637,17 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
                 cell = replace(cell, build=reflect)
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
-    result = visit(t)
+    try:
+        result = visit(t)
+    except DerivationError:
+        # Keep every existing graph expansion and its premises. A kink inside
+        # an otherwise refused region may disappear from the whole derivative.
+        original = sources.get(t, t)
+        port = regions.chart_port(original) if boundaries and use_chart else None
+        if port is None:
+            raise
+        operand = Reading(port, transfer=_port(port.index))
+        return Reading(t, (operand,), regions.builder(original, port), chart, original=original)
     if local and bounded:
         require(result.transfer is not None and result.transfer.stated is _fixed_stated, t,
                 "a multiplier contract for the whole fixed expression")
