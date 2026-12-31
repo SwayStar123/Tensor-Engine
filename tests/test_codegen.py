@@ -1,5 +1,5 @@
-"""Codegen (`tensor_engine.codegen`): the generated standalone file reproduces `Traced.init_`, `Traced.set_multipliers`
-and `Traced.param_groups` exactly, without importing the engine."""
+"""Codegen (`tensor_engine.codegen`): the generated standalone file reproduces `Traced.init_`,
+`Traced.apply_multipliers` and `Traced.param_groups` exactly, without importing the engine."""
 import copy
 import inspect
 import subprocess
@@ -27,10 +27,11 @@ from tensor_engine.codegen import generate
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.errors import FrontendError, OpenBranchConstants, UnsupportedMeasurementError
 from tensor_engine.init_law import plan_stated, stated
-from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
+from tensor_engine.frontend import multiplier, original_parameter_name, trace
+from tensor_engine.setup_runtime import applied
 from tensor_engine.solve import QUALIFYING_KINDS
+from tensor_engine.verification import Level
 
-pytestmark = pytest.mark.usefixtures("isolated_markers")
 
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 from tests.cached import cache
@@ -63,8 +64,6 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
     assert imports == ["import torch"]
     generated = code.load()
-    if derivation is not None:
-        traced.set_multipliers(derivation.factors, {"width": width, **depths}, factor_branches(derivation))
     traced.apply_multipliers(model, rules, {"width": width, **depths}, factors,
                              branches=derivation and factor_branches(derivation), derivation=derivation)
 
@@ -75,7 +74,6 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     factored = tuple(s for s in dict.fromkeys(s for name in (*code.multipliers, *code.factors) for s in premises[name])
                      if s not in told)
     assert code.stated == tuple(told) + factored        # what init_ returns, then the rendered factors' premises
-    generated["set_multipliers"]({})        # the markers' values, which the generated init_ requires written
     ours = _states_after(generated["init_"], model, 0)
     assert engine.keys() == ours.keys()
     for k in engine:
@@ -100,18 +98,10 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
             assert g["weight_decay"] == expected
     torch.optim.AdamW(got)          # usable as is
 
-    # multipliers: the values Traced.set_multipliers would set
-    if traced.multiplier_names:
-        _MULTIPLIERS.clear()
-        traced.set_multipliers(factors, {"width": width, **depths}, factor_branches(derivation))
-        engine_values = dict(_MULTIPLIERS)
-        _MULTIPLIERS.clear()
-        generated["set_multipliers"]()
-        assert dict(_MULTIPLIERS) == engine_values
-        store = {}
-        generated["set_multipliers"](store)
-        assert store == engine_values
-        _MULTIPLIERS.clear()
+    # what the generated apply_multipliers registers is what Traced's did (the generated init_ above compared them)
+    fresh = build()
+    generated["apply_multipliers"](fresh)
+    assert vars(applied(fresh)) == vars(applied(model)) | {"inputs": None}
     return code
 
 
@@ -181,10 +171,8 @@ def test_small_gpt_with_tied_head_multiplier(init_law):
     assert code.factors == {"lm_head": d.factors["lm_head"].value(traced.ratios({"width": 256}))} == {"lm_head": 32 / 256}
     model, idx = GPT(256, tied=True), torch.randint(0, 64, (2, 16))
     plain = model(idx)
-    handles = code.load()["apply_multipliers"](model)
+    code.load()["apply_multipliers"](model)
     assert torch.allclose(model(idx), plain * 32 / 256)
-    for h in handles:
-        h.remove()
 
 
 @pytest.mark.parametrize("frontend", ["sdpa", "mha"])
@@ -266,6 +254,13 @@ def test_marker_multiplier_uses_public_frontend_setter():
     code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, 1e-8,
                   factors=d.factors, derivation=d, premises=coefficient_premises(d))
     assert code.multipliers["logits"] == d.factors["logits"].value(traced.ratios({"width": 128}))
+    levels = code.load()["VERIFICATION"]        # the levels init and multipliers rest on, which no group carries
+    multiplier = min((r.verification["multiplier"].level for r in rules.values()), key=list(Level).index)
+    assert levels["logits"] == {"factor": multiplier.value}
+    named = [name for name, _ in MarkerGPT(128, tied=True).named_parameters()]
+    verification = {name: rules[traced.engine_name(name)].verification for name in named}
+    assert all(levels[name] == {c: v[c].level.value for c in ("init_std", "multiplier") if c in v}
+               for name, v in verification.items()) and any("init_std" in levels[name] for name in named)
 
 
 @pytest.mark.parametrize(
@@ -329,8 +324,6 @@ def test_generated_file_runs_without_the_engine(tmp_path):
     script = (f"import sys; sys.path.insert(0, {str(tmp_path)!r}); sys.modules['tensor_engine'] = None\n"
               "import torch, rules_mlp\n"
               "model = torch.nn.Sequential(torch.nn.Linear(32, 128), torch.nn.ReLU(), torch.nn.Linear(128, 128))\n"
-              "rules_mlp.set_multipliers()          # a marker-free model sets nothing and needs no engine\n"
-              "rules_mlp.set_multipliers({})\n"
               "print(len(rules_mlp.GROUPS))")
     out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, cwd=tmp_path)
     assert out.returncode == 0, out.stderr
@@ -602,7 +595,7 @@ def test_unknown_factor_leaves_setup_atomic(generated):
         runtime = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8,
                            premises=coefficient_premises(derivation), base_betas=(0.9, 0.99),
                            reference=traced.bases).load()
-        runtime["FACTORS"]["missing"] = 2.0
+        runtime["PARAMETER_MULTIPLIERS"]["missing.weight"] = 2.0
         apply = lambda: runtime["apply_multipliers"](model)
     else:
         apply = lambda: traced.apply_multipliers(model, rules, {"width": 64}, factors={"missing": Mono()})
@@ -791,7 +784,6 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     assert all(premise in rules[owner].assumes for owner in owners if owner in rules for premise in injected[owner])
     # init_ renders the parameters' coefficients only (a factor is applied by `apply_multipliers`)
     model = _Kinds(64)
-    traced.set_multipliers(d.factors, {"width": 64}, factor_branches(d))
     traced.apply_multipliers(model, rules, {"width": 64}, d.factors, branches=factor_branches(d))
     told = traced.init_(model, rules, {"width": 64})
     assert {s for s in told if "injected" in s.line} == {injected[owner][0] for owner in owners if owner in rules}
@@ -872,7 +864,8 @@ def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
 
 
 def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
-    """The derivation's factors cover the ops a loss reaches: generation and application skip the dead marker."""
+    """The derivation's factors cover the ops a loss reaches: generation and application run the dead marker at 1 (a
+    model's table holds each of its markers: `markers.marker_value` refuses one it lacks)."""
     traced = trace(_DeadMarker, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     assert set(d.factors) == {"live_marker"} and "dead_marker" in traced.multiplier_names
@@ -880,8 +873,7 @@ def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
     code = generate(traced, model, rules, scale, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d), derivation=d,
                     premises=coefficient_premises(d),
                     base_betas=(0.9, 0.99), reference=traced.bases)
-    assert set(code.multipliers) == {"live_marker"}
-    traced.set_multipliers(d.factors, scale, factor_branches(d))
+    assert set(code.multipliers) == {"live_marker", "dead_marker"} and code.multipliers["dead_marker"] == 1.0
     traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d), derivation=d)
 
 

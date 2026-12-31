@@ -196,7 +196,8 @@ LOAD_FAULTS = (
     lambda data, p: data.update(schema_version=-1),
     lambda data, p: data.update(ray_limits=[LIMIT]),
     lambda data, p: data["factors"].update({"plant": {"expression": {"kind": "mono", "exponents": {}},
-        "premises": [p["premises"][0] | {"name": "excluded rule directions", "irreducible": None}]}}),
+        "premises": [p["premises"][0] | {"name": "excluded rule directions", "irreducible": None}],
+        "past_crossover": []}}),
     lambda data, p: p.update(unit="no"),
     lambda data, p: p["entries"].pop("lr"),
     lambda data, p: p["premises"][0].update(statement="other"),
@@ -226,7 +227,7 @@ LOAD_FAULTS = (
     lambda data, p: data.update(derivation_decided={}),
     lambda data, p: data.update(diagnostics="unlisted"),
     lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
-                                                           "premises": []}}),
+                                                           "premises": [], "past_crossover": []}}),
     lambda data, p: data.update(base_gains={"fc1": 1.0}),
 )
 

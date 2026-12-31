@@ -719,9 +719,10 @@ def _number(x) -> str:
     return _fraction(Fraction(x))
 
 
-def _demand(scale) -> str:
+def _demand(scale, exposure) -> str:
     ranges = [f"{_name(a)} {_number(lo)} {_number(hi)}" for a, lo, hi in scale.axis_ranges]
-    return " ".join([_mono(scale.mean_gradient), _optional(scale.mean_noise_ratio, _number), str(len(ranges)), *ranges])
+    return " ".join([_mono(scale.mean_gradient), _optional(scale.mean_noise_ratio, _number), str(len(ranges)), *ranges,
+                     _fraction(exposure.constant), _mono(exposure.scale)])
 
 
 def read_names(tokens) -> str:
@@ -738,11 +739,11 @@ def clip_binds(bounded: bool, rms: Mono | None) -> bool:
     return _truth(next(_time_reply(f"time.clip {int(bounded)} {_optional(rms, _mono)}")))
 
 
-def dominant(scale, noise: Mono, axis: Mono):
+def dominant(scale, noise: Mono, axis: Mono, exposure):
     from .claims.core import log_computed
     from .claims.schedules import SDE_MOMENT_CANDIDATE
     log_computed((SDE_MOMENT_CANDIDATE.name,))
-    return _time_reply(f"time.dominant {_demand(scale)} {_mono(noise)} {_mono(axis)}")
+    return _time_reply(f"time.dominant {_demand(scale, exposure)} {_mono(noise)} {_mono(axis)}")
 
 
 def _step_bounds(data) -> tuple[tuple[str, str], ...]:
@@ -774,8 +775,8 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
     damped = [g for quantity in data.damping or () for g in quantity.grades]
     skew = (scale.rho3, scale.eps_bias)
     text = " ".join([
-        "time.schedule", _demand(scale), _mono(scale.token_noise), _mono(scale.displacement), _mono(batch),
-        _mono(tokens), _mono(exposure.scale), _optional(unit, _mono), str(data.memory_class),
+        "time.schedule", _demand(scale, exposure), _mono(scale.token_noise), _mono(scale.displacement),
+        _mono(batch), _mono(tokens), _optional(unit, _mono), str(data.memory_class),
         _mono(clocks.first), _mono(clocks.second),
         _optional(betas, _base_gaps), *filters, str(len(bounds)), *(" ".join(pair) for pair in bounds),
         flags(t.separate_damping, data.second_moment_bias_corrected, eps == 0,
@@ -788,7 +789,7 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
               entries, gaussian, window, scale.regime_change, t.weight_relative,
               None if t.clip_premise is None else t.gradient_free_step),
         _optional(scale.duration_exponent, _fraction), _optional(parameter, _mono),
-        flags(zero_init, bool(data.centring_claims), data.entrywise), _fraction(exposure.constant),
+        flags(zero_init, bool(data.centring_claims), data.entrywise),
         "_" if None in skew else pair(skew), _optional(sums, pair),
     ])
     log_computed(c.name for c in PROGRAM_FORMS)

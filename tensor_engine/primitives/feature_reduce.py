@@ -13,7 +13,7 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import term
 from ..defn.bounds import CountRatio
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, extent
+from ..lipschitz import OpBound, extent, factor
 from ..rulelang import Var, linear_reduction
 from ..tp.claim_bridge import sum_power
 from ..index_maps import position_wise
@@ -178,10 +178,11 @@ class FeatureReduce(Primitive):
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):
-        # |c sum_j x_j| <= c sqrt(m) ||x||_2 over the m reduced features (Cauchy-Schwarz; c = 1 / m for a mean), so
-        # ms(y) <= c^2 m ms(x) n_in / n_out; an entry is at most c m max |x|
+        # |c sum_j x_j| <= |c| sqrt(m) ||x||_2 over the m reduced features (Cauchy-Schwarz; c the fused factor, times
+        # the declared count over the executed one for a mean, as `defn` executes it), so ms(y) <= c^2 m ms(x) n_in /
+        # n_out; an entry is at most |c| m max |x|
         x, m = xs[0], extent(ctx, op.attrs["over"])
-        c = 1 / m if op.attrs["operation"] == "mean" else 1.0
+        c = factor(ctx, op) * (CountRatio(op.attrs["over"])(ctx) if op.attrs["operation"] == "mean" else 1.0)
         k = c * (m * extent(ctx, op.inputs[0].dims) / extent(ctx, op.output.dims)) ** 0.5
         return OpBound(("rms",), (k,), k * x.size_in("rms"), also={"max": c * m * x.size_in("max")})
 

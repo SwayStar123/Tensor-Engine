@@ -86,14 +86,13 @@ def _run_readings(target) -> dict:
     """`build_readings` of ``target``'s build read as a run reads its own: its seed-0 draw (`UserModule._recorded`)
     traced as a `RunModule` and observed on one eager forward of its example (`observed.observed`)."""
     from tensor_engine.observed import observed
-    from tensor_engine.validate import _held_multipliers, build_readings, run_reader
-    instance, multipliers = target._recorded(0, False)[::2]       # not the recorder: its values stay unused
+    from tensor_engine.validate import build_readings, run_reader
+    instance = target._recorded(0, False)[0]       # not the recorder: its values stay unused
     inputs = target.example(instance)
-    with _held_multipliers(multipliers):
-        run, found = run_reader(target.build, target.example, target.traced, target.derivation, target.rules,
-                                instance, inputs, target.scale)
-        with torch.no_grad(), observed(found) as forward:
-            instance(*inputs)
+    run, found = run_reader(target.build, target.example, target.traced, target.derivation, target.rules, instance,
+                            inputs, target.scale)
+    with torch.no_grad(), observed(found) as forward:
+        instance(*inputs)
     run.forwards[0] = forward
     return build_readings(run, seeds=1, first_seed=0)
 

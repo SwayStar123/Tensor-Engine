@@ -119,11 +119,6 @@ def mlp_derivation(optimizer=ADAM):
 
 
 @cache
-def routed_derivation():
-    from tests.test_routing import _tied_router
-    return derive_for(_tied_router(cut=False, top=2), ADAM)
-
-
 def _member_graph(recorded: bool):
     """`unrecorded_member_graph`, or with its member's share recorded (2 of its 8 experts)."""
     from tests.test_rank_reading import unrecorded_member_graph
@@ -140,7 +135,6 @@ def _in_batch_derivation():
     return derive_for(trace(Contrastive, PAIRS, (8, 16), {"image": "BF", "tokens": "BT"}).graph, ADAM)
 
 
-SLOW_RANK_ONE = Chain(Orthogonal(rank=ONE, memory_class="slow"))
 
 
 def _schedule(transform=ADAM.transform, scale=WEAK, **kw):
@@ -157,17 +151,13 @@ SDE = {
     "tensor_engine.sde:parameter_exposures": (
         Plant(lambda: parameter_exposures(mlp(2), ["ghost"]), lambda: parameter_exposures(mlp(2), ["W_out"]),
               raises=ValueError),
-        Plant(lambda: parameter_exposures(routed_derivation().graph, routed_derivation().trained_uses),
-              lambda: parameter_exposures(mlp(2), ["W_out"]), raises=DerivationError),
         Plant(lambda: parameter_exposures(_member_graph(False), ["up"]),
               lambda: parameter_exposures(_member_graph(True), ["up"]), raises=DerivationError)),
     "tensor_engine.sde:parameter_schedules": (
         Plant(lambda: parameter_schedules(_in_batch_derivation(), ADAM, TrainingScale()),
               lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError),
         Plant(lambda: parameter_schedules(mlp_derivation(), ADAM, {}),
-              lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=ValueError),
-        Plant(lambda: parameter_schedules(mlp_derivation(SLOW_RANK_ONE), SLOW_RANK_ONE, TrainingScale()),
-              lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError)),
+              lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=ValueError)),
     "tensor_engine.sde:schedule": tuple(Plant(lambda a=a: _schedule(**a), _schedule, raises=ValueError) for a in (
         {"exposure": 1}, {"betas": (0.5,)},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(width=1), H))},
@@ -431,7 +421,7 @@ TORCH_OPTIM = {
         lambda: EngineOptimizer([_group(**_derived("muon"))]), raises=UnsupportedMeasurementError),),
     "tensor_engine.torch_optim:EngineOptimizer.load_state_dict": guards(
         _loaded, ("muon", True), [("adam", True), (None, True), ("muon", False), ("muon", True, None, "pre"),
-                                  ("muon", True, None, "post")]),
+                                  ("muon", True, None, "post"), (None, False, {"transform": repr(ADAM.transform)})]),
     "tensor_engine.torch_optim:EngineOptimizer._validate_tangent": guards(
         EngineOptimizer._validate_tangent, ({"step": "raw"},), [({"step": "raw", "tangent_gap": 1e-3},),
                                                                ({"step": "tangent", "sphere": False},),

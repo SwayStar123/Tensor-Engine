@@ -17,39 +17,48 @@ class Scale(torch.nn.Module):
         return parameter * self.value
 
 
-class FactorHook:
-    """A free module's derived factor, applied to its output as a forward hook."""
-    tensor_engine_setup = True
-
-    def __init__(self, value):
-        self.value = value
-
-    def __call__(self, module, args, output):
-        return output * self.value
-
-
 APPLIED = "tensor_engine_applied"     # the model attribute an `Applied` marker is held in
 
 
 class Applied:
-    """Marks a model whose setup multipliers are applied (held as its attribute `APPLIED`, not a hook: a hook on the
-    model would break torch.export's whole-graph capture), so a second `apply_multipliers` is refused even where the
-    plan has no multiplier to register; ``writes``: the numeric constants it wrote, (module path, attribute, traced
-    value, value)."""
+    """Marks a model whose setup multipliers are applied (held as its attribute `APPLIED`), so a second
+    `apply_multipliers` is refused even where the plan has no multiplier to register, and records what was applied
+    (`require_applied`): ``parameter_multipliers``, ``markers`` and ``writes`` (module path, attribute, traced value,
+    value); ``inputs``: what the engine's plan was computed from (None from a generated file)."""
     tensor_engine_setup = True
 
-    def __init__(self, writes=()):
-        self.writes = tuple(writes)
+    def __init__(self, parameter_multipliers, markers, writes, inputs=None):
+        self.parameter_multipliers, self.markers = dict(parameter_multipliers), dict(markers)
+        self.writes, self.inputs = tuple(map(tuple, writes)), inputs
 
 
 def is_setup(value):
-    """Whether ``value`` is a `Scale`, `FactorHook` or `Applied`, from the engine or a generated file's copy."""
+    """Whether ``value`` is a `Scale` or `Applied` (the engine's or a generated file's copy)."""
     return getattr(type(value), "tensor_engine_setup", False) is True
 
 
-def is_applied(model):
-    """Whether `apply_multipliers` has set ``model`` (or a module of it) up."""
-    return any(is_setup(getattr(module, APPLIED, None)) for module in model.modules())
+def applied(model):
+    """``model``'s `Applied` marker (`apply_multipliers` on the model itself), or None."""
+    found = getattr(model, APPLIED, None)
+    return found if is_setup(found) else None
+
+
+def require_applied(model, parameter_multipliers, markers, writes):
+    """Raise unless ``model``'s applied multipliers are these, or none are applied and none are needed."""
+    found = applied(model)
+    if found is None:
+        if parameter_multipliers or markers or writes:
+            raise ValueError("the plan has multipliers, markers or numeric writes that apply_multipliers sets and the "
+                             "model has none applied: call apply_multipliers first")
+        return
+    differ = [what for what, have, want in (("parameter multipliers", found.parameter_multipliers,
+                                             dict(parameter_multipliers)),
+                                            ("markers", found.markers, dict(markers)),
+                                            ("numeric writes", found.writes, tuple(map(tuple, writes))))
+              if have != want]
+    if differ:
+        raise ValueError(f"the model's applied {', '.join(differ)} are not this plan's: set up a freshly built model "
+                         "with the rules, factors and scale you initialise and group it with")
 
 
 def original_parameter_name(name):
@@ -93,11 +102,14 @@ def unique(named):
     return out
 
 
-def _named(model, names):
-    """`parameters`, refused unless it has every name of ``names`` (a plan made for another model)."""
+def _named(model, shapes):
+    """`parameters`, refused unless they are ``shapes``' names at its shapes (a plan for another model or scale)."""
     params = parameters(model)
-    if missing := [name for name in names if name not in params]:
-        raise ValueError(f"the model has no parameters {missing}: the plan was made for another model")
+    found = {name: tuple(p.shape) for name, p in params.items()}
+    if found != {name: tuple(shape) for name, shape in shapes.items()}:
+        differ = sorted(name for name in found.keys() | shapes.keys() if found.get(name) != tuple(shapes.get(name, ())))
+        raise ValueError(f"the model's parameters {differ} are not the plan's (names and shapes): the plan was made "
+                         "for another model or scale")
     return params
 
 
@@ -120,9 +132,10 @@ def uniform_(p, std):
 
 
 @torch.no_grad()
-def init_(model, plan):
-    """Re-initialise ``model``'s parameters by ``plan``'s (name, kind, value) operations in order (`SetupPlan.init`)."""
-    params = _named(model, [name for name, _, _ in plan])
+def init_(model, plan, shapes):
+    """Re-initialise ``model``'s parameters by ``plan``'s (name, kind, value) operations in order (`SetupPlan.init`),
+    on a model whose parameters have ``shapes`` (`SetupPlan.shapes`)."""
+    params = _named(model, shapes)
     own = {name: float(params[name].double().pow(2).mean().sqrt()) for name, kind, _ in plan if kind == "rescaled"}
     zero = [name for name, rms in own.items() if rms == 0]
     if zero:        # checked before any change, so a refusal leaves the model as it was
@@ -143,25 +156,27 @@ def init_(model, plan):
             p.normal_(0.0, value)
 
 
-def param_groups(model, groups):
+def param_groups(model, groups, shapes):
     """``groups`` (`SetupPlan.groups`: each names its parameter) with each one's tensor, for an optimizer."""
-    params = _named(model, [group["name"] for group in groups])
+    params = _named(model, shapes)
     return [{"params": [params[group["name"]]], **group} for group in groups]
 
 
-def apply_multipliers(model, parameter_multipliers, factors, writes=()):
-    """Register each parameter use's multiplier (a `Scale` parametrization, by original name) and each free module's
-    factor (a `FactorHook`), and write each numeric constant of ``writes`` ((module path, attribute, traced value,
-    value)), once: a model already set up is refused before any change. Returns the hooks' handles.
+def apply_multipliers(model, shapes, parameter_multipliers, writes, markers, inputs=None):
+    """Register each parameter use's multiplier (a `Scale` parametrization, by original name; a free factor is its tied
+    use's) and write each numeric constant of ``writes`` ((module path, attribute, traced value, value)), once: a model
+    already set up is refused before any change. ``markers`` and ``inputs`` are recorded in its `Applied`, the markers'
+    values for `markers.scope_markers`.
 
     Parametrization renames state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``;
     save and load checkpoints in the same parametrization state."""
-    if is_applied(model):
+    if applied(model) is not None:
         raise ValueError("setup multipliers are already applied to this model; apply multipliers only once")
+    _named(model, shapes)
     modules = dict(model.named_modules(remove_duplicate=False))
     paths = {name: (name.rsplit(".", 1) if "." in name else ("", name)) for name in parameter_multipliers}
     if unknown := [name for name, (path, _) in paths.items() if path not in modules] + \
-            [name for name in factors if name not in modules] + [path for path, *_ in writes if path not in modules]:
+            [path for path, *_ in writes if path not in modules]:
         raise ValueError(f"multipliers name no module of the model: {unknown}")
     registrations = {}      # one per physical attribute: a module reachable by two paths is parametrized once
     for name, (path, attribute) in paths.items():
@@ -169,16 +184,17 @@ def apply_multipliers(model, parameter_multipliers, factors, writes=()):
         if torch.nn.utils.parametrize.is_parametrized(module, attribute):
             raise ValueError(f"{name}: a parametrization is already registered; set up a freshly built model")
         live = [key for key, p in module._parameters.items() if p is not None]
+        if attribute not in live:
+            raise ValueError(f"{name}: its use reads no parameter attribute of {path or 'the model'}, where its "
+                             "multiplier would be registered")
         known = registrations.setdefault((id(module), attribute),
                                          (name, module, attribute, value, live.index(attribute)))
         if known[3] != value:
             raise ValueError(f"{known[0]} and {name} are one attribute with multipliers {known[3]} and {value}")
-    hooked = [(modules[name], value) for name, value in factors.items()]
     if held := [(path, name) for path, name, traced, _ in writes if getattr(modules[path], name) != traced]:
         raise ValueError(f"numeric constants {held} no longer hold their traced values: set up a freshly built model")
     for _, module, attribute, value, position in registrations.values():
         torch.nn.utils.parametrize.register_parametrization(module, attribute, Scale(value, position))
     for path, name, _, value in writes:
         setattr(modules[path], name, value)
-    setattr(model, APPLIED, Applied(writes))
-    return [module.register_forward_hook(FactorHook(value)) for module, value in hooked]
+    setattr(model, APPLIED, Applied(parameter_multipliers, markers, writes, inputs))

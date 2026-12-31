@@ -1,9 +1,9 @@
 """Codegen: the engine's rules for one concrete model, rendered as a standalone Python file (done P3.19, docs/done.md).
 
 `generate` computes a traced model's `setup_plan.SetupPlan` at a target scale (its init, the marker multipliers, the
-parameter and ``free`` module multipliers, the numeric op constants and the param groups) and `Generated.source()`
-renders it with `setup_runtime`'s own source, the code `frontend.Traced` runs, so a training script needs no engine
-import:
+parameter multipliers with the ``free`` factors in them, the parameter shapes, the numeric op constants and the param
+groups) and `Generated.source()` renders it with `setup_runtime`'s own source, the code `frontend.Traced` runs, so a
+training script imports the engine only where its model marks multipliers:
 
     from tensor_engine.codegen import generate
     code = generate(traced, model, rules, scale={"width": 1024}, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
@@ -13,7 +13,7 @@ import:
 
     # in the training script
     import mup_rules
-    mup_rules.apply_multipliers(model)          # gauge multipliers and free-module factors
+    mup_rules.apply_multipliers(model)          # gauge multipliers, free factors and marker values
     mup_rules.init_(model)                      # = traced.init_(model, rules, {"width": 1024})
     opt = mup_rules.optimizer(model)            # the torch.optim class that executes the update, on its groups
 
@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import inspect
 from dataclasses import dataclass, field
-from fractions import Fraction
 from pathlib import Path
 from typing import Mapping
 
@@ -40,8 +39,8 @@ from .setup_plan import Groups, Multipliers, setup_plan
 
 _HEADER = '''"""{title}.
 
-Applies the engine's init, multipliers and optimizer param groups; imports the engine only to write `multiplier`
-markers (`set_multipliers`).
+Applies the engine's init, multipliers and optimizer param groups; imports the engine only to scope `multiplier`
+markers' values (`apply_multipliers`).
 Regenerate instead of editing."""
 '''
 
@@ -50,28 +49,20 @@ _BINDINGS = '''
 _init, _groups, _apply = init_, param_groups, apply_multipliers
 
 
-_MARKERS_WRITTEN = False        # `set_multipliers` was called: not that a custom `store` holds the values it wrote
-
-
 def _require_applied(model):
-    if (PARAMETER_MULTIPLIERS or FACTORS or NUMERIC_WRITES) and not is_applied(model):
-        raise ValueError("this setup has multipliers, factors or numeric writes that apply_multipliers sets and the "
-                         "model has none applied: call apply_multipliers first")
-    if MULTIPLIERS and not _MARKERS_WRITTEN:
-        raise ValueError("this setup has marker multipliers and set_multipliers has not written them: call "
-                         "set_multipliers first")
+    require_applied(model, PARAMETER_MULTIPLIERS, MULTIPLIERS, NUMERIC_WRITES)
 
 
 def init_(model):
     """Re-initialise fresh parameters; pretrained checkpoint parameters are omitted."""
     _require_applied(model)
-    _init(model, INIT)
+    _init(model, INIT, SHAPES)
 
 
 def param_groups(model):
     """One param group per trainable parameter, for STOCK_OPTIMIZER."""
     _require_applied(model)
-    return _groups(model, GROUPS)
+    return _groups(model, GROUPS, SHAPES)
 
 
 def optimizer(model):
@@ -82,35 +73,27 @@ def optimizer(model):
 
 
 def apply_multipliers(model):
-    """Apply parameter and free-module multipliers and write the numeric constants, once, before init_/param_groups
-    (which refuse a model without them where there are any)."""
-    return _apply(model, PARAMETER_MULTIPLIERS, FACTORS, NUMERIC_WRITES)
-
-
-def set_multipliers(store=None):
-    """Write the marker multipliers into ``store`` (a dict the model reads). Default: the table of the engine's
-    `multiplier` markers, which a model with markers has imported (a model without markers needs no engine)."""
-    global _MARKERS_WRITTEN
-    if not MULTIPLIERS:
-        return
-    if store is None:
-        from fractions import Fraction
-        from tensor_engine.frontend import set_multiplier_values
-        set_multiplier_values(MULTIPLIERS, {axis: Fraction(*ratio) for axis, ratio in RATIOS.items()})
+    """Apply parameter multipliers, write the numeric constants and scope the marker values to the model's forward,
+    once, before init_/param_groups (which refuse a model without them where there are any)."""
+    def apply():
+        _apply(model, SHAPES, PARAMETER_MULTIPLIERS, NUMERIC_WRITES, MULTIPLIERS)
+    if MULTIPLIERS:     # read by the engine's `multiplier`, which the model imports, so scoped by the engine
+        from tensor_engine.markers import scope_markers
+        scope_markers(model, apply)
     else:
-        store.update(MULTIPLIERS)
-    _MARKERS_WRITTEN = True
+        apply()
 '''
 
 
 @dataclass(frozen=True)
 class Generated:
     """A model's engine-derived setup as plain values: its `setup_plan.SetupPlan`'s sections (``init``, ``multipliers``,
-    ``factors``, ``parameter_multipliers``, ``numeric_constants``, ``writes``, ``groups``, ``qualified_by``, ``stated``:
-    the last not part of the generated file) and ``stock``, the `torch.optim` class that executes every group's update
-    (`Rule.stock`)."""
+    ``factors``, ``parameter_multipliers``, ``shapes``, ``numeric_constants``, ``writes``, ``groups``, ``qualified_by``,
+    ``verification``, ``issues``, ``stated``: the last not part of the generated file) and ``stock``, the `torch.optim`
+    class that executes every group's update (`Rule.stock`)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
     stock: str | None
+    shapes: dict[str, tuple[int, ...]]
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
     parameter_multipliers: dict[str, float] = field(default_factory=dict)
@@ -118,12 +101,13 @@ class Generated:
     writes: tuple[tuple[str, str, float, float], ...] = ()
     groups: tuple[dict, ...] = ()
     qualified_by: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    verification: dict[str, dict[str, str]] = field(default_factory=dict)
+    issues: tuple[str, ...] = ()
     note: str = ""
     stated: tuple[Stated, ...] = ()
-    ratios: dict[str, Fraction] = field(default_factory=dict)
 
     def source(self) -> str:
-        """A standalone Python module (imports torch; `tensor_engine.frontend` only to write `multiplier` markers)
+        """A standalone Python module (imports torch; `tensor_engine.markers` only to scope `multiplier` markers)
         applying this setup with `setup_runtime`'s code."""
         def block(items):
             return "".join(f"    {item!r},\n" for item in items)
@@ -133,12 +117,13 @@ class Generated:
                 "tensor scaled to RMS value), 'normal' or 'uniform' (std) or 'orthogonal' ((std, members, rows): each "
                 "member matrix orthogonal at entry RMS std)\n"
                 f"INIT = [\n{block(self.init)}]\n\n"
-                "# multiplier markers -> value, and the size ratios they were derived at ((numerator, denominator))\n"
-                f"MULTIPLIERS = {dict(sorted(self.multipliers.items()))!r}\n"
-                f"RATIOS = {dict(sorted((a, (r.numerator, r.denominator)) for a, r in self.ratios.items()))!r}\n\n"
-                "# free module -> derived multiplier of its output\n"
+                "# torch parameter -> its stored shape at this scale (every step refuses a model without these)\n"
+                f"SHAPES = {dict(sorted(self.shapes.items()))!r}\n\n"
+                "# multiplier markers -> value\n"
+                f"MULTIPLIERS = {dict(sorted(self.multipliers.items()))!r}\n\n"
+                "# free factor -> its value, a factor of its tied use's multiplier below\n"
                 f"FACTORS = {dict(sorted(self.factors.items()))!r}\n\n"
-                "# torch parameter use -> gauge multiplier\n"
+                "# torch parameter use -> gauge multiplier (times its free factor)\n"
                 f"PARAMETER_MULTIPLIERS = {dict(sorted(self.parameter_multipliers.items()))!r}\n\n"
                 "# numeric op constants: value at this scale, derived scale, the forward's own law\n"
                 f"NUMERIC_CONSTANTS = {dict(sorted(self.numeric_constants.items()))!r}\n\n"
@@ -149,7 +134,12 @@ class Generated:
                 f"GROUPS = [\n{block(self.groups)}]\n\n"
                 f"# torch parameter, marker or free module -> premises qualifying its coefficients above\n"
                 f"# ({MAXIMALITY_UNCHECKED})\n"
-                f"QUALIFIED_BY = {dict(sorted(self.qualified_by.items()))!r}\n")
+                f"QUALIFIED_BY = {dict(sorted(self.qualified_by.items()))!r}\n\n"
+                "# torch parameter, marker or free module -> the verification level of its init std and multiplier, or "
+                "factor (a group's 'verification': its step's)\n"
+                f"VERIFICATION = {dict(sorted(self.verification.items()))!r}\n\n"
+                "# the derivation's unresolved issues every coefficient above rests on (its level 'stated')\n"
+                f"ISSUES = [\n{block(self.issues)}]\n")
         return _HEADER.format(title=title) + inspect.getsource(setup_runtime) + data + _BINDINGS
 
     def write(self, path: str | Path) -> Path:
@@ -187,10 +177,11 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                       multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len),
                       groups=Groups(base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps,
                                     reference_confirmed, stock=True), premises=premises)
-    return Generated(init=plan.init, stock=plan.groups[0]["stock"] if plan.groups else None,
+    return Generated(init=plan.init, shapes=dict(plan.shapes), stock=plan.groups[0]["stock"] if plan.groups else None,
                      multipliers=dict(plan.multipliers), factors=dict(plan.factors),
                      parameter_multipliers=dict(plan.parameter_multipliers),
                      numeric_constants={name: dict(c) for name, c in plan.numeric_constants.items()},
                      writes=plan.writes,
                      groups=tuple(dict(group) for group in plan.groups), qualified_by=dict(plan.qualified_by),
-                     note=f"scale {dict(scale)}", stated=plan.stated, ratios=traced.ratios(scale, set()))
+                     verification={name: dict(levels) for name, levels in plan.verification.items()},
+                     issues=plan.issues, note=f"scale {dict(scale)}", stated=plan.stated)

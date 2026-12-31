@@ -20,9 +20,9 @@ import torch
 import torch.fx as fx
 import torch.nn as nn
 from torch.fx.node import _get_qualified_name
-from torch.nn.utils import parametrize
 
 from .errors import FrontendError
+from .markers import user_class
 
 
 NUMBER = "<number>"     # the slot of a literal number in an operation's form
@@ -163,7 +163,7 @@ def _configuration(gm: fx.GraphModule, node) -> Any:
     """What a module call runs besides its arguments: its module's class (the settings its rule reads are held to every
     build by `_Builder.check_reads`)."""
     if node.op == "call_module":
-        return qualified(parametrize.type_before_parametrizations(gm.get_submodule(node.target)))
+        return qualified(user_class(gm.get_submodule(node.target)))
     return None
 
 
