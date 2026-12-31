@@ -1271,6 +1271,8 @@ def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
   | "op" :: i :: fs => do
     if (← nat i) != c.ops.length then throw s!"op {i} out of order"
     let (g, notes) ← gop r fs
+    -- bound keys are scoped by output: a second op of one output could read the first's binding
+    if c.ops.any (·.out == g.out) then throw s!"two ops of output {g.out}"
     pure (Cert.noted { c with graph := c.graph ++ [l], ops := c.ops ++ [g] } g.out notes)
   | ["stream", start, output, own, block] => do
     let carry : Dependence.Carry :=

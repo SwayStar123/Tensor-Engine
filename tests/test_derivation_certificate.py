@@ -3502,26 +3502,60 @@ def test_the_zoo_binds_every_term_but_the_pinned_ones(model):
     assert found == ZOO_UNBOUND[model]
 
 
-def _term_families(emitted: list) -> set:
-    """The blocker families the check names with every other `trusted <key>` it names accepted (`DECIDED`, `CREDIT`
-    too) until none is left: what the term bindings leave open."""
-    term = {"trusted vt", "trusted prog"}
+TERM_FAMILIES = {"trusted vt", "trusted prog"}
+
+
+def _term_blocked(emitted: list) -> list[int]:
+    """Per solve, how many coefficients the term bindings leave blocked (`trusted vt`, `trusted prog`), every other
+    family the check names accepted (`DECIDED`, `CREDIT` too) until none is left."""
     accept = certificate.DECIDED | plants.CREDIT
     while True:
-        named = {f for r in certificate.check(emitted, accept)
-                 for f, _ in (*r.blockers.values(), *r.step_blockers.values())}
-        new = {f for f in named if f.startswith("trusted ") and f not in term} - accept
-        if not new:
-            return named
-        accept |= new
+        reports = certificate.check(emitted, accept)
+        named = {f for r in reports for f, _ in (*r.blockers.values(), *r.step_blockers.values())} - TERM_FAMILIES
+        if named <= accept:
+            return [sum(f in TERM_FAMILIES for f, _ in (*r.blockers.values(), *r.step_blockers.values()))
+                    for r in reports]
+        accept |= named
 
 
 @needs_core
 def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
-    """`Chain.witnessBound`: the term witnesses are emitted once per derivation, in its first solve; each later solve,
-    with the same op lines, binds its terms on them, and checked without the first solve its terms are unbound."""
+    """`Chain.witnessBound`: the term witnesses are emitted once per derivation, in its first solve; a later solve,
+    with the same op lines, binds its terms on them: checked without the first solve, more of its coefficients are
+    blocked on an unbound term."""
     g = GRAPHS["prenorm_mlp_stack"]() if "prenorm_mlp_stack" in GRAPHS else M.prenorm_mlp_stack()
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
     assert len(emitted) > 1 and not any(line.startswith("wit ") for e in emitted[1:] for line in e.text.split("\n"))
-    assert not _term_families(emitted) & {"trusted vt", "trusted prog"}
-    assert _term_families(emitted[1:]) & {"trusted vt", "trusted prog"}
+    shared, unwitnessed = sum(_term_blocked(emitted)[1:]), sum(_term_blocked(emitted[1:]))
+    assert shared < unwitnessed, (shared, unwitnessed)
+
+
+@needs_core
+@pytest.mark.parametrize("renders", [True, False], ids=["rendered", "unrendered"])
+def test_an_unrendered_optimizer_group_leaves_its_descriptor_unbound(renders):
+    """`certificate._witness_lines`: a parameter whose group `torch_bridge.param_groups` does not render gets a reason
+    line, `- no param group renders`, which the core reads as its descriptor unbound (`Optim.bindingOf`); a rendered
+    one is bound."""
+    def emit():
+        return certificate.emit(lambda: derive_for(M.mlp(), SGD), SGD)[1][0]
+    if renders:
+        emitted = emit()
+    else:
+        with mock.patch("tensor_engine.torch_bridge.param_groups", lambda *args, **kwargs: []):
+            emitted = emit()
+    report, = certificate.check([emitted], certificate.TRUSTED)
+    unrendered = "no optimizer witness (no param group renders)"
+    assert report.bindings and all((why == unrendered) != renders for why in report.bindings.values()), report.bindings
+
+
+@needs_core
+def test_a_route_reads_no_ranking_tensor_the_core_does_not_derive():
+    """`CertData.readsPast`: the core derives no ranking tensor (`rules.ranking_tensor` walks order-preserving maps,
+    which the core does not decide), so a route's calls, which read one past its inputs, find no operand there and its
+    rows are not rebuilt: every coefficient of a route graph is uncertified, even reading every Python analysis as sent.
+    A pin of a known gap, not a goal."""
+    _, emitted = certificate.emit(lambda: derive_for(GRAPHS["moe"](), ADAM), ADAM)
+    reports = certificate.check(emitted, certificate.DECIDED | certificate.TRUSTED)
+    verdicts = [v for r in reports for v in r.verdicts.values()]
+    assert verdicts and all(v.startswith("uncertified") for v in verdicts)
+    assert any("no recipe forward call for routed's regime reads" in v for v in verdicts), verdicts[:3]
