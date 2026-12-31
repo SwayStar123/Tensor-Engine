@@ -754,9 +754,7 @@ theorem v_lit {env : Env ℝ} (ht : t.evaluable) {k : Nat} (hk : k < t.term.node
 theorem param_ok {C : Ctx} {q : String} (h : C.param = .ok q) : C.g.param = some q := by
   unfold Ctx.param at h
   split at h
-  · split_ifs at h
-    · simp at h
-    · simp_all
+  · split_ifs at h <;> simp_all
   · simp at h
 
 theorem shaped_ok {C : Ctx} {ls : List Nat} {w : Option Nat} {e : Expr} {x : ℚ} {cl : Cls}
