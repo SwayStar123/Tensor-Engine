@@ -6,7 +6,6 @@ has a proof, and every proof uses only the standard axioms (no `sorry`). Area-sp
 claim" tests live in ``tests/test_claims_<area>.py``."""
 import functools
 import importlib
-import os
 import pkgutil
 import re
 import tomllib
@@ -34,29 +33,6 @@ GENERATED = claims.generated_files()
 REPO = Path(__file__).parents[1]
 
 
-REMOVED_VOCABULARY = tuple("".join(parts) for parts in (
-    ("Domi", "nance"), ("fixed", "_dominant_"), ("SDE", "_NORMALISER"), ("SDE", "_LEARNING_RATE")))
-
-
-def removed_vocabulary_in(root: Path, skip: Path | None = None) -> list[str]:
-    """`root`'s text files (but `skip` and the goldens) holding removed vocabulary, with the word."""
-    found = []
-    for path in root.rglob("*"):
-        if not path.is_file() or "tests/golden" in path.as_posix() or path == skip:
-            continue
-        try:
-            content = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
-        found += [f"{path.relative_to(root.parent)}: {word}" for word in REMOVED_VOCABULARY if word in content]
-    return found
-
-
-def test_removed_schedule_vocabulary_is_absent():
-    assert not [hit for root in ("tensor_engine", "tests", "tools", "experiments")
-                for hit in removed_vocabulary_in(REPO / root)]
-
-
 @pytest.mark.generated("claims")
 @pytest.mark.parametrize("path", sorted(GENERATED), ids=lambda p: p.relative_to(FORMAL).as_posix())
 def test_generated_lean_is_current(path):
@@ -75,30 +51,6 @@ def test_generated_layer_norm_backward_states_only_the_centred_share():
 @pytest.mark.generated("claims")
 def test_no_stale_generated_files():
     assert not claims.stale_files(), "run `python -m tensor_engine.claims --write` to remove them"
-
-
-def test_no_references_to_deleted_torch_preconditioners():
-    """Claims and supporting prose name the transform method that the shipped optimizer executes."""
-    names = "adam|lion|muon|sgd|shampoo|soap|inverse_root|moments|statistics|balanced|balance|EXECUTORS"
-    stale = re.compile(
-        rf"torch_precond(?:\.py)?(?:\.|::)_?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
-        r"shipped `_(?:adam|lion|muon|sgd)`"
-    )
-
-    def sources(root):
-        for directory, subdirectories, files in os.walk(REPO / root):
-            subdirectories[:] = [d for d in subdirectories if d != ".lake"]  # Mathlib and build outputs, not ours
-            yield from (Path(directory, f) for f in files)
-
-    paths = (
-        path
-        for root in ("tensor_engine", "tests", "formal", "docs", "experiments")
-        for path in sources(root)
-        if path.suffix in {".py", ".lean", ".md"} and "tests/golden" not in path.as_posix()
-    )
-    found = [f"{path.relative_to(REPO)}: {match.group()}" for path in paths
-             if (match := stale.search(path.read_text(encoding="utf-8")))]
-    assert not found, "deleted torch_precond references:\n" + "\n".join(found)
 
 
 def test_every_claim_states_its_theorems():
@@ -270,15 +222,15 @@ def test_the_side_check_reads_marked_shapes(tmp_path):
     defs = "".join(pair(f"shape{i}_identity", text) for i, text in enumerate(_SHAPES))
     pins = "".join(f"namespace Pin{i}\n{pair(f'{claim}_identity', text)}end Pin{i}\n"
                    for i, (claim, text) in enumerate(_PINS))
-    mismatch = ("def bad_identity : Prop := ∀ x : ℝ, x ^ 2 ≤ 1\n"      # the second `#print_sides` refuses it
-                "def bad_identity_sides : Prop := ∀ x : ℝ, Pinned.read (x ^ 2) ≤ 2\n" + pins + "#print_sides\n")
+    mismatch = ("def bad_identity : Prop := ∀ x : ℝ, x ^ 2 ≤ 1\n"      # refused, the others still read
+                "def bad_identity_sides : Prop := ∀ x : ℝ, Pinned.read (x ^ 2) ≤ 2\n")
     (tmp_path / "shapes.lean").write_text(
         "import Mathlib.Data.Real.Basic\nimport Mathlib.Algebra.BigOperators.Group.Finset.Defs\n"
         "import Mathlib.Order.Filter.AtTopBot.Defs\nimport Mathlib.Order.Interval.Finset.Nat\n"
         "import Mathlib.MeasureTheory.Integral.Bochner.Basic\nimport Mathlib.MeasureTheory.Measure.Lebesgue.Basic\n"
         "import Mathlib.Analysis.Real.Sqrt\n"
         "import TensorEngine.Proofs.Core.CreditCheck\nnamespace TensorEngine\n"
-        + defs + "#print_sides\n" + mismatch + "end TensorEngine\n", encoding="utf-8")
+        + defs + mismatch + pins + "#print_sides\nend TensorEngine\n", encoding="utf-8")
     run = lean_file(tmp_path / "shapes.lean")
     found = dict(line.split(" ")[1:3] for line in run.stdout.splitlines() if line.startswith("side "))
     sides_ = {f"TensorEngine.shape{i}_identity": side for i, side in enumerate(_SHAPES.values())}

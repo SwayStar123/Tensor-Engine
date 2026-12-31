@@ -1,16 +1,34 @@
 """Checks that read the private working docs; this file is not exported."""
 import re
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from tensor_engine.assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, HEAD_AVERAGED_SCORES, SPREAD_ATTENTION_BEYOND_SAMPLE
 from tests.test_adam_uniform_constants import _quotes
-from tests.test_claims import removed_vocabulary_in
 from tests.test_library_api import MAP_COUNT, ROOT
 from tests.test_rulelang import single_source_count
 from tools.adam_uniform_constants import row
 from tools.code_check import BUDGET
+
+
+REMOVED_VOCABULARY = tuple("".join(parts) for parts in (
+    ("Domi", "nance"), ("fixed", "_dominant_"), ("SDE", "_NORMALISER"), ("SDE", "_LEARNING_RATE")))
+
+
+def removed_vocabulary_in(root: Path, skip: Path | None = None) -> list[str]:
+    """`root`'s text files (but `skip`) holding removed vocabulary, with the word."""
+    found = []
+    for path in root.rglob("*"):
+        if not path.is_file() or path == skip:
+            continue
+        try:
+            content = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        found += [f"{path.relative_to(root.parent)}: {word}" for word in REMOVED_VOCABULARY if word in content]
+    return found
 
 
 def test_no_working_doc_copies_the_formalization_maps_claim_counts():
