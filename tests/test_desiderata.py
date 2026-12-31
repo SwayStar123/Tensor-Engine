@@ -32,6 +32,7 @@ from tests.tp_models import attention_graph, unit
 from tests.witnessed_rows import witnessed
 from tensor_engine.primitives.route import moe_block
 from tests.derivation_grid import derivation_cases
+from tests.diagnosed import DiagnosedMiss
 from tests.patching import patch_depth_coherence
 from tests.test_op_order import equal_depth
 from tools import assumption_reach as reach
@@ -1443,9 +1444,10 @@ def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
                    and any(v.kind == "M" and v.owner == m for v, _ in expr.coeffs)) == 2
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
+@pytest.mark.xfail(strict=True, raises=DiagnosedMiss,
                    reason="a non-lazy row's own change terms still witness while reading W_v's upper-only change, which "
-                          "derives W_v's seq^-1/4 and W_o's seq^1/4 (docs/todo.md: A row's own change terms)")
+                          "derives W_v's seq^-1/4 and W_o's seq^1/4 and no lazy row (docs/todo.md: A row's own change "
+                          "terms)")
 def test_plain_attention_under_independent_activations_leaves_attn_open():
     """Under independent activations and value independence 1/2 the attention output and its merge reach their natural
     scale only through W_v's change, an upper bound (its gradient is): no witnessed term, so no non-lazy row. The
@@ -1453,8 +1455,11 @@ def test_plain_attention_under_independent_activations_leaves_attn_open():
     assumptions = Assumptions(activation_alignment="independent", value_independence="1/2")
     d = derive_for(attention_block(), ADAM, assumptions)
     assert "W_v" in d.unattained_delta
-    assert {name: d.params[name].sigma.get("seq") for name in ("W_v", "W_o")} == {"W_v": 0, "W_o": 0}
-    assert {"attn", "merge"} <= set(d.lazy()) and "merge" in d.unmet()["non_lazy"]
+    scales = {name: d.params[name].sigma.get("seq") for name in ("W_v", "W_o")}
+    if scales != {"W_v": 0, "W_o": 0} or not {"attn", "merge"} <= set(d.lazy()):
+        assert scales == {"W_v": F(-1, 4), "W_o": F(1, 4)} and not d.lazy(), (scales, d.lazy())
+        raise DiagnosedMiss(str(scales))
+    assert "merge" in d.unmet()["non_lazy"]
 
 
 def _random_affine(rng, variables):

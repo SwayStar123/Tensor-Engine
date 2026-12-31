@@ -8,7 +8,10 @@ operations (bilinear moments, smooth maps, fixed linear maps, a selection), so t
 backward pass through it and the update rules acting on its parameters at once. The widths are two ratios of a base of
 16-32 (the finite side), the particle count of the limit 32 per base unit.
 """
+import ast
+import functools
 import math
+import pathlib
 import re
 from fractions import Fraction
 
@@ -2561,11 +2564,31 @@ def test_every_primitive_has_a_limit_or_an_explicitly_checked_refusal():
     assert sorted(kind for kind, p in PRIMITIVES.items() if type(p).limit is Primitive.limit) == ["pointwise", "step"]
 
 
+@functools.cache
+def _test_functions(path) -> set:
+    return {node.name for node in ast.walk(ast.parse(path.read_text(encoding="utf8")))
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+
+
 def test_every_primitive_limit_has_a_value_check():
-    """Register each primitive's finite-width comparison or explicit TP rejection test."""
+    """Register each primitive's finite-width comparison or explicit TP rejection test, and each registered check names a
+    test file (a path), a test of one (`path::test`) or a test of the suite."""
     from tensor_engine.primitives import PRIMITIVES
     assert sorted(set(PRIMITIVES) - set(VALUE_CHECKED)) == []
     assert sorted(set(VALUE_CHECKED) - set(PRIMITIVES)) == []
+    suite = pathlib.Path(__file__).parent
+    defined = set().union(*(_test_functions(path) for path in suite.glob("test_*.py")))
+    unresolved = []
+    for kind, checks in VALUE_CHECKED.items():
+        for check in (part.strip() for part in checks.split(";")):
+            file, _, name = check.partition("::")
+            if file.startswith("tests/"):
+                found = (suite.parent / file).is_file() and (not name or name in _test_functions(suite.parent / file))
+            else:
+                found = file in defined
+            if not found:
+                unresolved.append((kind, check))
+    assert unresolved == []
 
 
 def _fixed_map_model(graph, base):
