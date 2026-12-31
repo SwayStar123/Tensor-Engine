@@ -11,6 +11,7 @@ theorem over_spec {t : Valued} {ls : List Nat} (h : over t = some ls) :
     ∃ v, reductions t ≠ [] ∧ (ls, v) ∈ reductions t ∧ oneGroup t ls = true := by
   simp only [over, Option.bind_eq_some_iff] at h
   obtain ⟨⟨ls0, v0⟩, hd, h⟩ := h
+  dsimp only at h
   split_ifs at h with hc
   cases h
   exact ⟨v0, fun e => by simp [e] at hd, List.mem_of_mem_head? hd, hc⟩
@@ -30,8 +31,9 @@ theorem entries_sound {t : Valued} (h : entries t ≠ 0) :
     obtain ⟨-, -, -, hg⟩ := over_spec hls
     simp only [oneGroup, known, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at hg hk
     refine ⟨ls, hls, fun o v hm => ?_, fun l hl => ⟨(hg.2 l hl).1, (hk l hl).1, by simpa using (hk l hl).2⟩, ?_⟩
-    · obtain ⟨hp, hv⟩ := hg.1 (o, v) hm
-      exact ⟨List.isPerm_iff.mp hp, hv⟩
+    · have hov := hg.1 (o, v) hm
+      simp only [Bool.and_eq_true] at hov
+      exact ⟨List.isPerm_iff.mp hov.1, hov.2⟩
     · simp [hls, hk0]
   · exact absurd rfl h
 

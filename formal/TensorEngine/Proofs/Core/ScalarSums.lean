@@ -72,9 +72,11 @@ theorem paramSums_spec {p : Program} {lab : Labelling} {lookup : Nat → Bool} (
   simp only [paramSums, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
   obtain ⟨hc, hall⟩ := h
   refine ⟨hc, fun j n l hn hl => ?_⟩
-  have hj := hall (n, j) (List.mem_zipIdx_iff_getElem?.mpr hn) l hl
-  simp only [Bool.and_eq_true, beq_iff_eq, paramAlong, List.all_eq_true] at hj
-  obtain ⟨halong, hodd⟩ := hj
+  have hj := hall (n, j) (List.mem_zipIdx_iff_getElem?.mpr hn)
+  simp only [List.all_eq_true] at hj
+  have hl' := hj l hl
+  simp only [Bool.and_eq_true, beq_iff_eq, paramAlong, List.all_eq_true] at hl'
+  obtain ⟨halong, hodd⟩ := hl'
   refine ⟨hodd, fun i m hm hp => ?_⟩
   have hi := halong (m, i) (List.mem_zipIdx_iff_getElem?.mpr hm)
   simpa [hp] using hi
