@@ -278,7 +278,26 @@ def _pool_builder(overlap: bool, out: bool):
     return g.pool(x, x, g.dim("block"), "p", overlap=overlap, out=(d,) if out else None)
 
 
+def _pool_noise_without_core():
+    from tensor_engine import core
+    with mock.patch.object(core, "_LIB", None):
+        try:
+            return Pool().conformance_case().deviations()
+        except UnsupportedMeasurementError as error:
+            assert core.UNAVAILABLE.name in str(error)
+            raise
+
+
+def _pool_without_unique_head():
+    original = Graph.loss
+    with mock.patch.object(Graph, "loss", lambda g, x, obj: original(g, g.add(x, x), obj)):
+        return Pool().conformance_case().deviations()
+
+
 POOL = {
+    "tensor_engine.primitives.pool:Pool.conformance_case.<locals>.predictions": tuple(
+        Plant(fault, lambda: Pool().conformance_case().deviations(), raises=UnsupportedMeasurementError, core=True)
+        for fault in (_pool_noise_without_core, _pool_without_unique_head)),
     "tensor_engine.primitives.pool:Pool.pool": guards(_pool_builder, (True, True), [(True, False), (False, True)]),
     "tensor_engine.primitives.pool:Pool.trace": guards(_trace_pooled, (), [("axes",), ("buffer",), ("shape",), ("ones",),
                                                                       ("values",)],

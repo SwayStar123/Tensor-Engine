@@ -406,6 +406,13 @@ PLANTS = {
               lambda: expect([AT], [BELOW], "width"), raises=ValueError),
         Plant(lambda: expect([replace(AT, bound=Bound(UPPER, "a derived bound"))], [BELOW], "width"),
               lambda: expect([AT], [BELOW], "width"), raises=ValueError),
+        Plant(lambda: _expected(replace(DERIVED, requires_engine=1.0)),
+              lambda: _expected(replace(DERIVED, requires_engine=DOWN.engine)), raises=ValueError),
+        Plant(lambda: _expected(replace(DERIVED, requires_engine=DOWN.engine),
+                                replace(DOWN, bound=Bound(LOWER, "only a bound"))),
+              lambda: _expected(replace(DERIVED, requires_engine=DOWN.engine)), raises=ValueError),
+        Plant(lambda: _expected(replace(BELOW, requires_engine=DOWN.engine)),
+              lambda: _expected(BELOW), raises=ValueError),
         Plant(lambda: _expected(DERIVED, AT), lambda: _expected(DERIVED), raises=ValueError)),
     "tensor_engine.validate:stale": Plant(lambda: _stale(0.0), lambda: _stale(-1.0), fired=bool),
     "tensor_engine.validate:Check.seen": (
