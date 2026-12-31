@@ -1190,10 +1190,9 @@ SUM_TERM_MOMENTS = Stated(
 PER_BLOCK_ACTION = Stated(
     "per-block grown action",
     "A grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "
-    "block's grown rows act on its own gradient as an update with the fans swapped (`linear.routed_grown`). For a flat "
-    "(Muon) update this is (N / k)^1/2 below the whole matrix's spectral bound: its top singular directions are taken "
-    "to spread over every block, so a gradient on k of them overlaps them by (k / N)^1/2. A later step's gradient on "
-    "the same rows can exceed this spread reading, an open under-read (`polar router rows`).")
+    "block's grown rows act on its own gradient as an update with the fans swapped (`linear.routed_grown`), its top "
+    "singular directions spread over every block. Not read for a flat update, whose whole-matrix operator norm bounds "
+    "the blocks' sum.")
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
@@ -2041,8 +2040,8 @@ POLAR_ROUTER_ROWS = Stated(
     "(claims.SELECTED_RMS: all its energy on them), an upper bound at every reading. Attained at init where its R "
     "positions per step are at most about min(fan_in, N) (each position's own descent times a common factor) and in "
     "training where routed inputs align with its row space; with more positions at isotropic init it is max(fan_in - m "
-    "/ 2, fan_in / 2), m = R k / N, so the router's lr there is below its maximal one. The grown part's backward still "
-    "reads spread rows (`per-block grown action`), which a later gradient on the same rows can exceed.")
+    "/ 2, fan_in / 2), m = R k / N, so the router's lr there is below its maximal one. The grown part's backward reads "
+    "the same operator norm on the selected rows' gradient, whose sum over them it bounds.")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",

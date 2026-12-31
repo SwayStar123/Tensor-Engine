@@ -6,7 +6,7 @@ from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_I
 from ..param_geometry import lookup_ids
 from ..rulelang import semantics
 from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do,
-                        Else, Emit, Expr, Flag, If, Le, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale,
+                        Else, Emit, Expr, Flag, If, Le, Let, MaxOf, Not, OnTestedInput, Or, PropagationGain, Ref, Scale,
                         Str, StrIn, Sub, Sum, SumGains, Under, UpdateGains, Var, broadcast_pick, claim, present_,
                         str_eq)
 from . import structure, term
@@ -110,8 +110,8 @@ GROWN_ACTS = And(present_(GROWN), Or(TRAINING, Absent(SIGMA)))
 def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) -> Expr:
     """The grown part's backward on a gradient g (RMS over all its coordinates) supported on ``active`` of ``blocks``
     blocks of ``block_fan_out`` coordinates: each block's grown rows act on its own gradient like an update with the
-    fans swapped (`PER_BLOCK_ACTION`, stated where N / k grows: for a flat update it is (N / k)^1/2 below the whole
-    matrix's spectral bound), and the blocks add aligned over the active ones only (claims.SPARSE_ALIGNED_SUM)."""
+    fans swapped (`PER_BLOCK_ACTION`, stated where N / k grows), and the blocks add aligned over the active ones only
+    (claims.SPARSE_ALIGNED_SUM)."""
     return Under((PER_BLOCK_ACTION,), Sum(claim("SPARSE_ALIGNED_SUM", active=active, total=blocks, x=G), GROWN, K,
                                           transposed_gains(block_fan_out, fan_in)), Sub(blocks, active))
 
@@ -126,9 +126,11 @@ BACKWARD = Cat(
     # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM)
     If(Absent(SIGMA), NOTHING, claim("LINEAR_BACKWARD_RANDOM", sigma=SIGMA, fan_out=FAN_OUT, g=G, factor=K)),
     # grown part: acts on g like an update acts on x, with the fans swapped; g vanishes outside the active blocks of a
-    # routed output dim (`Graph.route`)
+    # routed output dim (`Graph.route`), read block by block unless flat: a flat update's operator norm is its gain
+    # (claims.FLAT_UPDATE_ACTION), which bounds the blocks' sum (their aligned sum exceeds it by up to sqrt(k))
     If(GROWN_ACTS,
-       If(present_(ROUTED), routed_grown(Attr("support"), ROUTED, Sub(FAN_OUT, ROUTED), FAN_IN),
+       If(And(present_(ROUTED), Not(str_eq(STRUCTURE, "flat"))),
+          routed_grown(Attr("support"), ROUTED, Sub(FAN_OUT, ROUTED), FAN_IN),
           If(str_eq(STRUCTURE, "aligned"),
              claim("LINEAR_BACKWARD_ALIGNED", grown=GROWN, fan_out=FAN_OUT, g=G, factor=K),
              Sum(G, K, GROWN, transposed_gains(FAN_OUT, FAN_IN)))),
