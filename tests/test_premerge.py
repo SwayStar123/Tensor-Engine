@@ -206,18 +206,209 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     (suite / "tests" / "test_lineage.py").write_text(     # a `schedule.PER_TEST` file: a unit per test
         "from memo import context\n\n\ndef test_fill():\n    assert context() is not None\n\n\n"
         "def test_hit():\n    assert context() is not None\n\n\ndef test_last():\n    pass\n")
-    records = tmp_path / "records"
-    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.conftest",
-                           "-p", "tests.map_mode", "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO,
-                          text=True, capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
-    assert done.returncode == 0, done.stdout + done.stderr
-    units = premerge.build(records, "sha")["units"]
+    (suite / "test_w0.py").write_text("import gc\nfrom tests.plants.map_mode import reading\n"
+                                     "def test_fill():\n    assert reading() > 0\n    gc.freeze()\n")
+    (suite / "test_w1.py").write_text("from tests.plants.map_mode import indirect\ndef test_hit(): assert indirect() > 0\n")
+    for i, mode in enumerate(("cold", "warm", "plant", "no_lines", "off"), 2):
+        (suite / f"test_w{i}.py").write_text("from tests.plants.map_mode import probe\n"
+                                           f"def test_run(monkeypatch): probe({mode!r}, monkeypatch)\n")
+    (suite / "test_load_helper.py").write_text(
+        "from tests.plants import map_mode as m\nfolder = m.stage_helper()\n"
+        "def test_load(tmp_path, monkeypatch): m.load_helper(folder, tmp_path, monkeypatch)\n")
+    for case in ("invalidations", "forked", "root_change", "library_reader", "opposite",
+                 "replacements", "use_helper", "conflict", "moved_owner", "build_child_errors",
+                 "returned_child", "factory", "factory_before_restore", "aliases", "spellings", "dirfd"):
+        (suite / f"test_{case}.py").write_text(f"from tests.plants.map_mode import {case} as test_{case}\n")
+
+    setup = ("from tests.plants import map_mode as m\nfolder = m.tempfile.TemporaryDirectory(dir=m.read_stamp.REPO)\n"
+             "path = m.Path(folder.name) / 'data'\npath.write_text('a')\n")
+    (suite / "test_key.py").write_text(setup + "data = m.File(path)\nm.build_key(data)\n"
+                                     "def test_hit(tmp_path, monkeypatch): m.key_hit(tmp_path, monkeypatch, data)\n")
+    (suite / "test_by_path.py").write_text(
+        setup + "import importlib.util\nfrom tests import map_mode, schedule\n"
+        "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_by_path.py'}\n"
+        "spec = importlib.util.spec_from_file_location('aux', m.__file__)\n"
+        "aux = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(aux)\n"
+        "def test_a(): assert aux.scoped(path) == 'a'\n"
+        "def test_b(tmp_path, monkeypatch):\n"
+        "    monkeypatch.setattr(m.disk_cache, 'ROOT', tmp_path)\n"
+        "    monkeypatch.setattr(m.derive_cache, 'MIN_SECONDS', 0)\n"
+        "    shared = m.derive_cache.wrap(aux.through_scope)\n"
+        "    assert shared(path) == 'a' and list(tmp_path.rglob('*.pkl'))\n"
+        "    assert path.relative_to(m.read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads\n"
+        "    path.write_text('edited')\n    aux.scoped.cache_clear()\n    assert shared(path) == 'edited'\n"
+        "data = m.File(path)\ndef test_c(): assert aux.build_key(data)\n"
+        "def test_d(tmp_path, monkeypatch):\n"
+        "    monkeypatch.setattr(m.disk_cache, 'ROOT', tmp_path)\n"
+        "    monkeypatch.setattr(m.derive_cache, 'MIN_SECONDS', 0)\n"
+        "    shared = m.derive_cache.wrap(aux.build_key)\n    before = shared(data)\n"
+        "    assert list(tmp_path.rglob('*.pkl'))\n"
+        "    assert path.relative_to(m.read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads\n"
+        "    path.write_text('new data')\n    assert shared(m.File(path)) != before\n")
+    (suite / "test_relative.py").write_text(
+        setup + "import runpy\nfrom tests import map_mode, schedule\n"
+        "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_relative.py'}\n"
+        "build = runpy.run_path('tests/plants/map_mode.py', run_name='relative')['build_key']\n"
+        "data = m.File(path)\ndef test_a(): assert build(data)\n"
+        "def test_b(tmp_path, monkeypatch):\n"
+        "    monkeypatch.setattr(m.disk_cache, 'ROOT', tmp_path)\n"
+        "    monkeypatch.setattr(m.derive_cache, 'MIN_SECONDS', 0)\n"
+        "    shared = m.derive_cache.wrap(build)\n    before = shared(data)\n"
+        "    assert list(tmp_path.rglob('*.pkl'))\n"
+        "    assert path.relative_to(m.read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads\n"
+        "    path.write_text('new data')\n    assert shared(m.File(path)) != before\n")
+    (suite / "test_late_alias.py").write_text(
+        setup + "import importlib.util, pytest\nfrom tests import map_mode, schedule\n"
+        "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_late_alias.py'}\n"
+        "@pytest.fixture(scope='module')\ndef late():\n"
+        "    spec = importlib.util.spec_from_file_location('late', m.__file__)\n"
+        "    mod = importlib.util.module_from_spec(spec)\n    spec.loader.exec_module(mod)\n"
+        "    assert map_mode._late_exec\n    return mod, m.File(path)\n"
+        "def test_a(late): assert late[0].build_key(late[1])\n"
+        "def test_b(late, tmp_path, monkeypatch):\n    mod, data = late\n"
+        "    monkeypatch.setattr(m.disk_cache, 'ROOT', tmp_path)\n"
+        "    monkeypatch.setattr(m.derive_cache, 'MIN_SECONDS', 0)\n"
+        "    assert m.derive_cache.wrap(mod.build_key)(data)\n    entry, = tmp_path.rglob('*.pkl')\n"
+        "    assert path.relative_to(m.read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads\n"
+        "    path.write_text('edited')\n"
+        "    assert m.derive_cache._load(entry, ('late', 'build_key', (m.File(path),), {})) is None\n"
+        "    path.write_text('a')\n")
+    (suite / "test_machinery.py").write_text(
+        setup + "from tests import schedule\n"
+        "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_machinery.py'}\n"
+        "def test_a(): assert m.through_key(path)\n"
+        "def test_b(tmp_path, monkeypatch): m.machinery_hit(tmp_path, monkeypatch, path)\n")
+    (suite / "test_scope.py").write_text(
+        "import pytest\nfrom tests.plants import map_mode as m\nfrom tests import schedule\n"
+        "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_scope.py'}\n"
+        "path = m.read_stamp.REPO / 'docs/cloud_leads/codex_preamble.md'\n"
+        "@pytest.fixture(scope='module')\ndef facts():\n    with m.memo.scope(): yield\n"
+        "def test_a(facts): assert m.fact(path)\n"
+        "def test_b(facts, tmp_path, monkeypatch):\n    assert m.scoped(path)\n"
+        "    monkeypatch.setattr(m.disk_cache, 'ROOT', tmp_path)\n"
+        "    monkeypatch.setattr(m.derive_cache, 'MIN_SECONDS', 0)\n"
+        "    assert m.derive_cache.wrap(m.through_scope)(path)\n    assert list(tmp_path.rglob('*.pkl'))\n")
+    (suite / "test_retain.py").write_text(setup + "data = m.File(path)\nassert data.text == 'a'\n"
+                                        "def test_retain(): m.retain(data)\n")
+    (suite / "test_prefix.py").write_text(setup + "data = m.File(path)\nassert m.joined() == 'on worker'\n"
+                                        "assert m.lookup() == m.from_table(data)\nm._table.clear()\n"
+                                        "def test_hit(tmp_path, monkeypatch): m.prefix_hit(tmp_path, monkeypatch, data)\n")
+    (suite / "test_import.py").write_text(setup + "data = m.File(path)\nassert data.text == m.imported(data) == 'a'\n"
+                                        "def test_hit(tmp_path, monkeypatch): m.collection_hit(tmp_path, monkeypatch, data)\n")
+    def collection_fault(name, action, check):
+        (suite / f"test_{name}.py").write_text(setup + "with m.isolated_collection_fault():\n    " + action +
+                                               "\n" + check + "\n")
+
+    collection_fault("child", "assert m.from_child(path) == b'a'",
+                     "def test_hit(tmp_path, monkeypatch): m.collection_child(tmp_path, monkeypatch, path)")
+    collection_fault("nested", "data = m.File(path)\n    m.populate_from_worker(data)",
+                     "def test_hit(tmp_path, monkeypatch): m.child_resident(tmp_path, monkeypatch, data)")
+    collection_fault("failure", "path.write_text('bad input')\n    m.failed_import(path, m.Path(__file__).parent / 'bad')",
+                     "def test_caught(): assert m._prior[path] == 'caught'")
+    collection_fault("raw_alias", "loaded = m.load_untraced()", "def test_load(): assert loaded")
+    (suite / "conftest.py").write_text("from tests.plants.map_mode import held\n")
+    for when in ("before", "after"):
+        (suite / f"test_{when}.py").write_text(f"from tests.plants.map_mode import {when}_fixture as test_{when}\n")
+    (suite / "test_patch.py").write_text(
+        "from tests.plants.map_mode import patched_late\nfrom tests import schedule\n"
+        "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_patch.py'}\n"
+        "def test_a(patched_late): assert not patched_late.enabled\n"
+        "def test_b(patched_late): assert not patched_late.enabled\n")
+    (suite / "test_unpatched.py").write_text(
+        "import sys\ndef test_c(): assert sys.modules['tests.during_fixture'].enabled\n")
+    (suite / "test_lifetime.py").write_text("from tests.plants.map_mode import lifetime as test_lifetime\n")
+    (suite / "test_unknown.py").write_text(
+        "import functools\nfrom tests import map_mode\n@functools.cache\ndef early(): return True\n"
+        "assert early()\nearly.__wrapped__.__module__ = 'tests.early'\nmap_mode._watch(early)\ndef test_hit(): assert early()\n")
+
+    (suite / "test_resident.py").write_text(setup + "data = m.File(path)\nm.populate(data)\nassert 'data' in m.listing(data)\n"
+                                          "def test_hit(tmp_path, monkeypatch): m.resident_hit(tmp_path, monkeypatch, data)\n")
+    (suite / "test_disk.py").write_text(setup + "from tests import schedule\n"
+                                      "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_disk.py'}\n"
+                                      "data = m.File(path)\nm.from_disk(data, m.Path(__file__).parent / 'entries')\n"
+                                      "def test_hit(tmp_path, monkeypatch): m.resident_hit(tmp_path, monkeypatch, data)\n"
+                                      "def test_list(monkeypatch): m.list_hit(m.Path(__file__).parent / 'entries', monkeypatch, path)\n")
+    (suite / "test_link.py").write_text(setup + "root = m.Path(__file__).parent / 'link_entries'\n"
+                                      "link = path.with_name('link')\nm.seed_link(link, root)\n"
+                                      "def test_link(monkeypatch): m.dangling(link, root, monkeypatch)\n")
+    (suite / "test_override.py").write_text(
+        "import pytest\nfrom tests.plants import map_mode as m\n@pytest.fixture(scope='module')\n"
+        "def assigned():\n    data = m.Input()\n    data.size = 1\n    return data, m.cached.deepcopy(data), data.pair\n"
+        "def test_override(assigned):\n    data, copied, pair = assigned\n    assert data.size == copied.size == 1\n"
+        "    if copied.size: (m.read_stamp.REPO / 'CLAUDE.md').read_text()\n"
+        "    if data.pair is pair: (m.read_stamp.REPO / 'AGENTS.md').read_text()\n")
+    (suite / "test_raw.py").write_text(
+        "import threading, _thread\nfrom tests.plants import map_mode as m\nevent = threading.Event()\n"
+        "_thread.start_new_thread(m.raw_worker, (event,))\nassert event.wait(10)\ndef test_raw(): assert event.is_set()\n")
+    setup += "path.with_name('second').write_text('b')\n"
+    for case in ("threaded", "scoped", "delegated"):
+        (suite / f"test_{case}.py").write_text(setup + "m.prewarm(path)\n"
+                                              f"def test_hit(): assert m.{case}(path) == 'a'\n")
+
+    def run(name, files, cwd=REPO, plugins=()):
+        records = tmp_path / name
+        done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *plugins, "-p",
+                               "tests.map_mode", "--rootdir", str(suite), "-c", os.devnull, *map(str, files)], cwd=cwd,
+                              text=True,
+                              capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
+        assert done.returncode == 0, done.stdout + done.stderr
+        mapping = premerge.build(records, "sha")
+        if name == "consumer":
+            from tests.plants.map_mode import raw_worker, uncached_worker
+            for fn in (uncached_worker, raw_worker) if hasattr(sys, "monitoring") else (uncached_worker,):
+                assert fn.__code__.co_firstlineno + 1 in mapping["import_lines"]["tests/plants/map_mode.py"]
+        return mapping["units"]
+
+    # A fresh worker hits the producer's entry, then computes the oracle without any producer-side caches.
+    # Keep a next item for each probe: the final item skips schedule.unit_of(nextitem).
+    modes = sorted(suite.glob("test_w*.py"))
+    # Under the suite's conftest: shared and cleared caches, `tests.cached`'s, per-test lineage.
+    units = run("shared", [*(suite / f"test_{name}.py" for name in ("one", "two", "three", "zclear")),
+                           suite / "tests" / "test_lineage.py"], plugins=("-p", "tests.conftest"))
+    units |= run("producer", modes[:3] + [suite / f"test_{part}.py" for part in
+                             ("by_path", "relative", "machinery", "scope", "before", "after", "opposite", "late_alias", "load_helper", "use_helper", "override")])
+    # Exercise default/bytes directory spellings with a stable collection cwd.
+    import tempfile
+    with tempfile.TemporaryDirectory(dir=REPO) as folder:
+        units.update(run("spellings", [suite / "test_spellings.py"], folder))
+    rest = ("link", "aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
+            "root_change", "library_reader", "key", "prefix", "resident", "disk", "import", "unknown", "threaded",
+            "scoped", "delegated", "raw", "lifetime", "dirfd", "retain", "conflict", "build_child_errors", "patch", "unpatched")
+    units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
+    # A child filling an import-time memo makes the whole collection prefix non-transferable.
+    units.update(run("incomplete", [suite / f"test_{case}.py" for case in ("nested", "raw_alias", "child", "failure")]))
+    assert "docs/cloud_leads/codex_preamble.md" in units["test_scope.py::test_b"]
+    assert all(f"test_relative.py::test_{name}" in units for name in "ab")
+    assert all(f"test_by_path.py::test_{name}" in units for name in "abcd")
+    assert all(f"test_late_alias.py::test_{name}" in units for name in "ab")
+    assert "test_machinery.py::test_a" in units and "test_machinery.py::test_b" in units
+    assert "test_patch.py::test_a" in units and "test_patch.py::test_b" in units
+    assert "*" in units["test_build_child_errors.py"]
+    if os.open in os.supports_dir_fd:
+        assert "*" in units["test_dirfd.py"]
+    assert "*" in units["test_factory_before_restore.py"]
+    assert "*" in units["test_factory.py"]
+    assert "AGENTS.md" in units["test_lifetime.py"]
+    assert {"CLAUDE.md", "AGENTS.md"} <= set(units["test_override.py"])
     one, two, three, clear = (units[f"test_{name}.py"] for name in ("one", "two", "three", "zclear"))
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three and "tests/slope_null.py" in clear
     assert "tests/sweep_context.py" not in one + units["tests/test_lineage.py::test_last"]
     assert "tests/sweep_context.py" in units["tests/test_lineage.py::test_hit"]
+    cold, warm, plant, no_lines, off = (set(units[f"test_w{i}.py"]) for i in range(2, 7))
+    assert {"tensor_engine/solve.py", "docs/todo.md", "README.md", "tests/slope_null.py"} <= off
+    for case in ("forked", "child", "nested", "raw_alias", "failure", "unknown", "scoped", "threaded", "delegated", "root_change", "invalidations"):
+        assert "*" in units[f"test_{case}.py"]
+    assert "*" in units["test_resident.py"]
+    assert "*" in units["test_disk.py::test_hit"]
+    assert "README.md" in units["test_prefix.py"]
+    assert cold == off
+    assert warm == off == no_lines
+    lines = {name: int((tmp_path / name).read_text(), 16) for name in ("cold", "warm", "no_lines", "off")}
+    assert lines["cold"] == lines["warm"] == lines["off"] != 0
+    assert lines["no_lines"] == 0
+    assert {"tensor_engine/solve.py", "docs/todo.md", "README.md", "tests/slope_null.py"} <= off - plant
 
 
 def test_a_read_outside_any_unit_is_its_reading_modules(monkeypatch):
@@ -229,3 +420,111 @@ def test_a_read_outside_any_unit_is_its_reading_modules(monkeypatch):
     exec(compile(f"def read():\n    record.add({data!r})\n", str(REPO / "tensor_engine/reader.py"), "exec"), namespace)
     namespace["read"]()
     assert map_mode._import_reads == {"tensor_engine/reader.py": {"tests/golden/x.json"}}
+
+
+def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
+    """The warm map must cover the independent oracle's changed branch, even on a nested hit."""
+    import tempfile
+    from pathlib import Path
+    from tests.plants.map_changes import CROSS, LOCAL, SAME, TRANSIENT
+
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    (suite / "probe.py").write_text("from tests.plants import map_changes as p\np.configure()\n")
+
+    def unit(name, body):
+        path = suite / f"test_{name}.py"
+        path.write_text("from probe import p\n"
+                        f"def test_call(monkeypatch): p.{body}\n")
+        return str(path)
+
+    def run(phase, files):
+        records = tmp_path / phase
+        done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "-p",
+                               "tests.map_mode", "--rootdir", str(suite), "-c", os.devnull, unit("prime", "prime(monkeypatch)"), *files], cwd=REPO,
+                              env=child_env(INPUT=str(root), PHASE=phase, ENTRIES=str(tmp_path / "cache"),
+                                            TE_COVERAGE_MAP=str(records), OMP_NUM_THREADS="1", PYTHONHASHSEED="0"),
+                              capture_output=True, text=True)
+        assert done.returncode == 0, done.stdout + done.stderr
+        print(phase, done.stdout)
+        if phase == "cold":
+            assert done.stdout.count("EXEC hidden") == done.stdout.count("EXEC discovery") > 0    # unchanged input really hit
+        return premerge.build(records, "sha")["units"]
+
+    with tempfile.TemporaryDirectory(dir=REPO) as folder:
+        root = Path(folder)
+        for directory in ("flags", "pkg", "entries", "a", "b"):
+            (root / directory).mkdir()
+        (root / "entries/node").touch()
+        (root / "a/data").write_text("a")
+        shadow = root / "a" / root.name / "b/data"
+        shadow.parent.mkdir(parents=True)
+        shadow.write_text("a")
+        shadow.with_name("added").touch()
+        (root / "short").write_text("a")
+        faults = [unit("table", "local_table()"), unit("shift", "shifted_table(monkeypatch)")]
+        released = suite / "test_release.py"
+        released.write_text("from tests.plants.map_changes import transient, release as test_release\n")
+        faults.append(str(released))
+        if os.rename in os.supports_dir_fd:
+            faults.append(unit("via_fd", "via_fd()"))
+        (root / "b/data").write_text("b")
+        cold = run("cold", [unit(case, f"derive({case!r})") for case in CROSS] + [
+            unit("again", "derive('hidden')"), unit("late", "late()"),
+            unit("fork", "sys.audit('os.fork')"), unit("clean", "clean()"), *faults])
+        assert len(list((tmp_path / "cache").rglob("*.pkl"))) == len(CROSS)
+        (root / "flags/.ready").touch()
+        (root / "pkg/new.py").touch()
+        (root / "entries/node").unlink()
+        (root / "entries/node").mkdir()
+        alias = root / "alias"
+        for directory in ("flags", "links", "new"):
+            (alias / directory).mkdir(parents=True)
+        (alias / "target").touch()
+        (alias / "flags/current").symlink_to("../target")
+        for name in ("a", "b", "plain"):
+            (alias / name).write_text("b" if name == "b" else "a")
+        (alias / "links/current").symlink_to("../a")
+        (alias / "new/current").symlink_to("../b")
+        (alias / "view").symlink_to("links/current")
+        (alias / "links/cycle").symlink_to("../loop")
+        (alias / "new/cycle").symlink_to("../b")
+        (alias / "loop").symlink_to("links/cycle")
+        # Non-strict realpath can collapse the absent component and return the input spelling.
+        (alias / "links/unresolved").symlink_to("../absent/../missing")
+        (alias / "new/unresolved").symlink_to("../b")
+        (alias / "missing").symlink_to("links/unresolved")
+        results = []
+        for phase in ("warm", "off"):
+            for name in ("raw", "data", *SAME):
+                (root / name).write_text("b" if phase == "off" else "a")
+            if phase == "off":
+                (root / "a/data").unlink()
+            files = [unit(case, f"consume({case!r}, monkeypatch)") for case in CROSS]
+            files.extend(unit(case, f"transient_probe({case!r})") for case in TRANSIENT)
+            for case in LOCAL:
+                if phase == "warm":
+                    files.append(unit(f"fill_{case}", f"prepare({case!r}, monkeypatch)"))
+                files.append(unit(case, f"consume({case!r}, monkeypatch)"))
+            files.extend(unit(case, f"same_bucket({case!r})") for case in SAME)
+            results.append(run(phase, files))
+        warm, off = results
+        missing = {}
+        for case in (*CROSS, *LOCAL, *SAME):
+            name = f"test_{case}.py"
+            assert "AGENTS.md" in off[name] and "*" not in off[name]
+            needed = {p for p in off[name] if p.startswith(root.name + "/") or p == "AGENTS.md"}
+            print(case, "needed", sorted(needed), "warm", "*" if "*" in warm[name] else sorted(needed.intersection(warm[name])))
+            if "*" not in warm[name] and (lost := needed.difference(warm[name])):
+                missing[case] = sorted(lost)
+        for case in TRANSIENT:
+            name = f"test_{case}.py"
+            # The off worker also writes and restores, so it may itself have '*'.
+            assert "AGENTS.md" in off[name]
+            print(case, "off read AGENTS.md; warm", sorted({"*", "AGENTS.md", "CLAUDE.md"}.intersection(warm[name])))
+            if not {"*", "AGENTS.md"}.intersection(warm[name]):
+                missing[case] = ["AGENTS.md"]
+        assert not missing, missing
+        for path in faults:
+            assert "*" in cold[Path(path).name]
+        assert "*" in cold["test_fork.py"] and "*" not in cold["test_clean.py"]
