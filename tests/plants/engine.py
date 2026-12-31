@@ -30,7 +30,7 @@ from tensor_engine.defn.structure import support
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.claims.core import BetaPowerStep
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Var
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import AVERAGED, SUMMED, Reduction
@@ -1241,9 +1241,37 @@ FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_movin
                                                                      [(1.5, "blocks"), (0.0, "blocks")],
                                                                      DerivationError)}
 
-PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH
+class _Replayed(Exception):
+    """Stops `_atlas_proposals` once its replay has been handed the rule lookup."""
+
+
+def _atlas_lookup(var: Var, rules: dict):
+    """The rule envelope an atlas of ``rules`` gives ``var`` to `_atlas_proposals`' replay: a refusal when it has none."""
+    atlas, lookups = solve.FaceAtlas(("width",), rules), []
+
+    def replay(d, graph, assumptions, reads, covered, project):
+        lookups.append(covered)
+        raise _Replayed
+
+    with mock.patch.object(solve, "_replay_rules", replay):
+        try:
+            list(_adam_transformer()._atlas_proposals(atlas))
+        except _Replayed:
+            pass
+    return lookups[0](var)
+
+
+_ATLAS_VAR = Var("mu", "W_q0")
+ATLAS_PROPOSALS = {
+    "tensor_engine.solve:Derivation._atlas_proposals.<locals>.covered": Plant(
+        lambda: _atlas_lookup(_ATLAS_VAR, {}), lambda: _atlas_lookup(_ATLAS_VAR, {_ATLAS_VAR: Mono.of(width=1)}),
+        raises=DerivationError, core=True)}
+
+PLANTS = SOLVE | CALCULUS | PARTS | PRIMITIVE_CHECKS | STRUCTURE | STRUCTURAL | CERTIFICATES | FINITE_WIDTH | ATLAS_PROPOSALS
 
 NOT_CHECKS = {
+    "tensor_engine.onset:_BaseStep.__getattr__": "unplantable: it refuses every attribute the base step lacks, so no "
+                                                 "clean case returns",
     "tensor_engine.solve:_read_by_every_rule": "rewrites a verdict's owners to every rule, the reason given; its "
                                                "caller decides when",
     "tensor_engine.solve:_sampled_readers": "attributes the sampled joint-ray verdicts `_couplings` made to the rules "
