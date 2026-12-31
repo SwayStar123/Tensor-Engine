@@ -38,7 +38,7 @@ def packs (ls : List Nat) : Action → List Nat
 def varying (v : Valued) (draws : Bool) : Array (List Nat) :=
   v.term.nodes.toList.zipIdx.foldl (init := #[]) fun st (n, k) =>
     let get := fun a => st.getD a []
-    st.push <| match n with
+    st.push <| List.eraseDups <| match n with   -- deduplicated: shared subterms would double the lists per layer
       | .leaf ls => if draws && v.vals[k]? == some .param then ls else []
       | .ein .. | .co .. => if product n then (n.operands.flatMap get).filter n.labels.contains else []
       | .move ls es => if oneToOne es then (es.flatMap fun (a, _, x) => get a ++ regrouped (get a) x).filter ls.contains
@@ -54,7 +54,8 @@ def copied (v : Valued) (draws weigh : Bool) (src : Nat → Node → Bool) : Arr
     let get := fun a => st.getD a (false, [])
     let labels := fun a => ((v.term.nodes[a]?).map Node.labels).getD []
     let fresh := fun a (made : List Nat) => n.labels.filter fun l => !(labels a).contains l && !made.contains l
-    st.push <| if src k n then (true, []) else if !n.refs.any fun a => (get a).1 then (false, []) else match n with
+    st.push <| Prod.map id List.eraseDups <|   -- deduplicated, as in `varying`
+      if src k n then (true, []) else if !n.refs.any fun a => (get a).1 then (false, []) else match n with
       | .ein .. | .co .. | .red .. | .stop .. =>
         let others := fun i => if weigh && product n then (n.operands.eraseIdx i).flatMap (w.getD · []) else []
         (true, n.operands.zipIdx.flatMap fun (a, i) => if (get a).1 then (get a).2 ++ fresh a (others i) else [])
