@@ -731,6 +731,16 @@ def _budgeted(planted: bool) -> certificate.Report:
     return certificate.check([certificate.rebound(e, lines)], _trusting([e], ""))[0]
 
 
+def _prefixed(planted: bool) -> certificate.Report:
+    """mlp's certificate, W_h1's use ``planted`` applied along a growing prefix (`pprefix=width:1`, false): its P_eff is
+    then not the core's to derive (`Trust.positionsOf`), with each trusted key the clean one's checks name read as sent."""
+    e = _emitted()
+    lines = [line.replace(" pprefix=1 ", " pprefix=width:1 ") if planted and " out=W_h1 " in line else line
+             for line in e.text.split("\n")]
+    assert not planted or lines != e.text.split("\n")
+    return certificate.check([certificate.rebound(e, lines)], _trusting([e], ""))[0]
+
+
 def _termless(forged: bool, spelled: str = "") -> certificate.Report:
     """mlp's certificate, W_in's term ``forged`` away (left out, or ``spelled`` `prog=-`) with its gradient flow left
     at its absent spelling (no `sends`, no `live`: no edge, no use), with each other trusted key the forgery's checks
@@ -1502,6 +1512,9 @@ PLANTS = {
               silent=lambda r: not _names("trusted split")(r), core=True),
         # a no-safe trusted value (W_in's budget, false) leaves every coefficient uncertified, no use read past it
         Plant(lambda: _budgeted(True), lambda: _budgeted(False), fired=_every("trusted budget"),
+              silent=_certified(CLEAN), core=True),
+        # a use's P_eff the core does not derive (a growing prefix, false) is held like a no-safe trusted value
+        Plant(lambda: _prefixed(True), lambda: _prefixed(False), fired=_every("trusted positions"),
               silent=_certified(CLEAN), core=True),
         # a term-less op's gradient flow at its absent spelling (no edge, no use) is a claim too
         *(Plant(lambda s=spelled: _termless(True, s), lambda s=spelled: _termless(False, s),

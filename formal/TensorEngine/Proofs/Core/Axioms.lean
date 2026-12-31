@@ -35,6 +35,7 @@ import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.OverlapGram
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
+import TensorEngine.Proofs.Core.Positions
 import TensorEngine.Proofs.Core.Premised
 import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
@@ -1249,3 +1250,10 @@ namespace TensorEngine.Core.AdamCompile
 #print axioms compileBound_sound
 
 end TensorEngine.Core.AdamCompile
+
+namespace TensorEngine.Core.Trust
+
+#print axioms positionsOf_sound
+#print axioms count_bounded
+
+end TensorEngine.Core.Trust

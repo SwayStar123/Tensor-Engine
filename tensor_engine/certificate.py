@@ -37,7 +37,7 @@ from .defn import normalise, reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded, machine_epsilon
 from .defn.structure import op_position_moves
-from .exponents import Mono, Var, is_envelope
+from .exponents import ONE, Mono, Var, is_envelope
 from .graph import Op, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
@@ -390,7 +390,8 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",
                 "noise": primitives.of(op).noise_channel(op) or "-"}
         # its declared depth, not `vocabulary.attr`'s earliest-layer read: the core checks that (`Core/DepthRead.lean`)
-        fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc), **lookup_counts(op, enc)}
+        fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc), **lookup_counts(op, enc),
+                  **positions_fields(graph, op, enc)}
         del fields["oname"], fields["selects"]     # the core's: its output, `Lookup.selects`
         if op.param is not None:
             # GraphModel.factor: the fused literal at this use, independent of
@@ -402,6 +403,17 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
     lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
     return lines
+
+
+def positions_fields(graph, op, enc) -> dict:
+    """What the core derives a parameter use's `positions` from (`Trust.positionsOf`): its declared P_eff (`peff`: the
+    builder's declared one, its prefix included, else the graph's `Graph.positions`) and the traced count of the dims
+    its use is applied along (`pprefix`: `positions_prefix`)."""
+    if op.param is None:
+        return {}
+    if "positions" in op.attrs and "positions_prefix" not in op.attrs:
+        return {"peff": mono(op.attrs.get("builder_positions", op.attrs["positions"]), enc), "pprefix": "1"}
+    return {"peff": mono(graph.positions, enc), "pprefix": mono(op.attrs.get("positions_prefix", ONE), enc)}
 
 
 def lookup_counts(op, enc) -> dict:

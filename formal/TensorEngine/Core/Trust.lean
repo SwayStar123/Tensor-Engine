@@ -72,8 +72,7 @@ def opKeys : List Entry :=
    -- (`sends`, `live`, `ign`, `cut` also where read at their absent spelling: `ops`)
    trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0", trusted "ign" none "0",
    trusted "cut" none "-", trusted "member_values" none "0", trusted "coherent_members" none "0",
-   -- a use's P_eff after `refresh_use_attrs` divides it by the copy sums it reads coherent; a route's support
-   trusted "positions" none "_", trusted "action_positions" none "_", trusted "backward_action_positions" none "_",
+   -- a route's support (`refresh_routed_support`'s analysis of the selections a member carries)
    trusted "support" none "_",
    trusted "joint_law" none "0", trusted "chart_mode" none "", trusted "chart_value" none "",
    trusted "chart_slope" none "", trusted "chart_value_outer" none "", trusted "chart_slope_outer" none "",
@@ -84,6 +83,8 @@ def opKeys : List Entry :=
    declared "ovc" "_",                            -- the ids' collision law of their declared encoding
    declared "adReduction" "-", declared "adBetas" "-", declared "adStep" "-", declared "adBase" "-",
    declared "adGauge" "-", declared "adGroup" "-", declared "adDecay" "-",
+   -- a use's declared P_eff (the builder's, else `Graph.positions`), and of its action and transposed action
+   declared "peff" "1", declared "action_positions" "_", declared "backward_action_positions" "_",
    -- decided by the core: GOp.decideSums / decideOdd / termCarries, Lookup.selects, the output, the stored law, the
    -- reads past the inputs (CertData.withReads)
    derived "reads", derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup",
@@ -93,6 +94,8 @@ def opKeys : List Entry :=
    checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",
    checked "private_input", checked "subgaussian_input", checked "nonpositive_input", checked "fixed_sums",
    checked "floor_bound", checked "adPowers",
+   -- a use's P_eff: read only where it agrees with the core's (`positionsOf`), held otherwise (`ops`)
+   checked "positions",
    -- `certificate._law`: the stored law's (`store`, checked by `ops`), but `zero` off a zero store is the engine's
    -- (`onset.zero_init_params`), read in the strict check at the stored law's
    checked "law"] ++
@@ -106,7 +109,8 @@ def opKeys : List Entry :=
     "memory", "erase", "defect", "copy_axis", "copy_axis_size", "support_over", "noise", "adUse", "adFactor", "adFloor",
     "adLookup",
     -- traced sizes and counts (dims at the probe builds; `base_uses`; a lookup's ids, `lookup_ids`)
-    "pin", "pout", "over", "grp", "insizes", "infeat", "outsize", "lossDim", "lookup_ids", "lookup_uses", "tokenCount",
+    "pin", "pout", "over", "grp", "insizes", "infeat", "outsize", "lossDim", "lookup_ids", "lookup_uses", "pprefix",
+    "tokenCount",
     "tokenPowers", "fanRows", "fanCols", "routed_group", "routed_output",
     -- the parameter as traced: its sharing, grouping, ball, storage view, trainability, init class, executed transpose,
     -- detached use, probe floors
@@ -215,11 +219,21 @@ def storedLaw : String → String
   | "zero" | "const" => "const"
   | _ => "undrawn"
 
+/-- A parameter use's P_eff where the core derives it from its declared P_eff (`peff`) and the traced count of the dims
+    it is applied along (`pprefix`): `1` where both are fixed, since P_eff counts positions its weight gradient sums,
+    at least one and at most their product, which no common part or rank cap moves off a fixed size
+    (`Proofs/Core/Positions.lean`); none otherwise. -/
+def positionsOf (f : Protocol.Fields) : Option String := do
+  let peff ← (Protocol.parseMono (Protocol.str f "peff" "_")).toOption
+  let along ← (Protocol.parseMono (Protocol.str f "pprefix" "_")).toOption
+  if peff.isEmpty && along.isEmpty then some "1" else none
+
 /-- What `read` leaves to an op line at `scope` (`wire` its fields as sent, `f` as read): its `law` the stored law's or
     `zero` (refused otherwise), a `zero` off a zero store the engine's, read at the stored law's where substituted; its
-    `sends` one per input; and a two-sided or refreshed key held where read at its absent spelling (`sends`, `live` of
-    a term-less op with inputs or a parameter, `ign`, `cut` of a term the reading takes; a parameter use's counts, whose
-    absence drops the terms they scale, and a routed use's support, whose absence picks the unrouted rule). -/
+    `sends` one per input; a parameter use's `positions` the core's (`positionsOf`) where the wire's is absent or
+    agrees, held otherwise (and on an op without a parameter that sends one); and a two-sided key held where read at
+    its absent spelling (`sends`, `live` of a term-less op with inputs or a parameter, `ign`, `cut` of a term the
+    reading takes; a routed use's support, whose absence picks the unrouted rule). -/
 def ops (r : Reading) (scope : String) (wire f : Protocol.Fields) : Except String (Protocol.Fields × Notes) := do
   let entry := fun k => (find opKeys k).getD (graph k)
   let law := Protocol.str f "law" "-"
@@ -236,11 +250,16 @@ def ops (r : Reading) (scope : String) (wire f : Protocol.Fields) : Except Strin
   let termRead := !termless && r.takes scope (entry "prog")
   let param := Protocol.str wire "pname" "_" != "_"
   let read := [("sends", termless && arity > 0), ("live", termless && param), ("ign", termRead), ("cut", termRead),
-    ("positions", param), ("action_positions", param), ("backward_action_positions", param),
     ("support", Protocol.str wire "support_over" "_" != "_")]
   let held := read.filterMap fun (k, applies) =>
     let e := entry k
     if applies && Protocol.str wire k e.absent == e.absent && !r.takes scope e then some (k, e.absent) else none
+  let sent := Protocol.str wire "positions" "_"
+  let agrees := fun v => sent == "_" || (Protocol.parseMono sent).toOption == (Protocol.parseMono v).toOption
+  let derived := if param then (positionsOf f).filter agrees else none
+  let f := derived.elim f (set f "positions" ·)
+  let held := held ++ (if derived.isNone && (param || sent != "_") && !r.takes scope (entry "positions") then
+    [("positions", sent)] else [])
   return (f, { changed := if substituted then ["law"] else [], held })
 
 -- no op key is an `assume` key: an op line cannot shadow an assumption its replay reads (`callFields`)
