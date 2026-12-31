@@ -326,10 +326,10 @@ def test_a_use_whose_evaluation_outgrows_the_scale_cap_alone_is_read_at_the_boun
     coherent gain is monotone in it); the other shares are read off the derivation it gives, at the fixed point."""
     real = solve._backward
 
-    def capped(graph, fwd, scales, ctx, seeds=None, symmetry=None):
+    def capped(graph, fwd, scales, ctx, seeds=None, *args, **kwargs):
         if seeds and any(t.name == "h1" for t in seeds):
             raise ScaleTooComplex("a reduced scale of 33 monomials (more than 32)")
-        return real(graph, fwd, scales, ctx, seeds, symmetry)
+        return real(graph, fwd, scales, ctx, seeds, *args, **kwargs)
 
     monkeypatch.setattr(solve, "_backward", capped)
     d = derive_for(M.two_heads(detach=True), ADAM)
