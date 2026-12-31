@@ -3520,18 +3520,39 @@ def test_an_unrendered_optimizer_group_leaves_its_descriptor_unbound(renders):
     assert report.bindings and all((why == unrendered) != renders for why in report.bindings.values()), report.bindings
 
 
+def _term_named(emitted: list) -> list[set]:
+    """Per solve, the ops a `trusted vt` or `trusted prog` blocker names (`Cert.substitution`: the first op read at its
+    safe term), every other trusted and credit family the check names accepted (`DECIDED` too) until none is left."""
+    term, accept = ("trusted vt", "trusted prog"), certificate.DECIDED
+    while True:
+        reports = certificate.check(emitted, accept)
+        named = {f for r in reports for f, _ in (*r.blockers.values(), *r.step_blockers.values())
+                 if f.startswith(("trusted ", "credit ")) and f not in term}
+        if named <= accept:
+            return [{m.group(1) for v in r.verdicts.values()
+                     if (m := re.search(r"certified only reading (?:vt|prog) at (\S+) as sent", v))} for r in reports]
+        accept |= named
+
+
 @needs_core
 def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
     """`TermBind.sharing` (read by `Chain.witnessBound`): the term witnesses are emitted once per derivation, in its
     first solve; a later solve (along another axis: its op lines differ in sizes only) binds each term as the first
-    does, and alone binds none."""
-    g = GRAPHS["prenorm_mlp_stack"]() if "prenorm_mlp_stack" in GRAPHS else M.prenorm_mlp_stack()
-    _, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    does, through the verdicts too (it names no op the first solve binds), and alone, or with an op's program
+    changed, binds none."""
+    derivation, emitted = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM), ADAM)
     first, *later = (e.text for e in emitted)
     assert later and not any(line.startswith("wit ") for text in later for line in text.split("\n"))
     own = term_witness.bindings(first)
-    assert "ok" in own["vt"].values()
+    bound = {op.output.name for i, op in enumerate(derivation.graph.ops)
+             if own["vt"].get(i) == "ok" and own["prog"].get(i, "ok") == "ok"}
+    assert bound
     for text in later:
         assert term_witness.bindings(first + "\nsolve\n" + text) == own
-        alone = term_witness.bindings(text)
-        assert alone["vt"] and all(why.startswith("no witness") for why in alone["vt"].values()), alone
+        changed = re.sub(r"( prog=)\S+", r"\1-", text, count=1)
+        for alone in (text, first + "\nsolve\n" + changed):
+            vt = term_witness.bindings(alone)["vt"]
+            assert vt and all(why.startswith("no witness") for why in vt.values()), vt
+    named = _term_named(emitted)[1:]
+    assert all(not ops & bound for ops in named), named
+    assert any(ops & bound for ops in _term_named(emitted[1:])), _term_named(emitted[1:])
