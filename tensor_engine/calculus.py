@@ -33,10 +33,10 @@ from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
-from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
-                          Deduplicated, EIGENBASIS_DIAGONAL_GRADIENT, ExactRank, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                          Monotonicity, NONZERO_SIGN_ARGUMENTS, ROUTED_SELECTION, SPECTRUM_SIZED_EPS, Stated,
-                          Structure)
+from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, BOUNDED_GRADIENT_RATIO,
+                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Deduplicated, EIGENBASIS_DIAGONAL_GRADIENT,
+                          ExactRank, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, Monotonicity, NONZERO_SIGN_ARGUMENTS,
+                          ROUTED_SELECTION, SPECTRUM_SIZED_EPS, Stated, Structure)
 
 
 from . import certified, core
@@ -1581,7 +1581,8 @@ class Elementwise(Transform):
 
     @property
     def assumes(self):
-        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + (() if self.damped else (NONZERO_SIGN_ARGUMENTS,))
+        assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + ((BOUNDED_GRADIENT_RATIO,) if self.damped
+                                                                 else (NONZERO_SIGN_ARGUMENTS,))
         if self.moment.assumption is not None:
             assumptions += (self.moment.assumption,)
         return assumptions + ((RUN_MAX_SECOND_MOMENT,) if self.amsgrad else ())

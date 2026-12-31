@@ -121,7 +121,7 @@ def adam_damping_identity_sides : Prop :=
     ∀ (K s : ℝ) (hd_bound_constant : 0 < K) (hd_bound_constant : 1 ≤ K) (b2 : ℝ)
       (hf_optimizer_betas : 0 ≤ b2) (hf_optimizer_betas : b2 < 1) (g v : ℕ → ℝ) (hd_zero_state : v 0 = 0)
       (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2)
-      (hd_norm_envelope : ∀ t, s ≤ |g t| ∧ |g t| ≤ K * s), ∀ n : ℕ,
+      (hp_gradient_within_a_fixed_ratio_of_its_scale : ∀ t, s ≤ |g t| ∧ |g t| ≤ K * s), ∀ n : ℕ,
       s ≤ Pinned.read (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1)))) ∧ Pinned.read (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1)))) ≤ K * s
 
 /-- `graft_norm_identity` with the quantity its reading is about marked. -/

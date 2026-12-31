@@ -16,8 +16,8 @@ from __future__ import annotations
 
 from .core import ADAM_BETAS, ADAM_BOUND_BETAS, B2_RANGE, F, Claim, beta_hypotheses, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
-from ..assumptions import (ATTAINED_STEP_MAGNITUDE, EIGENBASIS_DIAGONAL_GRADIENT, FLAT_GRADIENT_SPECTRUM,
-                          FLAT_SPECTRUM, NONZERO_SIGN_ARGUMENTS, SPECTRUM_SIZED_EPS)
+from ..assumptions import (ATTAINED_STEP_MAGNITUDE, BOUNDED_GRADIENT_RATIO, EIGENBASIS_DIAGONAL_GRADIENT,
+                          FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, NONZERO_SIGN_ARGUMENTS, SPECTRUM_SIZED_EPS)
 
 AREA = "Calculus"
 # Lean modules the generated statements import: Muon's executed `Ops.orthogonalise` over ℝ (for the Newton-Schulz band
@@ -762,8 +762,10 @@ ADAM_DAMPING = Claim(
                "`Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c, scaling lr and "
                "eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up "
                "to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the "
-               "gradient makes Adam momentum SGD with lr / eps. Two-sided: gradients with s <= |g_t| <= K s (K >= 1 "
-               "fixed) keep sqrt(v_t/(1 - b2^t)) in [s, K s], so it is Theta of the gradient's scale."),
+               "gradient makes Adam momentum SGD with lr / eps. Two-sided, for the entrywise second moment: "
+               "gradients with s <= |g_t| <= K s at every step (K >= 1 fixed, `gradient within a fixed ratio of its "
+               "scale`) keep sqrt(v_t/(1 - b2^t)) in [s, K s], so it is Theta of the gradient's scale; the factored "
+               "and block readings rest on their degree-2 homogeneity identities above."),
     terms=((("grad", F(1)),),),
     betas=(B2_RANGE,),     # of the scaling reading; the factored conjuncts hold for every b2
     lean_identity="""
@@ -801,7 +803,7 @@ ADAM_DAMPING = Claim(
   ∀ (K s : ℝ) (hd_bound_constant : 0 < K) (hd_bound_constant : 1 ≤ K) (b2 : ℝ)
     (hf_optimizer_betas : 0 ≤ b2) (hf_optimizer_betas : b2 < 1) (g v : ℕ → ℝ) (hd_zero_state : v 0 = 0)
     (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2)
-    (hd_norm_envelope : ∀ t, s ≤ |g t| ∧ |g t| ≤ K * s), ∀ n : ℕ,
+    (hp_gradient_within_a_fixed_ratio_of_its_scale : ∀ t, s ≤ |g t| ∧ |g t| ≤ K * s), ∀ n : ℕ,
     s ≤ ⟪Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1)))⟫ ∧ ⟪Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1)))⟫ ≤ K * s
 """,
     lean_scaling=f"""
@@ -812,6 +814,7 @@ ADAM_DAMPING = Claim(
       (hd_moment_update : ∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2),
       ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({{c0_grad}} * γ) * Real.sqrt (v t / (1 - b2 ^ t))
 """,
+    rests=(BOUNDED_GRADIENT_RATIO,),
 )
 
 ORTHOGONAL_DAMPING = Claim(

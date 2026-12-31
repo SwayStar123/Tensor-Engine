@@ -3475,6 +3475,14 @@ NONZERO_SIGN_ARGUMENTS = Stated(
     "argument's entries (Lion's b1 m + (1 - b1) g) is nonzero at every step; a coordinate with a structurally zero "
     "gradient steps by 0, and where most do the step's RMS falls below N^0")
 
+BOUNDED_GRADIENT_RATIO = Stated(
+    "gradient within a fixed ratio of its scale",
+    "a damped Adam-family step reads the root its eps is added to as Theta of the gradient's scale s (claims.ADAM_DAMPING, "
+    "two-sided): at every step each entry's gradient stays within a fixed ratio K >= 1 of s, s <= |g_t| <= K s. Proved "
+    "for the entrywise second moment; the factored (Adafactor) and block (Adam-mini) estimators' readings rest on their "
+    "degree-2 homogeneity identities. Fails for sparse or gated gradients (an embedding row not looked up, a dead unit, "
+    "an MoE expert with zero-gradient steps): v decays between hits and eps meets a smaller root")
+
 EIGENBASIS_DIAGONAL_GRADIENT = Stated(
     "eigenbasis_diagonal_gradient",
     "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "

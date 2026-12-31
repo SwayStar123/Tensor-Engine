@@ -744,12 +744,17 @@ def test_a_spectral_entry_reading_states_the_comparable_singular_values_it_rests
     assert any(s in CLAIMS["spectral_entry_scale"].rests for s in d.stated)
 
 
-def test_a_sign_step_states_that_its_arguments_are_nonzero():
-    """`sign_step` reads +-1 entries, so an undamped (sign) step states `NONZERO_SIGN_ARGUMENTS`; Adam's does not."""
-    from tensor_engine.calculus import NONZERO_SIGN_ARGUMENTS, Elementwise
-    assert NONZERO_SIGN_ARGUMENTS in Elementwise(damped=False).assumes
-    assert NONZERO_SIGN_ARGUMENTS not in Elementwise().assumes
-    assert NONZERO_SIGN_ARGUMENTS in derive_for(mlp(), LION).stated
+def test_an_elementwise_step_states_what_its_entry_and_eps_readings_rest_on():
+    """`sign_step` reads +-1 entries, so an undamped (sign) step states `NONZERO_SIGN_ARGUMENTS`; `adam_damping` reads
+    the root eps is added to two-sided only for gradients within a fixed ratio of their scale, so a damped step states
+    `BOUNDED_GRADIENT_RATIO`. Neither states the other's."""
+    from tensor_engine.assumptions import BOUNDED_GRADIENT_RATIO
+    from tensor_engine.calculus import NONZERO_SIGN_ARGUMENTS
+    assert BOUNDED_GRADIENT_RATIO in CLAIMS["adam_damping"].rests
+    lion, adam = derive_for(mlp(), LION).stated, derive_for(mlp(), ADAM)
+    assert NONZERO_SIGN_ARGUMENTS in lion and BOUNDED_GRADIENT_RATIO not in lion
+    assert "adam_damping" in adam.claims_read
+    assert BOUNDED_GRADIENT_RATIO in adam.stated and NONZERO_SIGN_ARGUMENTS not in adam.stated
 
 
 def _hypotheses():

@@ -22,6 +22,7 @@ def rests : List (String × String) := [
   ("act_sin_lower", "Gaussian activation input"),
   ("act_softplus_lipschitz", "rare threshold straddles"),
   ("act_tanh_lower", "Gaussian activation input"),
+  ("adam_damping", "gradient within a fixed ratio of its scale"),
   ("adam_step_bound", "attained step magnitude"),
   ("add_forward", "orthogonal addends"),
   ("aligned_readout_exponent", "update-input alignment"),

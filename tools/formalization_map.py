@@ -708,6 +708,10 @@ ASSUMPTION_DISPOSITIONS = {
     "independent per-sample noise": "conditional modelling assumption — per-sample gradient noise is independent, mean zero and of bounded variance; correlated samples (repeated data, shared augmentation) break the 1/B variance",
     "sign arguments nonzero": ("conditional modelling assumption — a constant fraction of a sign step's argument "
                                "entries is nonzero at every step (claims.SIGN_STEP reads +-1 entries)"),
+    "gradient within a fixed ratio of its scale": ("conditional modelling assumption — each entry's gradient stays "
+                                                   "within a fixed ratio of its scale at every step; sparse or gated "
+                                                   "gradients (unlooked-up embedding rows, dead units, idle MoE "
+                                                   "experts) break it"),
     "typical masked counts": ("conditional modelling assumption — a window's or block mask's counts are read at a "
                               "typical query and key, which a constant fraction attains"),
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
