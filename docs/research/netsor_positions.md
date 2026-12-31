@@ -51,9 +51,7 @@ Marks on the attention models move only at step 5; steps 1–4 move the first re
 - After step 1: llama-dense's first refusal moves from `rotary` to `scaled_dot_product_attention_scores` (the scores'
   sum over keys, as in every other attention model); no mark or certified count moves.
 - After step 2 (`Stream.forwardT_row`, proof only; the core is unchanged): same marks and certified counts.
-  Composed for closed-slice forward rows only; the VJP composition, gradient rows and the readout on T positions
-  remain step 3's (the `Gaussian init draws` premise says so). Rotary's per-position
-  constants are still read at position 0 by the compiler (step 3).
+  Composed for closed-slice forward rows only.
 - After step 3's first part (`Stream.backwardT_row`, proof only; the core is unchanged): same marks and certified
   counts. One backward step per position: a gradient row at a position is its readers' VJPs on T positions read there,
   the loss seeding readout-role readers (`seedT_eval`), each other reader's cotangent there a hypothesis
