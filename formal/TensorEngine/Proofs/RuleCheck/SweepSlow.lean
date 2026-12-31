@@ -45,7 +45,7 @@ theorem slowStream_converges_80 :
 
 /-- **Two instances of the same graph structure needing 40 and 80 sweeps**: the same ops (`SlowStream.ops`, only the
     embedding's step exponent differs) reach a fixed point of the sweep after 40 and after 80 sweeps, and the first is
-    reported unconverged by `evaluate`'s 20-sweep loop. So no bound on the number of sweeps in terms of the graph
+    reported unconverged by the model's 20-sweep iteration. So no bound on the number of sweeps in terms of the graph
     structure alone can be below 80 for these ops; the computation suggests 8 (-start) for every start, which is not
     proved here. -/
 theorem slowStream_sweeps_40_80 :

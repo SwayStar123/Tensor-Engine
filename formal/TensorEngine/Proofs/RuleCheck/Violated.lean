@@ -197,7 +197,7 @@ theorem sweep_lax_sound_upto (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (ops 
     ∀ i (hi : i < vals.length), G i = true → ChangeR A r (q i) vals[i] :=
   fold_lax_sound hr q S G ops env S vals h henv hnode
 
-/-- **`evaluate`'s lax propagation past violated requirements.** solve's own loop (`evaluateStreams false`, 20
+/-- **`evaluate`'s lax propagation past violated requirements.** the model's plain lax iteration (`evaluateStreams false`, 20
     sweeps), in a run where it reports convergence: every tensor of a set G closed under inputs and stream membership
     whose ops' checks hold is soundly bounded, given the per-op claims there and the graph inputs' scales. -/
 theorem evaluate_lax_sound_upto (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (ops : List GOp) (nIn : Nat)

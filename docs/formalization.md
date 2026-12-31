@@ -667,9 +667,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   AbsInt's step obligations `Pre.linearStepUpdate` / `Pre.linearStepOuter` require `supportOver = none`; the routed
   one is open (`tools/absint_queue.py` `linear_step_routed`).
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and the plain stream iteration (cap a parameter;
-  solve solves the least fixed point instead, compared only through `sweep_fixed_point_sound`);
+  solve solves the least fixed point instead, covered only by `sweep_fixed_point_sound`);
   the differential test compares every derivation's whole propagation (forward + four channels, final streams,
-  convergence, sweep count) with solve, all equal. Proved: sweeps only grow the streams;
+  convergence, sweep count) with solve's plain iteration (`SOLVE_AFTER` raised, the solve refused), all equal. Proved: sweeps only grow the streams;
   a converged iteration is a fixed point; with the streams computed (not assumed) every value bounds the real quantities
   given per-op hypotheses (`rule_model_evaluate_sound`); per-channel delta bridges for every op except norm;
   the rms-norm delta bridge via lower-bound propagation (per-op attainment for linear init, zero-init bias, relu, rms

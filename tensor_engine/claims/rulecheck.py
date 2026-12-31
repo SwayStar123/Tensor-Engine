@@ -95,7 +95,7 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "`DeltaHyp.linear` (a use not under a route) and, given a grown part and an unrouted output, by the aligned "
         "and non-aligned linear `BwdHyp`s (the latter given nonempty update gains); zero-initialised gain, lerp "
         "and norm gain have no `BwdHyp`. Also covered: linear emission soundness; grouped emission soundness remains open; "
-        "every norm that is not floored (rms or l2, with or without a gain) given a "
+        "every norm that is not floored and has no fixed zero gain (rms or l2, with or without a gain) given a "
         "lower bound on its input's exact scale, which Lower.lean provides). The residual streams: see rule_model_evaluate_sound (Sweep.lean). A pretrained weight "
         "(`Param.pretrained`: a random part, a grown part, no update of its own) has a second forward term, as in "
         "rules.forward: the model's `forward` is the primitive's forward (`forwardPrim`) plus the primitive's delta "
