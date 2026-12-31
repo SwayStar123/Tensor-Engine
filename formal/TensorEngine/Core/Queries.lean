@@ -188,24 +188,30 @@ def cells : Protocol.Parser String := do
   let sums ← StateT.lift (Interval.cellsInt g [] prog ks (ks.map fun _ => Interval.Ival.zero) a rest)
   pure (" ".intercalate (sums.map fun i => s!"{GaussApi.showEnd i.lo} {GaussApi.showEnd i.hi}"))
 
+/-- `p`, refusing any token it leaves unread. -/
+def whole {α : Type} (p : Protocol.Parser α) : Protocol.Parser α := do
+  let a ← p
+  if !(← get).isEmpty then throw "trailing input"
+  pure a
+
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
   match tokens.head? with
-    | some "transport.project" => (Protocol.whole Projection.run).run' tokens.tail
-    | some "transport.axes" => (Protocol.whole AxisImage.run).run' tokens.tail
+    | some "transport.project" => (whole Projection.run).run' tokens.tail
+    | some "transport.axes" => (whole AxisImage.run).run' tokens.tail
     | some "transport" => Transport.answer tokens.tail
-    | some "transport.fixes" => (Protocol.whole (do
+    | some "transport.fixes" => (whole (do
         let src ← Protocol.ids
         let dst ← Protocol.ids
         pure (toString (Transport.fixes src dst))) : Protocol.Parser String).run' tokens.tail
-    | some "separate" => (Protocol.whole (do
+    | some "separate" => (whole (do
         let n ← Protocol.nat
         let parts ← Protocol.ids
         pure (toString (Transport.separate n parts))) : Protocol.Parser String).run' tokens.tail
-    | some "fold" => (Protocol.whole Fold.reply).run' tokens.tail
-    | some "fold.history" => (Protocol.whole Fold.direction).run' tokens.tail
+    | some "fold" => (whole Fold.reply).run' tokens.tail
+    | some "fold.history" => (whole Fold.direction).run' tokens.tail
     | some "alternating" => Alternating.query.run' tokens.tail
-    | some "equivalent" => (Protocol.whole Term.Canonical.query).run' tokens.tail
+    | some "equivalent" => (whole Term.Canonical.query).run' tokens.tail
     | some "degrees" => (Degree.run false).run' tokens.tail
     | some "ray" => (Degree.run true).run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
@@ -220,7 +226,7 @@ def query (request : String) : Except String String :=
     | some "slots" => Slots.answer.run' tokens.tail
     | some "scalar.bounds" => ScalarApi.bounds.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
-    | some "step.leaf" => (Protocol.whole Step.run).run' tokens.tail
+    | some "step.leaf" => (whole Step.run).run' tokens.tail
     | some "chart" => Chart.run.run' tokens.tail
     | some "chart.action" => Chart.runAction.run' tokens.tail
     | some "chart.leaf" => Chart.runLeaf.run' tokens.tail
@@ -238,7 +244,7 @@ def query (request : String) : Except String String :=
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "init.moment" => InitMoment.run.run' tokens.tail
-    | some "param.support" => (Protocol.whole ParamUse.run).run' tokens.tail
+    | some "param.support" => (whole ParamUse.run).run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens

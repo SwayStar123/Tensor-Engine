@@ -691,7 +691,7 @@ def test_c2_refuses_a_mapped_generator_against_itself():
     ("separable 0 1 1 1 0 2", "error expected a flag 0 or 1, got '2'"),
     ("separable 0 0 7", "error trailing input"),
     ("separable 0 1 1 1", "error unexpected end of input"),
-    # `Protocol.whole`: `separate` and `transport.fixes` refuse trailing input
+    # `Api.whole`: `separate` and `transport.fixes` refuse trailing input
     ("separate 2 2 0 1 7", "error trailing input"),
     ("transport.fixes 1 1 1 1 7", "error trailing input"),
 ], ids=["c2_kept_input", "c2_zero_denominator", "c2_trailing", "c2_malformed", "c2_past_the_program",
