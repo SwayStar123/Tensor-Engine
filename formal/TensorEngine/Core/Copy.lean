@@ -237,9 +237,9 @@ def sumPath (x y : Path) : Path :=
     direction := if fixed x then trend y else if fixed y then trend x
       else if trend x == trend y then trend x else none }
 
-/-- A marked sum needs the meeting witness of the whole sum, or a
-    free-port contrast against a certified constant shift. A witness
-    at one coordinate only is a contrast: a selection may drop it. -/
+/-- A marked sum passes as is with a certificate at every coordinate.
+    A corner witness or a free-port contrast against a certified constant
+    shift leaves it a contrast: a selection may drop the witness. -/
 def route (x y : Path) (left right : List Axis) : Option Path :=
   let z := sumPath x y
   if !z.reduced || everywhere z then some z

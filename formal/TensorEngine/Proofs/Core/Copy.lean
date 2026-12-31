@@ -685,7 +685,8 @@ theorem route_sound {out : Path} {l r : List Axis}
     (ok : route p q l r = some out) (mark : p.reduced || q.reduced)
     (hx : Models p x) (hy : Models q y) (cx : Corners p x) (cy : Corners q y)
     (ax : Positioned p l x) (ay : Positioned q r y) :
-    Models out (x + y) ∧ ∃ i, x i + y i ≠ 0 := by
+    Models out (x + y) ∧ (∃ i, x i + y i ≠ 0) ∧
+      (everywhere (sumPath p q) = false → out.contrast = true) := by
   have sum := sum_models hx hy
   have marked : (sumPath p q).reduced = true := by simpa [sumPath, inheritPaths] using mark
   have corners : Corners (sumPath p q) (x + y) := fun s => pulse_add (cx s) (cy s)
@@ -703,10 +704,10 @@ theorem route_sound {out : Path} {l r : List Axis}
   · rw [← Option.some.inj ok]
     rename_i cert
     simp only [marked, Bool.not_true, Bool.false_or] at cert
-    exact ⟨sum, nonzero (by simp [witnessed, cert])⟩
+    exact ⟨sum, nonzero (by simp [witnessed, cert]), fun h => by simp [h] at cert⟩
   · split at ok
     · rw [← Option.some.inj ok]
-      refine ⟨⟨sum.pos, sum.base, sum.zero, sum.direction, sum.factor⟩, ?_⟩
+      refine ⟨⟨sum.pos, sum.base, sum.zero, sum.direction, sum.factor⟩, ?_, fun _ => rfl⟩
       rename_i cert
       rcases Bool.or_eq_true_iff.mp cert with h | h
       · rcases Bool.or_eq_true_iff.mp h with w | h
