@@ -67,18 +67,19 @@ theorem summedSlots_spec {p : Program} {lab : Labelling} {lookup : Nat → Bool}
 theorem paramSums_spec {p : Program} {lab : Labelling} {lookup : Nat → Bool} (h : paramSums p lab lookup = true) :
     counted p lab lookup = false ∧ ∀ (j : Nat) (n : Node) (l : Nat), p.nodes[j]? = some n →
       l ∈ (sumsAt p lab lookup j n).1 → (parities p.arity p.arity p.nodes)[j]? = some .odd ∧
-        ∀ (i : Nat) (m : Node), p.nodes[i]? = some m → (m.op matches .param ..) = true →
+        ∀ (i : Nat) (m : Node), p.nodes[i]? = some m → isParam m.op = true →
           (p.labels[i]?.getD []).contains l = true := by
   simp only [paramSums, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
   obtain ⟨hc, hall⟩ := h
   refine ⟨hc, fun j n l hn hl => ?_⟩
   have hj := hall (n, j) (List.mem_zipIdx_iff_getElem?.mpr hn)
-  simp only [List.all_eq_true] at hj
+  simp only at hj
   have hl' := hj l hl
-  simp only [Bool.and_eq_true, beq_iff_eq, paramAlong, List.all_eq_true] at hl'
+  simp only [beq_iff_eq, paramAlong, List.all_eq_true] at hl'
   obtain ⟨halong, hodd⟩ := hl'
   refine ⟨hodd, fun i m hm hp => ?_⟩
   have hi := halong (m, i) (List.mem_zipIdx_iff_getElem?.mpr hm)
-  simpa [hp] using hi
+  simp only [hp, Bool.not_true, Bool.false_or] at hi
+  exact hi
 
 end TensorEngine.Core.Scalar

@@ -100,9 +100,14 @@ def summedSlots (p : Program) (lab : Labelling) (lookup : Nat → Bool) : List (
   let comps := (coordinates p lab lookup).map (slotsOf lab)
   if comps.any (·.isEmpty) || (!comps.isEmpty && counted p lab lookup) then [[]] else comps
 
+/-- A read of the parameter. -/
+def isParam : Op → Bool
+  | .param .. => true
+  | _ => false
+
 /-- Every read of its parameter (`param` node) lies along label `l`. -/
 def paramAlong (p : Program) (l : Nat) : Bool :=
-  p.nodes.zipIdx.all fun (n, j) => !(n.op matches .param ..) || (p.labels[j]?.getD []).contains l
+  p.nodes.zipIdx.all fun (n, j) => !isParam n.op || (p.labels[j]?.getD []).contains l
 
 /-- Its parameter pairs every coordinate it sums (`Core/Coherence.lean`'s CLT read): it sums no count, and a node
     summing a coordinate reads its parameter only along it and is odd in it (`parities`), so negating the parameter's

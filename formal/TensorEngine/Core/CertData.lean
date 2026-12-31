@@ -443,10 +443,12 @@ def GOp.decideOdd (g : GOp) : GOp :=
     parameter pairs each (`Scalar.paramSums`; `decideSums_spec`); without a term, `[[]]` (a summed coordinate nothing
     covers), unpaired. -/
 def GOp.decideSums (g : GOp) (produced : String → Bool) : GOp :=
-  match g.term with
-  | none => { g with sums := [[]], psum := false }
-  | some ((p, _), lab) => { g with sums := Scalar.summedSlots p lab (g.lookup produced),
-                                   psum := g.param.isSome && Scalar.paramSums p lab (g.lookup produced) }
+  { g with sums := match g.term with
+             | none => [[]]
+             | some ((p, _), lab) => Scalar.summedSlots p lab (g.lookup produced),
+           psum := match g.term with
+             | none => false
+             | some ((p, _), lab) => g.param.isSome && Scalar.paramSums p lab (g.lookup produced) }
 
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
