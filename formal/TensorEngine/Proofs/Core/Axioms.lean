@@ -7,6 +7,7 @@ import TensorEngine.Proofs.AdamTile.Witness
 import TensorEngine.Proofs.AdamNet.GaugeWitness
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
+import TensorEngine.Proofs.Core.Attained
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Broadcast
@@ -805,6 +806,20 @@ namespace TensorEngine.Core.Selection
 
 end TensorEngine.Core.Selection
 
+namespace TensorEngine.Core.Role
+
+#print axioms same_iff
+#print axioms same_trans
+#print axioms within_iff
+#print axioms within_trans
+#print axioms join_factors
+#print axioms within_join
+#print axioms join_unit
+#print axioms join_comm
+#print axioms among_iff
+
+end TensorEngine.Core.Role
+
 namespace TensorEngine.Core.Gradient
 
 #print axioms grows_iff
@@ -828,6 +843,12 @@ namespace TensorEngine.Core.Cert
 #print axioms termMomentRests_ok
 #print axioms momentChecks_sound
 #print axioms norm_passthrough_premises
+#print axioms directRoutes_covers
+#print axioms directRoutes_cover
+#print axioms mem_readingRows
+#print axioms directWitness_sound
+#print axioms attainedAt_sound
+#print axioms witnesses_sound
 
 end TensorEngine.Core.Cert
 
