@@ -183,6 +183,7 @@ def rests : List (String × String) := [
   ("stated polar router rows", "polar router rows"),
   ("stated routed sign coherence", "routed sign coherence"),
   ("stated scan gradient independence", "scan gradient independence"),
+  ("stated selected built rows", "selected built rows"),
   ("stated stream-gradient independence", "stream-gradient independence"),
   ("stated sum term moments", "sum term moments"),
   ("stated tap independence", "tap independence"),
