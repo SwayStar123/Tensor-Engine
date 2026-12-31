@@ -61,15 +61,20 @@ theorem summedSlots_spec {p : Program} {lab : Labelling} {lookup : Nat → Bool}
       refine List.mem_eraseDups.mpr (List.mem_flatMap.mpr ⟨(n, j), List.mem_zipIdx_iff_getElem?.mpr hn, ?_⟩)
       simp [sumsAt, hp, hl, hco]
 
-/-- Where `keptTo p j` holds: every node node `j` reads (`cone`) that reads the parameter (`paramFed`) keeps
-    coordinates. -/
-theorem keptTo_spec {p : Program} {j k : Nat} (h : keptTo p j = true) (hk : k < p.nodes.length)
+/-- Where `keptTo p j ls` holds: every node node `j` reads (`cone`) that reads the parameter (`paramFed`) keeps
+    coordinates, and one before `j` carries every coordinate in `ls`. -/
+theorem keptTo_spec {p : Program} {j k : Nat} {ls : List Nat} (h : keptTo p j ls = true) (hk : k < p.nodes.length)
     (hc : (cone p j)[k]?.getD false = true) (hf : (paramFed p)[k]?.getD false = true) :
-    (p.nodes[k]?.any fun n => keepsCoordinates n.op) = true := by
+    (p.nodes[k]?.any fun n => keepsCoordinates n.op) = true ∧
+      (k ≠ j → ∀ l ∈ ls, (p.labels[k]?.getD []).contains l = true) := by
   simp only [keptTo] at h
   have hk' := List.all_eq_true.mp h k (List.mem_range.mpr hk)
-  simp only [hc, hf, Bool.and_self, Bool.not_true, Bool.false_or] at hk'
-  exact hk'
+  simp only [hc, hf, Bool.and_self, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hk'
+  refine ⟨hk'.1, fun hkj l hl => ?_⟩
+  have hne : (k == j) = false := by simpa using hkj
+  have hall := hk'.2
+  simp only [hne, Bool.false_or, List.all_eq_true] at hall
+  exact hall l hl
 
 /-- Where `paramSums` holds: the program sums no count, and every node `j` summing a coordinate is odd in the
     parameter (`parities`, slot `arity`), reads it only through operations keeping coordinates (`keptTo_spec`), and
@@ -77,7 +82,7 @@ theorem keptTo_spec {p : Program} {j k : Nat} (h : keptTo p j = true) (hk : k < 
     coordinate's parameter entries and changes sign with them. -/
 theorem paramSums_spec {p : Program} {lab : Labelling} {lookup : Nat → Bool} (h : paramSums p lab lookup = true) :
     counted p lab lookup = false ∧ ∀ (j : Nat) (n : Node), p.nodes[j]? = some n → (sumsAt p lab lookup j n).1 ≠ [] →
-      (parities p.arity p.arity p.nodes)[j]? = some .odd ∧ keptTo p j = true ∧
+      (parities p.arity p.arity p.nodes)[j]? = some .odd ∧ keptTo p j (sumsAt p lab lookup j n).1 = true ∧
         ∀ l ∈ (sumsAt p lab lookup j n).1, ∀ (i : Nat) (m : Node), p.nodes[i]? = some m → isParam m.op = true →
           (p.labels[i]?.getD []).contains l = true := by
   simp only [paramSums, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
@@ -105,6 +110,9 @@ private def plantProgram (nodes : List Node) (labels : Array (List Nat)) : Progr
   plantLab (fun _ => false)
 #guard !paramSums (plantProgram [⟨.input 0 {}, []⟩, ⟨.param 1 false, []⟩, ⟨.ein, [0, 1]⟩] #[[0, 1], [0], []])
   plantLab (fun _ => false)
+-- a parameter summed away before the contraction sums the same label: x[l] * (sum_l w[l]) shares one factor
+#guard !paramSums (plantProgram [⟨.input 0 {}, []⟩, ⟨.param 1 false, []⟩, ⟨.red "sum" [0] false false 1 false, [1]⟩,
+  ⟨.ein, [0, 2]⟩] #[[0], [0], [], []]) plantLab (fun _ => false)
 #guard [Op.patch, Op.cat].all fun move => !paramSums
   (plantProgram [⟨.input 0 {}, []⟩, ⟨.param 1 false, []⟩, ⟨move, [1]⟩, ⟨.ein, [0, 2]⟩] #[[0], [1, 0], [1, 0], [1]])
   plantLab (fun _ => false)

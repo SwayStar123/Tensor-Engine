@@ -125,12 +125,14 @@ def cone (p : Program) (j : Nat) : Array Bool :=
     if m[k]?.getD false then ((p.nodes[k]?.map (·.args)).getD []).foldl (fun m a => m.set! a true) m else m)
     ((Array.replicate p.nodes.length false).set! j true)
 
-/-- Every node from a parameter read to node `j` keeps coordinates (`keepsCoordinates`). -/
-def keptTo (p : Program) (j : Nat) : Bool :=
+/-- Every node from a parameter read to node `j`, which sums the coordinates `ls`, keeps coordinates
+    (`keepsCoordinates`) and, before `j`, carries every one of `ls` (sums none of them away). -/
+def keptTo (p : Program) (j : Nat) (ls : List Nat) : Bool :=
   let fed := paramFed p
   let c := cone p j
   (List.range p.nodes.length).all fun k =>
-    !(c[k]?.getD false && fed[k]?.getD false) || (p.nodes[k]?.any fun n => keepsCoordinates n.op)
+    !(c[k]?.getD false && fed[k]?.getD false) ||
+      (p.nodes[k]?.any fun n => keepsCoordinates n.op) && (k == j || ls.all (p.labels[k]?.getD []).contains)
 
 /-- Its parameter pairs every coordinate it sums (`Core/Coherence.lean`'s CLT read): it sums no count, and a node
     summing a coordinate reads its parameter only along it, through operations keeping coordinates (`keptTo`), and is
@@ -139,6 +141,6 @@ def paramSums (p : Program) (lab : Labelling) (lookup : Nat → Bool) : Bool :=
   let par := parities p.arity p.arity p.nodes
   !counted p lab lookup && p.nodes.zipIdx.all fun (n, j) =>
     let ls := (sumsAt p lab lookup j n).1
-    ls.isEmpty || (keptTo p j && par[j]? == some .odd && ls.all (paramAlong p))
+    ls.isEmpty || (keptTo p j ls && par[j]? == some .odd && ls.all (paramAlong p))
 
 end TensorEngine.Core.Scalar

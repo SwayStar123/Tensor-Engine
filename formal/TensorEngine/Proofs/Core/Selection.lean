@@ -2,9 +2,9 @@
    input's entries by one-edge moves of the listed actions (`once_sound`); a slice of nonzero step and a crop read
    distinct operand positions at distinct coordinates (`slice_index_injective`, `crop_index_injective`, against
    `TermEval`'s `Action.index`); and moves of injective maps compose to an injective map (`once_injective`).
-   Trusted, not proved: that a radix move is injective (it needs the output extents' product at most the input's)
-   and a pick's (its picked axis absent from the move's labels), and that the term's composed read is the composition
-   `once_injective` takes (no theorem ties `once` to `TermEval`'s composed `pull`). -/
+   A pick's axis is decided absent from the move's labels and a radix's outputs present (`once_sound`). Trusted, not
+   proved: that a radix move is injective (it needs the output extents' product at most the input's), and that the
+   term's composed read is the composition `once_injective` takes (no theorem ties `once` to `TermEval`'s `pull`). -/
 import TensorEngine.Core.Selection
 
 namespace TensorEngine.Core.Selection
@@ -16,6 +16,8 @@ theorem once_sound {t : Valued} (h : once t = true) {j : Nat} {n : Node} (hn : t
     (∃ ls, n = .input 0 ls) ∨
       (∃ ls a w lo hi dil b, n = .move ls [(a, b, .affine w none [⟨lo, hi, .lit 1, dil, .lit 1⟩])] ∧
         ∃ r, t.vals[j]? = some (.flip r)) ∨
+      (∃ ls a axes k, n = .move ls [(a, axes, .pick k)] ∧ ∀ x ∈ axes, x ∉ ls) ∨
+      (∃ ls a b ins outs, n = .move ls [(a, b, .radix ins outs)] ∧ ∀ x ∈ outs, x ∈ ls) ∨
       ∃ ls a b c, n = .move ls [(a, b, c)] ∧ injectiveAction c = true := by
   have hm := List.all_eq_true.mp h (n, j) (List.mem_zipIdx_iff_getElem?.mpr hn)
   simp only at hm
@@ -33,7 +35,9 @@ theorem once_sound {t : Valued} (h : once t = true) {j : Nat} {n : Node} (hn : t
     cases t.vals[j]? with
     | none => simp
     | some v => cases v <;> simp
-  · exact .inr (.inr ⟨_, _, _, _, rfl, hm⟩)
+  · exact .inr (.inr (.inl ⟨_, _, _, _, rfl, by simpa using hm⟩))
+  · exact .inr (.inr (.inr (.inl ⟨_, _, _, _, _, rfl, by simpa using hm⟩)))
+  · exact .inr (.inr (.inr (.inr ⟨_, _, _, _, rfl, hm⟩)))
   · simp at hm
 
 /-- Applying the position maps `f a` of a term's moves one after another is injective where every move's is. -/
@@ -92,5 +96,7 @@ private def plantCrop (stride : Size) : Action := .affine 1 none [⟨.lit 1, .li
 #guard !once (plantMove (.gather 1 [0, 1]) .none)
 #guard !once (plantMove (plantCrop (.lit 2)) (.flip false))
 #guard !once (plantMove (.slice 1 none none (some 0)) .none)
+#guard !once ⟨⟨#[plantLabel], #[.input 0 [0], .move [0] [(0, [0], .pick 0)]], 1, []⟩, #[.none, .none]⟩
+#guard !once (plantMove (.radix [0] [2]) .none)
 
 end TensorEngine.Core.Selection
