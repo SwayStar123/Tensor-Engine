@@ -35,6 +35,7 @@ import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.OverlapGram
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
+import TensorEngine.Proofs.Core.LabelSizes
 import TensorEngine.Proofs.Core.Positions
 import TensorEngine.Proofs.Core.Premised
 import TensorEngine.Proofs.Core.Premises
@@ -489,6 +490,9 @@ namespace TensorEngine.Core.Cert
 #print axioms alternative_eq_some_iff
 #print axioms logitsOf_sound
 #print axioms readsPast_unlisted
+#print axioms labelSizes_sound
+#print axioms withSizes_mem
+#print axioms extentSize_off
 #print axioms mem_reread_iff
 #print axioms momentAlternatives_eq
 #print axioms add_forward_alternative

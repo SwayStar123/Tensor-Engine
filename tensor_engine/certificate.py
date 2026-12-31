@@ -38,7 +38,7 @@ from .defn.memo import term_for
 from .defn.scalar import guarded, machine_epsilon
 from .defn.structure import op_position_moves
 from .exponents import Mono, Var, is_envelope
-from .graph import Op, StorageOrder
+from .graph import Dim, Op, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
@@ -169,8 +169,9 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
     program (`prog`: the core decides from it whether the output is exactly zero, the input it equals at init
     (`Core/ScalarInit.lean`) and its summed coordinates' input slots (`Core/ScalarSums.lean`); without a term, whether
     its output is exactly zero), its parameter's stored law (`store`: `parameter_law`, whose draw and unknown value the
-    core reads off it) and every coordinate it sums over parameter-indexed, its valued term (`vt`: the core derives its
-    slice and joint carries, `Core/SliceParity.lean`; given ``enc``, its labels' sizes `vd`) and its overlap carries."""
+    core reads off it) and every coordinate it sums over parameter-indexed, its valued term (`vt`: `reads.valued`'s
+    wire; the core derives its slice and joint carries, `Core/SliceParity.lean`, its labels' sizes from the `dim` lines,
+    and checks it against its kernel's witness, `Core/TermBind.lean`) and its overlap carries."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-",
             "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
@@ -180,7 +181,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
                dict(zero="1" if zero else "0")),
             "store": "-" if op.param is None else parameter_law(op),
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
-            **valued_fields(op, enc),
+            "vt": "-" if (valued := term_witness.valued(op)) is None else token(valued[0]),
             "grp": group(op), **normalise.room_fields(op, graph), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
@@ -191,16 +192,28 @@ def stream_lines(graph) -> list[str]:
             f"{';'.join(token(op.output.name) for op in block.ops)}" for name, block in blocks(graph).items()]
 
 
-def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
-    """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles and
-    `Core/SliceParity.lean` reads its slice carries from, checked against its kernel's witness by `Core/TermBind.lean`)
-    and, given ``enc``, its labels' sizes in wire order (`vd`, `_`: no dim)."""
-    valued = term_witness.valued(op)
-    fields = {"vt": "-" if valued is None else token(valued[0])}
-    if enc is not None:
-        fields["vd"] = "-" if valued is None else ";".join(
-            "_" if lab.dim is None else mono(lab.dim.size, enc) for lab in valued[1])
-    return fields
+def dim_lines(graph, enc: Along) -> list[str]:
+    """Each dim a term label is on, with its size on the ray (`dim` lines, by its term token): the core derives each
+    op's label sizes from them (`CertData.withSizes`); two dims of one name and different sizes are refused there."""
+    dims = {id(d): d for d in graph.dims.values()}
+    for op in graph.ops:
+        if (valued := term_witness.valued(op)) is not None:
+            dims |= {id(d): d for lab in valued[1] for d in _label_dims(lab)}
+    return sorted({f"dim {core._name(d.name)} {mono(d.size, enc)}" for d in dims.values()})
+
+
+def _label_dims(lab):
+    """The dims a term label names: its own, and those in its extent and packed labels."""
+    todo, found = [lab.dim, lab.extent, *lab.packed], []
+    while todo:
+        e = todo.pop()
+        if isinstance(e, Dim):
+            found.append(e)
+        elif isinstance(e, tuple):
+            todo.extend(e)
+        elif isinstance(e, term.Label):
+            todo.extend((e.dim, e.extent, *e.packed))
+    return found
 
 
 def _fan_fields(op: Op, reads: dict[str, str] | None, graph, axes: str) -> dict[str, str]:
@@ -350,12 +363,12 @@ def _trainer_fields(d, op, groups, enc, traced):
 
 def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zeros: dict[str, bool],
                 groups=None, trainer: Trainer | None = None) -> list[str]:
-    """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
-    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key's source is `Core/Trust.lean`'s; `vt` is
-    the op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles; `ord` its rank in
-    `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each LP
-    variable's kind and owner. `emit` adds each op's witness (`term_witness`), against which the core checks `vt` and
-    `prog` (`Core/TermBind.lean`)."""
+    """Bound graph IR (`Core/CertData.lean`'s `op`, `dim`, `stream` and `var` lines): per op the fields the core's
+    decisions read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key's source is
+    `Core/Trust.lean`'s; `vt` is the op's valued term, which `Core/NetsorTermCompile.lean` compiles with its labels'
+    sizes, `dim_lines`; `ord` its rank in `Graph.canonical_ops`, the op order of the lex order the core derives), then
+    each dim's size, each repeated block and each LP variable's kind and owner. `emit` adds each op's witness
+    (`term_witness`), against which the core checks `vt` and `prog` (`Core/TermBind.lean`)."""
     lines = []
     graph, a = d.graph, d.assumptions
     axes = ",".join(map(token, sorted(graph.scaling_axes | d.solve_axes))) or "-"
@@ -400,7 +413,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
         if trainer is not None:
             fields.update(_trainer_fields(d, op, groups, enc, trainer.traced))
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
-    lines += stream_lines(graph)
+    lines += dim_lines(graph, enc) + stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
     return lines
 

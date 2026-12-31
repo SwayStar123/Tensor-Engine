@@ -181,6 +181,7 @@ structure Cert where
   substituted : List (String × String) := []  -- (key, op output or parameter): read at its safe value (`Trust.read`)
   held : List (String × String × String) := []  -- (key, op output, value): a no-safe trusted value it carries
   declared : List String := []            -- the declared values it rests on, as premises (`Trust.Source.declared`)
+  dims : List (String × String) := []     -- each dim's size on the ray (`dim`), by its term token
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
     or an unclassified refusal. -/
@@ -1102,6 +1103,28 @@ def sameField (k v w : String) : Bool :=
 
 private def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
 
+/-- A term label's size on the ray: its dim's (`dims`, the `dim` lines) where its extent is one dim, `_` otherwise. -/
+def extentSize (dims : List (String × String)) : Term.Size → String
+  | .dim d => (dims.lookup d).getD "_"
+  | _ => "_"
+
+/-- Op `g`'s term labels' sizes in wire order (`vd`), each its extent's (`extentSize`); none without a parsed term. -/
+def labelSizes (dims : List (String × String)) (g : GOp) : Option String :=
+  match Protocol.pctDecode (Protocol.str g.fields "vt" "-") with
+  | .ok text => match Protocol.tokens text with
+    | "term" :: ts => match Term.Valued.parseDims.run ts with
+      | .ok ((t, _), []) => some (";".intercalate ((List.range t.term.labels.size).map fun l =>
+          extentSize dims (Term.labelOf t.term l).extent))
+      | _ => none
+    | _ => none
+  | .error _ => none
+
+/-- Each op with its term labels' sizes (`labelSizes`) in its fields as `vd`. -/
+def withSizes (dims : List (String × String)) (ops : List GOp) : List GOp :=
+  ops.map fun g => match labelSizes dims g with
+    | some v => { g with fields := g.fields ++ [("vd", v)] }
+    | none => g
+
 /-- Its additive Fold slots and slice carries from its valued term (`vt`: `Term.Valued.carries`,
     `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`); without a term, none. -/
 private def termCarries (f : Protocol.Fields) (param pz : Bool) (ov : Overlap.Data) :
@@ -1339,6 +1362,9 @@ def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
     pure { c with graph := c.graph ++ [l], decided := c.decided ++ [(premise, how)],
                   decidedOps := c.decidedOps ++ [(premise, ops)] }
   | "wit" :: _ => pure { c with graph := c.graph ++ [l] }   -- an op's term witness (`Core/TermBind.lean` reads it)
+  | ["dim", d, m] => do
+    if (c.dims.lookup d).any (· != m) then throw s!"two sizes of dim {d}"
+    pure { c with graph := c.graph ++ [l], dims := c.dims ++ [(d, m)] }
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 /-- The certificate's lines, read as `r` reads them (`Trust.Reading`; the other requests read the wire as sent). -/
@@ -1347,7 +1373,7 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := #[], whys := [], assume := [], stated := [], decided := [], decidedOps := [] }
   let c ← (text.splitOn "\n").foldlM (line r) empty
-  let c := { c with ops := decideLives (decideZeros (withReads c.ops)) }
+  let c := { c with ops := decideLives (decideZeros (withReads (withSizes c.dims c.ops))) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   if let some why := c.varFault then throw why

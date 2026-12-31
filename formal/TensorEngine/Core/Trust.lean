@@ -49,7 +49,6 @@ def opKeys : List Entry :=
   -- leaves the op's gradient flow unknown (`unterm`)
   [bound "prog" "term witness" (some "-"),
    bound "vt" "term witness" (some "-"),          -- no carries, no compiled program, no token suffix
-   bound "vd" "term witness" (some "-"),          -- the term's label sizes: no program width, nothing compiled
    -- Divisor.forwardTerms and refusedOp refuse split reads, Cert.exactOf and averageScale read none
    trusted "split" (some "1") "0",
    -- a term-less op's output zero: no input fresh or grown-free (Dependence.zeros), no exact scale (Cert.exactOf)
@@ -92,6 +91,7 @@ def opKeys : List Entry :=
    -- reads past the inputs (CertData.withReads)
    derived "reads", derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup",
    derived "joint", derived "addends", derived "selects", derived "oname", derived "draw", derived "unk",
+   derived "vd",                                  -- its term labels' sizes, each its dim's (CertData.withSizes)
    -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
    -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same
    checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",
@@ -138,6 +138,7 @@ def lineKinds : List Entry :=
    checked "wit",                                 -- witness data, read only by its binder (TermBind.witnesses)
    graph "op",
    graph "stream",                                -- the traced blocks (`roles.blocks`); Dependence.wellFormed
+   graph "dim",                                   -- each dim's traced size, one per dim (CertData.withSizes)
    checked "var",                                 -- Cert.varFault, unnumbered
    declared "axis" "-",                           -- the ray the request names
    declared "assume" "-", declared "sstated" "-", declared "given" "-", declared "stated" "-",

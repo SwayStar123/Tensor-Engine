@@ -1224,6 +1224,9 @@ PLANTS = {
               _clean, raises=core.CoreError, silent=_clean_chain, core=True),
         Plant(lambda: _checked(_lines() + ["unclassified 0"], rebound=True), _clean, raises=core.CoreError,
               silent=_clean_chain, core=True),
+        # `CertData.withSizes`: a term label's size is its dim's, one per dim; a second size of a dim is refused
+        Plant(lambda: _checked(_lines() + ["dim hidden 1"], rebound=True), _clean, raises=core.CoreError,
+              silent=_clean_chain, core=True),
         # a term-less op sends one slot per input; a law not its stored law's (nor an engine zero) is refused
         Plant(lambda: _checked([re.sub(r" prog=\S+", " sends=1;1 live=1", line) if " out=W_in " in line else line
                                 for line in _lines()], rebound=True),
