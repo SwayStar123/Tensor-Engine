@@ -334,6 +334,7 @@ class Mix(Primitive):
                         "its weights' sum is not derived")
 
     # ----- parities and coherence --------------------------------------------------------------------------------
+    # not the term's rule: its sum reads sides that share sources only through a norm as independent
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity
         axes = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]     # linked pairwise (`axis_links`)
