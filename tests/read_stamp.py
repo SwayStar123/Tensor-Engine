@@ -1,9 +1,9 @@
 """What a cached result depends on: the repository files a process and its descendants have read, and the versions of
-the third-party modules they imported. `install`, with ``DISK_CACHE_JOURNAL`` set, records from then on every file the
-process opens for reading, every directory it lists (not the import machinery's listings of a `sys.path` directory),
-every executable it starts and the `.so` it loads, and appends them at exit to that file (`sitecustomize` in a build
-child's path installs it in every Python descendant); elsewhere nothing reads them, and an audit hook would run on every
-`id()` of the process. A stamp holds while those files and the distribution versions are as
+the third-party modules they imported. `install` records from then on every file the process opens for reading, every
+directory it lists (not the import machinery's listings of a `sys.path` directory), every executable it starts and the
+`.so` it loads; with ``DISK_CACHE_JOURNAL`` set it appends them at exit to that file (`sitecustomize` in a build child's
+path installs it in every Python descendant). Only journaled processes and the coverage map (`tests.map_mode`) install
+it: elsewhere its audit hook would run on every `id()` of the process. A stamp holds while those files and the distribution versions are as
 recorded (compared without importing: a module without a distribution, not imported in the checking process, is not
 compared). Limits: stat-only probes (but the core's library, which `tests.disk_cache` stamps) are not seen.
 As with the read itself, assume no concurrent writes during an observation. A ``DISK_CACHE_ROOT``
@@ -136,14 +136,15 @@ def _observe(table, path, digest):
 
 
 def install() -> None:
-    """Record this process's reads from now on and append them to ``DISK_CACHE_JOURNAL`` at exit, where it is set
-    (idempotent); call it before anything is imported."""
+    """Record this process's reads from now on (idempotent); call it before anything is imported. With
+    ``DISK_CACHE_JOURNAL`` set the reads are appended to that file at exit."""
     global installed
-    if installed or not (journal := os.environ.get(JOURNAL)):
+    if installed:
         return
     installed = True
     sys.addaudithook(_record)
-    atexit.register(_flush, journal)
+    if journal := os.environ.get(JOURNAL):
+        atexit.register(_flush, journal)
 
 
 @functools.cache

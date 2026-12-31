@@ -14,7 +14,8 @@ from tensor_engine.claims.positivity import Typed, type_upper_only
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Affine, Mono
-from tensor_engine.model_zoo.models import gated_residual, hourglass, mlp
+from tensor_engine.model_zoo.models import hourglass, mlp, two_heads
+from tensor_engine.solve import _state_consumer_sums
 from tensor_engine.onset import zero_at_init
 from tests.plants import Plant, guards
 
@@ -52,8 +53,10 @@ def _typed(claim: str):
 
 
 def _witnessed(graph, scale: str):
-    """What the last `witness` call of the derivation's consumer-sum statement returned (a nested check, reached only
-    through its caller). Its fire is a found witness (the sum is witnessed); its clean case none."""
+    """What the last `witness` call of the consumer-sum statement on the derivation at ``scale`` returned (a nested
+    check, reached only through its caller; the derivation also states its other scale's sums, so the statement is
+    re-run on it). Its fire is a found witness (the sum is witnessed); its clean case none."""
+    derivation = derive_for(graph, ADAM, Assumptions(gradient_scale=scale))
     seen, previous = [], sys.getprofile()
 
     def profile(frame, event, value):
@@ -61,7 +64,7 @@ def _witnessed(graph, scale: str):
             seen.append(value)
     sys.setprofile(profile)
     try:
-        derive_for(graph, ADAM, Assumptions(gradient_scale=scale))
+        _state_consumer_sums(derivation)
     finally:
         sys.setprofile(previous)
     return seen[-1]
@@ -85,5 +88,5 @@ PLANTS = {
         Plant(lambda: _desideratum(alternatives=(WIDTH,)), _desideratum, raises=DerivationError)),
     "tensor_engine.solve:_state_consumer_sums.<locals>.witness": (
         Plant(lambda: _witnessed(hourglass(), "init"), lambda: _witnessed(hourglass(), "training")),
-        Plant(lambda: _witnessed(gated_residual(), "init"), lambda: _witnessed(gated_residual(), "training"))),
+        Plant(lambda: _witnessed(two_heads(), "init"), lambda: _witnessed(two_heads(), "training"))),
 }

@@ -6829,10 +6829,8 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
         def step(active) -> tuple:
             saved = {key: p.detach().clone() for key, p in keys.items()}
             pgroups = _measuring_param_groups(model, eta, base_eps, optimizer=optimizer, base_betas=base_betas)
-            for g in pgroups:
-                if g["name"] not in active:
-                    g["lr"] = 0.0
-            EngineOptimizer(pgroups).step()
+            # the inactive groups stay out (not stepped at lr 0: onset's motion contract refuses a zero rate)
+            EngineOptimizer([g for g in pgroups if g["name"] in active]).step()
             restore_generators(masks)                      # the same dropout masks as the recorded forward
             with torch.no_grad():
                 after, _ = model(None, inputs=inputs)

@@ -524,7 +524,7 @@ def test_fixed_beta_assumption_reaches_rules_export(optimizer):
 )
 def test_rules_json_round_trip_frontend_models(build, example, layouts):
     traced = trace(build, example, (16, 32), layouts)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)     # a fused projection's row slices step as Adam's
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
     assert data["schema_version"] == SCHEMA_VERSION == 39     # pinned: a format change bumps both
@@ -543,7 +543,7 @@ def test_a_unit_gauge_s_json_round_trips_its_rules_and_base_gains():
     with ``unit`` executes it (a tied lookup's 1, its head's 1/sqrt(d)); a muP rendering's keeps none."""
     traced = trace(lambda width: GPT(width, n_layer=1, tied=True), lambda m: (torch.randint(0, 64, (2, 8)),),
                    (16, 32), {"idx": "BT"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM, UnitInit())
     assert all((UNIT_BASE_RATIOS in rule.assumes) == (rule.lr is not None) for rule in rules.values())
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases, gauge=UnitInit(),

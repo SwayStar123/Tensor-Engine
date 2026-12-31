@@ -135,7 +135,7 @@ def test_an_activation_named_neg_is_not_proof_of_negation(monkeypatch):
     x = g.input("x", g.dim("d"), encoding="dense")
     h = g.act(x, "neg")
     # Exercise the kernel guard independently of the unit-gain boundary.
-    monkeypatch.setattr(of(h.producer), "unit_constant", False)
+    monkeypatch.setitem(vars(of(h.producer)), "unit_constant", False)
     g.loss(g.add(x, h), MSE)
     a = torch.ones(1, 2, 3, requires_grad=True)
     b = of(h.producer).run(h.producer, [a], None, None)

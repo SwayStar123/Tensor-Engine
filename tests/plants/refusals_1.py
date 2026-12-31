@@ -170,8 +170,12 @@ def _damping(patch=None):
 
 
 def _late(real):
-    """Every parameter's update starting at step 2: nothing it reads has changed then."""
-    return lambda d, strict=True: (lambda on: replace(on, update=dict.fromkeys(on.update, 2)))(real(d, strict=strict))
+    """Every parameter first moving and updating at step 2 in the orders' onset: nothing it reads has changed then."""
+    def late(*args, **kwargs):
+        run = real(*args, **kwargs)
+        at_two = dict.fromkeys(run.onset.update, 2)
+        return replace(run, onset=replace(run.onset, update=at_two, moved=at_two))
+    return late
 
 
 def _invalid_step(real):
@@ -232,7 +236,7 @@ PLANTS = {
     "tensor_engine.step_damping:damping": Plant(
         lambda: step_damping.damping(derive_for(M.mlp(), SGD), ADAM), _damping, raises=ValueError),
     "tensor_engine.step_damping:_damping": (
-        Plant(lambda: _damping(("onset_of", _late)), _damping, raises=RuntimeError),
+        Plant(lambda: _damping(("orders", _late)), _damping, raises=RuntimeError),
         Plant(lambda: _damping(("evaluate_with_shares", _unsettling)), _damping, raises=DerivationError),
         Plant(lambda: _damping(("evaluate_with_shares", _invalid_step)), _damping, raises=DerivationError)),
     "tensor_engine.overdrive:_use_index": guards(
