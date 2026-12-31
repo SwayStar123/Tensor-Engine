@@ -3,6 +3,7 @@ every run conforms, its deviations are seen and listed. A unit per case (`tests/
 runs."""
 import math
 from contextlib import contextmanager
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -158,7 +159,7 @@ def _case_run(kind, axis, opt):
     case.deviations()       # built before the patch below, so that their derivations are shared on disk
     with _deriving(_shared_derivation(case, opt)) as derived:
         # Measure the graph just checked; keep the original builder for the independent cache-key check.
-        run = dataclasses.replace(case, graph=lambda: graph)
+        run = replace(case, graph=lambda: graph)
         checks = tuple(run.measure(axis, _optimizer(opt)))
     (derivation,) = derived
     return checks, derivation
