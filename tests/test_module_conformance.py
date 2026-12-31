@@ -21,6 +21,7 @@ from tensor_engine.parameterization import factor_branches
 from tests import bands
 from tests.cached import copied
 from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine import validate
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.markers import _tables, marker_scope
@@ -49,12 +50,12 @@ from tensor_engine.primitives.keymask import keymask, objective
 # Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
-# The ReluStack's depth sweep, calibrated on held-out seeds (first_seed=1000): the derived rules' largest |error| is
-# 0.09 and the damped row's margin 0.19; an L^-1/2 init's stream slope is 0.35 +- 0.02 (0.12 at L <= 16, which 0.4
-# passed): 0.2 is the least allowance the damped row's margin is powered at, below the fault's 0.35 - its margin
-DEPTH_RATIOS, DEPTH_SIZES = (8, 32, 128), 0.2
+# The ReluStack's depth sweep (`validate.STACK_RATIOS`, 8-128 blocks), calibrated on held-out seeds (first_seed=1000):
+# the derived rules' largest |error| is 0.09; an L^-1/2 init's stream slope is 0.35 +- 0.02 (0.05 at 2-8 blocks)
+DEPTH_SIZES = 0.12
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule; DEPTH_SIZES: the sweep).
 MODULE_SEEDS = powered_seeds(9)     # the subtracting MLP's damped mid.weight at 8
+DEPTH_SEEDS = powered_seeds(20)     # the ReluStack's damped proj.weight at 8-128 blocks
 # Growing features read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
 # classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
 READOUT = Objective("value", "sum", "mean", "mean")
@@ -2178,15 +2179,19 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
                    objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    run = partial(module_conformance, ReluStack, example, traced, derivation, ratios=DEPTH_RATIOS, seeds=MODULE_SEEDS)
+    run = partial(module_conformance, ReluStack, example, traced, derivation, ratios={"depth": validate.STACK_RATIOS},
+                  seeds=DEPTH_SEEDS)
     checks = run(rules, ADAM)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], DEPTH_SIZES) == []
+    # every gated row fails 1/2 in its exponent at POWER with the bias DEPTH_SIZES admits opposing it
+    gated = [c for c in checks["depth"] if isinstance(c, validate.Check) and c.undetermined is None]
+    assert {str(c) for c in gated if c.power_against(validate.SHIFT, DEPTH_SIZES, checks.level) < validate.POWER} == set()
     # an extra L^-1 per branch moves the stream's delta exponent by 1
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-1))
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     assert any(f.startswith("delta ") for f in fired(run(wrong, ADAM)["depth"], DEPTH_SIZES))
-    # an L^-1/2 init lets each relu write's positive mean add coherently: the stream itself grows
+    # an L^-1/2 init lets each relu write's positive mean add coherently: the stream itself grows (seen past 8 blocks)
     sqrt_init = {name: replace(rule, init_std=rule.init_std + Mono.of(depth=Fraction(1, 2)))
                  if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     assert any(f.startswith("forward blocks.stream") for f in fired(run(sqrt_init, ADAM)["depth"], DEPTH_SIZES))
