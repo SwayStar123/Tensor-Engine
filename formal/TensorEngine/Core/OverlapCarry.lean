@@ -21,6 +21,7 @@ structure Traced where
                               -- untransposed and unrouted
   ids : Bool := false         -- its first input is declared ids (a lookup encoding)
   gain : Bool := false        -- its parameter starts at a known nonzero constant (`store=const`)
+  epsilon : Bool := false     -- its program reads a machine epsilon (positive)
 
 section
 variable (t : Valued)
@@ -103,12 +104,12 @@ def mapRole (x y : Dims) (ids : Bool) (side : List Nat) : Option Role :=
   else
     (side.mapM (axisOf x)).map fun axes => .map axes (y.map fun (_, l) => axisOf x l)
 
-/-- A norm's scalar stabilizer leaf: a positive constant, or a buffer (its sign and size, like a constant's size, are
-    the norm law's premise). -/
-def stabilizer (c : Nat) : Bool :=
+/-- A norm's scalar stabilizer leaf: a positive constant, or a buffer where the op's program reads a machine epsilon
+    (`eps`; that the buffer is that epsilon is trusted, as the program is). Its size is the norm law's premise. -/
+def stabilizer (eps : Bool) (c : Nat) : Bool :=
   match t.nd c, t.val c with
   | .leaf [], .lit q => 0 < q
-  | .leaf [], .buffer => true
+  | .leaf [], .buffer => eps
   | _, _ => false
 
 /-- `x^2` as `sq x` or `x * x`. -/
@@ -120,13 +121,13 @@ def square (x sq : Nat) : Bool :=
 
 /-- `x * rsqrt(mean_over x^2 [+ c])`, either product order, `c` a stabilizer, `x` input 0 at the node's labels:
     the reduced labels. -/
-def radial (n : Nat) : Option (List Nat) := do
+def radial (eps : Bool) (n : Nat) : Option (List Nat) := do
   let .co ls "mul" [u, v] := t.nd n | none
   let (x, r) ← if inputAt t 0 u == some ls then pure (u, v) else
     if inputAt t 0 v == some ls then pure (v, u) else none
   let .co _ "rsqrt" [s] := t.nd r | none
   let m ← match t.nd s with
-    | .co _ "add" [m, c] => if stabilizer t c then pure m else if stabilizer t m then pure c else none
+    | .co _ "add" [m, c] => if stabilizer t eps c then pure m else if stabilizer t eps m then pure c else none
     | _ => pure s
   let .red rl over sq _ := t.nd m | none
   guard (t.val m == .how .mean && square t x sq && rl.all ls.contains && over.all ls.contains &&
@@ -135,12 +136,12 @@ def radial (n : Nat) : Option (List Nat) := do
   return over
 
 /-- `radial` at the root, or times a parameter leaf (either order) where its start is a nonzero constant. -/
-def norm (gain : Bool) : Option (List Nat) :=
-  radial t t.term.root <|> do
+def norm (gain eps : Bool) : Option (List Nat) :=
+  radial t eps t.term.root <|> do
     let .co _ "mul" [u, v] := t.nd t.term.root | none
     guard gain
-    if (leafAt t .param v).isSome then radial t u else
-      if (leafAt t .param u).isSome then radial t v else none
+    if (leafAt t .param v).isSome then radial t eps u else
+      if (leafAt t .param u).isSome then radial t eps v else none
 
 /-- A softmax of input 0 over a key label `k` (`exp(z - stop(max_k z)) / sum_k exp(..)`), `z` the input at the root's
     labels or it causally masked (`where(k <= q, x, masked)`, `q` a position). -/
@@ -183,7 +184,7 @@ def carries (arity : Nat) (xs : List Dims) (y : Dims) (tr : Traced) : List (Opti
   | none =>
     if copy t then ([some .same], []) else
     if rows t then ([some .rows], []) else
-    match (norm t tr.gain).bind fun over => over.mapM (axisOf y) with
+    match (norm t tr.gain tr.epsilon).bind fun over => over.mapM (axisOf y) with
     | some axes => ([some (.norm axes)], y)
     | none => nothing
 

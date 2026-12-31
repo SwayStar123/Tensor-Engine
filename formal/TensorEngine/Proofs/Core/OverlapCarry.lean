@@ -1,7 +1,9 @@
 /- Verifies the core's overlap carries (`Core/OverlapCarry.lean`) structurally: each carry `carries` derives has its
-   decider's shape in the op's valued term (a plain sum, a softmax average, a factor times a pairwise contraction or a
-   parameter map, a copy, a softmax's rows, an RMS norm), its axes the contracted or reduced labels' positions among
-   the dims. That the term is the op's function is its witness's binding, not proved here. -/
+   decider's shape in the op's valued term (a plain sum, a weighted average over keys, a factor times a pairwise
+   contraction or a parameter map, a copy, a softmax's rows, an RMS norm), its axes the contracted or reduced labels'
+   positions among the term's input and output dims. Not proved here: that the term and its dims are the op's (the
+   witness binds them, `Core/TermBind.lean`, where one is sent; the `overlap` request reads them as sent), and that a
+   causal mask's `Test` annotation is its predicate. -/
 import TensorEngine.Core.OverlapCarry
 
 namespace TensorEngine.Core.Overlap
@@ -178,14 +180,14 @@ theorem mapRole_map {x y : Dims} {ids : Bool} {side axes : List Nat} {kept : Lis
     cases he
     exact ⟨by simpa using hi, ha, rfl⟩
 
-theorem stabilizer_spec {c : Nat} (h : stabilizer t c = true) :
-    t.nd c = .leaf [] ∧ (t.val c = .buffer ∨ ∃ q, t.val c = .lit q ∧ 0 < q) := by
+theorem stabilizer_spec {eps : Bool} {c : Nat} (h : stabilizer t eps c = true) :
+    t.nd c = .leaf [] ∧ (t.val c = .buffer ∧ eps = true ∨ ∃ q, t.val c = .lit q ∧ 0 < q) := by
   unfold stabilizer at h
   split at h
   · rename_i q hn hv
     exact ⟨hn, .inr ⟨q, hv, by simpa using h⟩⟩
   · rename_i hn hv
-    exact ⟨hn, .inl hv⟩
+    exact ⟨hn, .inl ⟨hv, h⟩⟩
   · cases h
 
 theorem square_spec {x sq : Nat} (h : square t x sq = true) :
@@ -206,17 +208,17 @@ private theorem how_of_beq {v : Val} {k : How} (h : (v == .how k) = true) : v = 
   rename_i k'
   cases k' <;> cases k <;> first | rfl | cases h
 
-private theorem radial_leaf {n ls u v x r s m lr rl over sq sm} (hn : t.nd n = .co ls "mul" [u, v])
+private theorem radial_leaf {eps n ls u v x r s m lr rl over sq sm} (hn : t.nd n = .co ls "mul" [u, v])
     (hx : x = u ∧ r = v ∨ x = v ∧ r = u) (hi : (inputAt t 0 x == some ls) = true)
     (hr : t.nd r = .co lr "rsqrt" [s])
-    (hs : s = m ∨ ∃ la c, (t.nd s = .co la "add" [m, c] ∨ t.nd s = .co la "add" [c, m]) ∧ stabilizer t c = true)
+    (hs : s = m ∨ ∃ la c, (t.nd s = .co la "add" [m, c] ∨ t.nd s = .co la "add" [c, m]) ∧ stabilizer t eps c = true)
     (hred : t.nd m = .red rl over sq sm)
     (hg : (t.val m == .how .mean && square t x sq && rl.all ls.contains && over.all ls.contains &&
       ls.all (fun l => rl.contains l || over.contains l) && !over.isEmpty && over.all (sortOf t · == .feature) &&
       over.all (!rl.contains ·)) = true) :
     ∃ ls u v x r s m rl sq sm, t.nd n = .co ls "mul" [u, v] ∧ (x = u ∧ r = v ∨ x = v ∧ r = u) ∧
       t.nd x = .input 0 ls ∧ (∃ lr, t.nd r = .co lr "rsqrt" [s]) ∧
-      (s = m ∨ ∃ la c, (t.nd s = .co la "add" [m, c] ∨ t.nd s = .co la "add" [c, m]) ∧ stabilizer t c = true) ∧
+      (s = m ∨ ∃ la c, (t.nd s = .co la "add" [m, c] ∨ t.nd s = .co la "add" [c, m]) ∧ stabilizer t eps c = true) ∧
       t.nd m = .red rl over sq sm ∧ t.val m = .how .mean ∧ square t x sq = true ∧
       (∀ l ∈ rl, l ∈ ls) ∧ (∀ l ∈ over, l ∈ ls) ∧ (∀ l ∈ ls, l ∈ rl ∨ l ∈ over) ∧ over ≠ [] ∧
       (∀ l ∈ over, (sortOf t l == .feature) = true) ∧ ∀ l ∈ over, l ∉ rl := by
@@ -226,10 +228,10 @@ private theorem radial_leaf {n ls u v x r s m lr rl over sq sm} (hn : t.nd n = .
   exact ⟨ls, u, v, x, r, s, m, rl, sq, sm, hn, hx, inputAt_spec (eq_of_beq hi), ⟨lr, hr⟩, hs, hred, how_of_beq hv,
     hsq, hrl, hov, hcov, hne, hf, fun l hl => by simpa using hdis l hl⟩
 
-theorem radial_sound {n : Nat} {over : List Nat} (h : radial t n = some over) :
+theorem radial_sound {eps : Bool} {n : Nat} {over : List Nat} (h : radial t eps n = some over) :
     ∃ ls u v x r s m rl sq sm, t.nd n = .co ls "mul" [u, v] ∧ (x = u ∧ r = v ∨ x = v ∧ r = u) ∧
       t.nd x = .input 0 ls ∧ (∃ lr, t.nd r = .co lr "rsqrt" [s]) ∧
-      (s = m ∨ ∃ la c, (t.nd s = .co la "add" [m, c] ∨ t.nd s = .co la "add" [c, m]) ∧ stabilizer t c = true) ∧
+      (s = m ∨ ∃ la c, (t.nd s = .co la "add" [m, c] ∨ t.nd s = .co la "add" [c, m]) ∧ stabilizer t eps c = true) ∧
       t.nd m = .red rl over sq sm ∧ t.val m = .how .mean ∧ square t x sq = true ∧
       (∀ l ∈ rl, l ∈ ls) ∧ (∀ l ∈ over, l ∈ ls) ∧ (∀ l ∈ ls, l ∈ rl ∨ l ∈ over) ∧ over ≠ [] ∧
       (∀ l ∈ over, (sortOf t l == .feature) = true) ∧ ∀ l ∈ over, l ∉ rl := by
@@ -256,12 +258,12 @@ theorem radial_sound {n : Nat} {over : List Nat} (h : radial t n = some over) :
           (.inr ⟨_, _, .inr (by assumption), by assumption⟩) (by assumption) (by assumption)
   · cases h
 
-theorem norm_sound {gain : Bool} {over : List Nat} (h : norm t gain = some over) :
-    radial t t.term.root = some over ∨ gain = true ∧ ∃ ls u v, t.nd t.term.root = .co ls "mul" [u, v] ∧
-      ((∃ wl, t.nd v = .leaf wl ∧ t.val v = .param) ∧ radial t u = some over ∨
-        (∃ wl, t.nd u = .leaf wl ∧ t.val u = .param) ∧ radial t v = some over) := by
+theorem norm_sound {gain eps : Bool} {over : List Nat} (h : norm t gain eps = some over) :
+    radial t eps t.term.root = some over ∨ gain = true ∧ ∃ ls u v, t.nd t.term.root = .co ls "mul" [u, v] ∧
+      ((∃ wl, t.nd v = .leaf wl ∧ t.val v = .param) ∧ radial t eps u = some over ∨
+        (∃ wl, t.nd u = .leaf wl ∧ t.val u = .param) ∧ radial t eps v = some over) := by
   unfold norm at h
-  cases hr : radial t t.term.root with
+  cases hr : radial t eps t.term.root with
   | some o =>
     rw [hr] at h
     exact .inl h
@@ -351,7 +353,7 @@ theorem carries_cases (he : carries t arity xs y tr = cs) :
     (arity = 1 ∧ tr.iid = true ∧ ∃ side, matrix t = some side ∧ cs = ([mapRole (xs.getD 0 []) y tr.ids side], [])) ∨
     (arity = 1 ∧ copy t = true ∧ cs = ([some .same], [])) ∨
     (arity = 1 ∧ rows t = true ∧ cs = ([some .rows], [])) ∨
-    (arity = 1 ∧ ∃ over axes, norm t tr.gain = some over ∧ over.mapM (axisOf y) = some axes ∧
+    (arity = 1 ∧ ∃ over axes, norm t tr.gain tr.epsilon = some over ∧ over.mapM (axisOf y) = some axes ∧
       cs = ([some (.norm axes)], y)) ∨
     cs = (List.replicate arity none, []) := by
   subst he
@@ -406,7 +408,7 @@ theorem carries_sound {r : Role} (h : some r ∈ (carries t arity xs y tr).1) :
       carries t arity xs y tr = ([some r], [])) ∨
     (r = .same ∧ arity = 1 ∧ copy t = true ∧ carries t arity xs y tr = ([some .same], [])) ∨
     (r = .rows ∧ arity = 1 ∧ rows t = true ∧ carries t arity xs y tr = ([some .rows], [])) ∨
-    (arity = 1 ∧ ∃ over axes, r = .norm axes ∧ norm t tr.gain = some over ∧ over.mapM (axisOf y) = some axes ∧
+    (arity = 1 ∧ ∃ over axes, r = .norm axes ∧ norm t tr.gain tr.epsilon = some over ∧ over.mapM (axisOf y) = some axes ∧
       carries t arity xs y tr = ([some (.norm axes)], y)) := by
   rcases carries_cases (t := t) (arity := arity) (xs := xs) (y := y) (tr := tr) rfl with
     ⟨hf, hp, he⟩ | ⟨h2, ha, he⟩ | ⟨h2, qa, ka, hp, he⟩ | ⟨h1, hi, side, hm, he⟩ | ⟨h1, hc, he⟩ | ⟨h1, hr, he⟩ |

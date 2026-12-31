@@ -102,7 +102,7 @@ def opKeys : List Entry :=
     -- attributes the builder records, read off the module and held to the probe builds' power laws (`_Builder.compare`)
     "transpose", "norm_kind", "selects_entries", "normalized", "inserts_constant", "normalize", "selects_all",
     "zero_gain", "per", "keys", "queries", "depth", "size", "top", "rows", "block", "targets", "kernel", "batched",
-    "memory", "erase", "defect", "copy_axis", "copy_axis_size", "support_over", "noise", "adFloor", "adLookup",
+    "memory", "erase", "defect", "copy_axis", "copy_axis_size", "support_over", "noise", "adFloor", "adLookup", "pad",
     -- a parameter use's or a fixed factor's fused literal (`base_factor`: GraphModel.factor at the trace base), read off
     -- the module (an SDPA scale, a scale op's constant); TermBind.factorFault ties the term's factor leaf to it
     "adUse", "adFactor",

@@ -1615,6 +1615,15 @@ def test_frozen_keys_cannot_bypass_the_softmax_regime(shift):
 
 
 @needs_core
+def test_rows_not_shown_finite_carry_nothing():
+    """A softmax's rows carry (`Overlap.carries`) only where the core shows its row finite and nonempty (`hidden`):
+    rope's program (`pow` of a leaf ratio) is not shown finite, so the rotated heads' average is undecided and their
+    scores' divisor rests on its attainment premise, where the unrotated heads certify."""
+    assert _head_gradient(_frozen_heads()) == "certified"
+    assert "divisor rests on attained divisors at scores" in _head_gradient(_frozen_heads(True))
+
+
+@needs_core
 def test_product_law_after_a_shared_use_cannot_be_substituted_by_a_statement():
     """Make the query path read the key draw too. The query draw still provides
     pair flips. Even stating the product law cannot restore the extra witness."""

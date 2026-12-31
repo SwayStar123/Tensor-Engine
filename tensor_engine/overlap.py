@@ -77,11 +77,14 @@ def _collision(ids: Tensor) -> Mono | None:
 
 
 def fields(op: Op, enc=None) -> dict[str, str]:
-    """``ovc``: the collision exponent of a lookup's ids (`_`: never, or no ids in), a law of their declared encoding; the
-    core derives the carries from the op's term (`Core/OverlapCarry.lean`)."""
+    """``ovc``: the collision exponent of a lookup's ids (`_`: never, or no ids in), a law of their declared encoding;
+    ``pad``: its table has a padding row (`padding_idx`: not an i.i.d. draw). The core derives the carries from the op's
+    term (`Core/OverlapCarry.lean`)."""
     from .rulecheck_fields import opt
     ids = op.inputs[0] if op.inputs and op.param is not None else None
-    return {"ovc": opt(_collision(ids), enc) if ids is not None and ids.encoding in LOOKUP_ENCODINGS else "_"}
+    lookup = ids is not None and ids.encoding in LOOKUP_ENCODINGS
+    padded = lookup and op.attrs.get("embedding", {}).get("padding_idx") is not None
+    return {"ovc": opt(_collision(ids), enc) if lookup else "_", "pad": "1" if padded else "0"}
 
 
 def decide(graph, zero: frozenset[str]) -> dict[str, tuple[Mono | None, Mono | None]]:
