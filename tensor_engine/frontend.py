@@ -91,7 +91,7 @@ from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENT
 from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
                           canonical_functionals, canonical_maps, einsums_as_matmul, grad_modes_as_detach,
                           inherit_inserted, inherit_meta,
-                          narrows_as_slices, out_of_place_augmented, parameter_matmuls_as_linear,
+                          narrows_as_slices, operands_by_position, out_of_place_augmented, parameter_matmuls_as_linear,
                           parameter_repeats_as_broadcast, parameter_splits_as_indexing, positional_shapes,
                           slice_writes_as_cat, stacks_as_cat, summed_stacks_promote_nothing)
 from .objectives import REDUCTIONS, Objective
@@ -2804,9 +2804,10 @@ def _marker_node():
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                     leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
-    """FX trace (`_fx_trace`) with einsums lowered to matmuls."""
-    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules,
-                                       stack_traces=stack_traces), inputs)
+    """FX trace (`_fx_trace`) with einsums lowered to matmuls and traced calls' operands positional."""
+    gm = einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules,
+                                     stack_traces=stack_traces), inputs)
+    return operands_by_position(gm, _leaf_functions())
 
 
 @dataclass

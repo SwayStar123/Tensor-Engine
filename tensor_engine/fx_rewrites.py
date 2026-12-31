@@ -9,6 +9,7 @@ from __future__ import annotations
 import bisect
 import dis
 import functools
+import inspect
 import math
 import operator
 from fractions import Fraction
@@ -73,6 +74,21 @@ def out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> boo
 
 
 FRESH = {"empty", "empty_like", "new_empty", "zeros", "zeros_like", "new_zeros"}
+
+
+def operands_by_position(gm: fx.GraphModule, functions) -> fx.GraphModule:
+    """Each call of one of ``functions`` with the leading tensor operands its signature names passed by position, however
+    written: every reader of ``node.args`` sees one call form."""
+    for node in gm.graph.nodes:
+        if node.op == "call_function" and node.target in functions:
+            args, kwargs = list(node.args), dict(node.kwargs)
+            for name in list(inspect.signature(node.target).parameters)[len(args):]:
+                if not isinstance(kwargs.get(name), fx.Node):
+                    break
+                args.append(kwargs.pop(name))
+            node.args, node.kwargs = tuple(args), kwargs
+    gm.recompile()
+    return gm
 
 
 def _sliced_axis(index, rank: int) -> tuple[int, slice] | None:

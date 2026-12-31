@@ -365,8 +365,8 @@ class Route(Primitive):
         while isinstance(root, fx.Node) and op_key(root) in ("reshape", "view"):        # one value per member
             root = identity_root(root.args[0])
         record = builder.records[0]
-        if bias is not None and not (module_buffer(builder.models[0], root)
-                                     and record[root.name].numel() == record[node.args[0].name].shape[-1]):
+        members = record[node_argument(node, "scores", 0).name].shape[-1]
+        if bias is not None and not (module_buffer(builder.models[0], root) and record[root.name].numel() == members):
             raise FrontendError(f"{node.name}: route's selection bias must be a module buffer of one value per member "
                                 "(read through casts and reshapes), which the graph loads from each target")
         y = builder.g.route(scores.tensor, values.tensor, over, top, node.name, normalize=bool(normalize[0]),
@@ -562,7 +562,7 @@ def executed_steps(reference, target, steps: Steps,
     if steps is None:
         return "the run's steps are not declared (base_steps)"
     if isinstance(steps, tuple):
-        return Fraction(steps[0]), Fraction(steps[1])
+        return _executed(*steps)
     axes = set(reference) | set(target) if positions is None else positions
     if per_step := sorted(axis for axis in axes if axis not in dict(RUN_STEPS)
                           and _moves(reference, target, ((axis, Fraction(1)),))):
@@ -573,10 +573,9 @@ def executed_steps(reference, target, steps: Steps,
         if _moves(reference, target, RUN_STEPS):
             return ("the run's executed steps at the target are not derived: its trainer's rule for them is not "
                     "declared (declare a Run, the floor or ceil of D / B, or each build's steps)")
-        return Fraction(steps), Fraction(steps)
+        return _executed(steps, steps)
     moved = certified.exact_product(_moved(reference, target, RUN_STEPS))
-    runs = Fraction(steps.steps()), Fraction(steps.steps(moved))
-    return "a build's run executes no step" if 0 in runs else runs
+    return _executed(steps.steps(), steps.steps(moved))
 
 
 def _selected(op: Op, uses: Mono, base: int | None) -> tuple[Mono, Fraction | None] | None:
@@ -606,6 +605,12 @@ def _moved(reference, target, orders) -> Terms:
 def _moves(reference, target, orders) -> bool:
     """Whether a quantity of ``orders`` differs between builds ``reference`` and ``target``."""
     return core.sign_of_product(_moved(reference, target, orders)) != 0
+
+
+def _executed(reference, target) -> tuple[Fraction, Fraction] | str:
+    """The two builds' executed steps, or that one runs none."""
+    runs = Fraction(reference), Fraction(target)
+    return "a build's run executes no step" if 0 in runs else runs
 
 
 @dataclasses.dataclass(frozen=True)
