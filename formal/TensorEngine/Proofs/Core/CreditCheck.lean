@@ -363,15 +363,16 @@ def directed (α : Expr) : MetaM Bool := do
 
 /-- The variables premise `t` bounds by an `∃` variable `w` (`none`: it bounds something else), when no choice of `w`
     leaves it unsatisfiable alone: `w ≤ e` in a type without maximum, for `e` a variable bound after `w` (or its cast,
-    or it applied to terms of variables bound before `w`), or `v ≤ w` for a variable `v` and a positive `w`; under an `ite` on a condition free of `∃` variables and of the
-    variables it bounds. -/
+    or it applied to terms of variables bound before `w`), or `v ≤ w` (not strict: `0 < v < w` can be empty) for a
+    variable `v` and a positive `w`; under an `ite` on a condition free of `∃` variables and of the variables it
+    bounds. -/
 partial def threshold (s : Scope) (t : Expr) : MetaM (Option (Array Expr)) := do
   let t := t.consumeMData
   if t.isAppOfArity ``ite 5 then
     if ← mentions s.witnesses (t.getArg! 1) then return none
     let (some a, some b) := (← threshold s (t.getArg! 3), ← threshold s (t.getArg! 4)) | return none
     return if ← mentions (a ++ b) (t.getArg! 1) then none else some (a ++ b)
-  let some (lo, hi, _) := order? t | return none
+  let some (lo, hi, strict) := order? t | return none
   let (lo, hi) := (lo.consumeMData, hi.consumeMData)
   let witness (x : Expr) := s.witnesses.contains x
   let some j := s.ctx.idxOf? lo | return none
@@ -383,7 +384,7 @@ partial def threshold (s : Scope) (t : Expr) : MetaM (Option (Array Expr)) := do
     if ← e.getAppArgs.anyM (mentions (later ++ s.witnesses)) then return none
     return if ← unbounded (← inferType hi) then some #[v] else none
   let some i := s.ctx.idxOf? hi | return none
-  return if witness hi && i < j && (← positive s chainDepth hi) then some #[lo] else none
+  return if witness hi && !strict && i < j && (← positive s chainDepth hi) then some #[lo] else none
 
 /-- The variables binder type `t` relates (co-occurrence: each conjunct relates every variable it mentions), bar a
     conjunct that only signs a variable (`0 < v`, `0 ≤ v`). -/

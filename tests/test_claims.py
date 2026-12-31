@@ -225,6 +225,7 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
     "y ≤ 1 → ∃ T : ℝ, ∀ t : ℝ, T ≤ min t y → Pinned.read (2 * t) = t": "none",   # planted: empty at T = 2
     "∃ T : ℝ, ∀ t : ℝ, T ≤ t - t → Pinned.read (2 * t) = t": "none",             # planted: empty at T = 1
     "∃ T : ℝ, ∀ t : ℝ, 0 < t → T ≤ -t → Pinned.read (2 * t) = t": "none",        # planted: empty at T = 0
+    "∃ T : ℕ, 0 < T ∧ ∀ n : ℕ, 0 < n → n < T → Pinned.read (2 * x) = x": "none",  # planted: empty at T = 1
     "∃ N : ℕ, ∀ n : ℕ → ℕ, N ≤ n 0 → 1 + (n 0 : ℝ) ≤ Pinned.read (1 + (n 0 : ℝ) + x ^ 2)": "lower",  # applied
     "Filter.Eventually (fun _ : Fin 3 => Pinned.read (x ^ 2) = x * x) Filter.atTop": "none",  # planted: a maximum
     "Pinned.read (x * 0) = ((3 : Fin 3) : ℝ) * y ^ 2": "upper",               # planted: a numeral's value wraps to 0
