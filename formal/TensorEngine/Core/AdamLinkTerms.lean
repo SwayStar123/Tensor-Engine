@@ -28,8 +28,11 @@ def Kernel.small (k : Kernel) (l : Nat) := match k.axes l with
 def axisOf (s : Site) (t : Valued) (axis : String) (j : Nat) (v : String) : Except String Axis := do
   let l := labelOf t.term j
   match l.sort with
-  | .batch => if v == "_" then return .batch
-  | .position | .key => if v == "_" then return .time
+  -- Batch and position sizes are plain counts (`Cert.boundSize`); a position count must not grow along `axis`.
+  | .batch => if let some (none, _) := Cert.boundSize v then return .batch
+  | .position | .key =>
+    if let some (none, e) := Cert.boundSize v then
+      if e.all fun (a, q) => a != axis || q == 0 then return .time
   | .feature =>
     match l.extent with
     | .dim x =>
