@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-31 — A noise-only run reads the SDE factors along tokens only with Gaussian labels and enough steps
+
+Executed duration conformance (`training_conformance`, axis "tokens"). Labels sampled from the init softmax give
+cross-entropy innovations a Bernoulli skew, which Adam turns into a drift: slope biases up to 0.2 against the stated
+`Innovations.GAUSSIAN`. Targets softmax plus a Gaussian of the label's covariance diag(p) - p p^T remove it (batch: bias
+<= 0.005, was up to 0.12). Two finite-size biases remain, both shrinking toward the limit: Adam's second moment over
+heavy-tailed per-example steps (W_in: 0.18 / 0.03 / -0.01 at 64 / 256 / 1024 base steps, batch 1; -0.01 at 64 steps,
+batch 16), and the fixed task's restoring force, which grows as lr K ~ D^1/2 where the iso-horizon family scales it away
+(rises with base lr). Adam's beta clocks are not read by the displacement (an EMA's unit gain, `sde_step_diffusion`);
+heavy ball's beta1 is, through its gain.
+
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 
 Since 8566d08bf5 (cl-autop-diff-bugs) the exact non-lazy check reads an attained-compared row's attained terms, as the

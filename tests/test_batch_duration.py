@@ -14,7 +14,7 @@ from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            Graph, derive_for, parameterize)
 from tensor_engine import calculus, core, sde
-from tensor_engine.batch_conformance import BATCH_ALLOWANCE, batch_conformance
+from tensor_engine import training_conformance as conformance
 from tensor_engine.symbolic_betas import Gaps
 from tensor_engine.contract import update_contract
 from tensor_engine.param_geometry import param_geometry
@@ -54,20 +54,39 @@ from tests.summed_objective import objective_factor, reduce_batch, routed_graph
 
 MATCHED = Fraction(-1, 2)       # the matched horizon's gamma_D for Adam and SGD
 WEAK = TrainingScale.noise_dominated(duration_exponent=MATCHED)    # A ~ D^-1/2, noise dominant: a = -D/2, b = -B/2
-BATCH_RUNS = {"sgd": (SGD, 3e-3), "adam": (ADAM, 1e-3)}       # optimizer, base lr
-BATCH_PARAMS = ("W_in", "W_out")
+TRAINING_RUNS = {"sgd": (SGD, 1e-3), "adam": (ADAM, 3e-4)}       # optimizer, base lr: `conformance.POINTS`' calibration
+DECAY_HORIZON = 0.25        # base lr wd K at ratio 1
+TRAINING_PARAMS = ("W_in", "W_out")
+READS = {"lr": "displacement", "one_minus_beta1": "displacement", "weight_decay": "decay"}
+# Per axis and optimizer, each coefficient the run reads (heavy ball's gain carries SGD's beta1) off by 1/2 on one
+# parameter: each parameter and sign is planted on each axis.
+TRAINING_PLANTS = {
+    ("batch", "sgd"): (("lr", "W_in", Fraction(1, 2)), ("one_minus_beta1", "W_out", Fraction(-1, 2)),
+                       ("weight_decay", "W_in", Fraction(-1, 2))),
+    ("batch", "adam"): (("lr", "W_out", Fraction(-1, 2)), ("weight_decay", "W_out", Fraction(1, 2))),
+    ("tokens", "sgd"): (("lr", "W_out", Fraction(-1, 2)), ("one_minus_beta1", "W_in", Fraction(1, 2)),
+                        ("weight_decay", "W_out", Fraction(1, 2))),
+    ("tokens", "adam"): (("lr", "W_in", Fraction(1, 2)), ("weight_decay", "W_in", Fraction(-1, 2))),
+}
 
 
-def batch_run(name: str = "sgd", param: str | None = None, shift: Fraction = Fraction(0), graph=None,
-              training: TrainingScale = WEAK, **kwargs) -> list:
-    """`batch_conformance` of a small MLP, ``param``'s lr batch exponent moved by ``shift``."""
-    optimizer, lr = BATCH_RUNS[name]
+def training_run(name: str = "sgd", axis: str = "batch", plant: tuple | None = None, graph=None,
+                 training: TrainingScale = WEAK, optimizer=None, **kwargs) -> list:
+    """`training_conformance` of an MLP at decay horizon `DECAY_HORIZON` (``optimizer``: in place of ``name``'s, at
+    its base lr), ``plant`` (coefficient, parameter, shift) moving that coefficient's ``axis`` exponent."""
+    default, lr = TRAINING_RUNS[name]
+    optimizer = optimizer or default
     d = derive_for(graph or mlp(depth=1, biases=False), optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer, training=training)
-    if param is not None:
-        rules[param] = replace(rules[param], lr=rules[param].lr + Mono.of(batch=shift))
-    kwargs = {"base": {"in": 32, "hidden": 32, "out": 8}, "base_lr": lr} | kwargs
-    return batch_conformance(d, rules, optimizer, training, base_eps=1e-8, base_betas=(0.9, 0.999), **kwargs)
+    if plant is not None:
+        field, param, shift = plant
+        rules[param] = replace(rules[param], **{field: getattr(rules[param], field) + Mono.of(**{axis: shift})})
+    point = conformance.POINTS[axis]
+    steps = point.steps * max(conformance.RATIOS) ** point.batch_power
+    kwargs = {"base": {"in": 128, "hidden": 128, "out": 32}, "base_lr": lr,
+              "base_weight_decay": DECAY_HORIZON / (lr * steps)} | kwargs
+    return conformance.training_conformance(d, rules, optimizer, training, axis, base_eps=1e-8, base_betas=(0.9, 0.999),
+                                            **kwargs)
 
 
 def ranged(A=Mono(), sigma=Mono(), duration_exponent=MATCHED, **kwargs):
@@ -2249,17 +2268,22 @@ def test_polar_steps_transmit_no_first_moment_gain():
         assert matched_horizon(schedule(step, replace(WEAK, duration_exponent=None), eps=0).lr) == -1
 
 
-@pytest.mark.parametrize("name", BATCH_RUNS)
-def test_emitted_batch_factors_keep_the_run_iso_horizon(name):
-    """Each parameter moves as far at every batch over fixed data under the emitted factors, and any one lr's batch
-    exponent off by 1/2 either way fails its row, with power against what that run reads."""
-    checks = batch_run(name)
-    assert [(c.name, c.engine) for c in checks] == [(p, 0) for p in BATCH_PARAMS]
-    assert gate(checks, BATCH_ALLOWANCE) == ([], []), [str(c) for c in checks]
+@pytest.mark.parametrize("axis, name", TRAINING_PLANTS)
+def test_emitted_training_factors_keep_the_run_iso_horizon(axis, name):
+    """Along batch over fixed data and along tokens at a fixed batch, each parameter moves as far and decays its init
+    as far at every ratio under the emitted factors, and each planted coefficient fails its row on its parameter only,
+    with power against what that run reads."""
+    checks = training_run(name, axis)
+    assert [(c.quantity, c.name, c.engine) for c in checks] == [
+        (quantity, param, 0) for param in TRAINING_PARAMS for quantity in ("displacement", "decay")]
+    allowance = conformance.POINTS[axis].allowance
+    assert gate(checks, allowance) == ([], []), [str(c) for c in checks]
     level = ERROR_RATE / n_tests(checks)
-    for param in BATCH_PARAMS:
-        for shift in (Fraction(1, 2), Fraction(-1, 2)):
-            wrong = batch_run(name, param, shift)
-            row = next(c for c in wrong if c.name == param)
-            assert fired(wrong, BATCH_ALLOWANCE) == [str(row)], (param, shift, [str(c) for c in wrong])
-            assert row.power(abs(row.error) - BATCH_ALLOWANCE, level) >= POWER, (param, shift, str(row))
+    for plant in TRAINING_PLANTS[axis, name]:
+        field, param, _ = plant
+        wrong = training_run(name, axis, plant)
+        row = next(c for c in wrong if (c.quantity, c.name) == (READS[field], param))
+        failing = fired(wrong, allowance)
+        assert str(row) in failing and set(failing) <= {str(c) for c in wrong if c.name == param}, (
+            plant, [str(c) for c in wrong])
+        assert row.power(abs(row.error) - allowance, level) >= POWER, (plant, str(row))
