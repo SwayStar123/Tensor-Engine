@@ -964,9 +964,12 @@ theorem decideAttained_within (c : Cert) : ∀ g ∈ decideAttained c, g.attWith
   intro g hg
   simp only [decideAttained, List.mem_map] at hg
   obtain ⟨gj, _, rfl⟩ := hg
-  refine ⟨fun i h => zipIdx_and_getD i h, fun h => ?_⟩
-  simp only [Bool.and_eq_true] at h
-  exact h.1
+  refine ⟨fun i h => ?_, fun h => ?_⟩
+  · dsimp only at h ⊢
+    exact zipIdx_and_getD i h
+  · dsimp only at h ⊢
+    simp only [Bool.and_eq_true] at h
+    exact h.1
 
 /-- The step `GOp.liveSlots` reads: no slot assumed zero, none moved. -/
 def liveStep (g : GOp) (p : Scalar.Program) : Scalar.Step :=

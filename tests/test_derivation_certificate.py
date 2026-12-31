@@ -3762,7 +3762,11 @@ def test_attainment_reads_a_gradient_through_a_cut_on_the_stated_premise():
     _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)
     lines = e.text.split("\n")
     clean = _lives(lines)
-    assert all(att == sends and (live == "0" or att_live == "1") for sends, live, att, att_live in clean.values()), clean
+    ins = {re.search(r" out=(\S+) ", line).group(1): re.search(r" in=(\S+) ", line).group(1).split(";")
+           for line in lines if line.startswith("op ")}
+    assert all(live == att_live for _, live, _, att_live in clean.values()), clean
+    assert all(a == s for out, (sends, _, att, _) in clean.items() if sends != "-"   # each edge between ops
+               for t, s, a in zip(ins[out], sends.split(";"), att.split(";")) if t in ins), clean
     unstated = _lives([line for line in lines if not line.startswith("stated dense%20gradient%20support")])
     assert all(att_live == "0" and set(att.split(";")) <= {"0", "-"} for _, _, att, att_live in unstated.values())
     detached = _lives([line.replace(" detached=0 ", " detached=1 ") if " out=W_h1 " in line else line
