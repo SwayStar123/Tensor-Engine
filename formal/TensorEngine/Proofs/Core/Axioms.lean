@@ -575,7 +575,7 @@ namespace TensorEngine.Core.Copies
 #print axioms copies_card
 #print axioms inputs_false
 #print axioms own_false
-#print axioms copy_labels_fixed
+#print axioms single_copy
 
 end TensorEngine.Core.Copies
 

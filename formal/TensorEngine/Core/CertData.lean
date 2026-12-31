@@ -1136,19 +1136,17 @@ def labelSizes (dims : List (String × String)) (g : GOp) : Option String :=
     extentSize dims (Term.labelOf t.term l).extent)
 
 /-- Its copy sums' cuts (`Copies.inputs`, `Copies.own`): its term's copy dims (`Copies.sums`; none without its program
-    or term), sized by `dims`, read coherent where the assumptions `a` declare it (everywhere where they do not
-    parse), its parameter grouped (`groups`) or shared by the layers of a stream `cs` holding it. -/
-def GOp.decideCopies (g : GOp) (dims : List (String × String)) (cs : List Dependence.Carry)
-    (a : Option Assumptions) : GOp :=
+    or term), read coherent where the assumptions `a` declare it (everywhere where they do not parse), its parameter
+    grouped (`groups`) or shared by the layers of a stream `cs` holding it. -/
+def GOp.decideCopies (g : GOp) (cs : List Dependence.Carry) (a : Option Assumptions) : GOp :=
   let name := Protocol.str g.fields "oname"
   let coherent := a.all fun a => initCoherent { kind := "", outputName := g.out } a ||
-    a.copyCommon.all (·.contains name) || a.broadcastMeans.any (·.1 == name)
+    a.copyCommon.all (·.contains name) || a.broadcastMeans.any fun (n, m, t) => n == name && m.isSome && !t
   let f : Copies.Facts :=
     { sums := if g.prog.isNone then none else g.valued.map fun (v, xs, y) => Copies.sums v xs.length y,
       param := g.param.isSome, grouped := g.param.isSome && Protocol.str g.fields "groups" "_" != "0", coherent,
       shared := g.param.any fun p => cs.any fun c => c.block.contains g.out && !c.own.contains p }
-  let fixed := fun d => ((dims.lookup d).bind fun m => (Protocol.parseMono m).toOption) == some []
-  { g with csum := Copies.inputs f fixed, osum := Copies.own f fixed }
+  { g with csum := Copies.inputs f, osum := Copies.own f }
 
 /-- Each op with its term labels' sizes (`labelSizes`) in its fields as `vd`. -/
 def withSizes (dims : List (String × String)) (ops : List GOp) : List GOp :=
@@ -1429,7 +1427,7 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let split := Split.decide (c.ops.map (·.node c)) c.streams meanZero
     fun out => a.all (initCoherent { kind := "", outputName := out })
   let c : Cert := { c with ops := (c.ops.zip split).map fun (g, s) =>
-    { g.decideCopies c.dims c.streams a with split := s } }
+    { g.decideCopies c.streams a with split := s } }
   let tokenSites := if c.streams.isEmpty then tokenIndex c.ops indep c.decidedOps else #[]
   pure { c with tokenSites, lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, freeCounts
                 averages := averages.toArray, leads := leads.toArray

@@ -2,10 +2,10 @@
    entries that read the same entries of it with no other factor telling them apart: along each output feature label
    its term copies it along (`copied`: a label a node has that an operand depending on it lacks, unless, in a product,
    another factor carries it, a weighted contraction; every label of a node read other than one to one); there are
-   as many as the product of those labels' sizes (`Proofs/Core/Copies.lean`). Over a growing count, or read
-   coherent, such a sum is a bound, not a reading (`solve.copy_cut_sites`); so is one the term does not show, of a
-   grouped parameter's members, or of a parameter shared by a stream's layers. Trusted: the term's labelling (`vt`).
-   Lean core only. -/
+   as many as the product of those labels' sizes (`Proofs/Core/Copies.lean`). Its rule reads such a sum as a CLT
+   sum under its claim's premises, or coherent where declared (`ic`, `cc`, `bm`): an upper bound, not a reading
+   (`solve.copy_cut_sites`); so is one the term does not show, of a grouped parameter's members, or of a parameter
+   shared by a stream's layers. Trusted: the term's labelling (`vt`). Lean core only. -/
 import TensorEngine.Core.TermEval
 
 namespace TensorEngine.Core.Copies
@@ -65,23 +65,22 @@ structure Facts where
   sums : Option (List (List String) × List String)
   param : Bool
   grouped : Bool       -- its parameter has group axes, read alike by every member (`member_axes`)
-  coherent : Bool      -- its copies read coherent: declared (`ic`, `cc`, `bm`)
+  coherent : Bool      -- its copies read coherent: declared (`ic`, `cc`, an init `bm` mean)
   shared : Bool        -- its parameter is shared by its stream's layers (not a block's own)
 
-/-- A copy sum along `ds` that is a bound: a dim not of fixed size, or any one read coherent. -/
-def bounded (f : Facts) (fixed : String → Bool) (ds : List String) : Bool :=
-  ds.any (!fixed ·) || (f.coherent && !ds.isEmpty)
+/-- A copy sum along `ds` read coherent: a bound. -/
+def bounded (f : Facts) (ds : List String) : Bool := f.coherent && !ds.isEmpty
 
 /-- A bounded copy sum cuts some input's gradient (`csum`). -/
-def inputs (f : Facts) (fixed : String → Bool) : Bool :=
+def inputs (f : Facts) : Bool :=
   match f.sums with
   | none => true
-  | some (ins, _) => f.grouped || ins.any (bounded f fixed)
+  | some (ins, _) => f.grouped || ins.any (bounded f)
 
 /-- A bounded copy sum cuts the parameter's own gradient (`osum`). -/
-def own (f : Facts) (fixed : String → Bool) : Bool :=
+def own (f : Facts) : Bool :=
   f.param && (f.shared || match f.sums with
     | none => true
-    | some (_, ds) => bounded f fixed ds)
+    | some (_, ds) => bounded f ds)
 
 end TensorEngine.Core.Copies
