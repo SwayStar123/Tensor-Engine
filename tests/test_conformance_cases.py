@@ -169,7 +169,9 @@ def _case_run(kind, axis, opt):
     case.deviations()       # built before the patch below, so that their derivations are shared on disk
     with _deriving(_shared_derivation(case, opt)) as derived:
         checks = tuple(case.measure(axis, _optimizer(opt)))
-    return checks, derived[-1]      # a sized run (`validate.sized_run`) derives once per run, the same graph each time
+    runs = 1 if "seeds" in dict(case.kwargs) else 2     # a sized case: its pilot and its confirmation (`pilot_confirm`)
+    assert len(derived) == runs and len({_structure(d.graph) for d in derived}) == 1
+    return checks, derived[-1]
 
 
 def _case_checks(kind, axis, opt):

@@ -1627,24 +1627,27 @@ def test_an_underpowered_check_is_reported_apart_with_the_seeds_it_needs():
             _check(0.0).seeds_needed(allowance, level)
 
 
-@pytest.mark.parametrize("se", [0.01, 0.1])
-def test_a_sized_run_has_the_fewest_seeds_the_power_rule_asks_of_its_spread(se):
-    """`sized_run` keeps a pilot powered at `POWER_MARGIN` below its seeds, else reruns at `powered_seeds` of
-    `Check.seeds_least`, the fewest seeds whose margin is within the allowance."""
-    level, allowance = validate.ERROR_RATE, 0.15
-    runs = []
+@pytest.mark.parametrize("se", [0.01, 0.05])
+def test_a_confirmation_is_sized_by_power_at_the_pilots_upper_spread_on_fresh_seeds(se):
+    """`pilot_confirm` runs the pilot, then a confirmation on the next seeds at the pilot's level, at the fewest seeds
+    (at least the pilot's) with `POWER` against `DEPARTURE` and k se within the allowance at the pilot spread's
+    chi-square upper bound (`variance_bound`)."""
+    allowance, calls = 0.15, []
 
-    def run(seeds):
-        runs.append(seeds)
+    def run(seeds, first_seed, level):
+        calls.append((seeds, first_seed, level))
         return [replace(_check(0.0, se=se), seeds=seeds)]
-    pilot = run(validate.PILOT_SEEDS)[0]
-    least = pilot.seeds_least(allowance, level)
-    assert pilot.margin(level, least) <= allowance and (least == 2 or pilot.margin(level, least - 1) > allowance)
-    runs.clear()
-    sized = validate.sized_run(run, allowance)
-    need = validate.powered_seeds(least)
-    assert runs == ([validate.PILOT_SEEDS] if need <= validate.PILOT_SEEDS else [validate.PILOT_SEEDS, need])
-    assert sized[0].seeds == runs[-1]
+    pilot, seeds, found = validate.pilot_confirm(run, lambda c: c, validate.case_level, validate.PILOT_SEEDS,
+                                                 validate.MAX_SEEDS, allowance)
+    level = validate.case_level(pilot)
+    spread = se * math.sqrt(validate.variance_bound(validate.PILOT_SEEDS - 1))
+    bound = replace(pilot[0], se=spread)
+    assert calls == [(validate.PILOT_SEEDS, 0, None), (seeds, validate.PILOT_SEEDS, level)] and found[0].seeds == seeds
+    assert seeds == min(max(validate.PILOT_SEEDS, bound.seeds_for(validate.DEPARTURE, validate.POWER, level, 10 ** 4),
+                            bound.seeds_least(allowance, level)), validate.MAX_SEEDS)
+    if seeds < validate.MAX_SEEDS:
+        assert bound.power(validate.DEPARTURE, level, seeds) >= validate.POWER
+        assert bound.margin(level, seeds) <= allowance
 
 
 def test_an_underpowered_check_beyond_its_margin_still_fails():

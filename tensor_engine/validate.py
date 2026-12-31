@@ -51,7 +51,7 @@ from multiprocessing.connection import wait
 from multiprocessing.reduction import ForkingPickler
 from threading import Lock
 from types import MappingProxyType
-from typing import Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
+from typing import Callable, Collection, Iterable, Iterator, Mapping, NamedTuple, Sequence
 
 import numpy as np
 import torch
@@ -615,9 +615,16 @@ class ConformanceCase:
         if not (expected := expected_quantities(graph, first_pass=step == 1, first_step=first_step_rows(
                 step, kwargs.get("positions", ONE), axis))):
             raise ValueError("a conformance case must have at least one expected quantity")
-        def run(seeds):
-            return conformance(graph, optimizer, axis, allowance=self.allowance, **{"seeds": seeds, **kwargs})
-        checks = run(kwargs["seeds"]) if "seeds" in kwargs else sized_run(run, self.allowance)
+        def run(seeds, first_seed, level):       # the level is the family's: set by its rows (`pilot_confirm`)
+            return conformance(graph, optimizer, axis, allowance=self.allowance,
+                               **{**kwargs, "seeds": seeds, "seed_offset": first_seed})
+        if "seeds" in kwargs:
+            checks = run(kwargs["seeds"], 0, None)
+        else:
+            pilot, _, checks = pilot_confirm(run, lambda found: found, case_level, PILOT_SEEDS, MAX_SEEDS,
+                                             self.allowance)
+            if n_tests(checks) != n_tests(pilot):
+                raise ValueError("the confirmation's tests differ from the pilot's: not at the pilot's frozen level")
         if (got := measured(checks)) != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
         return expect(checks, self.deviations(), axis)
@@ -635,17 +642,52 @@ def powered_seeds(needed: int) -> int:
     return math.ceil(POWER_MARGIN * needed)
 
 
-PILOT_SEEDS = 12
+# A pilot's variance is bounded above, at confidence POWER, within VARIANCE_INFLATION of its estimate (chi-square), so a
+# run sized on the bound has `POWER` at the true spread with probability at least POWER; the pilot is the fewest seeds.
+VARIANCE_INFLATION = 1.5
+MAX_SEEDS = 64
 
 
-def sized_run(run: Callable[[int], list[Check | Finding]], allowance: float) -> list[Check | Finding]:
-    """``run`` at as many seeds as its own spread asks: a pilot at `PILOT_SEEDS`, kept if the most any row `gate` judges
-    needs (`Check.seeds_least`) is within `powered_seeds` of its seeds, else rerun at `powered_seeds` of that need."""
-    pilot = run(PILOT_SEEDS)
-    level = ERROR_RATE / max(n_tests(pilot), 1)
-    judged = [c for c in pilot if not isinstance(c, Finding) and c.undetermined is None and math.isfinite(c.se)]
-    seeds = powered_seeds(max((c.seeds_least(allowance, level) for c in judged), default=2))
-    return pilot if seeds <= PILOT_SEEDS else run(seeds)
+def variance_bound(df: float) -> float:
+    """The factor on a sample variance of ``df`` degrees of freedom giving its upper confidence bound at POWER."""
+    return df / stats.chi2.ppf(1 - POWER, df)
+
+
+PILOT_SEEDS = next(n for n in range(2, 1000) if variance_bound(n - 1) <= VARIANCE_INFLATION)
+
+
+def case_level(checks: Sequence[Check | Finding]) -> float:
+    """`gate`'s level over ``checks``: ERROR_RATE split over their tests."""
+    return ERROR_RATE / max(n_tests(checks), 1)
+
+
+def confirmation_seeds(pilot: Iterable[Check | Finding], level: float, pilot_seeds: int, cap: int,
+                       allowance: float | None = None, quantities: Collection[str] | None = None) -> int:
+    """The seeds of the run confirming a ``pilot`` (at most ``cap``, at least ``pilot_seeds``): the most any judged row
+    (``quantities``: only these) needs for POWER against DEPARTURE at ``level``, and k se within ``allowance`` if given
+    (`Check.seeds_least`), at its spread's upper confidence bound (`variance_bound`): Stein's two-stage idea, by the
+    chi-square bound, as the pilot's estimate of the spread is itself noisy. A `Finding` has no spread to size."""
+    need = [pilot_seeds]
+    for c in pilot:
+        if (isinstance(c, Finding) or c.undetermined is not None or not math.isfinite(c.se)
+                or (quantities is not None and c.quantity not in quantities)):
+            continue
+        bound = replace(c, se=c.se * math.sqrt(variance_bound(float(seed_df(c.share, c.seeds)))))
+        need.append(bound.seeds_for(DEPARTURE, POWER, level, cap) or cap)
+        if allowance is not None:
+            need.append(bound.seeds_least(allowance, level))
+    return min(max(need), cap)
+
+
+def pilot_confirm(run: Callable, rows_of: Callable, level_of: Callable, pilot_seeds: int, cap: int,
+                  allowance: float | None = None, quantities: Collection[str] | None = None) -> tuple:
+    """(pilot, seeds, confirmation): ``run(seeds, first_seed, level)`` at ``pilot_seeds``, then on the next seeds, at as
+    many as the pilot's rows ask (`confirmation_seeds`) and the pilot's level (``level_of(pilot)``), the only run judged
+    (selecting the size on the judged seeds would inflate the gate's error rate)."""
+    pilot = run(pilot_seeds, 0, None)
+    level = level_of(pilot)
+    seeds = confirmation_seeds(rows_of(pilot), level, pilot_seeds, cap, allowance, quantities)
+    return pilot, seeds, run(seeds, pilot_seeds, level)
 
 
 def _ratios(axis: str, ratio: float) -> dict:
@@ -4536,22 +4578,22 @@ IDENTIFYING = ("forward", "delta", "own", "param", "update", "damped")
 
 
 def confirmed(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, optimizer,
-              ratios, *, pilot_seeds: int = 4, max_seeds: int = 64, **options) -> tuple[ModuleConformance, int]:
+              ratios, *, pilot_seeds: int = PILOT_SEEDS, max_seeds: int = MAX_SEEDS,
+              **options) -> tuple[ModuleConformance, int]:
     """`module_conformance` on fresh seeds, as many as an independent pilot shows its `IDENTIFYING` checks need for
-    `POWER` against `DEPARTURE` (at most ``max_seeds``); only this confirmation is judged, at the level and on the
-    family of tests the pilot froze (a test the pilot did not run is unchecked, one it lost keeps its share). Returns
-    it and its seeds."""
+    `POWER` against `DEPARTURE` (`pilot_confirm`, at most ``max_seeds``); only this confirmation is judged, at the level
+    and on the family of tests the pilot froze (a test the pilot did not run is unchecked, one it lost keeps its share).
+    Returns it and its seeds."""
     if not 2 <= pilot_seeds <= max_seeds:
         raise ValueError(f"pilot seeds {pilot_seeds}, max seeds {max_seeds}: need 2 <= pilot seeds <= max seeds")
     first = options.pop("first_seed", 0)
-    pilot = module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=pilot_seeds,
-                               first_seed=first, **options)
-    # a `Finding` has no spread to size: a failed one fails at any seed count
-    seeds = max([pilot_seeds, *(c.seeds_for(DEPARTURE, POWER, pilot.level, max_seeds) or max_seeds
-                                for checks in pilot.values() for c in checks if not isinstance(c, Finding)
-                                and c.quantity in IDENTIFYING and c.undetermined is None and math.isfinite(c.se))])
-    found = module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
-                               first_seed=first + pilot_seeds, level=pilot.level, **options)
+
+    def run(seeds, first_seed, level):
+        frozen = {} if level is None else {"level": level}
+        return module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
+                                  first_seed=first + first_seed, **frozen, **options)
+    pilot, seeds, found = pilot_confirm(run, lambda found: [c for checks in found.values() for c in checks],
+                                        lambda found: found.level, pilot_seeds, max_seeds, quantities=IDENTIFYING)
     for axis, checks in found.items():
         family = {(c.quantity, c.name, n_tests([c])) for c in pilot.get(axis, ()) if not isinstance(c, Finding)}
         kept = [c for c in checks if isinstance(c, Finding) or (c.quantity, c.name, n_tests([c])) in family]
@@ -4573,8 +4615,8 @@ def verify(build: Callable, example: Callable, layouts: Mapping, optimizer, axes
 
 
 def verify_traced(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, optimizer, *,
-                  ratios: Sequence[float] | Mapping[str, Sequence[float]] | None = None, pilot_seeds: int = 4,
-                  max_seeds: int = 64, **options) -> Verified:
+                  ratios: Sequence[float] | Mapping[str, Sequence[float]] | None = None, pilot_seeds: int = PILOT_SEEDS,
+                  max_seeds: int = MAX_SEEDS, **options) -> Verified:
     """Every coefficient of ``rules`` verified on the user's module (`confirmed`, then `coverage.coverage`), unobservable
     quantities listed; a refusal (`errors.REFUSALS`) is recorded on every cell, not raised.
     ``ratios``: default `DEFAULT_RATIOS`, a stack's axis `STACK_RATIOS`. ``options`` go to `module_conformance`."""
