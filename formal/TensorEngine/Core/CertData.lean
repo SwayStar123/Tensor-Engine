@@ -1407,17 +1407,17 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let c ← (text.splitOn "\n").foldlM (line r) empty
   let c := { c with ops := decideLives (decideZeros (withReads (withSizes c.dims c.ops))) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
-  -- the core's split reads and copy cuts (`Split.decide`, `GOp.decideCopies`)
-  let a := (Protocol.assumptions c.assume).toOption
-  let split := Split.decide (c.ops.map (·.node c)) c.streams (DepthTie.decide (c.ops.map (·.node c)) c.streams)
-    fun out => a.all (initCoherent { kind := "", outputName := out })
-  let c : Cert := { c with ops := (c.ops.zip split).map fun (g, s) => { g.decideCopies c.streams a with split := s } }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   if let some why := c.varFault then throw why
   let targets := c.lp.steps.map (·.target)
   if let some (k, _) := c.proofs.find? (·.1 ≥ c.lp.steps.length) then throw s!"a proof of no step {k}"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.size) then throw s!"no variable {t}"
   if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.size) then throw s!"no variable {e.1}"
+  -- the core's split reads and copy cuts (`Split.decide`, `GOp.decideCopies`)
+  let a := (Protocol.assumptions c.assume).toOption
+  let split := Split.decide (c.ops.map (·.node c)) c.streams (DepthTie.decide (c.ops.map (·.node c)) c.streams)
+    fun out => a.all (initCoherent { kind := "", outputName := out })
+  let c : Cert := { c with ops := (c.ops.zip split).map fun (g, s) => { g.decideCopies c.streams a with split := s } }
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let made := Overlap.members (c.ops.map (·.out))
