@@ -287,13 +287,14 @@ def progBinding (c : Cert) : List (Nat × Option String) :=
       | .error e => some e
       | .ok q => (factorFault g t (vtLeaf w)).orElse fun _ => mismatch q w ⟨w.pe, leaf⟩)
 
-/-- What a witness binds of an op: its output, inputs, kind and the term and program it checks. -/
-def bindKey (g : GOp) : String × List String × String × Option String × String :=
-  (g.out, g.ins, Rules.Protocol.str g.fields "kind" "", g.prog, Rules.Protocol.str g.fields "vt" "-")
+/-- What a witness binds of an op: its output, inputs and their encodings, kind and the term and program it checks. -/
+def bindKey (g : GOp) : String × List String × List String × String × Option String × String :=
+  (g.out, g.ins, g.encs, Rules.Protocol.str g.fields "kind" "", g.prog, Rules.Protocol.str g.fields "vt" "-")
 
 /-- `c` reading `first`'s witnesses where it has none of its own and the same ops as far as a witness binds them
     (`bindKey`; the solves of one derivation differ in their axis's sizes only): a derivation's witnesses are emitted
-    once, in its first solve. -/
+    once, in its first solve. A shared witness ties each term to its kernel at the witness's extents only; nothing of
+    the later solve's sizes (`vd`, its axis's fields), which no witness reads. -/
 def sharing (c : Cert) (first : Option Cert) : Cert :=
   let wits := fun (d : Cert) => d.graph.filter (·.startsWith "wit ")
   match first with
