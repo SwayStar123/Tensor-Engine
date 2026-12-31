@@ -57,6 +57,10 @@ _ROUTER = ("not a refutation of the rule: the router's own step (-0.26, the decl
            "off by 2.6-8.9 SE) plus its input's change through the init weight (n^-1/2, no lr in it); listed until the "
            "own step's P_eff is derived and a check reads a row led by its input's change")
 _REPLICA_TODO = "open: the release replica's lr misses along width"
+_LR_TODO = "open: lr detection"
+_QUERY_UPDATE = ("pooled own reads: QUERY_UPDATE's representative block l=L; the last block conforms (-1.006), early "
+                 "blocks dominate the pooled mean square")
+_ADAMUON = ("the polar of Sign(M), k=4 sign terms, is unaligned below R_K(k), its gain ~ n^-1/2 (SIGN_TERM_COUNT)")
 
 MISSES: tuple[Miss, ...] = (
     Miss("second moment rows offsets", "rows", "-0.0005 ± 0.000083 (held-out seed sets 5 + SETS .. 4 + 2 SETS)",
@@ -167,6 +171,19 @@ MISSES: tuple[Miss, ...] = (
           ("sgd", 2, 32, "ln_in", 0.418, 0.0882), ("sgd", 2, 32, "W_up", 0.371, 0.0778),
           ("sgd", 2, 32, "W_down", 0.463, 0.0727), ("sgd", 2, 32, "ln_f", 0.324, 0.0931),
           ("sgd", 2, 32, "head", 0.454, 0.0676))),
+    # test_primitive_case: (kind, axis, optimizer, quantity, name)
+    *(Miss("primitive first step", (kind, "depth", opt, "own", name), "own slope about -0.56", _QUERY_UPDATE, _LR_TODO)
+      for kind, opt in (("depth_push", "adam"), ("depth_stack", "muon")) for name in ("read_attn0", "read_mlp0")),
+    # (kind, axis, optimizer, name): own rows whose executed first steps refute `FIRST_STEP_ALIGNMENT`
+    Miss("primitive refuted alignment", ("pool", "compression", "adam", "W_out"),
+         "rows' overlaps (nu up to 12.16) move its action by -0.35 (se 0.006) along the axis, beyond the 0.25 "
+         "allowance (own slope -0.85)",
+         "the engine states `FIRST_STEP_ALIGNMENT` for the readout after a pool and its own execution refutes it",
+         "none (untracked)"),
+    # test_transformer_width: (optimizer, quantity, name)
+    *(Miss("transformer width first step", ("adamuon", "own", name), "own rows -0.31 .. -0.66 vs 0", _ADAMUON,
+           _LR_TODO)
+      for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up")),
     # experiments/release/replica_gate.py: the replica's failed coverage cells along width (8 seeds, widths
     # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
     *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,

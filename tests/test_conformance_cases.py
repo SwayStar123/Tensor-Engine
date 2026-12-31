@@ -1,7 +1,6 @@
 """Each primitive's conformance case (`primitives.conformance_cases`, measured as in `tests/test_conformance.py`):
 every run conforms, its deviations are seen and listed. A unit per case (`tests/conftest.py`): its tests share its
 runs."""
-import dataclasses
 import math
 from contextlib import contextmanager
 
@@ -24,39 +23,38 @@ from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unv
 from tests.slope_null import expected_miss
 
 
-@dataclasses.dataclass(frozen=True)
-class LrMiss:
-    """A diagnosed first-step miss, open under lr detection, on its ``rows`` ((quantity, name)) alone."""
-    rows: frozenset
-    diagnosis: str
-
-
-def lr_miss(diagnosis: str, *rows: tuple[str, str]) -> LrMiss:
-    return LrMiss(frozenset(rows), f"open, lr detection: {diagnosis}")
-
-
-def gate_rows(checks, allowance: float, miss: LrMiss | None = None) -> None:
-    """`gate` at one level over every check, a hard failure on any row but ``miss``'s; ``miss``'s rows each detected
-    (failing, not only underpowered) are a strict expected failure (`expected_miss`); any of them conforming fails
-    (XPASS), any only underpowered or undetermined fails, so labelled."""
+def gate_rows(checks, allowance: float, missed: frozenset = frozenset(), refuted: frozenset = frozenset()) -> None:
+    """`gate` at one level over every check, a hard failure on any row but ``missed``'s and ``refuted``'s ((quantity,
+    name), listed in tests/known_misses.py); those rows each detected (failing, not only underpowered; ``refuted``'s
+    by a refuted premise) are a strict expected failure (`expected_miss`); any of them conforming, or a ``refuted``
+    one no longer refuted, fails (XPASS), any only underpowered or undetermined fails, so labelled."""
     level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
+    missed |= refuted
     failed, underpowered, undetermined = {}, {}, {}
     for c in checks:
         failing, weak = gate([c], allowance, level)
         failed.setdefault((c.quantity, c.name), []).extend(failing)
         (undetermined if c.undetermined is not None else underpowered).setdefault((c.quantity, c.name), []).extend(weak)
     unresolved = {key: underpowered.get(key, []) + undetermined.get(key, []) for key in failed}
-    rows = frozenset() if miss is None else miss.rows
     assert {key: found + unresolved[key] for key, found in failed.items()
-            if key not in rows and (found or unresolved[key])} == {}
-    if miss is not None:
-        if conforming := sorted(key for key in rows if not failed.get(key) and not unresolved.get(key)):
-            pytest.fail(f"XPASS(strict): {conforming} conform: {miss.diagnosis}")
-        assert not (weak := sorted(key for key in rows if not failed.get(key) and underpowered.get(key))), \
+            if key not in missed and (found or unresolved[key])} == {}
+    if missed:
+        if stale_rows := sorted(refuted - {(c.quantity, c.name) for c in checks if c.refuted is not None}):
+            pytest.fail(f"XPASS(strict): {stale_rows} not refuted: remove them from tests/known_misses.py")
+        if conforming := sorted(key for key in missed if not failed.get(key) and not unresolved.get(key)):
+            pytest.fail(f"XPASS(strict): {conforming} conform: remove them from tests/known_misses.py")
+        assert not (weak := sorted(key for key in missed if not failed.get(key) and underpowered.get(key))), \
             f"underpowered, the diagnosed miss not detected: {weak}"
-        assert not (open_rows := sorted(key for key in rows if not failed.get(key))), \
+        assert not (open_rows := sorted(key for key in missed if not failed.get(key))), \
             f"undetermined, the diagnosed miss not detected: {open_rows}"
-        expected_miss([m for key in sorted(rows) for m in failed[key]], miss.diagnosis)
+        expected_miss([m for key in sorted(missed) for m in failed[key]], "listed in tests/known_misses.py")
+
+
+def _missed_rows(kind, axis, opt) -> tuple[frozenset, frozenset]:
+    """The (quantity, name) rows of a case's run listed as known misses: numeric ones, and refuted ones."""
+    run = (kind, axis, opt)
+    return (frozenset((quantity, name) for *at, quantity, name in listed("primitive first step") if tuple(at) == run),
+            frozenset(("own", name) for *at, name in listed("primitive refuted alignment") if tuple(at) == run))
 
 
 def _optimizer(name):
@@ -69,29 +67,19 @@ def _runs(case):
     return [(axis, opt) for axis in case.axes for opt in case.optimizers]
 
 
-QUERY_UPDATE = lr_miss("pooled own reads: QUERY_UPDATE's representative block l=L; the last block conforms (-1.006), "
-                       "early blocks dominate the pooled mean square (≈ -0.56)", ("own", "read_attn0"),
-                       ("own", "read_mlp0"))
-
-
 ATTNRES_QUERIES = ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1")
 
 
 # the damped rows `test_primitive_case`'s runs leave undetermined below their eps reading's depth range
-# (`solve.EARLIEST_DEPTH`; checked from 8 blocks by `test_attnres_query_eps_holds_from_eight_blocks`), by run
+# (`solve.EARLIEST_DEPTH`; checked from 8 blocks by `test_attnres_query_eps_holds_from_eight_blocks`), by run.
+# Not in tests/known_misses.py: no check is beyond its band
 SHALLOW = {run: {("damped", query) for query in ATTNRES_QUERIES}
            for run in (("depth_push", "depth", "adam"), ("depth_stack", "depth", "muon"))}
 
 
-# the diagnosed first-step misses of `test_primitive_case`, by run
-CASE_MISSES = {
-    ("depth_push", "depth", "adam"): QUERY_UPDATE,
-    ("depth_stack", "depth", "muon"): QUERY_UPDATE,
-}
-
-
 # the own rows of `test_primitive_case` its first steps leave undecided on `FIRST_STEP_ALIGNMENT` (too few seeds to
-# place the overlaps' shift against the allowance), by run: a new one is a failure, a removed one a diff
+# place the overlaps' shift against the allowance), by run: a new one is a failure, a removed one a diff. Not in
+# tests/known_misses.py: no check is beyond its band
 UNDECIDED = {("grouped", "width", "adam"): {"W_block", "W_o", "unembed"}}
 
 
@@ -181,8 +169,9 @@ def _case_checks(kind, axis, opt):
 def test_primitive_case(kind, axis, opt):
     """The run conforms: no check fails or is underpowered. The only rows without an exponent are the first
     displacements and own changes whose first step crosses a crossover inside the ratios (`first_step_crossed`), the
-    first-step rows resting on a count no one step shows (`first_step_unverified`), the own rows whose first steps
-    refute or do not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; the undecided pinned in `UNDECIDED`), and
+    first-step rows resting on a count no one step shows (`first_step_unverified`), the own rows whose first steps do
+    not decide `FIRST_STEP_ALIGNMENT` (`validate.aligned_rows`; pinned in `UNDECIDED`; a refuted one is gated and
+    fails unless listed in tests/known_misses.py), and
     the damped rows the engine reports undetermined (an eps sized on a gradient it only bounds above, naming the
     unattained claims, across an eps crossover, its premise, or on an earliest layer's reading measured below its depth
     range: exactly those of `SHALLOW`)."""
@@ -190,7 +179,7 @@ def test_primitive_case(kind, axis, opt):
     case = _cases()[kind]
     crossed = first_step_crossed(d, _optimizer(opt), axis, case.run_kwargs(axis).get("ratios", validate.DEFAULT_RATIOS))
     labels = {c.name: _alignment_label(c) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
-    unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
+    unaligned = {("own", name) for name, label in labels.items() if label == "undecided"}
     assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
     unverified = first_step_unverified(d, _optimizer(opt), case.graph())
     damped = [c for c in checks if c.quantity == "damped" and c.undetermined is not None]
@@ -199,9 +188,10 @@ def test_primitive_case(kind, axis, opt):
     assert shallow == SHALLOW.get((kind, axis, opt), set())
     assert all("rests on the unattained `" in c.undetermined or " under [" in c.undetermined
                or (c.quantity, c.name) in shallow for c in damped)
-    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == \
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None and c.refuted is None} == \
         crossed | unverified | unaligned | {(c.quantity, c.name) for c in damped}
-    gate_rows([c for c in checks if c.undetermined is None], case.allowance, CASE_MISSES.get((kind, axis, opt)))
+    gate_rows([c for c in checks if c.undetermined is None or c.refuted is not None], case.allowance,
+              *_missed_rows(kind, axis, opt))
 
 
 def _blocks(d, name):
