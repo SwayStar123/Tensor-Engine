@@ -4,6 +4,9 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
 
 - build: squash each branch alone onto master in its own tree (skipped: no review success at its head,
   `tools/verdict.py`; a conflict; nothing added), then all in order into the train tree.
+- cores: `tools/build_core.py` runs once per digest of what it reads (`core_key`; kept under ~/train/N/cores and
+  copied to each tree sharing it, the post-merge tree too), distinct ones in parallel; a tree with another builder than
+  the runner's builds its own.
 - preflight: the `generated` checks on each branch alone and on master, in parallel; a branch failing one master
   passes is skipped. On the train: rerun the generators of the failed checks (`tools/regen.py --stale`; never a
   golden), commit what they wrote; refuse if one still fails.
@@ -41,6 +44,8 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -48,10 +53,17 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import premerge     # tools/premerge.py, beside this file in master's copy
 import verdict      # tools/verdict.py, beside this file in master's copy
+from tests import child_process     # (`premerge` put this file's repository on the path)
+
+ROOT = Path(__file__).resolve().parent.parent
+_SPEC = importlib.util.spec_from_file_location("core_sources", ROOT / "tensor_engine" / "core_sources.py")
+core_sources = importlib.util.module_from_spec(_SPEC)       # by path, as `build_core`
+_SPEC.loader.exec_module(core_sources)
 
 REMOTE = "origin"
 HOME = Path(os.environ.get("TRAIN_HOME", Path.home() / "train"))
@@ -65,6 +77,8 @@ TABLES = (*MEASURED, KNOWN_REDS)
 # build state that survives a checkout: Lake rebuilds on content hashes
 KEEP = ["formal/.lake", "formal/core/.lake", "formal/core/lake-manifest.json"]
 COPY = ("formal/core/.lake",)       # what a new tree copies from the repository's checkout (a copy: never shared)
+CORE_OUT = "tensor_engine/_core"    # what `tools/build_core.py` writes
+CORE_BUILDER = ("tools/build_core.py", "tensor_engine/core_sources.py")
 TRAILER = re.compile(r"^(Co-Authored-By|Claude-Session|Signed-off-by):.*$", re.M | re.I)
 PHASES = ("build", "preflight", "cost", "verify", "land", "postmerge")
 REDS = HOME / "red"        # <sha>: the nodes that master's post-merge run failed twice
@@ -102,6 +116,24 @@ def git(cwd: Path, *args: str) -> str:
 
 def say(n: int, text: str) -> None:
     print(f"train {n}: {text}", flush=True)
+
+
+def core_key(tree: Path) -> str | None:
+    """A digest of what `tools/build_core.py` reads in ``tree``: the Lake package `formal/core`, the toolchain pin, the
+    core's import closure and the C shim. None, its build not shared, when its builder is not the runner's (it may read
+    more) or an input is missing (the build reports it)."""
+    formal = tree / "formal"
+    package = sorted(path for path in (formal / "core").rglob("*") if path.is_file()
+                     and ".lake" not in path.relative_to(formal).parts and path.name != "lake-manifest.json")
+    try:
+        if any((tree / path).read_bytes() != (ROOT / path).read_bytes() for path in CORE_BUILDER):
+            return None
+        shim = formal / core_sources.SHIM.relative_to(core_sources.FORMAL)
+        sources = core_sources.closure(core_sources.ENTRY, formal, shim, *package)
+    except FileNotFoundError:
+        return None
+    names = [path.relative_to(formal).as_posix() for path in package]
+    return hashlib.sha256("\0".join([sources, *names]).encode()).hexdigest()
 
 
 class Train:
@@ -188,9 +220,28 @@ class Train:
         return "\n\n".join([*parts, "\n".join(trailers.values())]).strip() + "\n"
 
     def core(self, tree: Path, tag: str) -> None:
-        log = self.logs / f"core-{tag}.log"
+        """Build ``tree``'s core, or copy the one this train built from the same inputs."""
+        log, key, out = self.logs / f"core-{tag}.log", core_key(tree), tree / CORE_OUT
+        stored = self.dir / "cores" / key if key else None
+        if stored and stored.exists():
+            shutil.rmtree(out, ignore_errors=True)
+            shutil.copytree(stored, out)
+            return
         if self.python(tree, "tools/build_core.py", log=log).returncode:
             raise Refused(f"core build failed: see {log}")
+        if stored:      # renamed into place whole: a copy cut short is never reused
+            temp = stored.with_suffix(".tmp")
+            shutil.rmtree(temp, ignore_errors=True)
+            shutil.copytree(out, temp)
+            os.replace(temp, stored)
+
+    def cores(self, trees: dict[str, Path]) -> None:
+        """`core` for each tree (by tag): distinct keys in parallel, at most a quarter of the cores at once."""
+        groups = {}
+        for tag, tree in trees.items():
+            groups.setdefault(core_key(tree) or tag, []).append((tree, tag))
+        with ThreadPoolExecutor(max(1, min(len(groups), child_process.cores() // 4))) as pool:
+            list(pool.map(lambda group: [self.core(*built) for built in group], groups.values()))
 
     # build
 
@@ -220,9 +271,9 @@ class Train:
     def preflight(self) -> None:
         self.unmoved("stale base")
         alone = {branch: Path(tree) for branch, (tree, _) in self.state["alone"].items()}
-        for tree in alone.values():
-            self.core(tree, tree.name)
-        runs = {tree.name: (tree, None) for tree in alone.values()} | {"master": (self.master_tree(), None)}
+        trees = {tree.name: tree for tree in alone.values()} | {"master": self.master_checkout()}
+        self.cores(trees)
+        runs = {label: (tree, None) for label, tree in trees.items()}
         checks = finished(self.parallel(runs, "generated"), runs, "generated")
         self.on_master(set(checks["master"]["failed"]), sorted(checks["master"]["failed"]), "generated")
         excepted, stale = self.excepted(), {}
@@ -460,10 +511,14 @@ class Train:
             raise RuntimeError(f"the memory budget: {done.stderr.strip()}")
         return float(done.stdout)
 
-    def master_tree(self) -> Path:
+    def master_checkout(self) -> Path:
         tree = self.trees / "master"
         if not tree.exists() or git(tree, "rev-parse", "HEAD") != self.state["base"]:
             self.checkout(tree, self.state["base"])
+        return tree
+
+    def master_tree(self) -> Path:
+        tree = self.master_checkout()
         self.core(tree, "master")       # (a build cut short is finished)
         return tree
 

@@ -85,6 +85,14 @@ def _check_toolchain() -> None:
 
 def runtime() -> Path:
     """Lean's `leanrt_initial-exec` for the pinned toolchain, built once into the cache."""
+    import fcntl        # Unix only, as this path is
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with (CACHE / "lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)      # concurrent builds (a train's) share the cache
+        return _build_runtime()
+
+
+def _build_runtime() -> Path:
     tag = (FORMAL / "lean-toolchain").read_text().strip().split(":")[1]
     src = CACHE / f"lean4-{tag}"
     built = src / "build" / "release" / "runtime" / "libleanrt_initial-exec.a"

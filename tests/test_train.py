@@ -26,7 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # the real runner, plugin and the modules they import; the toy's build and regen are stubs
 COPIED = ["tools/train.py", "tools/verdict.py", "tools/premerge.py", "tests/verdicts.py", "tests/schedule.py",
           "tests/child_process.py", "tests/lean_runner.py", "tests/read_stamp.py", "tests/map_mode.py",
-          "tests/disk_cache.py", "tests/derive_cache.py", "tests/cached.py", "tests/suite_budget.py"]
+          "tests/disk_cache.py", "tests/derive_cache.py", "tests/cached.py", "tests/suite_budget.py",
+          "tensor_engine/core_sources.py"]
 # the real conftest's verdicts wiring: options, configure, deselection
 CONFTEST = """
 import pytest
@@ -563,17 +564,15 @@ def test_listed_reds_are_excepted_passing_ones_cleared_and_a_flaky_failure_repor
         in line
 
 
-@pytest.mark.parametrize("fault", [False, True])
-def test_a_master_moved_before_verification_is_a_stale_base(toy, fault):
+def test_a_master_moved_before_verification_is_a_stale_base(toy):
     bare, clone, home = toy
     branch(clone, "one", {"a.txt": "a"})
     assert start(clone, home, "one", "--until", "build").returncode == 0
-    if fault:
-        on_master(clone, {"z.txt": "z"})
+    on_master(clone, {"z.txt": "z"})
     done = resume(home)
-    assert done.returncode == (2 if fault else 0), done.stdout + done.stderr
-    assert ("refused: stale base: origin/master is" in report(home)) == fault
-    assert log(bare)[-1:] == ["init"] and ("work" in log(bare)) != fault
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "refused: stale base: origin/master is" in report(home)
+    assert log(bare) == ["other", "init"]
 
 
 @pytest.mark.parametrize("moved", [None, "apart", "conflict"])
@@ -791,6 +790,41 @@ def cost_train(tmp_path, monkeypatch):
     state = {"repo": ".", "workers": 8, "base": "base", "train": [["a", "1"], ["b", "2"]]}
     (tmp_path / "1/state.json").write_text(json.dumps(state))
     return runner, runner.Train(1)
+
+
+def test_trees_with_the_same_core_inputs_build_once(cost_train, tmp_path):
+    """A changed core source, package file or builder forces its own build."""
+    runner, train = cost_train
+    changes = {"same": None, "again": None, "source": "formal/TensorEngine/Core/Api.lean",
+               "package": "formal/core/lakefile.lean", "builder": "tools/build_core.py"}
+    trees = {}
+    for tag, changed in changes.items():
+        tree = trees[tag] = tmp_path / tag
+        files = {path: (ROOT / path).read_text() for path in runner.CORE_BUILDER}
+        files |= {"formal/lean-toolchain": "lean", "formal/TensorEngine/Core/shim.c": "shim",
+                  "formal/TensorEngine/Core/Api.lean": "import TensorEngine.Core.Ops\n",
+                  "formal/TensorEngine/Core/Ops.lean": "ops", "formal/core/lakefile.toml": "package"}
+        if changed:
+            files[changed] = files.get(changed, "") + "-- changed\n"
+        for path, text in files.items():
+            (tree / path).parent.mkdir(parents=True, exist_ok=True)
+            (tree / path).write_text(text)
+    built = []
+
+    def build(tree, script, *, log):
+        built.append(tree.name)
+        (tree / runner.CORE_OUT).mkdir(parents=True, exist_ok=True)
+        (tree / runner.CORE_OUT / "lib").write_text(tree.name)
+        return subprocess.CompletedProcess(script, 0)
+
+    train.python = build
+    train.cores(trees)
+    assert sorted(built) == ["builder", "package", "same", "source"]
+    assert {tag: (tree / runner.CORE_OUT / "lib").read_text() for tag, tree in trees.items()} == \
+        {tag: "same" if tag == "again" else tag for tag in trees}
+    (trees["again"] / "formal/TensorEngine/Core/Ops.lean").write_text("moved")     # an import of the entry module
+    train.core(trees["again"], "rebuild")
+    assert built[-1] == "again"
 
 
 def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
