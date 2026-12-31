@@ -1625,9 +1625,12 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   tape's forward and VJP environments, rate-one labels have extent n and rate-zero labels have unchanged extent
   (`compile_ext`). These are still one-example, one-position equations, not full fixed-batch reductions.
   Body ops: `compile_positionLocal` requires a proved singleton for any batch or position label summed by a
-  reduction, contraction or broadcast VJP into a tensor; `compile_slices` makes their values and input VJPs
+  reduction, contraction or broadcast VJP into an input-reading operand (`ReadsInput`; constant tables such as
+  rotary's send no input VJP anything); `compile_slices` makes their values and input VJPs
   independent of each batch/position label's extent that is not a literal 1, and `compile_positions` makes each
-  position's value and input VJPs the op's at extent 1 on that position's inputs. Fixed (pre-boundary) ops may sum a positive literal or
+  position's value and input VJPs the op's at extent 1 on that position's inputs. `Stream.forwardT_row` composes
+  it through the decoded network: on any T positions with shared parameters, a closed slice's row at a position is
+  the program's row at the model whose features are that position's inputs. Fixed (pre-boundary) ops may sum a positive literal or
   domain-slot band (`compile_band`). `compile_domains` requires matching physical domains across tensor operands;
   `Blocks.map_yRows` / `Inputs.Data.slices_law` give the joint law of one input table's projections at T slices
   (not yet used by the compiler).
@@ -2510,7 +2513,7 @@ radices by exact division, the remaining growing bases, and the same feature ind
 wire. Distinct undeclared widths or unresolved fixed digits refuse. A common symbolic growing
 base may stand for m. `compile_layout` constructs simultaneous layouts for the accepted program
 at every m > 0 and proves its forward rows, readout and summed input VJPs. This uses the trusted
-valued terms, dimensions and init laws, one example and one position. Only emitted certificates
+valued terms, dimensions and init laws, one example; on T positions per position (`Stream.forwardT_row`). Only emitted certificates
 for compiled matrix programs request the Gaussian premise; the plain derivation does not. This
 is the square master theorem, not a result for unequal widths or within-block reductions.
 

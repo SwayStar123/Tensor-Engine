@@ -19,8 +19,7 @@ import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorFrame
 import TensorEngine.Proofs.Core.NetsorGrad
-import TensorEngine.Proofs.Core.NetsorSlices
-import TensorEngine.Proofs.Core.NetsorStream
+import TensorEngine.Proofs.Core.NetsorPositions
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
@@ -418,6 +417,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms compile_width
 #print axioms compile_slices
 #print axioms compile_positions
+#print axioms Stream.forwardT_row
 #print axioms Blocks.map_yRows
 #print axioms slices_law
 #print axioms Inputs.Data.slices_law
