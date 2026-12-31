@@ -736,6 +736,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The replica gate reads the open MoE lrs past their meeting; a release run's tokens put every release width before it](findings_log.md#2026-12-31--the-replica-gate-reads-the-open-moe-lrs-past-their-meeting-a-release-runs-tokens-put-every-release-width-before-it)
 - [tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width](findings_log.md#2026-12-28--tied_roundtrips-w-init-is-n-1-its-tied-uses-are-non-lazy-along-width)
 - [AutoP differential defects fixed; a one-matrix branch's α is the non-lazy desideratum's](findings_log.md#2026-12-24--autop-differential-defects-fixed-a-one-matrix-branchs-α-is-the-non-lazy-desideratums)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)

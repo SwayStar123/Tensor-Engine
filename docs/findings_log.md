@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-31 — The replica gate reads the open MoE lrs past their meeting; a release run's tokens put every release width before it
+
+The open lrs of the replicas' routed down maps (Kimi K3 `moe.w_out`, DeepSeek-V4.1 `moe.body.w_down`) meet at 3.11x
+the base width at the gate's P_eff (128 positions per step, `tests.coverage_replica.counted`), so the gate executes and
+reads their coherent (after) branch. Shrinking P_eff by 2 and 4 moves the meeting to 1.54x and 0.75x (slope 1.02 in
+log P_eff), so at the demos' 256 x 1024 positions per step it sits near 7.5e3x: every release width (4x .. 32x the
+replica base) is on the before branch, which the gate never measures. `finite_width.declare` refuses a release P_eff on
+the replica's trace (it exceeds the traced uses per step), so the side a release run reads is extrapolated, not derived.
+Open: measure the release side (a trace whose positions per step put the meeting past the measured widths, or the
+release config's own trace) before the gate can clear these lrs.
+
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 
 Since 8566d08bf5 (cl-autop-diff-bugs) the exact non-lazy check reads an attained-compared row's attained terms, as the
