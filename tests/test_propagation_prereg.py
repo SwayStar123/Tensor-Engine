@@ -225,8 +225,9 @@ NON_LAZY_TIED = ("8566d08bf5: the non-lazy exact check reads an attained-compare
                  "the frozen point (W init n^-1/2: the tied uses' attained change below the forward's); non-lazy along "
                  "width takes W's init n^-1 (findings 2026-12-28)")
 FLAT_ROUTED_GROWN = ("a flat update's routed grown backward is read at its operator norm, not the active blocks' aligned "
-                     "sum, so the coupled evaluation settles and W_router's crossed init floats (findings 2026-12-31)")
-CROSSED_ROUTER = "min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))"
+                     "sum, and a routed output's built change on its selected rows (`SELECTED_BUILT_ROWS`), so the "
+                     "coupled evaluation settles and W_router's crossed init floats to sqrt(k) / n (findings 2026-12-31)")
+CROSSED_ROUTER = "min(granularity^(1/2) n^-1, n^(-1/2))"
 # key -> (reason, {path: (frozen, amended)})
 AMENDED = {
     **{f"tied_roundtrip/{opt}": (NON_LAZY_TIED, {
@@ -239,15 +240,17 @@ AMENDED = {
     ("uses", "Wf", "input_delta"): ("n^(-1/2)", "n^-1"),
     ("uses", "Wf", "output_delta"): ("1", "n^-1"),
     ("uses", "Wf", "sigma"): ("n^(-1/2)", "n^-1")}) for opt in ("adam", "muon", "sgd")},
-    "moe_granularity/muon": (FLAT_ROUTED_GROWN, {
+    **{f"moe_granularity/{opt}": (FLAT_ROUTED_GROWN, {
     ("issues",): (["W_router's init is held at n^-1, the product of its per-axis rules (W_router: every crossed fan's "
                    "init: held, as the coupled derivation leaves the built shares oscillating between envelopes): below "
-                   f"the largest init its uses' fans keep stable, {CROSSED_ROUTER} (`solve._crossed_fans`), by at most "
-                   "min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes "
-                   "together; another binding row can hold its joint maximal init lower, which is not derived"], []),
-    ("params", "W_router"): (["n^-1", "min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1)"],
-                             [CROSSED_ROUTER, "min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1)"]),
-    ("uses", "W_router", "sigma"): ("n^-1", CROSSED_ROUTER)})}
+                   "the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) "
+                   "(`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where "
+                   "its fans grow on different axes together; another binding row can hold its joint maximal init "
+                   "lower, which is not derived"], []),
+    ("params", "W_router"): (["n^-1", mu], [CROSSED_ROUTER, mu]),
+    ("uses", "W_router", "sigma"): ("n^-1", CROSSED_ROUTER)})
+      for opt, mu in (("adam", "n^-1"), ("muon", "min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1)"),
+                      ("sgd", "n^-1"))}}
 
 
 def amended(key: str, frozen: dict) -> dict:

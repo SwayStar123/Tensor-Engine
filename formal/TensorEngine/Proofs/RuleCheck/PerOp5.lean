@@ -68,7 +68,7 @@ theorem upperSum_keep_map (gs : List Exp) (k : Exp) (o y : Option Exp) (Gq kk qo
 theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : linearUpdateGains op st rk = pure gs) (pg k : Exp)
-    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
+    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg)
     (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s = .ok (ts, s'))
     (q qloc qx qdx qmu qG s2 kk Gq P : ℝ → ℝ) (hx : Upper A r qx x) (hdx : OptScale A r qdx dx)

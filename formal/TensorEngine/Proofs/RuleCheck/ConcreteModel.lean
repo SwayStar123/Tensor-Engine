@@ -20,7 +20,7 @@ theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : 
     (hk : op.kind = "linear") (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : linearUpdateGains op st rk = pure gs)
-    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
+    (hpg : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg)
     (hc : LinearInitClaims A r (q i) qy σ μ gr k (fans op).1 pg gs)
     (hplain : Plain op) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by

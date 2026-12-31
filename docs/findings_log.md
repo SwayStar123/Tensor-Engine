@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-31 — A flat router's grown backward is its operator norm, not the active blocks' aligned sum
+## 2026-12-31 — A flat router's grown backward is its operator norm; a routed output's built change sits on its selected rows
 
 On the DeepSeek V4.1 and Kimi K3 replicas the coupled (experts, granularity, width) evaluation diverged: the routed
 grown backward (`linear.routed_grown`, `PER_BLOCK_ACTION`) summed the router update's k selected rows aligned, so each
@@ -22,16 +22,21 @@ part is 0.0019 of the value path (0.0013 at the product lr). Along width at g = 
 1024) the stream gradient stays flat (n·rms 0.0102, 0.0103, 0.0100) and the grown part's share falls (0.0025, 0.0019,
 0.0010): no sweep gain (values after step 1).
 
-The coupled solve now certifies the routers' mu, min(e^-1/2 n^-1/2, g^1/2 n^-1) (Muon lr g^1/2 n^-1/2); the replicas'
-router init stays held at n^-1 (Kimi K3: that evaluation still diverges; V4.1: its atlas is sampled on budget);
-`moe`'s W_router init floats to min(e^1/2 g^1/2 n^-1, n^-1/2), amended in `test_propagation_prereg.AMENDED`.
+The coupled solve now certifies the routers' mu, min(e^-1/2 n^-1/2, g^1/2 n^-1) (Muon lr g^1/2 n^-1/2).
 
-Objection checked: with dz k-sparse, a built change W0 Δx aligned with W0ᵀ dz would sit on the selected rows at
-σ n / √k, √(N/k) above the init's bound. Measured on `moe` (Muon, one step, k = 2, 3 seeds), it does not: the built
-change on the selected rows equals its RMS over all rows (ratio 0.99-1.09), Δx's cosine with W0ᵀ dz is 0.003-0.008,
-and per unit Δx it is σ√n, CLT: at the floated init and N = 32 it falls 0.99 → 0.55 from n = 256 to 1024 (√4 predicted;
-σ n / √k predicts flat), 0.37 → 0.18 at N = 4. Along experts at n = 256 it grows 0.37 → 0.99 (N = 4 → 32) with σ, and
-the n^-1/2 cap bounds it; at the init g^1/2 n^-1 it stays 0.35-0.38.
+A routed output's built change is read on its selected rows. dz is k-sparse, so the coherent part W0 W0ᵀ v of a change
+built through W0ᵀ sits on the k selected rows at σ n / √k, not at σ n / √N over all N (`SELECTED_BUILT_ROWS`,
+claims.SELECTED_RMS). The all-rows reading had floated `moe`'s router init to min(e^1/2 g^1/2 n^-1, n^-1/2), √(N/k)
+too large along experts; it is now min(g^1/2 n^-1, n^-1/2) under every optimizer (amended in
+`test_propagation_prereg.AMENDED`), and Kimi K3's coupled evaluation, which had diverged at the floated shares, settles
+there too: its routers float to the same init, router rows only. V4.1's router init stays held at n^-1, its atlas
+sampled on budget. Where `moe` and `moe_unnormalized` had stopped at a previous-solve fixed point (stated 8 and 5
+times, now 4 and 2), the stream gradient settles at n^-1, as under their other optimizers, from a max(..., n^-1) the
+oscillating router share inflated; the experts' gradients and moe_unnormalized's W_down lr follow. Measured on `moe` (Muon, one step, k = 2, 10 seeds, N = 32): Δx's cosine with
+W0ᵀ dz stays -0.006 from n = 256 to 1024, and the selected rows' built change has a coherent component (cosine with
+their gradient -0.067 → -0.129) growing like √n relative to its CLT part σ√n, which still dominates at these sizes
+(built per unit Δx 0.99 → 0.55); at a flat cosine it overtakes near n ≈ k / cos² ≈ 5·10⁴. A built part concentrating
+its operator-norm term there, which matters only where N > fan_in, is not read (stated).
 
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 

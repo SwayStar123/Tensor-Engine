@@ -736,7 +736,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [A flat router's grown backward is its operator norm, not the active blocks' aligned sum](findings_log.md#2026-12-31--a-flat-routers-grown-backward-is-its-operator-norm-not-the-active-blocks-aligned-sum)
+- [A flat router's grown backward is its operator norm; a routed output's built change sits on its selected rows](findings_log.md#2026-12-31--a-flat-routers-grown-backward-is-its-operator-norm-a-routed-outputs-built-change-sits-on-its-selected-rows)
 - [tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width](findings_log.md#2026-12-28--tied_roundtrips-w-init-is-n-1-its-tied-uses-are-non-lazy-along-width)
 - [AutoP differential defects fixed; a one-matrix branch's α is the non-lazy desideratum's](findings_log.md#2026-12-24--autop-differential-defects-fixed-a-one-matrix-branchs-α-is-the-non-lazy-desideratums)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)

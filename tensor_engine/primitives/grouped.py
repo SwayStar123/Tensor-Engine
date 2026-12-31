@@ -38,7 +38,8 @@ from .linear import MatrixUse, covers, summed_side
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
 # W_h sum_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms: PROPAGATION_SPLIT on the rows dy reaches (active)
-PROPAGATION_FAN_OUT = If(Flag("batched"), matrix.FAN_OUT, Sum(ACTIVE, Var("param_fan_out")))
+STACK_FAN_OUT = If(Flag("batched"), matrix.FAN_OUT, Sum(ACTIVE, Var("param_fan_out")))
+PROPAGATION_FAN_OUT = matrix.selected_fan_out(STACK_FAN_OUT)
 BUILT, CLT, SPLIT_DELTA, DELTA = matrix.delta(PROPAGATION_FAN_OUT)
 # the members' random parts summed over the whole group, coherent or CLT: the gradient's RMS is over all members, so
 # k active ones add to the CLT G / 2 exactly, and coherently to sqrt(k G) (claims.SPARSE_ALIGNED_SUM, its support the

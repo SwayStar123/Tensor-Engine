@@ -1,7 +1,7 @@
 """A parameter contraction and its transpose, including the split by source of a change."""
 from .. import provenance, rules
 from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, PER_BLOCK_ACTION,
-                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
+                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SELECTED_BUILT_ROWS, SPAN_RANK_POSITIONS,
                            UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..param_geometry import lookup_ids
 from ..rulelang import semantics
@@ -163,9 +163,17 @@ def _into(channel: str, e: Expr) -> Expr:
     return If(str_eq(Str("channel"), channel), e, Emit(channel, e))
 
 
+def selected_fan_out(fan_out: Expr) -> Expr:
+    """The rows W's init action on a change is read on: a routed output's gradient reaches its k selected rows only, so
+    the coherent part W W^T dy of the change built through W^T sits there (claims.SELECTED_RMS on the built term is its
+    fan_out N -> k, `SELECTED_BUILT_ROWS`); ``fan_out`` otherwise."""
+    return If(And(present_(ROUTED), present_(Attr("support"))),
+              Under((SELECTED_BUILT_ROWS,), Sum(Sub(fan_out, ROUTED), Attr("support"))), fan_out)
+
+
 def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     """(BUILT, CLT, SPLIT_DELTA, DELTA) with W's init action on dx read on a matrix of ``fan_out`` rows
-    (claims.PROPAGATION_SPLIT): the use's own fan-out, or a broadcast stack's (`grouped.PROPAGATION_FAN_OUT`)."""
+    (claims.PROPAGATION_SPLIT): `selected_fan_out` of the use's own fan-out or a broadcast stack's."""
     built = If(present_(SHARE), Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "built"), DX, K), NOTHING)
     clt = Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "clt"), DX, K)
     # a use carrying a route's selection (``support_over``, every such use: values, gates, router): its change splits
@@ -189,7 +197,8 @@ def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     return built, clt, split, whole
 
 
-BUILT, CLT, SPLIT_DELTA, DELTA = delta(FAN_OUT)
+PROPAGATION_FAN_OUT = selected_fan_out(FAN_OUT)
+BUILT, CLT, SPLIT_DELTA, DELTA = delta(PROPAGATION_FAN_OUT)
 # the output axes no parameter axis indexes (a use's prefix): the weight gradient sums its terms g x^T over them
 PREFIX = Sub(Sub(Var("output_size"), FAN_OUT), Var("group"))
 # a fused multiplier scales this use's gradient contribution; a lookup row's by its `read_share` of the uses; the sum

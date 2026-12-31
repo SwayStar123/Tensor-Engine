@@ -35,7 +35,7 @@ theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ct
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : linearUpdateGains op st rk = pure gs)
-    (hpgc : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
+    (hpgc : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg)
     (hsh : shareOf op ctx.assumptions = some s) (hs0 : ∀ x, get s x ≤ 0) (hr : ∀ a, 0 ≤ r a)
     (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (B Ee : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
@@ -48,12 +48,12 @@ theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ct
       EQ Ω nn (fun N ω j => (E N).indicator (fun ω => B c N ω j) ω) N ≤ qs N * EQ Ω nn (DX c) N)
     (hrest : ∀ c, ∃ Ke : ℝ, 0 ≤ Ke ∧ ∀ N : ℝ, 1 ≤ N → EQ Ω nn (Ee c) N ≤ Ke * EQ Ω nn (DX c) N)
     (hL : TClaims L A r E X DX σ μ gr k (fans op).1 (fans op).2 gs)
-    (hplain : Plain op) :
+    (hplain : Plain op) (hunrouted : op.routedOutput = none) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [CQ Ω nn X DX]
       (CQ Ω m (L.out X) (L.chg X DX)) := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, ⟨nmu, nG, nGq⟩, iUA, iUA2, iGA, iPA, hUA, hUA2, hGA⟩ := hL.actions
   have hpgs := hpgc
-  rw [hsh] at hpgs
+  rw [propFanOut_of_unrouted hunrouted, hsh] at hpgs
   obtain ⟨hg1, hg2, -⟩ := propagationGain_ge hpgs
   have hg2' := hg2 s rfl
   -- one share function and one constant for every channel: take the largest of the four channels' (they are four

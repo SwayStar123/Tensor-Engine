@@ -186,10 +186,12 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
                 and at_init.strictly_below(d.params["gate"].grad))
     assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == minus_half
     assert fixed_sgd["gate"].lr == minus_one
-    assert fixed_topk_adam["gate"].init_std == minus_half
+    # experts growing with width at fixed k: the change built through the gate's W^T sits on the k selected logits at
+    # sigma n / sqrt(k) (`SELECTED_BUILT_ROWS`), so the init is sqrt(k) / n, not the hidden-like n^-1/2
+    assert fixed_topk_adam["gate"].init_std == minus_one
     assert fixed_topk_adam["gate"].multiplier == one
-    # eps: the gate's init gradient, the routed output's times the expert output it scales (n^-1/2 at init)
-    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == Mono.of(width=F_(-3, 2))
+    # eps: the gate's init gradient, the routed output's times the expert output it scales
+    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_one
     assert fixed_topk_sgd["gate"].lr == minus_half
 
     # The paper agrees on effective init and epsilon-negligible Adam updates.
@@ -217,10 +219,11 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
         assert engine["adam_eps"] == table["adam_eps"] + init_grad(d) - d.params["gate"].grad
 
     # Complete-μE (weights renormalised over the active experts, `docs/papers/complete_mue.md`, its reference k >= 2)
-    # disagrees when experts are fixed, but agrees on init/LR when they grow with width.
+    # agrees on the LR and disagrees on the init: its ordinary-μP router reads the backpropagated change over all N
+    # logits, the engine on the k selected ones (sqrt(k) / n, findings 2026-12-31).
     _, normalised_adam = _topk_derived(False, normalize=True, top=2)
     _, normalised_growing_adam = _topk_derived(True, normalize=True, top=2)
-    for adam, disagreements in ((normalised_adam, {"init_std"}), (normalised_growing_adam, set())):
+    for adam, disagreements in ((normalised_adam, {"init_std"}), (normalised_growing_adam, {"init_std"})):
         engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier, "adam_lr": adam["gate"].lr}
         assert engine.keys() == ref.COMPLETE_MUE_ROUTER.keys()
         for quantity, expected in ref.COMPLETE_MUE_ROUTER.items():
@@ -1895,15 +1898,10 @@ def test_a_selection_bias_reads_the_margin_where_the_scores_are_ranked():
     assert reads(False) == [(tensor, ray)] and tensor == "router" and ray is not None
 
 
-@pytest.mark.parametrize("graph", [lambda: topk_moe(True), lambda: route_graph(every=True, members_base=2)],
-                         ids=["O(1) logits", "k=N"])
-def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(graph):
-    """A hidden-like router (experts growing with width) keeps its logits' init at their trained scale on every ray: its
-    margin read is nondegenerate; k = N selects every member at every size and reads no margin."""
-    d = derive_for(graph(), ADAM)
-    reads = _margin_reads(d)
-    assert all(ray is None for ray in reads.values()) and bool(reads) == any(map(rules.reselects, d.graph.ops))
-    assert not [issue for issue in d.diagnostic_issues() if "selection margin" in issue]
+def test_no_selection_is_not_reported():
+    """k = N selects every member at every size and reads no margin."""
+    d = derive_for(route_graph(every=True, members_base=2), ADAM)
+    assert not _margin_reads(d) and not [issue for issue in d.diagnostic_issues() if "selection margin" in issue]
 
 
 @cache
@@ -2373,7 +2371,7 @@ SOFTPLUS_GRADIENT = ("act", "backward", "act_softplus_backward", 0, "sqrt_softpl
 @pytest.mark.parametrize("opt", [MUON, HYPERP], ids=lambda o: o.name)
 def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     """Under scale-invariant updates the router's per-axis product (lr and init) reads its scores degenerately where
-    width and the experts grow together. At the sampled rule its change reaches Theta(1) only as a bound, as a fresh
+    width and the granularity grow together. At the sampled rule its change reaches Theta(1) only as a bound, as a fresh
     evaluation there finds: unknown, not degenerate (its change rests on upper_only rows; one: the router's gradient
     passes sqrt_softplus's backward, so its update is no attained alternative)."""
     d, _ = _moe_derived("sqrt_softplus", opt)
@@ -2390,7 +2388,7 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
               for name, s in d.scales.items()}
     evaluated = evaluate(d.graph, scales, d.assumptions, d.factors)
     product_reads = {read.tensor: verdict for read, verdict in evaluated.regimes().items() if not read.ratio}
-    assert product_reads["W_router"] == {"experts": Fraction(1, 2), "width": Fraction(1, 2)}
+    assert product_reads["W_router"] == {"granularity": Fraction(1, 2), "width": Fraction(1, 2)}
     assert product_reads["W_gate"] is None       # its attained Theta(1) change keeps it nondegenerate
 
 

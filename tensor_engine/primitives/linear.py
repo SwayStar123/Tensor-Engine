@@ -19,8 +19,8 @@ from ..defn import matrix, structure, term
 from ..defn.matrix import (
     BACKWARD, BACKWARD_POSITIONS as BACKWARD_POSITIONS, BUILT as BUILT, CLT as CLT, COHERENT_GAINS as COHERENT_GAINS,
     DELTA, DENSE_POSITIONS as DENSE_POSITIONS, FAN_IN, FAN_OUT, FORWARD, GAINS as GAINS, OWN_GAINS as OWN_GAINS,
-    PARAM_ACTIVATION, POSITIONS as POSITIONS, PREFIX as PREFIX, READS_M as READS_M, SPLIT_DELTA as SPLIT_DELTA,
-    _USED_FAN_IN as _USED_FAN_IN)
+    PARAM_ACTIVATION, POSITIONS as POSITIONS, PREFIX as PREFIX, PROPAGATION_FAN_OUT as PROPAGATION_FAN_OUT,
+    READS_M as READS_M, SPLIT_DELTA as SPLIT_DELTA, _USED_FAN_IN as _USED_FAN_IN)
 from .base import (MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Dependence,
                    Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    gradient_formed, linked_slots, normalised_over, param_along, passes, rescaled,

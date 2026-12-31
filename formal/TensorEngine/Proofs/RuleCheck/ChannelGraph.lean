@@ -133,7 +133,7 @@ theorem upperSum_linearGrown {gs : List Exp} {k : Exp} {gr : Option Exp} {Gq kk 
 theorem deltaChannels_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : linearUpdateGains op st rk = pure gs) (pg k : Exp)
-    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
+    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg)
     (x σ : Exp) (mu gr dS dL dP dG : Option Exp) (xr : List Exp) (dr1 dr2 dr3 dr4 : List (Option Exp)) (s : Effects)
     (tS tL tP tG : List Exp) (s' : Effects)
     (h : (deltaChannels op (x :: xr) (dS :: dr1) (dL :: dr2) (dP :: dr3) (dG :: dr4) (some ⟨some σ, mu, gr⟩) ctx).run s

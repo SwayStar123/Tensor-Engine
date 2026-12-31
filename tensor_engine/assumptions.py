@@ -2043,6 +2043,14 @@ POLAR_ROUTER_ROWS = Stated(
     "/ 2, fan_in / 2), m = R k / N, so the router's lr there is below its maximal one. The grown part's backward reads "
     "the same operator norm on the selected rows' gradient, whose sum over them it bounds.")
 
+SELECTED_BUILT_ROWS = Stated(
+    "selected built rows",
+    "On a routed output the part of the input change built through W^T is read on the k selected rows at its coherent "
+    "gain fan_in - k/2 (claims.SELECTED_RMS on claims.PROPAGATION_SPLIT's built term): the change backpropagation "
+    "builds, W^T v with v on those rows, puts W W^T v there and spreads its cross terms over every row at the CLT gain. "
+    "Where N > fan_in, W W^T has rank fan_in and a built part concentrating more on them than its diagonal is not "
+    "read.")
+
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
     "A sign, aligned or flat router update keeps the init exponents `router's own descent` attains. The part along the "

@@ -7063,14 +7063,18 @@ def _crossed_fans(graph: Graph) -> dict[str, list[Mono]]:
 
 
 def _built_fans(op: Op) -> tuple[Mono, Mono]:
-    """A use's fans in its norm, the fan-out widened to the rows its init's action on a built change reads (a broadcast
-    stack's, `ParameterUse.broadcast`), where `_crossed_fans`' bound fan_out^1/2 / fan_in comes from."""
+    """A use's fans in its norm, the fan-out set to the rows its init's action on a built change reads (a broadcast
+    stack's, `ParameterUse.broadcast`; a routed output's selected ones, `matrix.delta`), where `_crossed_fans`' bound
+    fan_out^1/2 / fan_in comes from."""
     from .defn.structure import use
     from .primitives import of
+    from .rulelang.vocabulary import routed_output
     norm = use_norm(op)
     if not of(op).applies_matrix(op):
         return norm.fan_in, norm.fan_out
-    return norm.fan_in, norm.fan_out + use(op).broadcast
+    routed = routed_output(op)
+    fan_out = norm.fan_out if routed is None else norm.fan_out - routed + op.attrs["support"]
+    return norm.fan_in, fan_out + use(op).broadcast
 
 
 def _crosses(gaps: list[Mono], axes) -> bool:
