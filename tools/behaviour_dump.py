@@ -459,7 +459,7 @@ def _attr(v) -> str:
 def graph_lines(graph) -> list[str]:
     import torch
 
-    from tensor_engine.torch_bridge import stream_sides
+    from tensor_engine.roles import stream_sides
     out = [f"  axes seq={graph.counts.seq} positions={graph.positions}"]
     out += [f"  dim {d.name}: {d.size}" for d in graph.dims.values()]
     out += [f"  param {p.name}: out=({','.join(d.name for d in p.out_dims)}) in=({','.join(d.name for d in p.in_dims)})"
