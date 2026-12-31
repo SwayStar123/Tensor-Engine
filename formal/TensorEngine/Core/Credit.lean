@@ -65,4 +65,11 @@ def uncredited (c : Cert) (w : Why) (read : Read) : Option Rejection :=
     else (creditFault c (pin.getD (rowSide c w)) (rowOps c w) (read.2.1.map (·.premise)) name).map fun why =>
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
+-- the RMS norm's lower credit needs the share premise's remainder beyond the sample too (a row of no op)
+#guard match parse "" with
+  | .ok c => (creditFault c .lower [] ["bounded radial share", "bounded radial share beyond the sample"]
+      "rms_norm_backward").isNone && creditFault c .lower [] ["bounded radial share"] "rms_norm_backward"
+      == some "conditional on bounded radial share beyond the sample, not a stated premise of the row"
+  | .error _ => false
+
 end TensorEngine.Core.Cert
