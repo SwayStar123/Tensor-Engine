@@ -421,6 +421,15 @@ def selected(t, parts):
     return build
 
 
+def prefix(t, axis):
+    def build(g, name, factor, x):
+        layout = x.physical_layout
+        require(layout is not None and len(layout) == len(t.labels), t, "a verified physical layout")
+        local = replace(t, args=(term.Input(t.labels, 0),))
+        return g.scan(x, name, "sum", axis, program=local)
+    return build
+
+
 def unroll(t, transition):
     def build(g, name, factor, *xs):
         args = dict(zip(transition.slots, xs))
