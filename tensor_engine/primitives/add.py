@@ -2,13 +2,11 @@
 from __future__ import annotations
 
 
-from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from ..graph import Graph, Tensor
-from .base import (FEATURES, SHIFTS, Dependence, Primitive,
-                   Sums, equal, heavier, passes, rescaled, same_axes, scaled_tail)
+from .base import (FEATURES, SHIFTS, Primitive, Sums, heavier, passes, scaled_tail)
 
 
 class Add(Primitive):
@@ -17,9 +15,6 @@ class Add(Primitive):
     unit_constant = False
     equivariant = True
     sums_operands = True
-
-    def axis_links(self, op):
-        return same_axes(op, [0, 1])
 
     def defn(self, op):
         return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: xs[0] + xs[1])
@@ -48,21 +43,8 @@ class Add(Primitive):
     rule_set = exponents.edge("add", None).rule_set(kind)
     claims = rule_set.claims()
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
-        return Dependence(((0, 1),), sum=True)
-
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS | {FEATURES})] * len(op.inputs)     # a summand's shift is the sum's
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

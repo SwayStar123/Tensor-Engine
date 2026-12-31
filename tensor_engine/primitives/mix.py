@@ -39,8 +39,8 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, init_under, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
-from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums,
-                   UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, rescaled, weights_logits)
+from .base import (ALL, SCALE, Dependence, OwnGains, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
+                   grown_attr_axes, passes, weights_logits)
 from .base import ZERO, coherent_sum, visible_counts
 
 
@@ -183,7 +183,6 @@ class Mix(Primitive):
     kind = "mix"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (PRODUCT_CHANGE_MOMENTS,)
 
@@ -323,12 +322,6 @@ class Mix(Primitive):
             cen[1][axis] = mono_max(terms) if terms else None
         return grads, cen
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # bilinear in the weights and the values, times a fixed factor
-
-    def carried(self, op):
-        return op.inputs[1:]                # the values' other coordinates
-
     def dependence(self, op):
         # `predict`'s orthogonal terms, each of independent weight and value
         return Dependence(((0, 1),), along=tuple((1, axis) for axis in attr_axes(self, op, 1, "over")))
@@ -339,6 +332,7 @@ class Mix(Primitive):
                         "its weights' sum is not derived")
 
     # ----- parities and coherence --------------------------------------------------------------------------------
+    # not the term's rule: its sum reads sides that share sources only through a norm as independent
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity
         axes = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]     # linked pairwise (`axis_links`)

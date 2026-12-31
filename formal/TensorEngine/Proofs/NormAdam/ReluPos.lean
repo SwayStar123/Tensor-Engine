@@ -42,28 +42,30 @@ section Meas
 
 lemma pw0_h1 (a s : ℕ) :
     PW (0 : Measure Unit) (fun _ => 0) fun v : Fin (a + a) → ℝ => h1 c (rowV v) (zV c Fs Gs v) s :=
-  pw_h1 (e := .step (.var 0)) H0.hc trivial (eval_step_var H0.dact) AdamMlp.pw_rowV (E := 5 * s) (fun e _ => H0.pair.pw0Z e) le_rfl
-    fun r _ => (kinksBelow_zero (c := c) (5 * r + 7) r).1 le_rfl
+  H0.pair.pw0_reR s (E := .vpar AsNet.uP) trivial (q := fun u z => h1 c u z s) fun u z =>
+    (AsNet.vparR_ug u z H0.pair.hde s).1
 
 lemma pw0_gm (a s : ℕ) :
     PW (0 : Measure Unit) (fun _ => 0) fun v : Fin (a + a) → ℝ => gm c (rowV v) (zV c Fs Gs v) s :=
-  pw_gm (e := .step (.var 0)) H0.hc trivial (eval_step_var H0.dact) AdamMlp.pw_rowV (E := 5 * s) (fun e _ => H0.pair.pw0Z e) le_rfl
-    fun r _ => (kinksBelow_zero (c := c) (5 * r + 7) r).1 le_rfl
+  H0.pair.pw0_reR s (E := .vpar AsNet.gP) trivial (q := fun u z => gm c u z s) fun u z =>
+    (AsNet.vparR_ug u z H0.pair.hde s).2
 
 lemma pw0_dA (a s : ℕ) :
     PW (0 : Measure Unit) (fun _ => 0) fun v : Fin (a + a) → ℝ => dA c (rowV v) (zV c Fs Gs v) s :=
-  pw_dA (e := .step (.var 0)) H0.hc trivial (eval_step_var H0.dact) AdamMlp.pw_rowV (E := 5 * s + 5) (fun e _ => H0.pair.pw0Z e)
-    (by omega) fun r _ => (kinksBelow_zero (c := c) (5 * r + 7) r).1 le_rfl
+  H0.pair.pw0_reR s (AsNet.regDA H0.hc) (q := fun u z => dA c u z s) fun u z => AsNet.reR_DA u z H0.pair.hde s
 
 /-- δx1_s s(μ_s) h1_s, the gain gradient's entry where h1_s > 0. -/
 lemma pw0_gGs (a s : ℕ) : PW (0 : Measure Unit) (fun _ => 0) fun v : Fin (a + a) → ℝ =>
     dx c (rowV v) (zV c Fs Gs v) s * sc c (zV c Fs Gs v) s * h1 c (rowV v) (zV c Fs Gs v) s :=
-  ((pw_dx AdamMlp.pw_rowV (E := 5 * s + 4) (fun e _ => H0.pair.pw0Z e) (by omega)).mul
-    (pw_sc H0.hc (E := 5 * s + 1) (fun e _ => H0.pair.pw0Z e) (by omega))).mul (pw0_h1 H0 a s)
+  ((H0.pair.pw0_reR s (E := .row .d1) trivial (q := fun u z => dx c u z s) fun u z => AsNet.reR_row_d1 u z s).mul
+    (H0.pair.pw0_reR s (E := AsNet.SC c (.cst 1)) (AsNet.regSc H0.hc trivial) (q := fun _ z => sc c z s)
+      fun u z => by
+      rw [AsNet.reR_SC, AsNet.reR_cst, mul_one]
+      rfl)).mul (pw0_h1 H0 a s)
 
 lemma pw0_h2 (a s : ℕ) :
     PW (0 : Measure Unit) (fun _ => 0) fun v : Fin (a + a) → ℝ => h2 c (rowV v) (zV c Fs Gs v) s :=
-  pw_h2 AdamMlp.pw_rowV (E := 5 * s + 2) (fun e _ => H0.pair.pw0Z e) (by omega)
+  H0.pair.pw0_reR s (E := .row .h2) trivial (q := fun u z => h2 c u z s) fun u z => AsNet.reR_row_h2 u z s
 
 lemma meas_h1 (a s : ℕ) : Measurable fun ξ : Fin a → ℝ => h1 c ((limP c T Fs Gs).pRow a ξ)
     (idealZ c Fs Gs ((limP c T Fs Gs).pRow a ξ) ((limP c T Fs Gs).pMom a)) s :=

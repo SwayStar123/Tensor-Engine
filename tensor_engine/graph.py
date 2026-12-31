@@ -255,6 +255,8 @@ class Param(Editable):
     init_law: str | None = None
     init_constant: float | None = None      # its entries' value under a traced "const" init (`Primitive.init`)
     tied: bool = False              # read by more than one op, or depth-tied
+    # a bias its module adds inside its contraction's kernel (`nn.Linear`, F.linear), which autocast casts with it
+    kernel_bias: bool = False
     depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
     # the use its entries are drawn at (`base_std`): its first as built, kept through a reorder, a pruning (`reaching`,
     # possibly then an op outside the graph) and a rebuild; read without the graph (`Linear.base_value`)

@@ -86,7 +86,7 @@ theorem tailUI_mul_of_uniform_bound {q : ℕ}
 /-- A Lipschitz function of a scalar converging in probability to a deterministic limit lies below one fixed
     threshold with probability tending to one. -/
 lemma eventual_bound_of_toConst_lip
-    {Y : InProb.RV M} {y : ℝ} {f : ℝ → ℝ} (hY : InProb.ToConst Y y) (hf : GenX.Lip f) :
+    {Y : InProb.RV M} {y : ℝ} {f : ℝ → ℝ} (hY : CvP (matsLaw _) Y y) (hf : GenX.Lip f) :
     ∃ C : ℝ, 0 < C ∧ Tendsto (fun n => Programs.matsLaw M n {Ws | C < |f (Y n Ws)|}) atTop (𝓝 0) := by
   obtain ⟨L, hL, hf⟩ := hf
   refine ⟨|f y| + 1, by positivity, Stab.tendsto_measure_zero_of_subset' (fun n Ws hw => ?_)

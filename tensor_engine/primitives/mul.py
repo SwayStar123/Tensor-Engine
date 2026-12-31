@@ -3,15 +3,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .. import provenance
 from ..assumptions import JointLaw
 from ..capture import Law
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
-from .base import (Dependence, Primitive, Sums, heavier, term_for,
-                   rescaled, scaled_tail, subgaussian)
+from .base import Primitive, Sums, heavier, scaled_tail, subgaussian, term_for
 
 
 def _expression(a, b):
@@ -70,17 +68,6 @@ class Mul(Primitive):
         return Law.DIFFUSE if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT else Law.UNKNOWN
 
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], xs[1])
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")

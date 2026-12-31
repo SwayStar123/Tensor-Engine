@@ -209,6 +209,12 @@ lemma reR_X1 (he : ∀ x, e.eval ![x] = c.dact x) (r : ℕ) : (net c e).reR u z 
   simp only [x1, sc, zs]
   ring
 
+lemma reR_DA (he : ∀ x, e.eval ![x] = c.dact x) (r : ℕ) : (net c e).reR u z r (DA c) = dA c u (zs z) r := by
+  rw [DA, reR_sum, Fin.sum_univ_two]
+  simp only [Matrix.cons_val_zero, Matrix.cons_val_one, reR_SC, GD, reR_vmul, reR_row_d1, (vparR_ug u z he r).2,
+    reR_scl, momR_mu, momR_tau, reR_A1 u z he, dA, sc]
+  ring
+
 lemma reR_DD (he : ∀ x, e.eval ![x] = c.dact x) (r : ℕ) : (net c e).reR u z r (DD c e) = dd c u (zs z) r := by
   simp only [DD, reR_bmul, reR_scl, reR_vpar, reR_row_h2, momR_f, he, dd, vparR_v]
   ring

@@ -1336,6 +1336,14 @@ ZERO_PRODUCTS = Stated(
     "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "
     "vanish in the state dtype.")
 
+# H5 of the onset recurrence (`Proofs/Core/TimeStep.lean`): it reads a stepping parameter's zero-gradient step as mu.
+ZERO_GRADIENT_FULL_STEP = Stated(
+    "full step on a zero gradient",
+    "With L2 coupled into a normalised step, lambda W alone reaches the normaliser on an exactly zero gradient "
+    "(`Optimizer.steps_at_zero_gradient`); the onset recurrence reads that step as the full, attained update mu from "
+    "step 1, which holds only while eps <= lambda |W| at the init's scale in the executed step (an Adam step is "
+    "lr lambda W / (lambda |W| + eps)). Stated, not checked against the base eps, lambda or init.")
+
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
     "A gradient the loss's invariance makes zero in some block of a stream (`onset.block_null`) cancels only in exact "
@@ -2697,10 +2705,10 @@ GAUSSIAN_ACT_INPUT = Stated(
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
     "A LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation (sum_{i != j} "
-    "E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or correlations, "
-    "including those created by an earlier LayerNorm, violate this. The first-step rule plugs this expected mean "
-    "square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed width), as does "
-    "its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`).")
+    "E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; correlations, including those created "
+    "by an earlier LayerNorm, violate this, as does a common mean unless derived (its fluctuations are then read). The "
+    "first-step rule plugs this expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration "
+    "step, O(1/sqrt n) at fixed width), as does its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`).")
 
 # Stated by every non-centred norm (`primitives.norm.Norm`), read by its backward rule.
 BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(

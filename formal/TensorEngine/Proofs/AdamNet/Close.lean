@@ -140,7 +140,7 @@ lemma mStar_int (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) {j : ℕ
 
 /-- The average of a moment's summand over the ideal rows converges to the limit moment. -/
 lemma toConst_avgI (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno : net.NoAtom T Of) {j : ℕ}
-    (hj : j < net.K T) : ToConst (net.avgI T Of j) (net.mStar T Of j) := by
+    (hj : j < net.K T) : CvP (matsLaw _) (net.avgI T Of j) (net.mStar T Of j) := by
   rw [mStar_int hwf hreg hO hj]
   have hpw : NonSmooth.GenPWAt (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T)
       (net.idealZ Of) fun u z => net.psiR u z j :=

@@ -738,6 +738,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A noise-only run reads the SDE factors along tokens only with Gaussian labels and enough steps](findings_log.md#2026-12-31--a-noise-only-run-reads-the-sde-factors-along-tokens-only-with-gaussian-labels-and-enough-steps)
 - [A rank reading's crossover reaches the rules whose step reads the rank](findings_log.md#2026-12-30--a-rank-readings-crossover-reaches-the-rules-whose-step-reads-the-rank)
 - [tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width](findings_log.md#2026-12-28--tied_roundtrips-w-init-is-n-1-its-tied-uses-are-non-lazy-along-width)
 - [Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived](findings_log.md#2026-12-25--along-seq-a-uses-count-is-a-joint-gram-statistic-a-step-whose-cotangent-mixes-positions-is-not-derived)

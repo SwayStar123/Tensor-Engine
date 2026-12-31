@@ -254,7 +254,7 @@ include hB hmap hsgn hβ₂ hβ₂' hε in
     hypothesis, `adam_out_limit`): its executed output on sample b after t ≤ T μP Adam steps converges in probability
     to s_b E[v*_t tanh(h2*_(t,σ b))] of `aggTanhCfg` (B' ≤ B). -/
 theorem agg_out_limit (hle : B' ≤ B) {t b : ℕ} (ht : t ≤ T) (hb : b < B) :
-    ToConst (M := K B d T + 1)
+    CvP (matsLaw (K B d T + 1))
       (fun n Ws => BatchLimit.netOut Real.tanh
         (run (expCfg hB σ s ys xs η β₁ β₂ ε) (init (expCfg hB σ s ys xs η β₁ β₂ ε) T Ws) t).W
         (run (expCfg hB σ s ys xs η β₁ β₂ ε) (init (expCfg hB σ s ys xs η β₁ β₂ ε) T Ws) t).U

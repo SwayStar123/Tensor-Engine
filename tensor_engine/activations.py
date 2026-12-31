@@ -56,9 +56,10 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   activation has one except a floored one, which is NaN on a Gaussian input's negative half (no moments). Equal to
   the executed function by test, not proof, up to ``program_excess``: sup (program - executed) >= 0, an approximation
   every certified moment states (softplus's program omits torch's threshold: x above 20, log(1 + e^-20) lower).
-* ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
-  only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step
-  (`primitives.act.capped`).
+* ``positive_floor``: "always" when phi is at least a positive constant in every executed float dtype (the decay gate:
+  e^g_min, its exp's argument bounded), or "bounded_input" when only on a bounded input (sigmoid(-M); exp, sigmoid and
+  softplus underflow to 0 in float32 on a large negative one), read where a capped activation bounds it at every
+  step (`primitives.act.capped`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
   constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).
@@ -403,6 +404,11 @@ class Activation:
     program: Callable | None = None          # (b, x) -> slot: phi in `gauss_quad.Program` (None: floored)
     program_excess: float = 0.0              # sup (program - executed) >= 0 (softplus: torch's threshold)
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
+
+    @property
+    def image(self) -> tuple[int, int]:
+        """Its flat pieces and breakpoints (`Core/ScalarBounds.lean`'s `Hazard.image`)."""
+        return len(self.flat), len(self.breakpoints)
 
     @cached_property
     def odd(self) -> bool:

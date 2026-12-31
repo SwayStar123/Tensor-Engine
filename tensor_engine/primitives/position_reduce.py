@@ -4,7 +4,6 @@ fixed adjacency), the reduction a one-row table is."""
 import math
 from typing import Literal, get_args
 
-from .. import provenance
 from ..assumptions import INDEPENDENT_POSITIONS
 from ..capture import averaged
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
@@ -14,7 +13,7 @@ from ..defn import term
 from ..defn.bounds import NominalCount
 from ..lipschitz import OpBound, const, factor, no_rule
 from ..index_maps import IndexMap, Map
-from .base import POSITION, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import POSITION, Primitive, Sums, own_first, passes
 from ..rulelang import Attr, Need, linear_reduction
 from .feature_reduce import per_count
 from .offset import runtime_leaf
@@ -95,17 +94,8 @@ class PositionReduce(Primitive):
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])
 
-    # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
+    # over the reduced positions; entries that may share a mean (`defn.parity`) make a law-of-large-numbers sum
     rule_set = linear_reduction("position_reduce", SIZE, coherent=True)
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # a sum or a mean
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other tokens' rows")
@@ -118,14 +108,6 @@ class PositionReduce(Primitive):
 
     def forward_zero(self, op, z, pz):
         return z[0]
-
-    def init_parity(self, op, xs, sweep):
-        # over a growing count: coherent unless the entries' mean is derived zero (`provenance.position_mean`; an
-        # undecided one too: no knob states it)
-        if provenance.count_grows(op.attrs["size"]):
-            mean = provenance.position_mean((op.inputs[0],), sweep.out)
-            provenance.record_sum(op, sweep.out, self.count_dims(op), (mean[0] != provenance.ZERO,), ((),), mean)
-        return xs[0]
 
     def lipschitz_layouts(self, op):
         return True                    # the builder only reduces verified position axes
