@@ -1103,9 +1103,11 @@ def sameField (k v w : String) : Bool :=
 
 private def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
 
-/-- A term label's size on the ray: its dim's (`dims`, the `dim` lines) where its extent is one dim, `_` otherwise. -/
+/-- A term label's size on the ray: its dim's (`dims`, the `dim` lines) where its extent is one dim, fixed (`1`) where
+    it is a literal, `_` otherwise. -/
 def extentSize (dims : List (String × String)) : Term.Size → String
   | .dim d => (dims.lookup d).getD "_"
+  | .lit _ => "1"
   | _ => "_"
 
 /-- Op `g`'s term labels' sizes in wire order (`vd`), each its extent's (`extentSize`); none without a parsed term. -/

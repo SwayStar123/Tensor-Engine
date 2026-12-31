@@ -9,7 +9,7 @@ namespace TensorEngine.Core.AdamCompile.Example
 open Plan Programs Programs.AdamNet
 
 private def unary (body : String) : String :=
-  " vd=_;_;w:1 vt=" ++ ("term 3 b 0 0 _ p 0 0 _ f 1 2 d n1 0 " ++ body).replace " " "%20"
+  " vt=" ++ ("term 3 b 0 0 _ p 0 0 _ f 1 2 d n1 0 " ++ body).replace " " "%20"
 
 private def rms (input name : String) : String :=
   "kind=norm norm_kind=rms in=" ++ input ++ " out=" ++ name ++ " pname=" ++ name ++
