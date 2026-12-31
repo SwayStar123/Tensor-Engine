@@ -774,8 +774,8 @@ def test_a_regroup_passes_a_gradient_where_its_term_reads_each_entry_once():
 @needs_core
 @pytest.mark.parametrize("index, shown", [(slice(0, 2), True), ((0, 1), False)])
 def test_a_slice_is_shown_injective_off_its_term_and_a_pick_list_is_not(index, shown):
-    """`Selection.once` on the emitted term: a slice's backward scatter rests on no `injective selection` the core leaves
-    to the engine; a pick list's does, even with distinct entries."""
+    """`Selection.once` on the emitted term: a slice's backward scatter rests on no `injective selection` left to the
+    engine; a pick list's does, even with distinct entries."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("din", width=1), encoding="dense"), d, "W")
