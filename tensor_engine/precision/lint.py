@@ -267,10 +267,11 @@ def _eps(d, optimizer, training, precision: Precision) -> list[tuple]:
     if not damped:
         return []
     if precision.eps is None:
-        narrow = tuple(sorted(n for n, fmts in damped.items() if any(f.min_normal > FP32.min_normal
-                                                                    for f in fmts)))
+        narrow = tuple(sorted(n for n, fmts in damped.items()
+                              if any(f.min_normal > FP32.min_normal for f in fmts)))
         return [(UNCHECKED, narrow, f"eps: no base eps given, so its sum in the {state.name} state is not checked",
-                 "not checked", "pass `Precision(eps=...)`, the optimizer's eps at the base sizes", ())] if narrow else []
+                 "not checked", "pass `Precision(eps=...)`, the optimizer's eps at the base sizes",
+                ())] if narrow else []
     rules = parameterize(d, optimizer, precision.gauge, training)
     items = []
     for name, fmts in damped.items():
@@ -297,14 +298,12 @@ def _eps(d, optimizer, training, precision: Precision) -> list[tuple]:
             reach = {ray: margin / -p for ray, p in _rays(rule.eps).items()
                      if p < 0 and margin / -p <= MAX_AXIS_BINADES}
             if reach:
-                if not is_mono(rule.eps):
-                    bound_note = " (piecewise: past the kink)"
-                else:
-                    bound_note = ""
                 bound = ", ".join(f"2^{size:.1f} along {_label(ray)}" for ray, size in reach.items())
+                if not is_mono(rule.eps):
+                    bound += " (piecewise: past the kink)"
                 items.append(("range", (name,), f"eps = {precision.eps:g} shrinks to {floor}, where a zero "
                               "denominator stays zero (0 / 0)", f"eps like {rule.eps}: vanishes within a size ratio of "
-                              f"{bound}{bound_note}", "a wider optimizer state format or a larger eps", tuple(rule.assumes)))
+                              f"{bound}", "a wider optimizer state format or a larger eps", tuple(rule.assumes)))
     return items
 
 
