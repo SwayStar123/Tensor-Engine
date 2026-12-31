@@ -231,29 +231,35 @@ def test_a_stale_missing_or_other_format_map_runs_the_whole_suite(repo, tmp_path
     assert premerge.select(repo, found, head, why).full == why
 
 
-def test_a_unit_without_a_record_is_always_selected(tmp_path):
-    """A unit the run finished but no worker's record holds (its worker died) is unmapped."""
-    record = {"units": {"tests/test_a.py": ["tensor_engine/a.py::f"]}, "fixtures": {}, "users": {}, "import_code": [],
-              "import_reads": {}}
+def test_a_unit_without_a_whole_record_is_always_selected(tmp_path):
+    """A unit the run finished but no worker's record holds (its worker died), or whose record lacks its own test file
+    (truncated), is unmapped."""
+    units = {"tests/test_premerge.py": ["tensor_engine/a.py::f", "tests/test_premerge.py::test_f"],
+             "tests/test_train.py": ["tensor_engine/a.py::f"]}
+    record = {"units": units, "fixtures": {}, "users": {}, "import_code": [], "import_reads": {}}
     (tmp_path / "gw0.json").write_text(json.dumps(record))
-    data = premerge.build(tmp_path, "sha", ran={"tests/test_a.py", "tests/test_b.py"})
-    assert data["unmapped"] == ["tests/test_b.py"] and list(data["units"]) == ["tests/test_a.py"]
+    data = premerge.build(tmp_path, "sha", finished={*units, "tests/test_schedule.py"})
+    assert data["unmapped"] == ["tests/test_schedule.py", "tests/test_train.py"]
+    assert list(data["units"]) == ["tests/test_premerge.py"]
 
 
 def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path):
     """Two units running the same function each record its code object (each re-enables the events), a module
     fixture's code reaches its users, a unit hitting a cache another filled records what filling it executed, the
     users of a session fixture holding state share their code (one holding an atom shares nothing), two units
-    reading the same source each record the read, and code run by an import inside a unit is import code; a dead
+    reading the same source each record the read, code run by an import inside a unit or by a conftest's import is
+    import code, and a unit reading a `functools.cached_property` another filled computes it again; a dead
     `weakref.proxy` on the heap (whose ``__class__`` raises) does not stop the recorder."""
     suite = tmp_path / "suite"
     suite.mkdir()
     (suite / "memo.py").write_text("import functools\nfrom tests import slope_null\n\n"
                                    "slope = functools.cache(slope_null.log_slope)\n"
-                                   "import weakref\n\n\nclass Gone:\n    pass\n\n\ndead = weakref.proxy(Gone())\n")
-    (suite / "conftest.py").write_text("import pytest\n\n\n@pytest.fixture(scope='session')\ndef store():\n"
-                                       "    return {}\n\n\n@pytest.fixture(scope='session')\ndef label():\n"
-                                       "    return 'atom'\n")
+                                   "import weakref\n\n\nclass Gone:\n    pass\n\n\ndead = weakref.proxy(Gone())\n"
+                                   "from tests import schedule\n\n\nclass Lazy:\n    @functools.cached_property\n"
+                                   "    def value(self):\n        return schedule.file_of('a::b')\n\n\nlazy = Lazy()\n")
+    (suite / "conftest.py").write_text("import pytest\nimport tests.first_step_mhc_cases\n\n\n"
+                                       "@pytest.fixture(scope='session')\ndef store():\n    return {}\n\n\n"
+                                       "@pytest.fixture(scope='session')\ndef label():\n    return 'atom'\n")
     shared = ("import inspect\nimport pytest\nfrom tests import schedule\n\n\n@pytest.fixture(scope='module')\n"
               "def table():\n    from tests import child_process\n    return child_process.cores()\n\n\n")
     shared += "from memo import slope\n\n\n"
@@ -268,6 +274,8 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         (suite / name).write_text(shared + "def test_source():\n" + source)
     (suite / "test_six.py").write_text(shared + "def test_lazy():\n    from tests import coverage_replica\n"
                                        "    assert coverage_replica.MODELS is not None\n")
+    for name in ("test_a_fill.py", "test_b_read.py"):     # one fills the property, the next reads it
+        (suite / name).write_text("from memo import lazy\n\n\ndef test_lazy():\n    assert lazy.value == 'a'\n")
     records = tmp_path / "records"
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
                            "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO, text=True,
@@ -281,8 +289,11 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert "tests/slope_null.py::log_slope" in one and "tests/slope_null.py::log_slope" in three
     assert "tests/schedule.py::file_of" in two
     assert "tests/schedule.py" in four and "tests/schedule.py" in five and "tests/schedule.py" not in one
-    lazy = "tests/coverage_replica.py::_replicas"       # called by the module's top level
-    assert lazy in data["import_code"] and "tests/slope_null.py::log_slope" not in data["import_code"]
+    for at_import in ("tests/coverage_replica.py::_replicas", "tests/known_misses.py::listed"):     # top-level calls
+        assert at_import in data["import_code"]
+    assert "tests/slope_null.py::log_slope" not in data["import_code"]
+    read = next(deps for unit, deps in data["units"].items() if unit.endswith("_b_read.py"))
+    assert "tests/schedule.py::file_of" in read
 
 
 def test_map_mode_keys_a_code_object_only_by_a_scope_of_its_file():

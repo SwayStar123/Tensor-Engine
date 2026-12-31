@@ -23,24 +23,21 @@ Soundness of the function rule. A line strictly inside a function body (after it
 docstring, which run where the def runs) belongs to that function's code object, which acts only when executed: a
 unit that executed neither it nor code nested in it (keyed by ``co_qualname``, stable across line shifts) cannot see
 the change. A code object on one side only is created by its changed def line (a change of the enclosing scope), else
-the importer closure; one that ran at import may have computed module values: the importer closure.
+the importer closure; one that ran at import may have computed module values: the importer closure. Assumed: a unit
+reads code it did not execute only within its process or through a recorded read of the source: line numbers
+(``warnings.warn_explicit`` locations, `observed` call sites, traceback text) and ``__code__`` (`frontend`'s
+fingerprints) are compared within a run, never against stored data; code `torch.export` / Dynamo traces without
+executing (`frontend`'s export fallback) is also executed by the unit's eager runs of the same model.
 
 Soundness of the name rule. Any other changed top-level statement is classified (`Index.binds`): if all it does at
-import is bind names in its module or mutate values the module created (pure decorators, defaults, bases and values:
-`BUILTINS`, `CONSTRUCTORS`, `METHODS`, a higher-order one given only lambdas or those; no base whose subclassing runs
-code; an import only of modules already loaded or that only bind names), the change reaches the rest of the program only
-through those names' values. Code reads them by executing the module itself, or from another module through a static
-reference (a from-import, an attribute ``.name``, an identifier string) or a computed read (``getattr(module, x)``,
-``vars``, ``dir``, ``sys.modules``: such a module reads every name). A module copying one into its own top-level binding
-rebinds that name too (followed transitively); a function whose body ran at import and reads one sends the change
-through whatever it computed (fallback); an instance of a changed class reaches code only through something that
-referenced the class. So a unit that executed none of those modules cannot see the change. Anything else falls back to
-the units executing a module in the importer closure. Assumed: the callees and decorators named as pure have no other
-effect (a method name is trusted on any receiver); a module's names are not read through a module object reached other
-than by an import alias, a name assigned from one or a loop over them; third-party imports do not change repository
-state; a unit reads code it did not execute (its line numbers, ``__code__``) only within its process or by reading the
-source (recorded); map mode's per-unit reset leaves a unit executing what it would run first on a worker
-(`tests/map_mode.py`).
+import is bind names in its module or mutate values it created (pure calls and decorators: `BUILTINS`, `CONSTRUCTORS`,
+`METHODS`, `PURE_DECORATORS`; no base whose subclassing runs code; imports only of quiet modules), the change reaches
+other code only through those names, read by executing the module or by a static or computed reference elsewhere
+(`Index.readers`, transitively through copies); a function that ran at import and reads one falls back. Anything else
+falls back to the units executing a module in the importer closure. Assumed: the pure callees have no other effect (a
+method name is trusted on any receiver); module names are read only through import aliases, names assigned from them
+or loops over them; third-party imports do not change repository state; map mode's per-unit reset leaves a unit
+executing what it would run first on a worker (`tests/map_mode.py`).
 
 The map is relative to its own commit: the change is the diff from the map's commit to the train tree (master's own
 drift included). Maps live outside the source tree, ``~/train/maps/<sha>.json.gz`` (``TRAIN_HOME``), written by the
@@ -102,11 +99,12 @@ class Selection:
 
 # the map
 
-def build(records: Path, sha: str, unmapped: set[str] = frozenset(), ran: set[str] = frozenset()) -> dict:
+def build(records: Path, sha: str, unmapped: set[str] = frozenset(), finished: set[str] = frozenset()) -> dict:
     """The map from the `tests.map_mode` records of a run: per unit its dependencies (with those of the wider fixtures
     it uses), the code run outside any unit, per data file the modules that read it outside any unit; ``unmapped``,
-    always selected: units that failed under map mode alone (their record is not their normal run's) and those of
-    ``ran`` (the run's units) without a record (a worker that died)."""
+    always selected: units that failed under map mode alone (their record is not their normal run's), those of
+    ``finished`` (the run's units) without a record (a worker that died) and those whose record lacks their own test
+    file (its record is truncated)."""
     units: dict[str, set[str]] = defaultdict(set)
     fixtures: dict[str, set[str]] = defaultdict(set)
     users: dict[str, set[str]] = defaultdict(set)
@@ -124,7 +122,9 @@ def build(records: Path, sha: str, unmapped: set[str] = frozenset(), ran: set[st
     for fixture, using in users.items():
         for unit in using:
             units[unit] |= fixtures[fixture]
-    unmapped = set(unmapped) | set(ran) - units.keys()
+    unmapped = set(unmapped) | set(finished) - units.keys() | {
+        unit for unit, deps in units.items() if (ROOT / schedule.file_of(unit)).exists()
+        and schedule.file_of(unit) not in {dependency(entry)[0] for entry in deps}}
     return {"format": FORMAT, "sha": sha, "unmapped": sorted(unmapped),
             "units": {unit: sorted(files) for unit, files in units.items() if unit not in unmapped},
             "import_code": sorted(import_code),
@@ -572,14 +572,14 @@ class Index:
         submodule = self.module_file(f"{dotted(owner)}.{node.attr}")
         return (submodule, None) if submodule else (owner, node.attr)
 
-    def readers(self, path: str, names: set[str], ran: Callable[[str], list[set[str] | None]],
+    def readers(self, path: str, names: set[str], import_bodies: Callable[[str], list[set[str] | None]],
                 seen: frozenset[str] = frozenset()) -> set[str] | None:
         """The modules whose behaviour can read ``names`` bound in ``path``: ``path``, the modules referencing one (or
         star-importing a reader, or reading module namespaces by computed names), and those deriving their own
         module-level values from one, transitively; None when a derivation does more than bind, or a function whose
         body ran at import reads one (what it computed there escapes the name analysis). ``module::name``: a value of
-        another module this one mutates, whose readers are added. ``ran``: per module, what each function whose body ran
-        at import (in the map's run) reads."""
+        another module this one mutates, whose readers are added. ``import_bodies``: per module, what each function
+        whose body ran at import (in the map's run) reads."""
         foreign = {n for n in names if "::" in n}
         names = set(names) - foreign
         reached, grown = {path}, bool(names)
@@ -603,11 +603,11 @@ class Index:
                         if (derived := derived - foreign) - names:
                             names |= derived
                             grown = True
-        if any(body is None or body & names for name in reached for body in ran(name)):   # (it is in a module referencing one)
+        if any(body is None or body & names for name in reached for body in import_bodies(name)):   # (a reader's)
             return None
         for entry in sorted(foreign - seen):
             owner, bound = entry.split("::")
-            if (more := self.readers(owner, {bound}, ran, seen | foreign)) is None:
+            if (more := self.readers(owner, {bound}, import_bodies, seen | foreign)) is None:
                 return None
             reached |= more
         return reached
@@ -667,26 +667,26 @@ def nests(qualname: str, keys) -> bool:
     return any(key == qualname or key.startswith(f"{qualname}.") for key in keys)
 
 
-def ran_bodies(repo: Path, sha: str, ran: dict[str, set[str] | None]) -> Callable[[str], list[set[str] | None]]:
+def import_bodies(repo: Path, sha: str, keys: dict[str, set[str] | None]) -> Callable[[str], list[set[str] | None]]:
     """Per module, what each function whose body ran at import in the map's run (`at_import`) reads, at ``sha``
     (None: unknown)."""
     found: dict[str, list[set[str] | None]] = {}
 
     def bodies(path: str) -> list[set[str] | None]:
         if path not in found:
-            keys = ran.get(path, set())
-            if keys is None:
+            qualnames = keys.get(path, set())
+            if qualnames is None:
                 found[path] = [None]        # unknown: it may read anything
                 return found[path]
             shown = subprocess.run(["git", "show", f"{sha}:{path}"], cwd=repo, text=True, capture_output=True) \
-                if keys else None
+                if qualnames else None
             try:
                 tree = ast.parse(shown.stdout) if shown and shown.returncode == 0 else ast.Module(body=[])
             except (SyntaxError, ValueError):
                 found[path] = [None]
                 return found[path]
             found[path] = [{i for n in ast.walk(f) for i in identifiers(n)} for qualname, f in scopes(tree)
-                           if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and nests(qualname, keys)]
+                           if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and nests(qualname, qualnames)]
         return found[path]
     return bodies
 
@@ -779,12 +779,12 @@ def in_strings(tree: ast.Module) -> set[int]:
             and n.end_lineno > n.lineno for line in range(n.lineno, n.end_lineno + 1)}
 
 
-def changed_code(repo: Path, old: str, new: str, path: str, ran: set[str] | None,
+def changed_code(repo: Path, old: str, new: str, path: str, imported: set[str] | None,
                  index: Index) -> tuple[set[str], set[str]] | None:
     """What a change of ``path`` can alter: the names whose values it can alter at import (bound by each changed
     top-level statement outside every function body, old or new side), and the functions (``co_qualname``) whose
     bodies it changes. None when a statement does more than bind (`Index.binds`), a changed function ran at import
-    (``ran``: what did, None: unknown) or is on one side only though its def line is unchanged."""
+    (``imported``: what did, None: unknown) or is on one side only though its def line is unchanged."""
     sides = []
     for commit in (old, new):
         shown = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=repo, text=True, capture_output=True)
@@ -814,7 +814,7 @@ def changed_code(repo: Path, old: str, new: str, path: str, ran: set[str] | None
                      if region and region[0] <= line <= region[1]]
             if inner:       # the innermost function whose body holds the line
                 qualname, node, _ = max(inner, key=lambda found: found[2][0])
-                if ran is None or nests(qualname, ran) or qualname not in others and node.lineno not in lines:
+                if imported is None or nests(qualname, imported) or qualname not in others and node.lineno not in lines:
                     return None
                 code.add(qualname)
                 continue
@@ -870,10 +870,10 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
         for path, qualname in map(dependency, deps):
             by_path[path].add(unit)
             (by_code[path][qualname] if qualname else whole[path]).add(unit)
-    ran_at_import = at_import(data["import_code"])
+    import_keys = at_import(data["import_code"])
     mapped_files = {schedule.file_of(unit) for unit in units}
     suite = sorted(path.relative_to(tree).as_posix() for path in (tree / "tests").glob("test_*.py"))
-    index = ran = None
+    index = bodies = None
     for kind, path in status:
         reached: set[str] = set()
         if FULL.search(path):
@@ -891,10 +891,10 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
             return chosen
         if path.endswith(".py") and kind == "M" and not modules:
             index = index if index is not None else Index(tree)
-            ran = ran if ran is not None else ran_bodies(repo, old, ran_at_import)
+            bodies = bodies if bodies is not None else import_bodies(repo, old, import_keys)
             try:
-                names, code = changed_code(repo, old, head, path, ran_at_import.get(path, set()), index) or (None, ())
-                readers = None if names is None else index.readers(path, names, ran) if names else set()
+                names, code = changed_code(repo, old, head, path, import_keys.get(path, set()), index) or (None, ())
+                readers = None if names is None else index.readers(path, names, bodies) if names else set()
             except Opaque as opaque:
                 chosen.full = str(opaque)
                 return chosen

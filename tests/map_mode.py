@@ -1,5 +1,6 @@
 """Map mode (`-p tests.map_mode`, with ``TE_COVERAGE_MAP=<dir>``): each scheduling unit's dependencies for the coverage
-map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the session's end.
+map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the session's end. Recording starts when
+the plugin is imported (`-p` plugins load before the conftests), so the conftests' imports are recorded too.
 
 - Executed code: the repository code objects that start, resume or are thrown into (`sys.monitoring`) per unit, per
   setup of a non-function-scoped fixture (its users get its code) and outside both (imports, collection), each keyed
@@ -10,9 +11,10 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
   module value later units read without running it.
 - Reads: every repository file or directory the unit's process and its Python children read (`tests.read_stamp`'s
   record, including the stamps of the `tests.disk_cache` entries it used; a child's imported modules count as whole
-  files); `linecache` is emptied per bucket, so each source read is recorded by its reader; reads outside any unit go
-  to the innermost repository module on the stack that is not the run's machinery (`premerge.FULL`: it relays for its
-  caller), the module doing them; the machinery's own (the scheduler's tables) are not recorded.
+  files); a fixture's setup journals its children into its own record; `linecache` is emptied per bucket, so each
+  source read is recorded by its reader. Reads outside any unit go to the innermost repository module on the stack
+  that is not the run's machinery (`premerge.FULL`: it relays for its caller), the module doing them; a child started
+  outside any unit, to the module starting it; the machinery's own (the scheduler's tables) are not recorded.
 - Forks: a unit or fixture whose process forked is marked ``*`` (its child's code and reads are lost).
 - Fixtures: the users of a wider fixture whose value can hold state (not an atom, nor an object bound at a module's
   top level, which the reset below covers) share their dependencies: one may compute lazily what another reads.
@@ -21,12 +23,12 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
 - No sharing between units, so each unit runs, and records, what it computes: before each unit every `tensor_engine`
   and test module's namespace (the run's machinery aside) is put back as it was after collection (names bound or
   rebound since, e.g. a lazy ``global``, and the members of its top-level dicts, lists, sets and weak dictionaries,
-  e.g. a memo); `tests.derive_cache` is off. `functools` caches are kept (they intern: code compares their results by
-  identity), so a unit or fixture that hit a cache also records what every unit or fixture filling it on that worker
-  executed (a cache filled at import: its code is import code). Not reset (assumed not to carry results between
-  units, so each unit executes what it would run first on a worker): state nested inside those containers or held in
-  attributes of other objects (a class attribute, an instance) outside a fixture's value, and modules a unit imports
-  lazily."""
+  e.g. a memo), and every `functools.cached_property` filled since is emptied; `tests.derive_cache` is off.
+  `functools` caches are kept (they intern: code compares their results by identity), so a unit or fixture that hit a
+  cache also records what every unit or fixture filling it on that worker executed (a cache filled at import: its code
+  is import code). Assumed to carry no result between units (each unit executes what it would run first on a
+  worker): hand-written memos in attributes of objects (``self._memo``), state nested deeper than those containers,
+  and the later state of modules a unit imports lazily."""
 import ast
 import functools
 import gc
@@ -54,6 +56,7 @@ ROOT = str(read_stamp.REPO) + os.sep
 FORKED = "*"
 TOOL = sys.monitoring.COVERAGE_ID
 LIBRARY = tuple({os.path.realpath(sysconfig.get_paths()[k]) for k in ("stdlib", "platstdlib", "purelib", "platlib")})
+SPAWNS = frozenset({"subprocess.Popen", "os.posix_spawn", "os.exec"})
 Code = tuple[str, str, int]     # a code object's file, ``co_qualname`` and first line (never ``id``: an audit event)
 _stack: list[tuple[str, set[Code]]] = []        # (bucket, the code it ran): the innermost records
 _codes: set[Code] = set()               # the innermost bucket's code
@@ -64,10 +67,16 @@ _users: dict[str, set[str]] = {}        # fixture id: the units using it
 _carriers: set[str] = set()             # the fixtures whose value can hold state
 _import_code: set[str] = set()
 _import_reads: dict[str, set[str]] = {}     # reader module: what it read outside any unit
+_spawners: set[str] = set()             # the modules starting a child during collection ("<none>": no module)
+_journals: list[tuple[str | None, Path]] = []      # (the variable before, the journal) per open journal
+_collecting = False                     # whether the collection's journal is open
+_unit = ""                              # the running unit
 _counts: list[dict[int, tuple[int, int]]] = []    # per open bucket: the caches' counts when it opened
 _fillers: dict[int, set[str]] = {}      # a cache: the buckets that added an entry
 _hitters: dict[str, set[int]] = {}      # a bucket: the caches it hit
 _namespaces: dict[str, tuple[dict, dict]] = {}  # engine module: (its namespace, copies of its containers) after import
+_filled: list[tuple[object, str]] = []  # (instance, attribute) of each `cached_property` filled since the snapshot
+_cached_get = functools.cached_property.__get__
 CONTAINERS = (dict, list, set, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
 # the run's own machinery among the test helpers: never reset
 MACHINERY = {f"tests.{name}" for name in ("map_mode", "read_stamp", "disk_cache", "derive_cache", "cached", "conftest",
@@ -75,6 +84,7 @@ MACHINERY = {f"tests.{name}" for name in ("map_mode", "read_stamp", "disk_cache"
 
 
 def _relative(path: str) -> str | None:
+    path = os.path.realpath(path)
     return path[len(ROOT):].replace(os.sep, "/") if path.startswith(ROOT) else None
 
 
@@ -88,7 +98,7 @@ def _reader() -> str | None:
         code = frame.f_code.co_filename
         if code.startswith("<frozen importlib") or "_pytest/assertion/rewrite" in code.replace(os.sep, "/"):
             return None
-        name = _relative(os.path.abspath(code))
+        name = _relative(code)
         if name and name.split("/", 1)[0] in OWN:
             if not premerge.FULL.search(name):
                 return name
@@ -97,11 +107,15 @@ def _reader() -> str | None:
     return None if machinery else "<none>"
 
 
+def _outside_units() -> bool:
+    return not _stack or _stack[-1][0] == "import"
+
+
 def _note(paths) -> None:
     names = {name for path in paths if (name := _relative(str(path)))}
     if not names:
         return
-    if _stack and _stack[-1][0] != "import":
+    if not _outside_units():
         _files[_stack[-1][0]].update(names)
     elif (reader := _reader()) is not None:
         _import_reads.setdefault(reader, set()).update(names)
@@ -121,9 +135,42 @@ class _Tee(set):
             super().update(part)
 
 
-def _forks(event, args) -> None:
-    if event == "os.fork" and _stack and _stack[-1][0] != "import":
+def _audit(event, args) -> None:
+    """A fork marks its unit or fixture; a child started during collection journals for the module starting it."""
+    if event == "os.fork" and not _outside_units():
         _files[_stack[-1][0]].add(FORKED)
+    elif event in SPAWNS and _collecting and _outside_units() and (spawner := _reader()) is not None:
+        _spawners.add(spawner)
+
+
+def _journal() -> None:
+    """Journal the Python children started from now on (until `_journaled`)."""
+    journal = Path(tempfile.mkstemp(suffix=".reads")[1])
+    _journals.append((os.environ.get(read_stamp.JOURNAL), journal))
+    os.environ[read_stamp.JOURNAL] = str(journal)
+
+
+def _journaled() -> set[str]:
+    """End the newest journal: the repository files its children read."""
+    before, journal = _journals.pop()
+    if before is None:
+        del os.environ[read_stamp.JOURNAL]
+    else:
+        os.environ[read_stamp.JOURNAL] = before
+    found = {name for path in read_stamp.journal(journal)["files"] if (name := _relative(path))} \
+        if journal.stat().st_size else set()
+    journal.unlink()
+    return found
+
+
+def _collected() -> None:
+    """End the collection's journal (once): its children's reads are their starting modules'."""
+    global _collecting
+    if _collecting:
+        _collecting = False
+        reads = _journaled()
+        for spawner in _spawners:
+            _import_reads.setdefault(spawner, set()).update(reads)
 
 
 @functools.cache
@@ -146,7 +193,7 @@ def _spans(name: str) -> dict[str, list[tuple[int, float]]]:
 def _dependency(filename: str, qualname: str, first: int) -> str | None:
     """A code object's key: ``file::co_qualname``, its whole file when the file has no such scope around its first
     line, None outside the repository."""
-    name = _relative(os.path.abspath(filename))
+    name = _relative(filename)
     if name is None or name.split("/", 1)[0] not in OWN:
         return None
     return f"{name}::{qualname}" if any(a <= first <= b for a, b in _spans(name).get(qualname, ())) else name
@@ -162,7 +209,7 @@ def _importing(frame) -> bool:
     return False
 
 
-def _ran(code: CodeType) -> None:
+def _record(code: CodeType) -> None:
     key = (code.co_filename, code.co_qualname, code.co_firstlineno)
     _codes.add(key)
     if _watching and _importing(sys._getframe(2)):
@@ -172,21 +219,43 @@ def _ran(code: CodeType) -> None:
 
 
 def _started(code: CodeType, offset: int):
-    _ran(code)
+    _record(code)
     return sys.monitoring.DISABLE
 
 
 def _thrown(code: CodeType, offset: int, exception: BaseException) -> None:
-    _ran(code)
+    _record(code)
 
 
-def _monitor() -> None:
+def _filling(self, instance, owner=None):
+    """`functools.cached_property.__get__`, which runs only on a fill (the value then shadows it), noting the fill."""
+    value = _cached_get(self, instance, owner)
+    if instance is not None and _namespaces:
+        _filled.append((instance, self.attrname))
+    return value
+
+
+def _start() -> None:
+    """Record from now on: reads, forks and children, executed code (as import code until the first unit)."""
+    global _collecting
     events = sys.monitoring.events
+    sys.addaudithook(_audit)
+    read_stamp.install(journaled=False)     # (the conftest's install records only in a journaled process)
+    read_stamp._files = _Tee(read_stamp._files)
+    derive_cache.disable()
+    functools.cached_property.__get__ = _filling
+    site = Path(tempfile.mkdtemp())     # Python children journal their reads (`disk_cache.SITECUSTOMIZE`)
+    (site / "sitecustomize.py").write_text(disk_cache.SITECUSTOMIZE)
+    os.environ["PYTHONPATH"] = os.pathsep.join([str(site), str(read_stamp.REPO),
+                                                *filter(None, [os.environ.get("PYTHONPATH")])])
+    _journal()      # the children started during collection
+    _collecting = True
     sys.monitoring.use_tool_id(TOOL, "tests.map_mode")
     for event in (events.PY_START, events.PY_RESUME):
         sys.monitoring.register_callback(TOOL, event, _started)
     sys.monitoring.register_callback(TOOL, events.PY_THROW, _thrown)
     sys.monitoring.set_events(TOOL, events.PY_START | events.PY_RESUME | events.PY_THROW)
+    _push("import")
 
 
 def _push(bucket: str) -> None:
@@ -278,7 +347,7 @@ def _same(container, copy) -> bool:
 
 
 def _reset() -> None:
-    """Each module's namespace as `_snapshot` took it."""
+    """Each module's namespace as `_snapshot` took it, and each `cached_property` filled since empty."""
     for name, (space, contents) in _namespaces.items():
         if (module := sys.modules.get(name)) is None:
             continue
@@ -295,6 +364,9 @@ def _reset() -> None:
                     space[key].extend(copy)
                 else:
                     space[key].update(copy)
+    for instance, attribute in _filled:
+        vars(instance).pop(attribute, None)
+    _filled.clear()
 
 
 def pytest_configure(config):
@@ -302,16 +374,6 @@ def pytest_configure(config):
         raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
     if config.pluginmanager.hasplugin("_cov"):
         raise pytest.UsageError("tests.map_mode runs its own coverage sessions: drop the --cov options")
-    sys.addaudithook(_forks)
-    read_stamp.install(journaled=False)     # (the conftest's install records only in a journaled process)
-    read_stamp._files = _Tee(read_stamp._files)
-    derive_cache.disable()
-    site = Path(tempfile.mkdtemp())     # Python children journal their reads (`disk_cache.SITECUSTOMIZE`)
-    (site / "sitecustomize.py").write_text(disk_cache.SITECUSTOMIZE)
-    os.environ["PYTHONPATH"] = os.pathsep.join([str(site), str(read_stamp.REPO),
-                                                *filter(None, [os.environ.get("PYTHONPATH")])])
-    _monitor()
-    _push("import")
     import tensor_engine
     for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
         importlib.import_module(module.name)
@@ -323,9 +385,11 @@ def pytest_fixture_setup(fixturedef, request):
         return (yield)
     fixture = f"{fixturedef.argname}@{fixturedef.baseid}"
     _push(f"fixture:{fixture}")
+    _journal()
     try:
         value = yield
     finally:
+        _files[f"fixture:{fixture}"] |= _journaled()
         _pop()
     code = getattr(fixturedef.func, "__code__", None)
     if not _inert(value) and not (code and os.path.realpath(code.co_filename).startswith(LIBRARY)):
@@ -335,22 +399,20 @@ def pytest_fixture_setup(fixturedef, request):
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
-    unit = schedule.unit_of(item.nodeid)
+    global _unit
+    unit = _unit = schedule.unit_of(item.nodeid)        # (outside the unit's record, like the next one's)
+    last = nextitem is None or schedule.unit_of(nextitem.nodeid) != unit
     if not _namespaces:
         _snapshot()     # after collection: what the test modules set up at import is kept
+        _collected()
     if _stack[-1][0] != f"unit:{unit}":
         _push(f"unit:{unit}")
-    journal = Path(tempfile.mkstemp(suffix=".reads")[1])
-    os.environ[read_stamp.JOURNAL] = str(journal)
+    _journal()
     try:
         return (yield)
     finally:
-        del os.environ[read_stamp.JOURNAL]
-        if journal.stat().st_size:
-            _files[f"unit:{unit}"].update(name for path in read_stamp.journal(journal)["files"]
-                                          if (name := _relative(path)))
-        journal.unlink()
-        if nextitem is None or schedule.unit_of(nextitem.nodeid) != unit:
+        _files[f"unit:{unit}"] |= _journaled()
+        if last:
             _pop()
             _reset()
 
@@ -361,11 +423,18 @@ def pytest_runtest_teardown(item):
     request = getattr(item, "_request", None)
     for fixture in request._fixture_defs.values() if request else ():
         if fixture.scope != "function":
-            _users.setdefault(f"{fixture.argname}@{fixture.baseid}", set()).add(schedule.unit_of(item.nodeid))
+            _users.setdefault(f"{fixture.argname}@{fixture.baseid}", set()).add(_unit)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionstart(session):
+    if session.config.pluginmanager.hasplugin("dsession"):
+        _collected()        # an xdist controller: its workers, started next, record their own children
 
 
 def pytest_sessionfinish(session):
     sys.monitoring.set_events(TOOL, 0)
+    _collected()
     while _stack:
         _pop()
     while _shared():
@@ -380,3 +449,7 @@ def pytest_sessionfinish(session):
             "import_code": sorted(_import_code),
             "import_reads": {module: sorted(reads) for module, reads in _import_reads.items()}}
     (DIR / f"{worker}.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+if DIR is not None:
+    _start()
