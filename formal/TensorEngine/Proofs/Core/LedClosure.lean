@@ -14,7 +14,7 @@ def LeadTables (c : Cert) : Prop :=
   c.averages = av.toArray ∧ c.leads = (ValueRows.supplement ops cache av leads).toArray
 
 -- unifying the parsed certificate's records (one per op, each with every decided field) outgrows the default budget
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 600000 in
 theorem parse_leadTables {text : String} {c : Cert} (h : parse text = .ok c) :
     LeadTables (ready c) ∧ LeadTables (ready c).offMinima := by
   simp only [parse, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
