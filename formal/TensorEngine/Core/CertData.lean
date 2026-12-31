@@ -1165,13 +1165,17 @@ def extentSize (dims : List (String × String)) : Term.Size → String
   | .lit _ => "1"
   | _ => "_"
 
-/-- Op `g`'s term labels' sizes in wire order (`vd`), each its extent's (`extentSize`); none without a parsed term. -/
+/-- Each label's size in term `t`, in label order (`extentSize`). -/
+def sizeList (dims : List (String × String)) (t : Term.Valued) : List String :=
+  (List.range t.term.labels.size).map fun l => extentSize dims (Term.labelOf t.term l).extent
+
+/-- Op `g`'s term labels' sizes in wire order (`vd`): `sizeList` of its valued term, parsed as the compilers parse it
+    (`Netsor.termOf`); none without one. -/
 def labelSizes (dims : List (String × String)) (g : GOp) : Option String :=
   match Protocol.pctDecode (Protocol.str g.fields "vt" "-") with
   | .ok text => match Protocol.tokens text with
-    | "term" :: ts => match Term.Valued.parseDims.run ts with
-      | .ok ((t, _), []) => some (";".intercalate ((List.range t.term.labels.size).map fun l =>
-          extentSize dims (Term.labelOf t.term l).extent))
+    | "term" :: ts => match Term.Valued.parse.run ts with
+      | .ok (t, []) => some (";".intercalate (sizeList dims t))
       | _ => none
     | _ => none
   | .error _ => none
@@ -1335,6 +1339,13 @@ def Cert.noted (c : Cert) (scope : String) (n : Trust.Notes) : Cert :=
 def dropped (r : Trust.Reading) (kind n : String) : Bool :=
   ((Trust.find Trust.lineKinds kind).bind (r.safe n)) == some "-"
 
+/-- `c` with line `l` sizing dim `d` at `m`: refused where `m` is no monomial or holds a `;` (it would split into two
+    `vd` entries), or `d` already has another size (a different spelling of the same monomial included). -/
+def Cert.withDim (c : Cert) (l d m : String) : Except String Cert :=
+  if m.contains ';' || (Protocol.parseMono m).toOption.isNone then .error s!"dim {d}: a size {m} not a monomial"
+  else if (c.dims.lookup d).any (· != m) then .error s!"two sizes of dim {d}"
+  else .ok { c with graph := c.graph ++ [l], dims := c.dims ++ [(d, m)] }
+
 def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
   let ts := (l.splitOn " ").filter (!·.isEmpty)
   if let k :: _ := ts then
@@ -1422,9 +1433,7 @@ def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
     pure { c with graph := c.graph ++ [l], decided := c.decided ++ [(premise, how)],
                   decidedOps := c.decidedOps ++ [(premise, ops)] }
   | "wit" :: _ => pure { c with graph := c.graph ++ [l] }   -- an op's term witness (`Core/TermBind.lean` reads it)
-  | ["dim", d, m] => do
-    if (c.dims.lookup d).any (· != m) then throw s!"two sizes of dim {d}"
-    pure { c with graph := c.graph ++ [l], dims := c.dims ++ [(d, m)] }
+  | ["dim", d, m] => c.withDim l d m
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 /-- The certificate's lines, read as `r` reads them (`Trust.Reading`; the other requests read the wire as sent). -/
