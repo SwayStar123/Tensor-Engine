@@ -143,9 +143,12 @@ theorem decideVisibles_closure (ops : List GOp) (k : Nat) (g : GOp) (hg : (decid
   obtain ⟨ins, mask⟩ :=
     visibleSweep_sound ops ops 0 [] rfl (fun x => ⟨by simp, fun _ j _ hj => by omega⟩) k g hg hidden
   refine ⟨fun x hx => by simpa using ins x hx, fun p lab ht hrow => ?_, fun p masked empty hp => ?_⟩
-  · simp only [GOp.maskFault, ht] at mask
-    by_contra no
-    simp [hrow, no] at mask
+  · cases e : (Scalar.normalizedRow p.nodes.toArray p.labels (p.nodes.toArray.size - 1)).any
+        (fun r => Scalar.plainLogits p.nodes.toArray r.1 r.2.1) with
+    | true => rfl
+    | false =>
+      simp only [GOp.maskFault, ht] at mask
+      simp [hrow, e] at mask
   · simp only [GOp.program, hidden, Option.isSome_none, Option.map_eq_some_iff] at hp
     obtain ⟨_, _, e⟩ := hp
     simp only [Prod.mk.injEq] at e
