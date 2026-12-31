@@ -2,7 +2,6 @@
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
-from .. import provenance
 from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
@@ -112,10 +111,6 @@ class Pointwise(Primitive):
 
     def dependence(self, op):
         return Dependence()
-
-    def init_parity(self, op, xs, sweep):
-        x, = xs
-        return x if self.odd_slots(op) else provenance.par_generic(x)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, SMALL_SIZES

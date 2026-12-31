@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.ContextReads
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
@@ -173,6 +174,7 @@ namespace TensorEngine.Core
 #print axioms Chart.carrier_sound
 #print axioms Chart.joins_sound
 #print axioms Chart.action_sound
+#print axioms ContextReads.run_sound
 #print axioms Chart.profile_sound
 #print axioms Chart.derivative_sound
 #print axioms Chart.reverseSlope_sound
@@ -797,6 +799,9 @@ namespace TensorEngine.Core.Term
 #print axioms time_upper
 #print axioms time_certain
 #print axioms normalizer_spec
+#print axioms keyReading_lag
+#print axioms keyReading_varies
+#print axioms keyRow_reads
 #print axioms selection_whole
 #print axioms rows_unknown
 #print axioms kept_key

@@ -51,7 +51,7 @@ theorem forward_dropout_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.
     hypothesis, the approximation the primitive states). The rule's one entry is the max of the claim's two terms. -/
 theorem backward_dropout_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "dropout") (xs : List Exp)
     (g ρ : Exp) (p : Option ParamScales) (a : Assumptions) (s : Effects) (out : List (Option Exp)) (s' : Effects)
-    (h : (backward op xs g p (some ρ) a).run s = .ok (out, s'))
+    (h : (ruleBackward op xs g p (some ρ) a).run s = .ok (out, s'))
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (q : ℝ → ℝ) (m gv : ∀ N, Ω N → ℝ) (hq0 : ∀ N, 0 < q N) (hq1 : ∀ N, q N ≤ 1)
     (hm : ∀ N, Measurable (m N)) (hgm : ∀ N, Measurable (gv N)) (hg2 : ∀ N, MemLp (gv N) 2)
