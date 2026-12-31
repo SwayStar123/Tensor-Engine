@@ -25,9 +25,8 @@ theorem extentSize_off (dims : List (String × String)) (e : Term.Size) (hd : �
 theorem labelSizes_termOf (dims : List (String × String)) (g : GOp) :
     labelSizes dims g = (Netsor.termOf g).map fun t => ";".intercalate (sizeList dims t) := by
   unfold labelSizes Netsor.termOf
-  split <;> try rfl
-  split <;> try rfl
-  split <;> rfl
+  repeat' split
+  all_goals simp_all
 
 /-- Entry `l` of the `vd` list is label `l`'s extent size. -/
 theorem labelSizes_entry {dims : List (String × String)} {g : GOp} {t : Term.Valued} {l : Nat}
@@ -59,7 +58,7 @@ theorem withDim_refuses {c : Cert} {l d m m' : String} (h : c.dims.lookup d = so
   unfold Cert.withDim
   split
   · exact ⟨_, rfl⟩
-  · rw [if_pos (by simp [h, hne])]
+  · simp only [show (c.dims.lookup d).any (· != m) = true by simp [h, hne], ↓reduceIte]
     exact ⟨_, rfl⟩
 
 /-- An admitted `dim` line adds its size, a monomial free of `;`, to a dim sized nowhere else or at the same spelling. -/
