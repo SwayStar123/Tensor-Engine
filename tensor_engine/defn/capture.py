@@ -24,8 +24,8 @@ def capture(primitive, op, laws, scales) -> tuple[Law, tuple[int, ...]]:
             and scales.assumptions.capture_joint_law is JointLaw.UNKNOWN):
         return Law.UNKNOWN, tuple(range(len(laws)))
     law, inputs = _Fold(op, laws, scales, defn.out).law(defn.out)
-    if law in (FIXED, VARYING):
-        return Law.FRAME, ()
+    if law in (FIXED, VARYING):     # an input-free value, possibly exactly zero: no shared mean it adds is known
+        return Law.UNKNOWN, tuple(range(len(laws)))
     return law, tuple(sorted(inputs))
 
 

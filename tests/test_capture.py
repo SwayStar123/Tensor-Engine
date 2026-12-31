@@ -638,6 +638,9 @@ def test_primitive_capture_laws_by_branch():
 
     added = g.add(x, y, "sum")
     assert law(added, [F, D]) is M and law(added, [D, U]) is U
+    nothing = g.zero(x, "nothing")          # possibly exactly zero: no frame, so x + 0 claims no mean x lacks
+    assert [law(nothing, [a]) for a in every] == [U, U, U, U]
+    assert law(g.add(nothing, y, "plus_zero"), [law(nothing, [D]), D]) is not M
     assert law(added, [D, M], {"x": Mono(), "y": Mono.of(width=-1)}) is D
     stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1))
     streamed = g.stream(x, "streamed", depth=Mono.of(depth=1))
