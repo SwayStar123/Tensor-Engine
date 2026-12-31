@@ -713,7 +713,7 @@ def _own_rows(tied: bool) -> certificate.Report:
     return certificate.check([e], _trusting([e], ""))[0]
 
 
-def _split(out: str):
+def _reads_split(out: str):
     """A reading: some coefficient uncertified because the core reads ``out``'s forward split (`Split.decide`)."""
     return lambda r: any(f"{out}'s forward reads are split" in v for v in r.verdicts.values())
 
@@ -1518,8 +1518,8 @@ PLANTS = {
         # `Split.decide`: a use whose sum is declared coherent at init, or whose input carries its weight's own rows
         Plant(lambda: _coherent("W_in>in~1"), lambda: _coherent(None),
               fired=_uncertified(CLEAN, "W_in's forward reads are split"), silent=_certified(CLEAN), core=True),
-        Plant(lambda: _own_rows(True), lambda: _own_rows(False), fired=_split("Wf"),
-              silent=lambda r: not _split("Wf")(r), core=True),
+        Plant(lambda: _own_rows(True), lambda: _own_rows(False), fired=_reads_split("Wf"),
+              silent=lambda r: not _reads_split("Wf")(r), core=True),
         # `GOp.decideCopies`: W_out's members (a grouped parameter) cut its input's gradient, so b_h1's update is not
         # attained; b_h1's own gradient summed over hidden copies (its term's leaf left unlabelled) likewise
         Plant(lambda: _op("groups", "1", op=6), lambda: _op("groups", "0", op=6),
