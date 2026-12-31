@@ -1904,9 +1904,11 @@ class Primitive:
 
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
-        """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
-        analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
-        raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
+        """Parity of the output at init from the inputs' (`provenance.init_provenance`), read off the term
+        (`defn.parity`); ``sweep`` holds the analysis state (its result, the vectors fed to each weight, the op's
+        transpose history)."""
+        from ..defn.parity import init_parity
+        return init_parity(self, op, xs, sweep)
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``

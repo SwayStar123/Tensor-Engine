@@ -9,7 +9,7 @@ import numpy as np
 
 from ..defn import movement, term
 from ..defn.memo import term_for
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
 from ..capture import join_scaled, leading_indices
@@ -217,12 +217,6 @@ class Concat(Gather, Primitive):
 
     def own_gains(self, op):
         return own_sum(MOVES_COORDINATES)
-
-    def init_parity(self, op, xs, sweep):
-        out = xs[0]
-        for p in xs[1:]:
-            out = provenance.par_merge(out, p)
-        return out
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

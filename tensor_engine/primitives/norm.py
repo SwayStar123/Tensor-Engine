@@ -442,9 +442,6 @@ class Norm(Primitive):
         return Tail(NORMALISED, over=frozenset(over))
 
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
