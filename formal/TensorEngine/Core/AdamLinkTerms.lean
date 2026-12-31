@@ -50,7 +50,9 @@ def axisOf (s : Site) (t : Valued) (axis : String) (j : Nat) (v : String) : Exce
           src.base % n.toNat == 0 then return .fixed (src.base / n.toNat)
     | .unknown =>
       if let ([Shape.heads h _], Shape.heads a _) := (s.xs,s.y) then
-        if v == "_" && h > 0 && a > 0 && a % h == 0 then return .fixed (a/h)
+        -- An unknown multiplicity, or its emitted count, which must not grow.
+        let unknown := match Cert.boundSize v with | some (none, []) => true | _ => v == "_"
+        if unknown && h > 0 && a > 0 && a % h == 0 then return .fixed (a/h)
     | _ => pure ()
   | _ => pure ()
   throw s!"unsupported label extent/power at {j}"
