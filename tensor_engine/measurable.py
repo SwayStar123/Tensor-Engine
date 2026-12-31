@@ -30,8 +30,10 @@ Independence and zero covariance are separate predicates: atoms decide the first
 (X^2 is even in X yet depends on it). A symmetric law is certified entry by entry, by slices growing along every axis
 the tensor grows along: a flip reaching it through a fixed-size quantity (a fixed-size draw, a scalar contraction of a
 growing one, a per-head gain under width scaling) is shared by every term of a width average, which it does not make
-symmetric. Init only: a reading discharged here must be one
-the rules read at init alone (`Primitive.certificates`); nothing here sets a coefficient.
+symmetric. A certificate checks the fact its premise states, of the init network or a fixed table, so only a premise
+about that network (`Primitive.certificates`) may be certified, and it is discharged on every row reading it; a training
+reading rests on a premise of its own. A moment fact is of an op's forward operands, so it discharges forward reads
+only. Nothing here sets a coefficient.
 """
 from __future__ import annotations
 

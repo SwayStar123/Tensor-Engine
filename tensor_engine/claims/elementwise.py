@@ -82,20 +82,24 @@ ACT_BOUNDED_FORWARD = Claim(
     name="act_bounded_forward",
     bounds=Bounds.UPPER,
     terms_kind="bound",
-    used_by=("rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be "
-             "O(1))"),
+    used_by=("rules.forward (act: tanh, silu, gelu, relu6, hardswish, gelu_tanh, sin; the BOUNDED_INPUT requirement "
+             "that the input be O(1))"),
     statement=("tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x "
                "Phi(x), Phi the standard normal CDF, `act_gelu_exact`; `Ops.relu6` = min(max(x, 0), 6); "
-               "`Ops.hardswish` = x min(max(x + 3, 0), 6) / 6). "
+               "`Ops.hardswish` = x min(max(x + 3, 0), 6) / 6), tanh-approximated GELU (`Ops.geluTanh`) and sin "
+               "(`Ops.Scalar.sin`). "
                "Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); "
                "|silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|); "
-               "|relu6 z| <= |z|, |relu6 z| <= 6; |hardswish z| <= |z|, |hardswish z| >= |z| (1/2 - |z| / 6). "
+               "|relu6 z| <= |z|, |relu6 z| <= 6; |hardswish z| <= |z|, |hardswish z| >= |z| (1/2 - |z| / 6); "
+               "|gelu_tanh z| <= |z|; |sin z| <= |z|. "
                "Hence for a vector with every entry "
                "bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), "
                "ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x), Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x), "
                "ms(relu6 x) <= ms(x) and ms(hardswish x) <= ms(x), with (1/2 - R/6)^2 ms(x) <= ms(hardswish x) "
-               "when R <= 3 (ms = mean square). relu6 has no deterministic lower bound (it is 0 on z <= 0, so an "
-               "all-negative input gives 0), nor has hardswish for R >= 3 (0 on z <= -3): for them the rule's [x] "
+               "when R <= 3 (ms = mean square); ms(gelu_tanh x) <= ms(x) and ms(sin x) <= ms(x) for every x (their "
+               "lower sides: act_gelu_tanh_lower, act_sin_lower). relu6 has no deterministic lower bound (it is 0 "
+               "on z <= 0, so an all-negative input gives 0), nor has hardswish for R >= 3 (0 on z <= -3): for them "
+               "the rule's [x] "
                "is an upper bound only. So for an O(1)-bounded input "
                "the output's scale is at most the input's (exponent x: the rule's [x]), up to constants both ways "
                "for tanh, silu and gelu; for a large "
@@ -110,6 +114,9 @@ ACT_BOUNDED_FORWARD = Claim(
   (∀ z : ℝ, |Ops.gelu z| ≤ |z| ∧ |z| * cdf (gaussianReal 0 1) (-|z|) ≤ |Ops.gelu z|) ∧
   (∀ z : ℝ, |Ops.relu6 z| ≤ |z| ∧ |Ops.relu6 z| ≤ 6) ∧
   (∀ z : ℝ, |Ops.hardswish z| ≤ |z| ∧ |z| * (1 / 2 - |z| / 6) ≤ |Ops.hardswish z|) ∧
+  (∀ z : ℝ, |Ops.geluTanh z| ≤ |z| ∧ |Ops.Scalar.sin z| ≤ |z|) ∧
+  (∀ (n : ℕ) (x : Fin n → ℝ), Ops.meanSquare n (fun i => Ops.geluTanh (x i)) ≤ Ops.meanSquare n x ∧
+    Ops.meanSquare n (fun i => Ops.Scalar.sin (x i)) ≤ Ops.meanSquare n x) ∧
   ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
     Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ Ops.meanSquare n x ∧
     Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ 1 ∧
@@ -1223,6 +1230,7 @@ BROADCAST_BACKWARD_SUM = Claim(
 GAIN_PARAM_GRADIENT = Claim(
     name="gain_param_gradient",
     bounds=Bounds.UPPER,
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by="rules.param_activation (gain, lerp weight, normalized-residual step)",
     statement=("The gradient of a gain vector broadcast over K rows (`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) for "
                "incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment "
@@ -1234,7 +1242,10 @@ GAIN_PARAM_GRADIENT = Claim(
                "s^2 the largest s_c^2. With K = N^copies "
                "entries x_c of scale N^x that do not cancel in sum_c x_c (e.g. one sign, or a common part): "
                "exponent max(copies + x + mean, copies/2 + x + noise); for entries x_c of random sign "
-               "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate."),
+               "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate. The engine's x is random: the "
+               "identity then "
+               "needs the products x_c xi_c uncorrelated, which gradient independence (xi independent of x) gives and "
+               "this statement does not prove."),
     terms=((("copies", F(1)), ("x", F(1)), ("mean", F(1))), (("copies", F(1, 2)), ("x", F(1)), ("noise", F(1)))),
     counts=("copies",),                 # (sum_c x_c)^2 <= K^2 x^2 only where x does not cancel
     terms_kind="bound",

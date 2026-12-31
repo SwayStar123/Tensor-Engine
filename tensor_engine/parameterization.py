@@ -681,7 +681,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, outputs[name], inherited)
                          if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
-                               assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
+                               assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + d.param_stated.get(name, ()))),
                                qualified_by=premises[name], role=roles[name], stock=None,
                                status=status, unit=gauge.unit, past_crossover=past)
             continue

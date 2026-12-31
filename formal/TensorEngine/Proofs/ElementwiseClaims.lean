@@ -5,6 +5,8 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Elementwise
 import TensorEngine.OpsReal.ElementwiseVjp
 import TensorEngine.Proofs.Gelu.Elementwise
+import TensorEngine.OpsReal.GeluTanh
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
 
 open MeasureTheory ProbabilityTheory
 
@@ -12,9 +14,28 @@ namespace TensorEngine
 
 open Ops
 
+lemma abs_half_mul_one_add_tanh_le (z u : ℝ) : |z / 2 * (1 + Real.tanh u)| ≤ |z| := by
+  have h1 := Real.tanh_lt_one u
+  have h2 := Real.neg_one_lt_tanh u
+  rw [abs_mul, abs_of_pos (by linarith : (0 : ℝ) < 1 + Real.tanh u), abs_div, abs_two]
+  nlinarith [abs_nonneg z]
+
+lemma abs_geluTanh_le (z : ℝ) : |Ops.geluTanh z| ≤ |z| := by
+  rw [geluTanh_real]
+  exact abs_half_mul_one_add_tanh_le _ _
+
+lemma abs_scalarSin_le (z : ℝ) : |Ops.Scalar.sin z| ≤ |z| := by
+  rw [sin_real]
+  exact Real.abs_sin_le_abs
+
 theorem act_bounded_forward_identity_holds : act_bounded_forward_identity := by
-  refine ⟨fun z => ?_, fun z => abs_silu_facts z, Gelu.bounded_forward.1, abs_relu6_facts, abs_hardswish_facts, ?_⟩
+  refine ⟨fun z => ?_, fun z => abs_silu_facts z, Gelu.bounded_forward.1, abs_relu6_facts, abs_hardswish_facts,
+    fun z => ⟨abs_geluTanh_le z, abs_scalarSin_le z⟩, fun n x => ⟨?_, ?_⟩, ?_⟩
   · simpa only [tanhAct_real] using abs_tanh_facts z
+  · simpa using meanSquare_le_mul (fun i => Ops.geluTanh (x i)) x 1
+      fun i => by simpa using sq_le_of_abs_le (abs_geluTanh_le (x i))
+  · simpa using meanSquare_le_mul (fun i => Ops.Scalar.sin (x i)) x 1
+      fun i => by simpa using sq_le_of_abs_le (abs_scalarSin_le (x i))
   intro n R x hx
   obtain ⟨hg1, hg2⟩ := Gelu.bounded_forward.2 n R x hx
   have hT : ∀ i, |Ops.tanhAct (x i)| ≤ |x i| ∧ |Ops.tanhAct (x i)| ≤ 1 ∧

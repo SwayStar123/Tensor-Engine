@@ -101,7 +101,7 @@ def route_weights_split_scaling : Prop :=
       = (N ^ ((1 : ℝ) * τ + (1 : ℝ) * t + ((-1 : ℝ) / 2) * σ)) ^ 2 + (N ^ ((1 : ℝ) * τ + ((1 : ℝ) / 2) * t)) ^ 2
 
 /-- A vector a in R^n whose entries vanish outside a set T of k coordinates: its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2.
-    Used by: the route primitive's backward to the scores (nonzero for the k selected of the N members) and the grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on the others).
+    Used by: the route primitive's backward to the scores (nonzero for the k selected of the N members).
     Read by (generated): primitives.route.Route.rule_set.backward. -/
 def sparse_rms_identity : Prop :=
   ∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ), ∀ (hd_sparse_support : ∀ i, i ∉ T → a i = 0),
@@ -161,7 +161,7 @@ def routed_effective_positions_scaling : Prop :=
 /-- softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: softplus z > 0, log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|) and softplus z <= log 2 + |z|. Hence for every vector x: ms(softplus x) <= 2 (log 2)^2 + 2 ms(x) and ms(sqrt_softplus x) <= log 2 + (1 + ms(x)) / 2 (|z| <= (1 + z^2) / 2), so an input with O(1) mean square (Gaussian entries included) has an O(1) output; for n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). From the mean square alone (what the rule reads: ms(x) <= M), at most n M / (2M + 1) < n / 2 entries have x_i^2 > 2M + 1 (Markov), so with s = sqrt(2M + 1): ms(softplus x) >= log(1 + e^-s)^2 / 2 and ms(sqrt_softplus x) >= log(1 + e^-s) / 2. For an O(1) input (the rule requires it: softplus grows like a large input) the output's scale is O(1) (exponent 0); like the sigmoid's it does not shrink with a small input: softplus 0 = log 2. Deterministic.
     Used by: rules.forward (act: softplus, sqrt_softplus).
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, defn.rules._activation, primitives.act.range_claims. -/
 def act_softplus_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Ops.softplus z ∧
       Real.log (1 + Real.exp (-|z|)) ≤ Ops.softplus z ∧ Ops.softplus z ≤ Real.log (1 + Real.exp |z|) ∧

@@ -107,6 +107,7 @@ def rests : List (String × String) := [
   ("newton_schulz_spectral", "orthogonal saturated Newton-Schulz branch"),
   ("newton_schulz_spectral", "orthogonal_flat_spectrum"),
   ("noncancel_sum", "change terms not anticorrelated"),
+  ("normalized_residual_stream_backward", "normalised-stream transport"),
   ("offset_lower", "offset mean not cancelled"),
   ("per_token_step0_backward", "Gaussian init draws"),
   ("per_token_step0_backward", "matrix fan leading sizes"),

@@ -6,7 +6,7 @@ import TensorEngine.OpsReal.Updates
 namespace TensorEngine
 
 /-- Any block G in R^(m x n) (any rank) whose entries have RMS rho, sum_ij G_ij^2 = m n rho^2, has ||G||_F = sqrt(m n) |rho| (exact). With m = N^fan_out, n = N^fan_in and entry scale N^entry: ||G||_F = N^(entry + (fan_in + fan_out)/2). About mathematical matrices, not an executable op.
-    Used by: the exponent of ||G||_F: calculus.Orthogonal.eps, calculus._frobenius (Kronecker._lam), calculus.Grafted.eps, dual.Dual.eps, calculus._singular, calculus._check_spectral_cap, update_norms.
+    Used by: the exponent of ||G||_F: calculus.Orthogonal.eps, calculus._frobenius (Kronecker._lam), dual.Dual.eps, calculus._singular, calculus._check_spectral_cap, update_norms.
     Read by (generated): calculus._frobenius. -/
 def entry_frobenius_identity : Prop :=
   ∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (ρ : ℝ) (hd_entry_rms : ∑ i, ∑ j, G i j ^ 2 = m * n * ρ ^ 2),
@@ -499,7 +499,7 @@ def adam_damping_scaling : Prop :=
         ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ((1 : ℝ) * γ) * Real.sqrt (v t / (1 - b2 ^ t))
 
 /-- The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, whose exponent is `entry_frobenius`. Scaling reading: if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob. About the mathematical normalisation, not an executable op (the executed `orthogonalise` also runs Newton-Schulz, a separate item).
-    Used by: calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), dual.Dual.eps (each block's G / (||G||_F + eps)).
+    Used by: calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), dual.Dual.eps (each block's G / (||G||_F + eps)).
     Read by (generated): calculus.Orthogonal.eps, dual.Dual.eps. -/
 def orthogonal_damping_identity : Prop :=
   ∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (c ε : ℝ) (hd_positive_rescaling : 0 < c),

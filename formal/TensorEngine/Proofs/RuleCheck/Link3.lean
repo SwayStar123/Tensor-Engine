@@ -131,7 +131,7 @@ theorem genFwdHyp_act_tanh_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : 
   genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
     (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).1))
 
 /-- SiLU, from claims.ACT_BOUNDED_FORWARD: ms(silu x) ≤ ms x for every input. -/
 theorem genFwdHyp_act_silu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "silu")
@@ -141,7 +141,7 @@ theorem genFwdHyp_act_silu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : 
   genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
     (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.1))
 
 /-- The sigmoid, from claims.ACT_SIGMOID_FORWARD: ms(σ(x)) ≤ 1 (an empty vector has mean square 0). -/
 theorem genFwdHyp_act_sigmoid_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -422,7 +422,7 @@ theorem genFwdHyp_act_gelu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : 
   genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
     (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
-    exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.2.2.1))
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.2.2.1))
 
 /-- ReLU6, from claims.ACT_BOUNDED_FORWARD: ms(relu6 x) ≤ ms x for every input. -/
 theorem genFwdHyp_act_relu6_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu6")
@@ -432,7 +432,7 @@ theorem genFwdHyp_act_relu6_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk :
   genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
     (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
       rw [one_mul]
-      exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω)
+      exact (act_bounded_forward_identity_holds.2.2.2.2.2.2.2 (n N) _ (X N ω)
         (abs_le_sum_abs (X N ω))).2.2.2.2.2.2.2.1))
 
 /-- Hardswish, from claims.ACT_BOUNDED_FORWARD: ms(hardswish x) ≤ ms x for every input. -/
@@ -444,31 +444,38 @@ theorem genFwdHyp_act_hardswish_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (
   genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
     (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
       rw [one_mul]
-      exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω)
+      exact (act_bounded_forward_identity_holds.2.2.2.2.2.2.2 (n N) _ (X N ω)
         (abs_le_sum_abs (X N ω))).2.2.2.2.2.2.2.2.1))
 
-/-- An activation the act rule reads without a forward claim (identity, gelu_tanh, sin: output ~ input), from
-    claims.ACT_LIPSCHITZ at the base point 0 (φ(0) = 0): ms(φ x) ≤ (7/4)² ms x for every input. -/
+/-- The identity, which the act rule reads without a forward claim: ms(id x) = ms x. -/
 theorem genFwdHyp_act_pass_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act")
-    (hf : op.fn = "identity" ∨ op.fn = "gelu_tanh" ∨ op.fn = "sin")
+    (hf : op.fn = "identity")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => actFn op.fn (X N ω i)) :=
-  genFwdHyp_act_input hr hk (by rcases hf with hf | hf | hf <;> rw [hf] <;> rfl) (EQ_nonneg n X) ((7 / 4) ^ 2)
-    (fun N _ =>
-    EQ_le_one _ X hX ((7 / 4) ^ 2) N (fun ω => by
-      have key : ∀ {c : ℝ} (φ : ℝ → ℝ), φ 0 = 0 → 0 ≤ c → c ≤ 7 / 4 →
-          Ops.meanSquare (n N) (fun i => φ ((fun _ => (0 : ℝ)) i + X N ω i) - φ ((fun _ => (0 : ℝ)) i))
-            ≤ c ^ 2 * Ops.meanSquare (n N) (X N ω) →
-          Ops.meanSquare (n N) (fun i => φ (X N ω i)) ≤ (7 / 4) ^ 2 * Ops.meanSquare (n N) (X N ω) := by
-        intro c φ h0 hc hc' h
-        simp only [h0, zero_add, sub_zero] at h
-        exact h.trans (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hc hc' 2) (Ops.meanSquare_nonneg _ _))
-      obtain ⟨-, -, h6, -, -, -, h10, h11, -⟩ := act_lipschitz_identity_holds (n N) (fun _ => 0) (X N ω)
-      rcases hf with hf | hf | hf <;> simp only [hf, actFn, actOp, Option.getD_some]
-      · exact key id rfl (by norm_num) (by norm_num) h6
-      · exact key Ops.geluTanh (by simp [Ops.geluTanh_real]) (by norm_num) (by norm_num) h10
-      · exact key Ops.Scalar.sin (by simp) (by norm_num) (by norm_num) h11))
+  genFwdHyp_act_input hr hk (by rw [hf]; rfl) (EQ_nonneg n X) 1
+    (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by simp [hf, actFn, actOp]))
+
+/-- The tanh-approximated GELU, from claims.ACT_BOUNDED_FORWARD: ms(gelu_tanh x) ≤ ms x for every input. -/
+theorem genFwdHyp_act_gelu_tanh_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act")
+    (hf : op.fn = "gelu_tanh")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (hX : MsInt Ω n X) :
+    GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.geluTanh (X N ω i)) :=
+  genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
+    (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+    rw [one_mul]
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2.2.1 (n N) (X N ω)).1))
+
+/-- sin, from claims.ACT_BOUNDED_FORWARD: ms(sin x) ≤ ms x for every input. -/
+theorem genFwdHyp_act_sin_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "sin")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (hX : MsInt Ω n X) :
+    GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.Scalar.sin (X N ω i)) :=
+  genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
+    (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+    rw [one_mul]
+    exact (act_bounded_forward_identity_holds.2.2.2.2.2.2.1 (n N) (X N ω)).2))
 
 /-- Hard-sigmoid, from claims.ACT_HARDSIGMOID_FORWARD: 0 ≤ hardsigmoid ≤ 1 entrywise, so ms ≤ 1 for every input. -/
 theorem genFwdHyp_act_hardsigmoid_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]

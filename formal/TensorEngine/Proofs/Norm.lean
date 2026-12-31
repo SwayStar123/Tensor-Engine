@@ -317,4 +317,23 @@ theorem normalized_residual_backward_identity_holds : normalized_residual_backwa
   · intro hbound
     exact (meanSquare_mul_bounds (-1) hi (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)).2 hbound
 
+theorem normalized_residual_stream_backward_scaling_holds : normalized_residual_stream_backward_scaling := by
+  intro N γ hN
+  simp
+
+theorem normalized_residual_stream_backward_identity_holds : normalized_residual_stream_backward_identity := by
+  intro n eps factor lo hi step x br dy hn heps ⟨hlo, hms⟩ henv
+  set h := normResidualMix factor step x br
+  have hR : 0 < meanSquare n h + eps := by linarith
+  have hhi : 0 ≤ hi := le_trans (sq_nonneg _) (henv ⟨0, hn⟩)
+  have hu := (rms_norm_backward_identity_holds n eps dy h hn heps hR).2.1
+  have hx : meanSquare n (normResidualVjpX eps factor step x br dy)
+      ≤ hi * meanSquare n (rmsnormVjp eps dy h) :=
+    (meanSquare_mul_bounds 0 hi (fun i => rmsnormVjp eps dy h i) (fun i => 1 - factor * step i)).2 henv
+  have h1 := le_trans hx (mul_le_mul_of_nonneg_left hu hhi)
+  refine ⟨h1, le_trans h1 ?_⟩
+  rw [div_mul_eq_mul_div, mul_div_assoc]
+  exact mul_le_mul_of_nonneg_left
+    (div_le_div_of_nonneg_left (meanSquare_nonneg n dy) hlo (by linarith)) hhi
+
 end TensorEngine

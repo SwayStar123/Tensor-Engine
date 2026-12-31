@@ -226,10 +226,10 @@ def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
 
 
 @pytest.mark.parametrize("key, claim", [
-    (("act", "forward", "passthrough", 0, "gelu_tanh: x0"), "act_gelu_tanh_lower"),
+    (("act", "forward", "act_bounded_forward", 0, "gelu_tanh: x0"), "act_gelu_tanh_lower"),
     (("act", "forward", "act_bounded_forward", 0, "relu6: x0"), "act_relu6_lower"),
     (("act", "forward", "act_bounded_forward", 0, "hardswish: x0"), "act_hardswish_lower"),
-    (("act", "forward", "passthrough", 0, "sin: x0"), "act_sin_lower"),
+    (("act", "forward", "act_bounded_forward", 0, "sin: x0"), "act_sin_lower"),
 ])
 def test_forward_attainment_reads_the_proved_lower_moment(key, claim):
     """The AbsInt init witnesses' lower moments (gelu_tanh / hardswish: phi(z)^2 + phi(-z)^2 >= z^2 / 2, so E phi(Z)^2

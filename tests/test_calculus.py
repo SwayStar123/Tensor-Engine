@@ -613,7 +613,7 @@ def test_assumptions_follow_the_rank_regime():
     from tensor_engine.dual import Dual
     from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, EIGENBASIS_DIAGONAL_GRADIENT, STABLE_EIGENBASES,
                                         FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS,
-                                        ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT)
+                                        ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, rotated_spread)
     from tensor_engine.newton_schulz import ORTHOGONAL_LINEAR_BRANCH, orthogonal_saturated_branch
     common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
@@ -643,7 +643,9 @@ def test_assumptions_follow_the_rank_regime():
     for rank in (n(1), ExactRank(ONE)):
         assert Rotated(rank=rank).assumes == (*grown, *rotated)
     assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
-    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
+    half = Fraction(1, 2)       # the spread each lr and eps reads is stated by its values
+    assert Rotated(rank="one", spread=half).assumes == (RANK_ONE_GRADIENT, rotated_spread(half, half),
+                                                         DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
     # One-sided rotation needs the one-coordinate model.
     assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
     one_sided = Rotated(True, False, rank="auto")

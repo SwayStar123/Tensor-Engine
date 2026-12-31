@@ -241,6 +241,8 @@ namespace TensorEngine
 #print axioms Rules.genFwdHyp_act_relu6_of_claim
 #print axioms Rules.genFwdHyp_act_hardswish_of_claim
 #print axioms Rules.genFwdHyp_act_pass_of_claim
+#print axioms Rules.genFwdHyp_act_gelu_tanh_of_claim
+#print axioms Rules.genFwdHyp_act_sin_of_claim
 #print axioms Rules.genFwdHyp_act_softplus_of_claim
 #print axioms Rules.genFwdHyp_act_sqrt_softplus_of_claim
 #print axioms Rules.genFwdHyp_act_abs_of_claim

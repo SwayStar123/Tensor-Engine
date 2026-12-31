@@ -8,7 +8,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   (relu(c x) = c relu(x)); "bounded_input" ones only behave as intended (neither saturated nor linearised)
   at O(1) inputs, so the derivation requires their input to be O(1).
 * ``forward_claim``: the name of the claim (`tensor_engine.claims`) giving its output's scale exponent from
-  its input's (None: output ~ input, as for the identity or sin at an O(1) input).
+  its input's (None only where the executed map returns its input, ``preserves_values``: the rule then reads no claim).
 * ``torch``: the executed function (`torch_ops.act`), a callable or the dotted path of a torch function
   (resolved on use, so that this module, and the IR importing it, do not need torch).
 * ``numpy``: the same function on numpy arrays, for the float quadratures (`constants`).
@@ -435,6 +435,8 @@ class Activation:
                              "on a range with where it reaches a magnitude, or that it is floored")
         if (self.program is None) != self.floored:
             raise ValueError("an activation has a Gaussian-expectation program exactly when it is not floored")
+        if self.forward_claim is None and not self.preserves_values:
+            raise ValueError("an activation that changes its input names a forward claim")
         if self.positive_floor and not self.nonnegative or self.nonnegative and not self.one_signed:
             raise ValueError("a positive floor makes an activation nonnegative, and a nonnegative one is one-signed")
         contraction = getattr(self.torch, "float32_contraction", None)
@@ -612,11 +614,12 @@ ACTIVATIONS = _Registry({
                            "Coefficients.geluD_ge_half", "Coefficients.geluD_abs"),
                        gaussian_mean_nonzero=True, lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None), program=_gelu_program),
     # tanh-approximated GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))): within 0.0005 of exact GELU,
-    # |gelu_tanh z| <= |z|; no forward claim (output ~ input), attained by claims.ACT_GELU_TANH_LOWER.
+    # |gelu_tanh z| <= |z| (claims.ACT_BOUNDED_FORWARD), attained by claims.ACT_GELU_TANH_LOWER.
     # phi'(z) + phi'(-z) = 1, so sup |phi'| = phi'(1.41850...) = 1.1289931 (the root of phi''), rounded up.
     "gelu_tanh": Activation("bounded_input", gelu_tanh, _gelu_tanh_numpy,
                             modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
                             options=(("approximate", "tanh"),), formulas=(_gelu_tanh_formula,),
+                            forward_claim="ACT_BOUNDED_FORWARD",
                             derivative_at_zero=0.5, derivative=_gelu_tanh_derivative, gaussian_mean_nonzero=True,
                             lipschitz=1.12900, magnitude=(0.0, 1.0, None), program=_gelu_tanh_program),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
@@ -664,9 +667,10 @@ ACTIVATIONS = _Registry({
                       program=lambda b, x: b.exp(x)),
     # |sin z| <= min(|z|, 1), |sin'| <= 1: the bounds the bounded-input rules use for tanh (output ~ input for an O(1)
     # input, 1-Lipschitz, derivative O(1)); for a large input it is not even monotone, hence the O(1)-input requirement.
-    # No forward claim (output ~ input); on z ~ N(0, v), E sin(z)^2 = (1 - e^(-2v))/2 is in [v/4, v] for v <= 1
-    # (claims.ACT_SIN_LOWER).
+    # Its forward claim is claims.ACT_BOUNDED_FORWARD; on z ~ N(0, v), E sin(z)^2 = (1 - e^(-2v))/2 is in [v/4, v] for
+    # v <= 1 (claims.ACT_SIN_LOWER).
     "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",),
+                      forward_claim="ACT_BOUNDED_FORWARD",
                       taylor=(F(0), F(1), F(0), F(-1, 6), F(0), F(1, 120), F(0), F(-1, 5040)),
                       derivative=np.cos, gaussian=Sin, lipschitz=1.0, magnitude=(0.0, 1.0, 1.0),
                       program=lambda b, x: b.sin(x)),
