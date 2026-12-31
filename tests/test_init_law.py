@@ -95,7 +95,7 @@ def test_traced_init_refuses_a_model_built_at_another_scale(convolutions):
 def test_traced_init_draws_a_transposed_embedding_orthogonal():
     """nn.Embedding stores the engine's (d, vocab) matrix as (vocab, d); a tied head reads the same matrix."""
     traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     model = GPT(64, tied=True)
     traced.init_(model, rules, {"width": 64}, init_law="orthogonal")
     plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 64}, "orthogonal")}
@@ -108,7 +108,7 @@ def test_graph_model_draws_a_raw_stored_table_orthogonal():
     """A traced graph's GraphModel stores nn.Embedding's table raw, (vocab, d), and reads it through a transposing
     parameter map: the draw is orthogonal in that layout."""
     traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, d, parameterize(d, ADAM), Shape(base, traced.ratios({"width": 32}), {}),
                        init_law="orthogonal")

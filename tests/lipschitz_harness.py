@@ -11,7 +11,7 @@ import math
 
 import torch
 
-from tensor_engine import ADAM, derive, derive_for, lipschitz as L, parameterize
+from tensor_engine import ADAM, derive_for, lipschitz as L, parameterize
 from tensor_engine.defn.lipschitz import numerator_rms
 from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
@@ -26,7 +26,7 @@ HEADS = {"heads": 3, "head_dim": 2}           # merged heads fill d_model (6) an
 def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, ratios=None, rules=None):
     """A float64 `GraphModel` (every growing base dim 6 unless given, a fixed one its exact extent; ``blocks`` base
     blocks per stream) at the axes' ``ratios`` (default 1: the base shape), derived under Adam (or ``derivation``)."""
-    d = derivation or derive(graph)
+    d = derivation or derive_for(graph, ADAM)
     streams = {op.output.name for op in graph.ops if of(op).stream_role == "start"}
     sizes = {name: 6 if dim.extent is None else dim.extent for name, dim in graph.dims.items()}
     shape = Shape(sizes | dict(base or {}),

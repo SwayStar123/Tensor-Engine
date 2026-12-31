@@ -655,7 +655,7 @@ def test_an_earliest_layer_that_gives_no_reading_is_reported_and_refuses_its_ste
                    axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
     assert any("not settled, no reading taken" in issue for issue in d.issues), d.issues
-    with pytest.raises(DerivationError, match="no reading taken"):
+    with pytest.raises(DerivationError, match="at the earliest layer of depth_stack"):
         orders(d, ADAM, damping=False)
 
 
