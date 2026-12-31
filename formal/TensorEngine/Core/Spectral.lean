@@ -1,6 +1,6 @@
 /- A backward product has CLT scale for arbitrary signals if its Gaussian
    transpose stays tall. Read the entire family, not just this solve's ray. -/
-import TensorEngine.Core.CertData
+import TensorEngine.Core.OptimBind
 
 namespace TensorEngine.Core.Cert.Spectral
 
@@ -132,7 +132,7 @@ def eligible (c : Cert) (g : GOp) (pass : Pass) : Bool :=
   pass == .backward && !c.premised g.out bwdPremise && g.param.isSome && g.draw && !g.mapped &&
     Protocol.str g.fields "law" == "gaussian" && Protocol.str g.fields "kernel" == "_" &&
     Protocol.str g.fields "groups" == "0" && Protocol.str g.fields "ball" == "0" &&
-    Protocol.str g.fields "pview" == "0" && Protocol.str g.fields "weightRead" == "0" &&
+    Protocol.str g.fields "pview" == "0" && !Optim.readsWeight c g &&
     (family g).any fun d => d.tall && d.fans.grows c.weights && d.fans.matchesRay c g
 
 def bandClaim : String := "tall_backward_scale"
@@ -144,8 +144,8 @@ def randomProduct (cl : String) : Bool := Generated.rests.contains (cl, bwdPremi
 def tokenEligible (c : Cert) (g : GOp) (pass : Pass) : Bool :=
   pass == .backward && c.streams.isEmpty && g.ins.length == 1 &&
     g.param.isSome && g.draw && !g.mapped && Protocol.str g.fields "law" == "gaussian" &&
-    Protocol.str g.fields "kernel" == "_" &&
-    (["groups", "ball", "pview", "weightRead", "detached", "depthTied", "transpose"].all fun s =>
+    Protocol.str g.fields "kernel" == "_" && !Optim.readsWeight c g &&
+    (["groups", "ball", "pview", "detached", "depthTied", "transpose"].all fun s =>
       g.fields.lookup s == some "0") &&
     (match g.overlap.roles with
      | [some (.map axes kept)] => !axes.isEmpty && !kept.isEmpty && kept.all Option.isNone

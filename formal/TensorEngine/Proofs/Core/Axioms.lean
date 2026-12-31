@@ -36,6 +36,7 @@ import TensorEngine.Proofs.Core.OverlapGram
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.LabelSizes
+import TensorEngine.Proofs.Core.MappedParams
 import TensorEngine.Proofs.Core.Positions
 import TensorEngine.Proofs.Core.Premised
 import TensorEngine.Proofs.Core.Premises
@@ -72,6 +73,7 @@ import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.ValueRows
 import TensorEngine.Proofs.Core.ValueView
 import TensorEngine.Proofs.Core.Vanish
+import TensorEngine.Proofs.Core.WeightRead
 import TensorEngine.Proofs.Core.Witness
 import TensorEngine.Proofs.LocalHead.Gradient
 import TensorEngine.Proofs.LocalHead.Layout
@@ -1260,3 +1262,16 @@ namespace TensorEngine.Core.Trust
 #print axioms fixedPositions_sound
 
 end TensorEngine.Core.Trust
+
+namespace TensorEngine.Core.Cert
+
+#print axioms mappedParams_spec
+
+end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Optim
+
+#print axioms readsWeight_sound
+#print axioms step_weight_free
+
+end TensorEngine.Core.Optim

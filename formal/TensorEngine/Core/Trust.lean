@@ -61,10 +61,6 @@ def opKeys : List Entry :=
    trusted "ovf" (some "-") "-",                  -- Overlap.fixedInput: no dense input of fixed size
    trusted "grpn" (some "_") "_",                 -- NormGroup.room: no fixed entries
    trusted "grpu" (some "0") "0",                 -- NormGroup.room: nothing assumed
-   trusted "weightRead" (some "_") "",            -- Spectral.eligible and tokenEligible need `0`
-   -- its parameter read through a value-changing map (`Graph.fixed_inits`): GOp.paramZero, rawTable, Spectral and the
-   -- column carry need `0`, Cert.required adds its step bound, the compilers refuse
-   trusted "mapped" (some "1") "0",
    trusted "ovs" (some "-") "-",                  -- the carries' sizes: no fixed average, pair volume or norm sizes
    trusted "familyAxes" (some "-") "",            -- Spectral.Tokens.accept: axis `-` is no fan's, so `covers` fails
    -- what the loss zeroes beyond the term, read only where a gradient must be attained (GOp.attSends / attLive,
@@ -95,6 +91,8 @@ def opKeys : List Entry :=
    derived "reads", derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup",
    derived "joint", derived "addends", derived "selects", derived "oname", derived "draw", derived "unk",
    derived "vd",                                  -- its term labels' sizes, each its dim's (CertData.withSizes)
+   derived "mapped",                              -- some use's `vmap` (CertData.mappedParams)
+   derived "weightRead",                          -- the bound step's (Optim.readsWeight)
    -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
    -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same
    checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",
@@ -121,7 +119,10 @@ def opKeys : List Entry :=
     -- the parameter as traced: its sharing, grouping, ball, storage view, trainability, init class, executed transpose,
     -- detached use, probe floors
     "group", "reused", "depthTied", "groups", "ball", "pview", "rawOrder", "tr", "store", "adInit", "execTranspose",
-    "detached", "adFloorPolicy"].map graph)
+    "detached", "adFloorPolicy",
+    -- the use reads its parameter through a value-changing map: the traced chain is no storage view
+    -- (`frontend._parameter_operation`); only on a viewed use (`pview`, CertData.gop)
+    "vmap"].map graph)
 
 /-- Every `assume` key: the derivation's stated assumptions and the trainer's declared run. -/
 def assumeKeys : List Entry :=

@@ -216,7 +216,7 @@ def _label_dims(lab):
     return found
 
 
-def _fan_fields(op: Op, reads: dict[str, str] | None, graph, axes: str) -> dict[str, str]:
+def _fan_fields(op: Op, graph, axes: str) -> dict[str, str]:
     """Bind storage dimensions before orientation, multiplication or projection onto a ray."""
     if op.param is None or not primitives.of(op).applies_matrix(op):
         return {}
@@ -224,8 +224,13 @@ def _fan_fields(op: Op, reads: dict[str, str] | None, graph, axes: str) -> dict[
     count = graph.base_uses.get(op.output.name, 0) * graph.step_batch
     return {"tokenCount": str(count or 0), "tokenPowers": core.family_powers(sequence_uses(op)), "familyAxes": axes,
             "detached": str(int(bool(op.attrs.get("parameter_detached")))), "depthTied": str(int(op.param.depth_tied)),
-            "fanRows": core.fan_side(op.param.out_dims), "fanCols": core.fan_side(op.param.in_dims),
-            "weightRead": "_" if reads is None else str(int(op.param.name in reads))}
+            "fanRows": core.fan_side(op.param.out_dims), "fanCols": core.fan_side(op.param.in_dims)}
+
+
+def _value_map(op: Op) -> dict[str, str]:
+    """A parameter use's `vmap`: it reads its parameter through a value-changing map (`Op.value_mapped`); the core
+    derives the parameter's `mapped` (`Graph.fixed_inits`) from its uses' (`CertData.mappedParams`)."""
+    return {} if op.param is None else {"vmap": str(int(op.value_mapped))}
 
 
 def _storage_fields(op: Op) -> dict[str, str]:
@@ -372,9 +377,8 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
     lines = []
     graph, a = d.graph, d.assumptions
     axes = ",".join(map(token, sorted(graph.scaling_axes | d.solve_axes))) or "-"
-    weight_reads = None if a.weight_reads is None else dict(a.weight_reads)
     rank = {id(op): k for k, op in enumerate(graph.canonical_ops())}
-    maps, mapped = stream_maps(graph), graph.fixed_inits
+    maps = stream_maps(graph)
     gradients, live_uses = gradient_reach(graph)
     ignored, cuts = gradient_cuts(graph)
     inputs, own = solve.copy_cut_sites(graph, a)
@@ -383,7 +387,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         head = {"factor": factor, "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
-                "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
+                **_value_map(op),
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
                 **node_fields(graph, op, zeros[op.output.name], enc),
                 "loss": "1" if op.output.name in losses else "0",
@@ -396,7 +400,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                         live="1" if op.output.name in live_uses else "0")),
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
-                "law": _law(op, zero_params), **_fan_fields(op, weight_reads, graph, axes),
+                "law": _law(op, zero_params), **_fan_fields(op, graph, axes),
                 **_storage_fields(op),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
                 "ord": str(rank[id(op)]),
@@ -434,8 +438,7 @@ def overlap_lines(graph, zero: frozenset[str]) -> list[str]:
     blocks, and a `sigma` variable for every other parameter."""
     zero_params, zeros = zero_at_init(graph, zero)
     lines = [f"op {i} " + " ".join(f"{k}={v}" for k, v in {
-        **node_fields(graph, op, zeros[op.output.name]), "kind": op.kind, "law": _law(op, zero_params),
-        "mapped": "1" if op.param is not None and op.param.name in graph.fixed_inits else "0",
+        **node_fields(graph, op, zeros[op.output.name]), "kind": op.kind, "law": _law(op, zero_params), **_value_map(op),
         "pname": token(op.param.name) if op.param is not None else "_"}.items()) for i, op in enumerate(graph.ops)]
     lines += stream_lines(graph)
     kept = [p for p in graph.params if p not in zero]

@@ -24,8 +24,8 @@ structure Site (c : Cert) (j : ℕ) (g : GOp) (p : String) (d : Family) (t : Tok
   matrix : g.ins.length = 1 ∧ ∃ axes kept, g.overlap.roles = [some (.map axes kept)] ∧
     axes ≠ [] ∧ kept ≠ [] ∧ ∀ k ∈ kept, k = none
   raw : g.draw = true ∧ g.mapped = false ∧ Protocol.str g.fields "law" = "gaussian" ∧
-    Protocol.str g.fields "kernel" = "_" ∧
-    ∀ k ∈ ["groups","ball","pview","weightRead","detached","depthTied","transpose"], g.fields.lookup k = some "0"
+    Protocol.str g.fields "kernel" = "_" ∧ Optim.readsWeight c g = false ∧
+    ∀ k ∈ ["groups","ball","pview","detached","depthTied","transpose"], g.fields.lookup k = some "0"
   losses : (∃ o ∈ c.ops.map GOp.tokenOp, o.loss = true) ∧
     ∀ o ∈ c.ops.map GOp.tokenOp, Token.boundary o = true
   pointwise : ∀ o ∈ (c.ops.map GOp.tokenOp).drop j, Token.localOp o = true
@@ -38,7 +38,7 @@ theorem site_of_true {c : Cert} {j : ℕ} {pass : Pass} {g : GOp} (hi : Indexed 
     pass = .backward ∧ ∃ p d t, Site c j g p d t := by
   simp only [tokenEligible, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.isEmpty_iff,
     Option.any_eq_true, List.all_eq_true, List.contains_iff_mem, Option.isSome_iff_exists, and_assoc] at h
-  obtain ⟨hpass, hs, hn, ⟨p,hp⟩, hdraw, hmap, hl, hk, hraw, hrole,
+  obtain ⟨hpass, hs, hn, ⟨p,hp⟩, hdraw, hmap, hl, hk, hrw, hraw, hrole,
     d, hf, hgr, hr, t, htok, hv, haxes⟩ := h
   rw [hi.1, hs] at hx
   simp only [List.isEmpty_nil, ite_true, tokenIndex, Array.getD_eq_getD_getElem?,
@@ -66,7 +66,7 @@ theorem site_of_true {c : Cert} {j : ℕ} {pass : Pass} {g : GOp} (hi : Indexed 
     simp only [hnode, hp', Option.any_some, Bool.and_eq_true] at hind
     exact hind.1
   refine ⟨hpass, p, d, t, hg, hs, hp, honce, Dependence.fresh_independent hfresh, ⟨hn, ?_⟩,
-    ⟨hdraw, hmap, hl, hk, hraw⟩, ⟨hex, hall⟩, hsuf, ⟨hf, htok, hr⟩, Tokens.valid hv,
+    ⟨hdraw, hmap, hl, hk, hrw, hraw⟩, ⟨hex, hall⟩, hsuf, ⟨hf, htok, hr⟩, Tokens.valid hv,
     (Fans.grows_sound hgr).1, ?_⟩
   · split at hrole <;> try contradiction
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,

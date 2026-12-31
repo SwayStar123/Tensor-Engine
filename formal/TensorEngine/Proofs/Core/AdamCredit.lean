@@ -730,8 +730,7 @@ private def rests : List String := [
   "monomial domain", "monomial moments", "monomial scales", "monomial small ball"]
 
 private def sample : String :=
-  let lines := ((normalized.replace "gs=" "ic=- aa=aligned bm=b>1>1|u>1>1 gs=").replace
-    "law=gaussian" "law=gaussian weightRead=0").splitOn "\n"
+  let lines := (normalized.replace "gs=" "ic=- aa=aligned bm=b>1>1|u>1>1 gs=").splitOn "\n"
   let ls := lines.mapIdx fun i s =>
     if s.startsWith "point" then s ++ " 0 0 0 0 0 0 0 0 0" else if i < 10 then s ++ " noise=- " ++ extra.getD i "" else s
   "\n".intercalate (ls ++ fields ++ rests.map fun s => "stated " ++ Protocol.pctEncode s)

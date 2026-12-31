@@ -309,7 +309,7 @@ theorem reading_sound {c : Cert} {j : ℕ} {pass : Pass} {claims : List String} 
     ∃ g d, c.ops[j]? = some g ∧ g.param.isSome ∧ g.draw ∧ ¬g.mapped ∧
       Protocol.str g.fields "law" = "gaussian" ∧ Protocol.str g.fields "kernel" = "_" ∧
       Protocol.str g.fields "groups" = "0" ∧ Protocol.str g.fields "ball" = "0" ∧
-      Protocol.str g.fields "pview" = "0" ∧ Protocol.str g.fields "weightRead" = "0" ∧
+      Protocol.str g.fields "pview" = "0" ∧ Optim.readsWeight c g = false ∧
       family g = some d ∧ d.Sound ∧ d.fans.matchesRay c g ∧
       0 ≤ d.fans.power c.weights d.fans.out ∧ 0 < d.fans.power c.weights d.fans.inp ∧
       ∀ a b, Realizes (d.fans.inp.axes ++ d.fans.out.axes).toFinset (fun x => (c.weights.get x : ℝ)) d.rows a →

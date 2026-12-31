@@ -60,7 +60,7 @@ structure GOp where
   factor : Option (Option Exp)            -- none: no factor; `some none`: a free one; `some (some e)`: fixed `e`
   budget : Exp                            -- how far below its natural scale its own change may be (`solve._own_budget`)
   unit : Bool                             -- its output is exactly unit at init (`Graph.unit_tensors`)
-  mapped : Bool                           -- its parameter is read through a value-changing map (`Graph.fixed_inits`)
+  mapped : Bool                           -- some use reads its parameter through a value map (`mappedParams`)
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
   zero : Bool                             -- its output is exactly zero at init: `GOp.decideZero` (set by `parse`)
   prog : Option String                    -- its term's scalar program and key visibility (`ScalarApi.guarded`;
@@ -1136,7 +1136,7 @@ def withSizes (dims : List (String × String)) (ops : List GOp) : List GOp :=
 
 /-- Its additive Fold slots and slice carries from its valued term (`vt`: `Term.Valued.carries`,
     `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`); without a term, none. -/
-private def termCarries (f : Protocol.Fields) (param pz : Bool) (ov : Overlap.Data) :
+private def termCarries (f : Protocol.Fields) (param mapped pz : Bool) (ov : Overlap.Data) :
     Except String (Term.Valued.Carries × Overlap.Data) := do
   if Protocol.str f "vt" "-" == "-" then return (⟨[], [], [], []⟩, ov)
   match Protocol.tokens (← Protocol.pctDecode (Protocol.str f "vt")) with
@@ -1147,7 +1147,7 @@ private def termCarries (f : Protocol.Fields) (param pz : Bool) (ov : Overlap.Da
         | [some .weights, some .values] => Overlap.keySlot t ov.roles
         | _ => none
       let view := !param && ov.roles == [none] && rowAxis.any (ValueRows.view t)
-      let column := param && f.lookup "mapped" == some "0" && rowAxis == some 1 && ValueRows.column t
+      let column := param && !mapped && rowAxis == some 1 && ValueRows.column t
       let tableRank := if column then (t.labelsOf t.term.root).length - 1 else 0
       pure (t.carries xs y param pz, { ov with fold := Overlap.additive t, rowAxis, view, column, tableRank })
     | _ => throw "a malformed valued term"
@@ -1197,12 +1197,14 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
     if ok && fresh && (allSites || (hits.getD (Token.bucket size g.out) []).contains g.out) then some g else none
 
 /-- An `op` line's tokens: `in=a;b enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- store=<law>|-
+    unit=0|1 vmap=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- store=<law>|-
     psum=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> [grpn=_|<n> grpu=0|1]
     mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1 ord=<rank>` and its op fields,
     all free of unknowns and read as `r` reads them (`Trust.read`); its `oname` is its output, its `draw` and `unk` its
-    parameter's stored law's (`store`: `primitives.base.sign_symmetric_draw`, `unknown_value`). -/
-def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust.Notes) := do
+    parameter's stored law's (`store`: `primitives.base.sign_symmetric_draw`, `unknown_value`), its `mapped` whether its
+    parameter is one of `mapped` (`mappedParams`, by parameter token). -/
+def gop (r : Trust.Reading) (tokens : List String) (mapped : List String := []) :
+    Except String (GOp × Trust.Notes) := do
   let wire := Protocol.parseFields tokens
   if let some (key, _) := wire.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
   let out ← Protocol.pctDecode (Protocol.str wire "out")
@@ -1223,6 +1225,8 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
   if cut.any fun s => s.elim (Protocol.str f "pname" "_" == "_") (arity ≤ ·) then
     throw "a cut slot the op does not have"
   let param := Protocol.str f "pname" "_" != "_"
+  if Protocol.str f "vmap" "0" == "1" && Protocol.str f "pview" "0" != "1" then
+    throw "a value map on a use without a parameter view"
   let program ← match Protocol.str f "prog" "-" with
     | "-" => pure Option.none
     | t => do
@@ -1241,7 +1245,8 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
       param := ← match Protocol.str f "pname" "_" with
         | "_" => pure none
         | s => some <$> Protocol.pctDecode s,
-      factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
+      factor, budget, unit := Protocol.str f "unit" "0" == "1",
+      mapped := param && mapped.contains (Protocol.str f "pname"),
       split := Protocol.str f "split" "0" == "1", draw := store == "normal",
       zero := Protocol.str f "zero" "1" != "0",
       prog := program.map (·.1),
@@ -1271,9 +1276,9 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
         | some ch => if noiseChannels.contains ch then pure (some ch) else throw s!"no noise channel {ch}"
         | Option.none => pure (some "?"),     -- not said (the `overlap` request's lines): a source to the checker
       fields := ("oname", Protocol.pctEncode out) :: f.filter fun (k, _) => !["in", "enc", "out", "stream",
-        "factor", "budget", "unit", "mapped", "split", "zero", "prog", "psum", "ov", "ovc", "ovf", "ovs", "grp", "mv",
+        "factor", "budget", "unit", "vmap", "split", "zero", "prog", "psum", "ov", "ovc", "ovf", "ovs", "grp", "mv",
         "loss", "seed", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise"].contains k }
-  let (cs, overlap) ← termCarries f g.param.isSome g.paramZero g.overlap
+  let (cs, overlap) ← termCarries f g.param.isSome g.mapped g.paramZero g.overlap
   pure ({ g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap }, notes)
 
 /-- The certificate with a line's reading notes at `scope` (`Trust.read`). -/
@@ -1287,7 +1292,7 @@ def Cert.noted (c : Cert) (scope : String) (n : Trust.Notes) : Cert :=
 def dropped (r : Trust.Reading) (kind n : String) : Bool :=
   ((Trust.find Trust.lineKinds kind).bind (r.safe n)) == some "-"
 
-def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
+def line (r : Trust.Reading) (mapped : List String) (c : Cert) (l : String) : Except String Cert := do
   let ts := (l.splitOn " ").filter (!·.isEmpty)
   if let k :: _ := ts then
     if (Trust.find Trust.lineKinds k).isNone then throw s!"{k}: a line the core does not read (Core/Trust.lean)"
@@ -1295,7 +1300,7 @@ def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
   | [] => pure c
   | "op" :: i :: fs => do
     if (← nat i) != c.ops.length then throw s!"op {i} out of order"
-    let (g, notes) ← gop r fs
+    let (g, notes) ← gop r fs mapped
     -- bound keys are scoped by output: a second op of one output could read the first's binding
     if c.ops.any (·.out == g.out) then throw s!"two ops of output {g.out}"
     pure (Cert.noted { c with graph := c.graph ++ [l], ops := c.ops ++ [g] } g.out notes)
@@ -1380,11 +1385,23 @@ def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 /-- The certificate's lines, read as `r` reads them (`Trust.Reading`; the other requests read the wire as sent). -/
+/-- An `op` line's fields, none for another line. -/
+def opFields (l : String) : Option Protocol.Fields :=
+  match (l.splitOn " ").filter (!·.isEmpty) with
+  | "op" :: _ :: fs => some (Protocol.parseFields fs)
+  | _ => none
+
+/-- The parameters (by token) some use reads through a value-changing map (`vmap=1`; `Graph.fixed_inits`): every use
+    reads them as held at a map's start (`GOp.mapped`, `Proofs/Core/MappedParams.lean`). -/
+def mappedParams (text : String) : List String :=
+  (text.splitOn "\n").filterMap fun l => (opFields l).bind fun f =>
+    if Protocol.str f "vmap" "0" == "1" then some (Protocol.str f "pname" "_") else none
+
 def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let empty : Cert := { graph := [], ops := [], vars := #[], axis := "",
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := #[], whys := [], assume := [], stated := [], decided := [], decidedOps := [] }
-  let c ← (text.splitOn "\n").foldlM (line r) empty
+  let c ← (text.splitOn "\n").foldlM (line r (mappedParams text)) empty
   let c := { c with ops := decideLives (decideZeros (withReads (withSizes c.dims c.ops))) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"

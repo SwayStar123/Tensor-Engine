@@ -307,6 +307,14 @@ def unboundSx (c : Cert) (p : String) : Option String :=
 def coupled (c : Cert) (p : String) : Bool :=
   ((c.xws.lookup p).bind fun ts => (Witness.parse ts).toOption).any (·.l2)
 
+/-- Whether use `g`'s executed step may read its weight other than through its decay: not where its parameter is
+    frozen, or its descriptor bound (`unboundXf`) with decay, if any, decoupled (`coupled`), where the step moves the
+    decayed weight by a direction of the gradient and state alone (`Proofs/Core/WeightRead.lean`). -/
+def readsWeight (c : Cert) (g : GOp) : Bool :=
+  match g.param with
+  | none => true
+  | some p => g.trainable && ((unboundXf c p).isSome || coupled c p)
+
 /-- The report's lines: `xbind <p> <xf> <sx>`, each `bound` or `unbound:<why>`. -/
 def bindLines (c : Cert) : List String :=
   let word := fun (why : Option String) => why.elim "bound" fun w => s!"unbound:{Protocol.pctEncode w}"
