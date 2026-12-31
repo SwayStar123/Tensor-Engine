@@ -2951,3 +2951,33 @@ def _replayed_logits(d, value: float):
     logits = torch.full((4, 4), value, dtype=torch.float64)
     return sinkhorn_logit_range(Replayed(d, lambda ops, seed: {op: [((logits,), None, None)] * BLOCKS for op in ops}),
                                 seeds=1)
+
+
+class _WidthDivided(nn.Module):
+    """A default-epsilon RMS norm whose moment shrinks with width, so a branch is stated."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+        self.norm = nn.RMSNorm(width, eps=None)
+
+    def forward(self, x):
+        h = self.up(x)
+        return self.down(self.norm(h / h.shape[-1]))
+
+
+def test_floor_branch_leaves_a_module_run_in_another_dtype_unmeasured():
+    """The branch is read against the traced dtype's default epsilon: a module that executes another one is no
+    evidence for it, as a `ShippedModel` run is not."""
+    from tensor_engine.validate import floor_branch
+    example = lambda model: (torch.randn(8, 16),)  # noqa: E731
+    traced = trace(_WidthDivided, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
+    model = _declared(_WidthDivided, example, traced, derive(traced.graph))
+    assert floor_branch(model, seeds=1).confirmed
+    dtype = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    try:
+        found = floor_branch(_declared(_WidthDivided, example, traced, model.derivation), seeds=1)
+    finally:
+        torch.set_default_dtype(dtype)
+    assert not found.margins and "float64's" in found.unmeasured["norm.weight"]

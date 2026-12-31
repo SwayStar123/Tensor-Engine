@@ -13,7 +13,7 @@ theorem classifier_claim_data_only (_ : Claim) : True := trivial
 
 theorem classifier_claim_constant_only : Claims.ADD_FORWARD = Claims.ADD_FORWARD := rfl
 
-def EffectiveCountRuns : Prop := ∀ size how dilutedBy, ∃ result, (effectiveCount size how dilutedBy).run {} = result
+def EffectiveCountRuns : Prop := ∀ size how, ∃ result, (effectiveCount size how).run {} = result
 
 theorem classifier_effectiveCount_via_predicate (h : EffectiveCountRuns) : EffectiveCountRuns := h
 

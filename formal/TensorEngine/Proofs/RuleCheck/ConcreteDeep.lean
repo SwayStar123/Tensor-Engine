@@ -32,7 +32,7 @@ theorem nodeHyp_stream {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : C
 theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d : Exp} {ods : Fin 4 → List Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "residual") (hn : op.normalized = false)
     (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-    (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
+    (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) = pure (ods c))
     (hc : ResidualClaims A r (q i) (q j) qz k d ods) :
     NodeHyp A r ⟨op, [i, j], none, ctx, some s⟩ [q i, q j] qz := by
   obtain ⟨qv, kk, L, D, Kv, K, hkk, hL, hD, ⟨nkk, nx, nb, nch⟩, hF, hv, ⟨nv, nzP, nzG⟩, hzero, hP, hG⟩ := hc
@@ -229,7 +229,7 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     | 10, _ =>
       exact nodeHyp_attend hr (gs := [one]) (op := (Deep.ops[10]'(by decide)).op)
         (ctx := (Deep.ops[10]'(by decide)).ctx)
-        (p := none) rfl rfl (eq_pure_of_run (pureLike_effectiveCount _ _ _) (by decide +kernel))
+        (p := none) rfl rfl (eq_pure_of_run (pureLike_effectiveCount _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_alignedGain _ _) (by decide +kernel))
         (eq_pure_of_run (pureLike_valueChangeGains _ _) (by decide +kernel)) hattn
     | 11, _ =>
