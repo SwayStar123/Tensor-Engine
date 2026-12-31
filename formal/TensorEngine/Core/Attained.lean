@@ -354,7 +354,8 @@ def attainment (c : Cert) (g : GOp) (direction claim : String) (slot : Option Na
     guard ((List.range required).all fun i => (readingRows g listed v slot).any (·.1.term == i))
     let reached := rows.filter (readingAttained c g ·.1)
     let roles := rows.map (·.2)
-    pure (roles.filterMap fun role => reached.find? (·.2 == role), roles.filter fun role => !reached.any (·.2 == role))
+    pure (roles.filterMap fun role => reached.find? (·.2 == role),
+      roles.filter fun role => !reached.any (·.2 == role))
   let gaps := per.flatMap (·.2)
   -- no row to read in any variant, with no gap to name: unattained
   guard (!(per.flatMap (·.1)).isEmpty || !gaps.isEmpty)
@@ -428,7 +429,8 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
   guard (unstated c j rests).isNone
   let rests := rests ++ (← (termMomentRests c env.op.kind direction claims).toOption)
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot
-  pure ((ps.premises.map fun premise => ({ premise } : Source)) ++ rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)).eraseDups
+  pure ((ps.premises.map fun premise => ({ premise } : Source)) ++
+    rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)).eraseDups
 
 /-- Op `j`'s output gradient read as attained through the gradient route: where it marks the op (`c.limit.grad`) and
     `limitPremise` is stated, undecided, as at a forward row the route reads (`gradNode_route_sound`). -/

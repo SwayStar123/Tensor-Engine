@@ -1,13 +1,15 @@
 /- Soundness of the attainment deciders (`Core/Role.lean`, `Core/Attained.lean`).
 
    Roles are multisets of factors: `same` is equality of channel, slot and factor multiset (`same_iff`), `within`
-   multiset inclusion of a known role (`within_iff`), `join` multiset sum (`join_factors`), and an `unknown` factor
-   matches no row (`among_known`). Every term a claim-free rule returns (`Direct`) is the value of a known route
-   `directRoutes` gives it (`directRoutes_cover`). And `witnesses` accepting a reading means a lower-bound row for every
-   term it needs: every direct route, and every listed role of every claim read (but those reading an absent change, and
-   those a lower replay skips), has an attained table row of that role and slot in each variant, whose premises are
-   shown at the op or returned (`directPremises_sound`, `attainedAt_sound`, `witnesses_sound`). Relative to the table:
-   that a row of a role bounds that role's term from below on its premises is the table's claim (trusted,
+   inclusion of a known role's factors in a role of its channel and slot (`within_iff`), `join` multiset sum
+   (`join_factors`), and an `unknown` factor matches no row (`among_known`). Every term a rule of the `Direct` fragment
+   returns is the value of a known route `directRoutes` gives it (`directRoutes_cover`); the fragment leaves out
+   `maxOf`, `saturate`, `term`, `scale`, claims and gain helpers, `acting` and emitted terms. And `witnesses` accepting
+   a reading means a lower-bound row for each term it needs: every direct route has an attained passthrough row of its
+   role and slot in each variant, and each role a claim read lists in a variant (but one reading an absent change, and one a
+   lower replay skips) has an attained row of that role in that variant, whose premises are shown at the op or returned
+   and whose lower claim is returned (`directWitness_sound`, `attainedAt_sound`, `witnesses_sound`). Relative to the
+   table: that a row of a role bounds that role's term from below on its premises is the table's claim (trusted,
    `Generated/Readings.lean`). -/
 import Mathlib.Data.Multiset.Basic
 import TensorEngine.Core.Attained
@@ -49,39 +51,46 @@ private theorem count_lawful {β : Type} (i1 i2 : BEq β) [@LawfulBEq β i1] [@L
 
 /-- A known role is within `w` iff its factors are a sub-multiset of `w`'s. -/
 theorem within_iff {r w : Role α} :
-    r.within w = true ↔ r.known = true ∧ (r.factors : Multiset (Atom α × Rat)) ≤ w.factors := by
+    r.within w = true ↔ r.known = true ∧ r.channel = w.channel ∧ r.slot = w.slot ∧
+      (r.factors : Multiset (Atom α × Rat)) ≤ w.factors := by
   have hc : ∀ f l, @List.count _ instBEqProd f l = Multiset.count f (l : Multiset (Atom α × Rat)) := by
     intro f l
     rw [Multiset.coe_count]
     exact count_lawful instBEqProd instBEqOfDecidableEq f l
-  simp only [within, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Multiset.le_iff_count, hc]
+  simp only [within, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, decide_eq_true_eq, Multiset.le_iff_count, hc,
+    and_assoc]
   constructor
-  · rintro ⟨hk, h⟩
-    refine ⟨hk, fun f => ?_⟩
+  · rintro ⟨hk, hch, hsl, h⟩
+    refine ⟨hk, hch, hsl, fun f => ?_⟩
     by_cases hf : f ∈ r.factors
     · exact h f hf
     · rw [Multiset.count_eq_zero.mpr (by simpa using hf)]
       exact Nat.zero_le _
-  · rintro ⟨hk, h⟩
-    exact ⟨hk, fun f _ => h f⟩
+  · rintro ⟨hk, hch, hsl, h⟩
+    exact ⟨hk, hch, hsl, fun f _ => h f⟩
 
 theorem within_trans {r s w : Role α} (h1 : r.within s = true) (h2 : s.within w = true) : r.within w = true := by
-  obtain ⟨hk, a⟩ := within_iff.mp h1
-  exact within_iff.mpr ⟨hk, a.trans (within_iff.mp h2).2⟩
+  obtain ⟨hk, c1, s1, a⟩ := within_iff.mp h1
+  obtain ⟨-, c2, s2, b⟩ := within_iff.mp h2
+  exact within_iff.mpr ⟨hk, c1.trans c2, s1.trans s2, a.trans b⟩
 
 omit [DecidableEq α] in
 /-- A product's factors are both sides', where they claim no two channels or slots. -/
-theorem join_factors {x y : Role α} (hc : x.channel = none ∨ y.channel = none) (hs : x.slot = none ∨ y.slot = none) :
+theorem join_factors {x y : Role α} (hc : x.channel = none ∨ y.channel = none)
+    (hs : x.slot = none ∨ y.slot = none) :
     ((x.join y).factors : Multiset (Atom α × Rat)) = x.factors + y.factors := by
   have : (x.channel.isSome && y.channel.isSome || x.slot.isSome && y.slot.isSome) = false := by
     rcases hc with h | h <;> rcases hs with k | k <;> simp [h, k]
   simp [join, this]
 
-/-- A known role is within any product of it. -/
-theorem within_join {x : Role α} (hx : x.known = true) (y : Role α) : x.within (x.join y) = true := by
-  refine within_iff.mpr ⟨hx, ?_⟩
-  simp only [join, List.append_assoc, ← Multiset.coe_add]
-  exact Multiset.le_add_right _ _
+/-- A known role is within its product with a role of no channel or slot. -/
+theorem within_join {x : Role α} (hx : x.known = true) {y : Role α} (hc : y.channel = none) (hs : y.slot = none) :
+    x.within (x.join y) = true := by
+  refine within_iff.mpr ⟨hx, ?_, ?_, ?_⟩
+  · cases h : x.channel <;> simp [Role.join, h, hc]
+  · cases h : x.slot <;> simp [Role.join, h, hs]
+  · simp only [join, List.append_assoc, ← Multiset.coe_add]
+    exact Multiset.le_add_right _ _
 
 /-- The product with the unit is the same role. -/
 theorem join_unit (x : Role α) : (({} : Role α).join x).same x = true := by
@@ -99,7 +108,8 @@ theorem among_known {r : Role α} {rs : List (Role α)} (h : r.among rs = true) 
   simp only [among, Bool.and_eq_true] at h
   exact h.1
 
-theorem among_iff {r : Role α} {rs : List (Role α)} : r.among rs = true ↔ r.known = true ∧ ∃ s ∈ rs, r.same s = true := by
+theorem among_iff {r : Role α} {rs : List (Role α)} :
+    r.among rs = true ↔ r.known = true ∧ ∃ s ∈ rs, r.same s = true := by
   simp [among]
 
 end Role
@@ -108,7 +118,7 @@ namespace Cert
 
 open TensorEngine.Rules
 
-/-! ### Direct routes name every claim-free term -/
+/-! ### Direct routes name every term of the `Direct` fragment -/
 
 /-- What `eval` reads in `env` for atom `a` (the unit where it reads none). -/
 def atomValue (env : Env) : Atom Nat → Exp
@@ -134,7 +144,9 @@ def Covers (env : Env) (rs : List (Role Nat)) (ts : List Exp) : Prop := ∀ t �
 
 /-- The claim-free rules whose terms `directRoutes` names: an operand's value or change, the unit, the gradient, the
     factor and the parameter's scales, closed under `cat`, `orElse`, `ite` (any condition), `sum`, a quotient by the
-    unit, `need`, `prune`, `seq` (any effect), `let` and its references; and `none` and `emit`, which return no term. -/
+    unit, `need`, `prune`, `seq` (any effect), `let` and its references; and `none` and `emit`, which return no term.
+    Not in it: `maxOf`, `saturate`, `term`, `scale`, claims and gain helpers, `acting`, `item` / `each`, the op's
+    sizes. -/
 inductive Direct : Expr → Prop
   | input (i : Nat) : Direct (.input i)
   | change (i : Nat) : Direct (.change i)
@@ -212,8 +224,8 @@ private theorem mem_prune {t : Exp} {ts : List Exp} (h : t ∈ prune ts) : t ∈
   · cases hu
     exact List.of_mem_zip hm |>.2
 
-/-- Every term a claim-free rule returns in `env` is named by one of its direct routes, the bindings in scope named by
-    `lets`. -/
+/-- Every term a rule of the `Direct` fragment returns in `env` is named by one of its direct routes, the bindings in
+    scope named by `lets`. -/
 theorem directRoutes_covers {rt : Routing} {e : Expr} (he : Direct e) :
     ∀ {env : Env} {lets : List (String × List (Role Nat))} {s : Effects} {ts : List Exp} {s' : Effects},
       Unchanged rt env → LetsCover env lets →
@@ -420,8 +432,8 @@ theorem directRoutes_covers {rt : Routing} {e : Expr} (he : Direct e) :
     intro t ht
     simp at ht
 
-/-- At the rule's root, with nothing bound: every term a claim-free rule returns is named by a known route of the
-    result whose value it is (`directRoutes` covers it). -/
+/-- At the rule's root, with nothing bound: every term a rule of the `Direct` fragment returns is named by a known
+    route of the result whose value it is (`directRoutes` covers it). -/
 theorem directRoutes_cover {rt : Routing} {env : Env} {e : Expr} (he : Direct e) (hb : env.bound = [])
     (hun : Unchanged rt env) {s : Effects} {ts : List Exp} {s' : Effects} (h : (eval env e).run s = .ok (ts, s')) :
     Covers env (directRoutes rt [] e) ts :=
