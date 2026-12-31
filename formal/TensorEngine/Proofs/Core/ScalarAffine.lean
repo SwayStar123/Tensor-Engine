@@ -353,7 +353,7 @@ private theorem at_node {ns : List Node} {P : Nat → Node → Prop}
   · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)] at ne
     exact absurd rfl ne
 
-/-- At one τ, what `factors` counting `(c, d)` certifies of a node, `u` being `N`'s value: fixed, a linear image of
+/-- At one τ, what `counts` counting `(c, d)` certifies of a node, `u` being `N`'s value: fixed, a linear image of
     `N`, a function of an additive image of `N`'s square plus a constant, or the product `additive_sound` states. -/
 private def Shape (u : X → A) : Nat → Nat → (X → A) → Prop
   | 0, 0, f => IsFixed f
@@ -499,16 +499,16 @@ private theorem radial_sound (h : Laws v p) (sq : SquareLaw v p) {inv : Bool} {n
     all_goals simp at ok
   all_goals simp at ok
 
-/-- `factors`: at each τ, a node counted `(c, d)` has the `Shape` they name. -/
-private theorem factors_shape (h : Laws v p) (sq : SquareLaw v p) (m : Nat) :
-    ∀ fuel n c d, factors (degrees p.labels p.nodes) p.nodes m fuel n = some (c, d) →
+/-- `counts`: at each τ, a node counted `(c, d)` has the `Shape` they name. -/
+private theorem counts_shape (h : Laws v p) (sq : SquareLaw v p) (m : Nat) :
+    ∀ fuel n c d, counts (degrees p.labels p.nodes) p.nodes m fuel n = some (c, d) →
       ∀ τ, Shape (v m τ) c d (v n τ) := by
   intro fuel
   induction fuel with
   | zero => intro n c d ok; cases ok
   | succ fuel ih =>
     intro n c d ok τ
-    unfold factors at ok
+    unfold counts at ok
     split at ok
     next e =>
       cases ok
@@ -570,7 +570,7 @@ theorem additive_sound (h : Laws v p) (sq : SquareLaw v p) (ok : additive p = tr
     Bool.not_eq_true', beq_iff_eq] at ok
   rcases ok with ok | ⟨m, -, ⟨other, fixed⟩, ok⟩
   · exact .inl (affinity_sound h ok)
-  refine .inr ⟨m, ?_, factors_shape h sq m _ _ 1 1 ok⟩
+  refine .inr ⟨m, ?_, counts_shape h sq m _ _ 1 1 ok⟩
   have holds := (degrees_valid h).2 m
   generalize (degrees p.labels p.nodes)[m]?.getD .other = a at holds other fixed
   cases a with

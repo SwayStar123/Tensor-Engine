@@ -115,7 +115,7 @@ def radial (st : Array Degree) (ns : List Node) (inv : Bool) (n m : Nat) : Bool 
 
 /-- How often `n`, a product of factors (or a fold of one), has `N` and a radial of `N` as factors (none: another
     factor is not fixed in the inputs). -/
-def factors (st : Array Degree) (ns : List Node) (m : Nat) : Nat → Nat → Option (Nat × Nat)
+def counts (st : Array Degree) (ns : List Node) (m : Nat) : Nat → Nat → Option (Nat × Nat)
   | 0, _ => none
   | fuel + 1, n =>
     if n == m then some (1, 0)
@@ -123,12 +123,12 @@ def factors (st : Array Degree) (ns : List Node) (m : Nat) : Nat → Nat → Opt
     else if radial st ns false n m then some (0, 1)
     else match (ns.getD n default).op, (ns.getD n default).args with
       | .co "mul", [a, b] | .sharedMul, [a, b] => do
-        let (c, d) ← factors st ns m fuel a
-        let (c', d') ← factors st ns m fuel b
+        let (c, d) ← counts st ns m fuel a
+        let (c', d') ← counts st ns m fuel b
         pure (c + c', d + d')
-      | .fold, [a, _] => factors st ns m fuel a      -- a linear image of its step
+      | .fold, [a, _] => counts st ns m fuel a      -- a linear image of its step
       | .co "div", [a, b] => do
-        let (c, d) ← factors st ns m fuel a
+        let (c, d) ← counts st ns m fuel a
         if (st[b]?.getD .other).isFixed then pure (c, d)
         else if radial st ns true b m then pure (c, d + 1)
         else none
@@ -141,6 +141,6 @@ def additive (p : Program) : Bool :=
   let root := p.nodes.length - 1
   (affinity p).1 || (List.range root).any fun m =>
     (st[m]?.getD .other) != .other && !(st[m]?.getD .other).isFixed &&
-      factors st p.nodes m (root + 1) root == some (1, 1)
+      counts st p.nodes m (root + 1) root == some (1, 1)
 
 end TensorEngine.Core.Scalar
