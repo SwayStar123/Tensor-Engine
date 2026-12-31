@@ -108,8 +108,17 @@ def compareForms (x y : Option Form) : Bool :=
   | (some a, some b) => @decide (a = b) (same a b)
   | _ => false
 
+def paramLeaf (t : Valued) (n : Nat) : Bool :=
+  match t.nd n, t.val n with
+  | .leaf _, .param => true
+  | _, _ => false
+
+/-- Leaves are supplied by node: a parameter leaf only at node 0 is the one weight both wires read. -/
+def onlyParamAtZero (t : Valued) : Bool :=
+  (List.range t.term.nodes.size).all fun n => n == 0 || !paramLeaf t n
+
 def equivalent (a b : Valued) : Bool :=
-  a.labelsOf a.term.root == b.labelsOf b.term.root &&
+  onlyParamAtZero a && onlyParamAtZero b && a.labelsOf a.term.root == b.labelsOf b.term.root &&
     compareForms (canonical a a.term.root) (canonical b b.term.root)
 
 def query : Protocol.Parser String := do

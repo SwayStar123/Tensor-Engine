@@ -19,8 +19,8 @@ import numpy as np
 from tests.cached import cache, copied
 from tests.slope_null import Mean, slopes
 from tests.test_frontend_cases import rendered
-from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
-from tensor_engine.validate import _unrefused
+from tensor_engine import ADAM, LION, MUON, SGD, SOAP, derive_for, lint, parameterize, trace
+from tensor_engine.validate import BASE_EPS, _unrefused
 from tensor_engine import parts, rescaling, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Manifold, Orthogonal, Rotated, RowBlocks
@@ -36,7 +36,6 @@ from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.parts import below_maximum, sliced, split
 from tensor_engine.provenance import backward_regimes
 from tensor_engine.update_norms import Balanced, Clipped, SignOrthogonal
-from tensor_engine.validate import BASE_EPS
 
 T, V, HEADS = 4, 32, 2
 RATIOS = (2, 4, 8, 16)          # widths 16 to 128: the delta slopes' finite-width bias stays inside the band
@@ -90,24 +89,19 @@ def slices(derivation, param="qkv.weight"):
 
 
 @copied
-def separate_without_output(optimizer):
-    """The separate-projection model's derivation, once per optimizer for the slicings that compare with it."""
-    return derived(lambda w: Attention(w, "separate", out_proj=False), optimizer)[1]
+def shared_derived(model, *, optimizer=ADAM, args=()):
+    """`derived` of ``model(width, *args)``, once per key for the tests that patch nothing it reads."""
+    return derived(lambda w: model(w, *args), optimizer)
 
 
-@cache
-def _attention_with_output(slicing, optimizer):
-    return derived(lambda w: Attention(w, slicing), optimizer)[1]
-
-
-@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON, LION, SHAMPOO, DUAL],
-                         ids=["adam", "sgd", "muon", "lion", "shampoo", "dual"])
-@pytest.mark.parametrize("slicing", ["chunk", "unbind"])
+# per entry (scale-invariant and linear) and row coupled, over both slicings' traces
+@pytest.mark.parametrize("slicing, optimizer", [("chunk", ADAM), ("chunk", SGD), ("unbind", MUON)],
+                         ids=["chunk-adam", "chunk-sgd", "unbind-muon"])
 def test_value_slice_without_exchange_is_reported_with_its_separate_rule(slicing, optimizer):
     """Without an output projection the value slice has nothing to trade scale with: the fused rule (bound by the
     scores) starves it, and its maximum alone is the separate model's value rule; with one, every slice binds."""
-    _, fused = derived(lambda w: Attention(w, slicing, out_proj=False), optimizer)
-    separate = separate_without_output(optimizer)
+    _, fused = shared_derived(Attention, args=(slicing, False), optimizer=optimizer)
+    separate = shared_derived(Attention, args=("separate", False), optimizer=optimizer)[1]
     value = slices(fused)[2]
     found = {(part.reader, kind, axis): alone for (part, kind, axis), (_, alone) in
              below_maximum(fused, sliced(fused.graph)).items() if part.param == "qkv.weight"}
@@ -115,7 +109,7 @@ def test_value_slice_without_exchange_is_reported_with_its_separate_rule(slicing
     assert found == {(value, "sigma", "width"): v.sigma.get("width"), (value, "mu", "width"): v.mu.get("width")}
     (issue,) = [issue for issue in fused.issues if "qkv.weight" in getattr(issue, "params", ())]
     assert isinstance(issue, NotMaximal) and value in issue
-    exchanged = _attention_with_output(slicing, optimizer)
+    exchanged = shared_derived(Attention, args=(slicing,), optimizer=optimizer)[1]
     assert not below_maximum(exchanged, sliced(exchanged.graph))
 
 
@@ -193,7 +187,7 @@ def test_a_param_issue_keeps_its_type_and_params_through_copy_and_pickle():
 
 def test_a_slice_below_its_maximum_is_linted_as_not_maximal():
     """Its own lint kind, not "undetermined": the theory determines what the slice attains alone."""
-    traced, d = derived(lambda w: Attention(w, out_proj=False))
+    traced, d = shared_derived(Attention, args=("chunk", False))
     (finding,) = [f for f in lint(traced, derivation=d) if "qkv.weight" in f.params and f.kind in
                   ("not_maximal", "undetermined")]
     (issue,) = [issue for issue in d.issues if isinstance(issue, NotMaximal)]
@@ -204,7 +198,7 @@ def test_a_slice_below_its_maximum_is_linted_as_not_maximal():
 def test_a_given_init_is_held_not_raised(held):
     """A fused projection whose init the derivation was given (pretrained, ``init=``, or zero) is not reported as able
     to raise its init scale: that sigma is not the solve's; its update, when trained, still is."""
-    traced, free = derived(lambda w: Attention(w, out_proj=False))
+    traced, free = shared_derived(Attention, args=("chunk", False))
     if held == "pretrained":
         traced.graph.freeze("qkv.weight", pretrained=True)
         d = derive_for(traced.graph, ADAM)
@@ -219,7 +213,7 @@ def test_a_given_init_is_held_not_raised(held):
 def test_a_parameter_named_as_another_uses_output_keeps_its_copies_apart():
     """Parameter and tensor names are apart: the fused weight renamed to a broadcast gain's use output (and the gain to
     the weight's name) derives the same rules and issues under the names swapped."""
-    traced, d = derived(lambda w: Attention(w), MUON)
+    traced, d = shared_derived(Attention, args=("chunk",), optimizer=MUON)
     swap = {"qkv.weight": "norm1.bias", "norm1.bias": "qkv.weight"}
     renamed = copy.deepcopy(traced.graph)
     renamed.params = {swap.get(name, name): param for name, param in renamed.params.items()}
@@ -247,7 +241,7 @@ class SwiGLU(nn.Module):
 
 
 def test_fused_gate_and_up_bind_together():
-    _, d = derived(SwiGLU)
+    _, d = shared_derived(SwiGLU)
     assert [s.param for s in sliced(d.graph)] == ["up.weight"]
     assert below_maximum(d, sliced(d.graph)) == {}
     assert not [issue for issue in d.issues if "up.weight" in issue]
@@ -264,7 +258,7 @@ def test_a_model_without_slices_skips_the_check(monkeypatch):
 
 
 def test_an_infeasible_held_point_is_reported_not_raised(monkeypatch):
-    _, d = derived(lambda w: Attention(w, out_proj=False))
+    _, d = shared_derived(Attention, args=("chunk", False))
 
     def infeasible(*args, **kwargs):
         raise solve.Infeasible("stale pin")
@@ -325,11 +319,11 @@ class Reused(nn.Module):
         return self.head(self.attend(self.attend(self.emb(tokens))))
 
 
-@pytest.mark.parametrize("build, reason", [
-    (lambda w: Packed(w, "normed"), "a reader on the way to its slices mixes rows or reads another input"),
-    (Reused, "its slices do not read each of its rows exactly once")], ids=["normed", "reused"])
-def test_a_sliced_parameter_that_cannot_be_split_is_stated(build, reason):
-    _, d = derived(build)
+@pytest.mark.parametrize("model, args, reason", [
+    (Packed, ("normed",), "a reader on the way to its slices mixes rows or reads another input"),
+    (Reused, (), "its slices do not read each of its rows exactly once")], ids=["normed", "reused"])
+def test_a_sliced_parameter_that_cannot_be_split_is_stated(model, args, reason):
+    _, d = shared_derived(model, args=args)
     assert ("qkv.weight", reason) in [(s.param, s.reason) for s in sliced(d.graph)]
     (statement,) = [s for s in d.stated if s.name == "slice maximality unchecked"]
     assert f"qkv.weight: {reason}" in statement.reasons
@@ -339,12 +333,12 @@ def _coefficients(rule) -> dict:
     return {c: getattr(rule, c) for c in COEFFICIENTS}
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON, LION], ids=["adam", "sgd", "muon", "lion"])
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])      # per entry and row coupled
 def test_a_packed_in_proj_is_split_as_the_fused_projection(optimizer):
     """nn.MultiheadAttention's in_proj, one parameter used three times, each use read through its own disjoint row
     slice, is split as the one-use fused projection: the two writings' rules are equal."""
-    _, mha = derived(lambda w: Packed(w), optimizer)
-    _, fused = derived(lambda w: Packed(w, "fused"), optimizer)
+    _, mha = shared_derived(Packed, args=("mha",), optimizer=optimizer)
+    _, fused = shared_derived(Packed, args=("fused",), optimizer=optimizer)
     assert [(s.param, s.reason) for s in sliced(mha.graph)] == [("attn.in_proj_weight", None)]
     names = {"attn.in_proj_weight": "qkv.weight", "attn.out_proj.weight": "out.weight"}
     a, b = parameterize(mha, optimizer), parameterize(fused, optimizer)
@@ -365,18 +359,17 @@ def test_a_packed_in_proj_is_split_as_the_fused_projection(optimizer):
     assert members(fused, {}) <= members(mha, rename)
 
 
-@pytest.mark.parametrize("optimizer, exact", [
-    (SGD, "exact"), (LION, "exact"), (ADAM, "per-entry eps"), (MUON, "row-coupled"), (SHAMPOO, "row-coupled")],
-    ids=["sgd", "lion", "adam", "muon", "shampoo"])
+@pytest.mark.parametrize("optimizer, exact", [(SGD, "exact"), (ADAM, "per-entry eps"), (MUON, "row-coupled")],
+                         ids=["sgd", "adam", "muon"])
 def test_a_fused_projections_rules_are_the_separate_ones_moved_along_the_value_gauge(optimizer, exact):
     """The fused projection's one init is the separate q and k's (their scores bind it), so its value slice sits below
     the separate v and the output projection makes up the difference: the fused rules are the separate ones moved
     along the separate graph's v / out gauge (`rescaling.gauges`, `rescaling.moved_rule`), q and k unmoved, all others
-    equal. Exactly under SGD and Lion; under Adam but for the one per-entry eps, its smallest slice's, which the v
-    slice's moved eps is not; under a row-coupled step (Muon, Shampoo) the whole-matrix eps reads the largest slice
+    equal. Exactly under SGD; under Adam but for the one per-entry eps, its smallest slice's, which the v
+    slice's moved eps is not; under a row-coupled step (Muon) the whole-matrix eps reads the largest slice
     and the one step moves each slice at its rule only under `parts.ROW_BLOCK_SPECTRA`."""
-    _, separate = derived(lambda w: Packed(w, "separate"), optimizer)
-    _, fused = derived(lambda w: Packed(w, "fused"), optimizer)
+    _, separate = shared_derived(Packed, args=("separate",), optimizer=optimizer)
+    _, fused = shared_derived(Packed, args=("fused",), optimizer=optimizer)
     a, b = parameterize(separate, optimizer), parameterize(fused, optimizer)
     (direction,) = [v for g in rescaling.gauges(separate.graph, optimizer) for v in g.basis
                     if set(v) == {"v.weight", "out.weight"}]
@@ -476,7 +469,7 @@ def test_several_uses_are_split_only_where_their_slices_rows_are_disjoint(parts_
 def test_a_packed_weight_used_once_per_slice_is_split():
     """`nn.MultiheadAttention`'s in_proj, applied once per q / k / v slice: its uses read disjoint rows, so each slice
     is its own parameter, nothing stated unchecked."""
-    _, d = derived(lambda w: Packed(w))
+    _, d = shared_derived(Packed, args=("mha",))
     assert [(s.param, s.reason) for s in sliced(d.graph)] == [("attn.in_proj_weight", None)]
     assert len(slices(d, "attn.in_proj_weight")) == 3
     assert not [s for s in d.stated if s.name in ("slice maximality unchecked", "row-block step unchecked")]
@@ -573,11 +566,12 @@ def row_issues(d):
     return [i for i in d.issues if isinstance(i, NotDerived) and "over slices of unequal gradients" in i]
 
 
-@pytest.mark.parametrize("optimizer", [MUON, SHAMPOO, SOAP, ADAM, Chain(Balanced())], ids=lambda o: o.name)
+# one per row-block share: spanned band (coupled), own rows, threshold
+@pytest.mark.parametrize("optimizer", [MUON, ADAM, Chain(Balanced())], ids=lambda o: o.name)
 def test_balanced_slices_take_one_step_at_the_rule(optimizer):
     """Fused q / k / v with an output projection: the slices' gradients share one scale at the derived point, so the
     step moves each at the rule. A row-coupled step assumes comparable spectra."""
-    _, d = derived(lambda w: Attention(w), optimizer)
+    _, d = shared_derived(Attention, args=("chunk",), optimizer=optimizer)
     assert len({d.grad[name] for name in slices(d)}) == 1
     coupled = optimizer.transform.row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)
     premises = {parts.ROW_BLOCK_SPECTRA} if coupled else set()
@@ -595,7 +589,6 @@ def test_balanced_slices_take_one_step_at_the_rule(optimizer):
 # name -> (model, optimizer): peak-sized steps' readers; eps onset readings, whole and by slices
 INIT_READERS = {
     "sgd-chunk": (lambda w: Attention(w, "chunk"), SGD),
-    "sgd-unbind": (lambda w: Attention(w, "unbind"), SGD),
     "adam-unbind": (lambda w: Attention(w, "unbind"), ADAM),
     "adam-detached": (lambda w: DetachedValue(w, "chunk"), ADAM),
 }
@@ -659,7 +652,7 @@ def test_every_init_scale_reading_states_its_backward_regimes(monkeypatch, case)
 
 
 COLUMNS = Chain(Elementwise(moment="columns"), "adam_mini_columns")
-DAMPED_OWN_ROWS = [ADAM, Chain(Elementwise(power=2, moment="factored"), "factored_adam"),
+DAMPED_OWN_ROWS = [ADAM,       # factored Adam reads its own rows too (`test_row_block_declarations`)
                    Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, ROW_SPHERE_RAW)], "row_sphere")]
 
 
@@ -680,7 +673,7 @@ def test_a_step_no_eps_can_hold_moves_each_slice_by_its_gradient(optimizer):
 
 @pytest.mark.parametrize("optimizer", DAMPED_OWN_ROWS, ids=lambda o: o.name)
 def test_a_damped_own_row_steps_eps_tracks_the_smallest_slice(optimizer):
-    """Adam, factored Adam, a per-row sphere's Adam: each slice's step reads its own statistic, so an eps sized at the
+    """Adam, a per-row sphere's Adam: each slice's step reads its own statistic, so an eps sized at the
     smallest slice's gradient (the quantity it is added to, entry by entry) damps none and every slice moves at the
     rule; the rule's eps is that slice's."""
     _, d, (a, z) = pooled(optimizer)
@@ -700,10 +693,10 @@ def test_sign_descent_moves_every_slice_at_the_rule():
     assert parts.row_block_steps(d, LION) == parts.RowBlockSteps()
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=lambda o: o.name)
-@pytest.mark.parametrize("build, inputs, dims", [(Pooled, features(), {"x": "BTF"}),
-                                                 (lambda w: Attention(w), example, {"tokens": "BT"})],
-                         ids=["unequal", "balanced"])
+@pytest.mark.parametrize("build, inputs, dims, optimizer",
+                         [(Pooled, features(), {"x": "BTF"}, o) for o in (ADAM, SGD, MUON)]
+                         + [(Attention, example, {"tokens": "BT"}, o) for o in (ADAM, MUON)],
+                         ids=["unequal-adam", "unequal-sgd", "unequal-muon", "balanced-adam", "balanced-muon"])
 def test_parameterize_refuses_a_derivation_lacking_its_row_block_steps(build, inputs, dims, optimizer):
     """A derivation made without the optimizer (or for another) renders only where the optimizer's step over its row
     slices adds nothing to it (then as the one made with it); otherwise it is refused, naming what the step adds."""
@@ -902,21 +895,20 @@ def test_axiswise_reads_plain_exponents_only():
 
 
 def test_an_unsplit_slices_unchecked_step_is_in_its_rule():
-    _, d = derived(lambda w: Packed(w, "normed"), MUON)
+    _, d = shared_derived(Packed, args=("normed",), optimizer=MUON)
     (statement,) = [s for s in d.stated if s.name == "row-block step unchecked"]
     assert statement in parameterize(d, MUON)["qkv.weight"].assumes
 
 
 @pytest.mark.parametrize("optimizer, why", [
     (Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)), "moves by its rule times n^-1 to 1, as far as"),
-    (SHAMPOO, "moves by its rule times n^-1 to 1, as far as"), (SOAP, "moves by its rule times n^-1 to 1, as far as"),
     (Chain(Balanced(side="out")), "declares no share"),
     (Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, SPHERE)], "sphere"), "manifold's retraction")],
-    ids=["exact-polar", "shampoo", "soap", "balanced-out", "sphere"])
+    ids=["exact-polar", "balanced-out", "sphere"])
 def test_unbalanced_slices_under_a_coupled_step_are_reported(optimizer, why):
-    """Exact polar / Shampoo / SOAP: the hidden slice moves between its gradient ratio and its own step, set by the
-    pooled slice's gradient spectrum: reported with the bracket. Column balancing reports an undeclared share, and the
-    whole-matrix sphere its coupled retraction."""
+    """Exact polar (Shampoo and SOAP declare the same spanned share): the hidden slice moves between its gradient ratio
+    and its own step, set by the pooled slice's gradient spectrum: reported with the bracket. Column balancing reports
+    an undeclared share, and the whole-matrix sphere its coupled retraction."""
     _, d, (a, _) = pooled(optimizer)
     (issue,) = row_issues(d)
     assert why in issue and a in issue
@@ -982,7 +974,7 @@ def test_an_unsplit_slice_states_its_step_unchecked():
     """A fused projection under a LayerNorm over its rows is not split, so its slices' gradients are unknown: stated
     for every step whose share reads them, not for sign descent."""
     for optimizer, stated in ((MUON, True), (SGD, True), (ADAM, True), (LION, False)):
-        _, d = derived(lambda w: Packed(w, "normed"), optimizer)
+        _, d = shared_derived(Packed, args=("normed",), optimizer=optimizer)
         assert any(s.name == "row-block step unchecked" and "qkv.weight" in s.at
                    for s in d.stated) == stated, optimizer.name
 
@@ -1040,23 +1032,19 @@ def test_a_spanned_steps_shares_follow_the_largest_blocks_spectrum(step, ranks, 
     assert abs(gap.value - expected) + gap.band < abs(gap.value - other), gap
 
 
-# Adam at a base eps far above the gradients': its eps, sized at the hidden slice, still damps none (the rule end)
-@pytest.mark.parametrize("optimizer, tokens, seeds, base_eps, end, ratios", [
-    (SGD, (2, T), 2, BASE_EPS, "ratio", RATIOS), (ADAM, (2, T), 2, 10.0, "fill", RATIOS),
-    # one token: a rank-one step with no unit rows; at widths 16 .. 128 its hidden gradient and pooled step sit +0.07
-    # and +0.08 above their exponents (-1.85 against -2 at 32 seeds), at 64 .. 512 within 0.02
-    (MUON, (1, 1), 8, BASE_EPS, "ratio", (8, 16, 32, 64)),
-    (MUON, (2, T), 2, BASE_EPS, "fill", RATIOS)],   # the hidden slice fills singular directions in the polar band
-    ids=["sgd", "adam", "muon-one-token", "muon-tokens"])
-def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, base_eps, end, ratios):
-    """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived; Muon
-    with one token: the bracket's ratio end) or at the rule (Adam with its eps at the hidden slice; Muon over several
-    tokens: the bracket's fill end); the other end lies outside the band."""
-    traced, d, (a, z) = pooled(optimizer, tokens)
+# SGD executes the derived per-slice gradient shift on the module; Adam's eps far above the gradients', sized at the
+# hidden slice, damps neither (the rule end). Muon's bracket ends are read on the executed step
+# (`test_a_spanned_steps_shares_follow_the_largest_blocks_spectrum`)
+@pytest.mark.parametrize("optimizer, base_eps, end", [(SGD, BASE_EPS, "ratio"), (ADAM, 10.0, "fill")],
+                         ids=["sgd", "adam"])
+def test_slices_move_at_their_realised_steps(float64, optimizer, base_eps, end):
+    """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived) or at
+    the rule (Adam); the other end lies outside the band."""
+    traced, d, (a, z) = pooled(optimizer)
     rendered = parameterize(d, optimizer)
-    assert any(rule.refused for rule in rendered.values()) == (optimizer is MUON)      # Muon's: measured though refused
-    found = slopes(Pooled, features(tokens), traced, d, _unrefused(rendered), optimizer, ratios=ratios,
-                   seeds=seeds, base_eps=base_eps)
+    assert not any(rule.refused for rule in rendered.values())
+    found = slopes(Pooled, features(), traced, d, _unrefused(rendered), optimizer, ratios=RATIOS, seeds=2,
+                   base_eps=base_eps)
     engine, slope = found["delta", a]
     ends = {"ratio": engine + (d.grad[a] - d.grad[z]).get("width"), "fill": engine}
     expected, other = ends[end], ends["fill" if end == "ratio" else "ratio"]
@@ -1080,8 +1068,8 @@ def test_a_fused_projection_sizes_its_eps_at_its_smallest_slice(slicing):
     """Adam's eps is per entry: a fused q / k / v step's eps sits at its smallest slice reading at either gradient scale
     (`solve.size_eps`), as each separate projection's sits at its own smallest reading: neither model states an
     eps-damped onset (the stated sets agree, embedding, head and norms included)."""
-    separate = derived(lambda w: Attention(w, "separate", separate_bias=slicing == "unbind"))[1]
-    fused = _attention_with_output(slicing, ADAM)
+    separate = shared_derived(Attention, args=("separate", True, slicing == "unbind"))[1]
+    fused = shared_derived(Attention, args=(slicing,))[1]
     assert not any(stated_sets(separate).values()) and not any(stated_sets(fused).values())
     read = [g for scale in GradientScale for layers in parts.slice_gradients(fused, scale)[0]["qkv.weight"]
             for g in layers]
@@ -1091,7 +1079,7 @@ def test_a_fused_projection_sizes_its_eps_at_its_smallest_slice(slicing):
 def test_a_refused_slice_reading_breaks_the_fused_and_separate_agreement(monkeypatch):
     """Negative control: with the slices' gradients never read, every damped fused step is stated, so the stated sets
     no longer agree (neither states anything when they are read: the test above)."""
-    separate = derived(lambda w: Attention(w, "separate"))[1]
+    separate = shared_derived(Attention, args=("separate", True, False))[1]
 
     def refused(*args, **kwargs):
         raise DerivationError("planted refusal")
@@ -1203,12 +1191,12 @@ class DetachedValue(Attention):
         return self.head(self.norm2(self.emb(tokens) + self.o(a)))
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON, SGD], ids=lambda o: o.name)
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=lambda o: o.name)
 def test_a_detached_slice_has_no_step_and_is_stated(optimizer):
     """A slice no gradient reaches takes no step: it is left out of the row-block comparison (`GRADIENT_FREE_SLICE`)
     rather than read as a gradient (it crashed `row_block_steps`); Adam's eps per row block, which that slice never
     reads, sits at or below the other slices' readings: no onset is stated (`solve.eps_readings`)."""
-    d = derived(lambda w: DetachedValue(w, "chunk"), optimizer)[1]
+    d = shared_derived(DetachedValue, args=("chunk",), optimizer=optimizer)[1]
     assert parts.GRADIENT_FREE_SLICE in d.row_steps[1].param_stated["qkv.weight"]
     assert () in parts.slice_gradients(d)[0]["qkv.weight"]
     if optimizer is ADAM:

@@ -7,7 +7,7 @@ from typing import Literal, get_args
 
 from .. import provenance, rules
 from ..assumptions import Stated
-from ..errors import UnlinkedAxes
+from ..errors import DerivationError, UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import term
@@ -102,6 +102,9 @@ class FeatureReduce(Primitive):
                 f"{name}: feature reduction axes {reduced} select physical dimensions {selected}, "
                 f"not declared feature dimensions {over} of {x.name}"
             )
+        slots = (i for i, dim in enumerate(layout) if isinstance(dim, Dim))
+        if any(i in x.pending_rows and axis in reduced for i, axis in enumerate(slots)):
+            raise DerivationError(f"{name}: need a certified pull for a reduction across a simplex axis")
         retained = tuple(dim for index, dim in enumerate(layout)
                          if isinstance(dim, Dim) and index not in reduced)
         if keepdim:

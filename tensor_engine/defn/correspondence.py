@@ -24,17 +24,19 @@ def _frames(ix):
     return tuple(tuple(_extent(n) for n in frame) for frame in ix.frames())
 
 
-def _axis(a, b):
-    return (isinstance(b, term.Label) and a.sort == b.sort and a.dim == b.dim
+def _axis(a, b, *, coordinatewise=False):
+    # A coordinatewise map keeps a sequence axis in place: only its consumer reads it as a key.
+    keyed = coordinatewise and a.sort == term.POSITION and b.sort == term.KEY
+    return (isinstance(b, term.Label) and (a.sort == b.sort or keyed) and a.dim == b.dim
             and (b.count is None or b.count == a.count) and (b.extent == "infer" or b.extent == a.extent)
             and (b.width is None or b.width == (a.width or 1)) and not a.packed and not b.packed)
 
 
-def placed(x, t):
+def placed(x, t, position=term.P):
     layout = term.placement(x)
     if layout is None or len(layout) != len(t.labels):
         return False
-    axes = term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE))
+    axes = term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE), p=position)
     return all(_axis(a, b) for a, b in zip(axes, t.labels, strict=True))
 
 
@@ -55,9 +57,12 @@ def agrees(cell, actual, op):
         actual = _checked_unscaled(actual, op)
     labels, inverse, slots = {}, {}, {}
     seen = set()
+    from .pointwise import same_coordinates
+    coordinatewise = (any(l.sort == term.KEY for l in source.labels) and same_coordinates(actual)
+                      and all(port.source.labels == source.labels for port in cell.operands))
 
     def axis(a, b):
-        if not _axis(a, b):
+        if not _axis(a, b, coordinatewise=coordinatewise):
             return False
         # Each concatenated part has its own bound axis, even for equal-length slices.
         if not (isinstance(actual, term.Move) and isinstance(actual.ix, term.Cat) and a in actual.ix.axes):
@@ -225,15 +230,19 @@ def single_support(x, derivation=None):
     return known[x]
 
 
-def _local(node, ports, leaves=None):
+def _local(node, ports, leaves=None, *, limit=None):
     if node not in ports:
+        if limit is not None:
+            if len(ports) >= limit or len(node.operands) > limit:
+                return None
+            limit -= 1
         if isinstance(node, term.Input) and leaves:
             ports[node] = leaves.get((node.index, node.labels, node.one_hot))
             return ports[node]
         if isinstance(node, (term.Input, term.Param)):
             return None
         for child in term.children(node, auxiliary=True):
-            if _local(child, ports, leaves) is None:
+            if _local(child, ports, leaves, limit=limit) is None:
                 return None
         ports[node] = rebuild(node, ports)
     return ports[node]

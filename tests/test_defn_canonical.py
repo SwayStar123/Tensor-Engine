@@ -54,23 +54,26 @@ def _pair(g, xs, case):
     return variants[case], lambda: g.scale(xs[0], Mono(), "probe", base_factor=.5)
 
 
+def _expanded(ops, values, y, w=None):
+    ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: op.attrs.get("base_factor", 1.),
+                  lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=next(iter(values.values())).dtype)
+    for op in ops:
+        values[op.output] = of(op).run(op, [values[x] for x in op.inputs], w if op.param else None, ctx)
+    return values[y]
+
+
 def _execution(case, source, xs, ops, y):
     rng = torch.Generator().manual_seed(7)
 
     def sample(*shape):
         return torch.randn(*shape, generator=rng, dtype=torch.float64, requires_grad=True)
 
-    values = {a.name: sample(2, 3, 8) for a in xs}
+    values = {a: sample(2, 3, 8) for a in xs}
     params = [x for x in t.walk(source) if isinstance(x, t.Param)]
     w = sample(*(l.dim.base_size for l in params[0].labels)) if params else None
-    ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: op.attrs.get("base_factor", 1.),
-                  lambda op: 1., lambda op: 1., lambda op: 1, {}, dtype=torch.float64)
     args = list(values.values())
-    expected = interpret(t.Defn(source), None, args, w, ctx)
-    for op in ops:
-        weight = w.mT if case == "linear_transpose" else w
-        values[op.output.name] = of(op).run(op, [values[x.name] for x in op.inputs], weight if op.param else None, ctx)
-    actual = values[y.name]
+    expected = interpret(t.Defn(source), None, args, w, SimpleNamespace(dtype=torch.float64))
+    actual = _expanded(ops, values, y, w.mT if case == "linear_transpose" else w)
     torch.testing.assert_close(actual, expected)
     if w is not None:
         args.append(w)
@@ -184,3 +187,222 @@ def test_a_wrong_proposal_cannot_replace_the_source(monkeypatch):
     with pytest.raises(DerivationError, match="same computation"):
         g.define(t.Defn(co("div", a, c(2))), [x], "wrong")
     assert not g.ops
+
+
+def test_row_equivalence_requires_the_same_fibre_and_exponential():
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    h = g.input("x", (d, d), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    other, axis = x.labels[-2:]
+    e = co("exp", x)
+    shifted = co("sub", x, t.red("mean", (axis,), x))
+
+    def norm(z):
+        a = co("exp", z)
+        return co("div", a, t.red("sum", (axis,), a))
+
+    for bad in (norm(co("sub", x, x)),
+                norm(co("sub", x, t.red("sum", (other,), x))),
+                norm(co("sub", x, t.red("mean", (other,), x))),
+                co("div", e, t.red("sum", (axis,), co("exp", shifted))),
+                norm(co("div", co("sub", x, t.red("mean", (axis,), x)), x)),
+                norm(co("div", x, t.red("sum", (other,), t.softmax(x, axis))))):
+        with pytest.raises(DerivationError):
+            g.define(t.Defn(bad), (h,), "bad")
+    assert g.define(t.Defn(norm(shifted)), (h,), "ok").dims == h.dims
+
+
+_PRODUCERS = {
+    "softmax_bias": lambda x: co("add", x, t.Param(x.labels[-1:])),
+    "learned_temperature": lambda x: co("mul", x, t.Param((), start=t.Start.ONES)),
+    "softmax_capped": lambda x: co("tanh", x),
+}
+
+
+def _compound(name):
+    from dataclasses import replace
+    from tests.generality_probes import NOVEL, probabilities
+    return replace(NOVEL[name], term=lambda x: probabilities(_PRODUCERS[name](x), shift="mean"))
+
+
+def test_new_row_equivalences_need_the_core(monkeypatch):
+    from tests.test_generality import PROBES
+    g = Graph()
+    h = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    core.clear_cache()
+    monkeypatch.setattr(core, "_LIB", None)
+    for name in ("softmax_noshift", "softmax_mean_shift", "softmax_live_max",
+                 "softmax_temp_hand", "temp_reordered", "temp_inner_simplex", *_PRODUCERS):
+        probe = _compound(name) if name in _PRODUCERS else PROBES[name]
+        with pytest.raises(DerivationError):
+            g.define(t.Defn(probe.term(x)), (h,), name)
+    with pytest.raises(DerivationError, match="simplex"):
+        g.define(t.Defn(t.red("sum", x.labels[-1:], t.softmax(x, x.labels[-1]))), (h,), "mass")
+    with pytest.raises(DerivationError):
+        g.define(t.Defn(t.Const(x.labels, 0., like=t.Stop(x))), (h,), "shape")
+    with pytest.raises(DerivationError):
+        g.define(t.Defn(co("add", t.Const(x.labels, 0., like=x), c(1))), (h,), "ones")
+    assert not g.stated
+    from tensor_engine import rules
+    zero = g.zero(h, "zero").producer
+    ctx = SimpleNamespace(assumptions=rules.Assumptions(), saturate=lambda op, value, cap: value.min(cap))
+    assert rules.forward(zero, [Mono.of(width=1)], None, ctx) == [Mono()]
+    assert rules.forward(zero, [Mono.of(width=-1)], None, ctx) == [Mono.of(width=-1)]
+
+
+def test_simplex_sum_does_not_step_logits():
+    from tensor_engine.assumptions import CHART_LAW, ROW_SLOPE_ARITHMETIC, SPREAD_MEMBERS_DERIVATIVE
+    from tensor_engine.parameterization import Status
+    from tests.generality_probes import probabilities
+    g = Graph()
+    d = g.dim("d", width=1, base_size=8)
+    k = g.dim("k", base_size=4)
+    h = g.linear(g.input("x", g.dim("features", base_size=4), encoding="dense"), (d, k), "W_logits")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    mass = t.red("sum", x.labels[-1:], probabilities(x, shift="mean"))
+    start = len(g.ops)
+    with pytest.raises(DerivationError, match="simplex"):
+        g.define(t.Defn(t.red("sum", mass.over, co("mul", mass.arg, c(2)))), (h,), "scaled_mass")
+    assert len(g.ops) == start and not g.stated
+    y = g.define(t.Defn(mass), (h,), "mass")
+    assert y.dims == (d,)
+    z = torch.arange(64., requires_grad=True).reshape(1, 2, 8, 4)
+    actual = _expanded(g.ops[start:], {h: z}, y)
+    torch.testing.assert_close(actual, torch.ones_like(z[..., 0]))
+    assert not actual.requires_grad
+    g.loss(g.linear(y, g.dim("classes", base_size=4), "W_out"), CROSS_ENTROPY)
+    result = derive_for(g, ADAM)
+    assert result.stepped == {"W_out"}
+    assert parameterize(result, ADAM)["W_logits"].status is Status.UNSTEPPED
+    assert result.stated.count(ROW_SLOPE_ARITHMETIC) == 1
+    assert not {CHART_LAW, SPREAD_MEMBERS_DERIVATIVE}.intersection(result.stated)
+    # A new definition sees only an input, not a local fixed-root proof.
+    p = g.define(t.Defn(mass.arg), (h,), "probabilities")
+    with pytest.raises(DerivationError, match="simplex"):
+        g.define(t.Defn(t.red("sum", mass.over, x)), (p,), "split_mass")
+    regrouped = g.reshape(p, (k, d), "regrouped")
+    with pytest.raises(DerivationError, match="simplex"):
+        g.feature_reduce(regrouped, (d,), (k,), "regrouped_mass", "sum", (3,), False)
+
+
+def test_live_max_ties_preserve_source_value_and_pull():
+    from tests.generality_probes import probabilities
+    g = Graph()
+    h = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    definition = t.Defn(probabilities(x, shift="max"))
+    y = g.define(definition, (h,), "probabilities")
+    z = torch.tensor([[[2., -1., 2., 0.]]], dtype=torch.float64, requires_grad=True)
+    seed = z.new_tensor([[[3., -2., 1., 4.]]])
+    source = interpret(definition, None, [z], None, SimpleNamespace(dtype=z.dtype))
+    actual = _expanded(g.ops, {h: z}, y)
+    torch.testing.assert_close(actual, source)
+    torch.testing.assert_close(torch.autograd.grad(actual, z, seed), torch.autograd.grad(source, z, seed))
+
+
+def test_simplex_sum_against_copies_needs_a_pull_certificate():
+    from tests.generality_probes import probabilities
+    g = Graph()
+    d, k = g.dim("d", width=1, base_size=8), g.dim("k", base_size=4)
+    h = g.linear(g.input("x", d, encoding="dense"), k, "W_logits")
+    v = g.input("v", d, encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    value = t.Input((t.B, t.P, *t.features(v.dims)), 1)
+    copies = t.move((*x.labels, value.labels[-1]), t.Bc(x.labels[-1], k), value)
+    out = t.ein(value.labels, probabilities(x), copies)
+    with pytest.raises(DerivationError, match="simplex"):
+        y = g.define(t.Defn(out), (h, v), "mix")
+        g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
+        derive_for(g, ADAM)
+
+
+def test_simplex_carrier_stays_outside_charts_when_a_draw_is_lifted():
+    from tensor_engine.assumptions import CHART_LAW, ROW_SLOPE_ARITHMETIC
+    g = Graph()
+    d, k = g.dim("d", base_size=3), g.dim("k", base_size=4)
+    h = g.input("x", (d, k), encoding="dense")
+    b = g.input("b", d, encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    mass = t.red("sum", x.labels[-1:], t.softmax(x, x.labels[-1]))
+    scaled = co("mul", t.Input(mass.labels, 1), t.Param(mass.labels[-1:]))
+    g.define(t.Defn(co("add", mass, scaled)), (h, b), "shifted")
+    assert ROW_SLOPE_ARITHMETIC in g.stated
+    assert all(CHART_LAW not in of(op).stated(op) for op in g.ops)
+
+
+def test_row_shift_states_real_arithmetic_when_source_rounds_away_a_difference():
+    from tensor_engine.assumptions import ROW_SLOPE_ARITHMETIC
+    g = Graph()
+    h = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    definition = t.Defn(t.softmax(co("sub", x, t.red("mean", x.labels[-1:], x)), x.labels[-1]))
+    y = g.define(definition, (h,), "probabilities")
+    z = torch.tensor([[[-8192., -8192., 0., 1.]]], dtype=torch.float16)
+    source = interpret(definition, None, [z], None, SimpleNamespace(dtype=z.dtype))
+    actual = _expanded(g.ops, {h: z}, y)
+    assert not torch.allclose(actual, source)
+    torch.testing.assert_close(actual, z.softmax(-1))
+    assert ROW_SLOPE_ARITHMETIC in g.stated
+
+
+@pytest.mark.parametrize("name", _PRODUCERS)
+def test_row_shift_preserves_compound_producer_coefficients(name):
+    from tests.test_generality import run
+    assert run(_compound(name)) is None
+
+
+@pytest.mark.parametrize("case,dtype,values", [
+    ("repeat", torch.float16, [1.5, 2., 2., 2.]),
+    ("mass", torch.float16, [2., 2.25, 2.5, 2.75]),
+    ("expand", torch.float16, [512.] * 4),
+    ("expand", torch.bfloat16, [-4., -4., 1., 1. + 1/128]),
+])
+def test_row_offsets_cannot_amplify_a_common_mode(case, dtype, values):
+    g = Graph()
+    h = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    axis = x.labels[-1]
+    if case == "repeat":
+        logits = x
+        for _ in range(10):
+            logits = co("add", logits, t.Stop(t.red("max", (axis,), logits)))
+    elif case == "mass":
+        logits = co("sub", x, co("mul", t.red("sum", (axis,), x), c(256)))
+    else:
+        logits = co("mul", co("sub", x, t.red("mean", (axis,), x)), c(128))
+    source = t.Defn(t.softmax(logits, axis))
+    z = torch.tensor([[values]], dtype=dtype, requires_grad=True)
+    actual = interpret(source, None, [z], None, SimpleNamespace(dtype=z.dtype))
+    collapsed = (z * 128 if case == "expand" else z).softmax(-1)
+    assert actual.isfinite().all() and not torch.allclose(actual, collapsed)
+    assert not torch.equal(torch.autograd.grad(actual[..., -1], z)[0],
+                           torch.autograd.grad(collapsed[..., -1], z)[0])
+    with pytest.raises(DerivationError):
+        g.define(source, [h], "unsafe")
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float16])
+def test_row_shifts_do_not_hide_scalar_precision_failures(dtype):
+    g = Graph()
+    h = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    z = torch.arange(4, dtype=dtype).reshape(1, 1, 4).requires_grad_()
+    if dtype == torch.float64:
+        source = co("add", x, c(2.**56))
+        collapsed = z.softmax(-1)
+    else:
+        source = x
+        for q in (128, 128, 2**-13, 2**-13):
+            source = co("mul", source, c(q))
+        collapsed = (z * 2**-12).softmax(-1)
+    definition = t.Defn(t.softmax(source, x.labels[-1]))
+    actual = interpret(definition, None, [z], None, SimpleNamespace(dtype=dtype))
+    if dtype == torch.float64:
+        assert not torch.allclose(actual, collapsed)
+    else:
+        assert not torch.equal(torch.autograd.grad(actual[..., 0], z)[0],
+                               torch.autograd.grad(collapsed[..., 0], z)[0])
+    with pytest.raises(DerivationError, match="precision"):
+        g.define(definition, [h], "unsafe")

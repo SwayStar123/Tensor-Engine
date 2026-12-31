@@ -103,7 +103,13 @@ def registry_paths(out):
 def cuts(out):
     """The unique tensor frontier of each Co, stopping at a mixed node. None denotes a closed scalar."""
     source, boundaries = {}, set()
+    shapes = set()
     for x in term.walk(out):
+        # A shape-only carrier stays shape-only under reduction. Bind its arithmetic as
+        # graph instructions, not charts that assume a dense input law.
+        if (isinstance(x, term.Const) and x.like is not None and core.available()
+                or isinstance(x, term.Red) and x.arg in shapes):
+            shapes.add(x)
         if number(x) is not None:
             source[x] = None
         elif isinstance(x, term.Co) and x.attr is None and x.fn not in STEPS:
@@ -113,7 +119,7 @@ def cuts(out):
                     (leaves & boundaries or core.chart_leaf(x.fn) != "slope" or
                      any(isinstance(a, term.Red) for a in x.args) and floored_leaf(x.fn))):
                 boundaries.add(x)
-            source[x] = x if x in boundaries or len(leaves) > 1 else next(iter(leaves), None)
+            source[x] = x if x in boundaries or len(leaves) > 1 or leaves & shapes else next(iter(leaves), None)
         else:
             source[x] = x
     # Propagate maximal-region owners backwards. A fanout crossing region boundaries is

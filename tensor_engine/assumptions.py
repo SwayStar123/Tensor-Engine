@@ -2111,6 +2111,9 @@ SPREAD_POOLING_DERIVATIVE = Stated(
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
     "Each of the N weights is in [a/N, b/N], a, b > 0 fixed.")
+ROW_SLOPE_ARITHMETIC = Stated(
+    "row-slope arithmetic",
+    "The lowered kernel evaluates the source in real arithmetic; source rounding, overflow and underflow are not reproduced.")
 SPREAD_MEMBERS_DERIVATIVE = Stated(
     "spread feature softmax derivative",
     "Under spread feature softmax's weight bounds, the weights' cotangent (the backward row's) is not concentrated on "
