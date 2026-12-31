@@ -571,6 +571,30 @@ def _unreached(e, report) -> set[str]:
     return {re.search(r"pname=(\S+)", ops[int(calls[int(m[1])].split()[1])])[1] for m in refused}
 
 
+@needs_core
+def test_no_update_is_attained_through_a_gradient_summed_over_broadcast_copies():
+    """The backward rules are read before the broadcast pullback (`gradNode`): `b` behind an operand of `add` whose
+    gradient sums copies has no attained gradient path, and the other operand's edge does not give it one."""
+    g = Graph()
+    d, w = g.dim("d"), g.dim("w", width=1)
+    b = g.linear(g.linear(g.input("x", d), w, "embed"), w, "b")
+    gate = g.act(g.add(g.linear(g.input("y", d), w, "c"), b), "bounded_decay", "gate")
+    g.loss(g.bias(g.linear(gate, d, "o"), "out"), MSE)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
+    lines = e.text.splitlines()
+    add = next(i for i, line in enumerate(lines) if line.startswith("op ") and " in=c;b " in line)
+    width = re.search(r" outsize=(\S+)", lines[add])[1]
+
+    def unreached(copies):
+        changed = list(lines)
+        changed[add] = re.sub(r" bcopies=\S+", f" bcopies={copies}", lines[add])
+        return _unreached(e, plants._checked(changed, frozenset(), rebound=True, of=lambda: e))
+
+    assert unreached("-") == set()
+    assert unreached(f"_;{width}") == {"b"}
+    assert unreached(f"{width};_") == set()      # `c`'s edge is not on `b`'s path
+
+
 def _attention():
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
