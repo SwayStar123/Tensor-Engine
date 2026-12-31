@@ -686,15 +686,17 @@ def test_a_gather_repeating_keys_grows_keys_l1_and_keys_by_their_multiplicity():
 
 
 # Primitive Lipschitz bounds hold at random points and at the worst points a gradient ascent on the ratio finds
-# (`lipschitz_harness.check_bounds`), skipping only ops whose own rule is unbounded: every op of an mlp, attention, a
-# non-trailing layout and nGPT's renormalised residual (dense, lookup, convolution and sphere matrices); the
-# activations, normalisers (every norm kind, grouped, clamped), fixed maps and tables, draws and parameters entrywise
-# and cropped of the others; and one model's ops of each other kind whose term has a node rule (contractions,
-# reductions, moves, softmax rows, fixed masks, an all-selecting top-k)
+# (`lipschitz_harness.check_bounds`), skipping only ops whose own rule is unbounded: dense, convolution (a non-trailing
+# layout) and sphere matrices (every op of nGPT's renormalised residual); attention's (a lookup, a draw, a residual
+# add; its softmax rows are sink_softmax's rule); normalisers (every norm kind, grouped, clamped), fixed maps and tables
+# and parameters entrywise and cropped; activations through a relu and nGPT's act (each one's constant:
+# `test_activation_constants_hold_on_a_grid`); and one model's ops of each other kind whose term has a node rule
+# (contractions, reductions, moves, softmax rows, fixed masks, an all-selecting top-k)
 @pytest.mark.parametrize("name, kinds", [
-    ("mlp", None), ("dropout_attention", None), ("traced_cnn", None), ("ngpt_stack", None),
-    ("acts", {"act", "add"}), ("norms", {"norm", "add"}), ("fixed_maps", {"scale", "offset", "gain", "lerp"}),
-    ("coordinatewise", {"gain", "bias", "lerp", "dropout"}),
+    ("traced_cnn", {"linear", "bias", "act", "spatial_pool", "position_reduce"}), ("ngpt_stack", None),
+    ("dropout_attention", {"linear", "contract", "dropout", "attend", "reshape", "add"}),
+    ("norms", {"norm"}), ("fixed_maps", {"scale", "offset"}),
+    ("coordinatewise", {"gain", "bias", "lerp"}),
     ("conformance:keymask", {"concat", "keymask"}), ("conformance:hyper_residual", {"expand", "hyper_residual"}),
     ("conformance:mix", {"mix"}), ("conformance:feature_softmax", {"feature_softmax", "grouped"}),
     ("moe_every_member", {"route"}), ("conformance:depth_push", {"depth_push", "depth_stack"}),
@@ -883,7 +885,8 @@ def test_a_normalisers_max_and_l1_constants_are_its_largest_jacobian_row_sum(kin
     exact = _floor_supremum(kind, clamp, n, 0.1, rho)
 
     def jacobian(v):
-        return torch.autograd.functional.jacobian(lambda u: run(u.view(1, 1, n)).view(n), v, create_graph=True)
+        return torch.autograd.functional.jacobian(lambda u: run(u.view(1, 1, n)).view(n), v, create_graph=True,
+                                                  vectorize=True)
 
     def sums(x):
         j = jacobian(x).abs()
@@ -1412,7 +1415,8 @@ def test_composed_certificate_holds(name, graph, base):
             saved = p.detach().clone()
             with torch.no_grad():
                 p.add_(scale * saved.abs().mean().clamp_min(1e-3) * torch.randn_like(p))
-            moved_norms = L.weight_norms(certificate, model) | _larger(
+            moved_norms = {s: of(op).weight_norm(op, model.used_parameter(op, layer).detach().double(), model.ctx)
+                           for s, (_, op, layer) in uses.items() if s in norms} | _larger(
                 floors, L.measured_floors(certificate, model, inputs)) | L.measured_spreads(
                 certificate, model, heads, L.spread_operands(certificate, model, inputs))
             deltas = {s: model.used_parameter(op, layer).detach().double() - before[s] for s, (_, op, layer) in
