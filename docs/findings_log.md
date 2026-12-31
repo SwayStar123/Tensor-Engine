@@ -3,6 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-31 — A flat router's grown backward is its operator norm, not the active blocks' aligned sum
+
+On the DeepSeek V4.1 and Kimi K3 replicas the coupled (experts, granularity, width) evaluation diverged: the routed
+grown backward (`linear.routed_grown`, `PER_BLOCK_ACTION`) summed the router update's k selected rows aligned, so each
+sweep multiplied the stream gradient by L^-1 n mu_router (L^-1 g^1/2 at the coupled mu) and the router kept the per-axis
+product, up to √N below the coupled lr (N ≤ n). Under Muon the update is U Vᵀ: for N ≤ n its rows are orthonormal and
+‖ΔWᵀ dz‖ = η‖dz‖ exactly, which the whole matrix's operator norm bounds (`FLAT_UPDATE_ACTION`), √k below the aligned row
+sum. The width contraction of the routing-weight gradient is CLT at init and aligned after one step, as the engine
+reads it; at the forward's `POLAR_ROUTER_ROWS` lr the loop gain is L^-1 O(1). A flat update's grown backward is now
+read whole; other structures keep the per-block reading.
+
+Measured through the shipped path (`REDUCED["deepseek_v41"]`, depth 2, Muon, 3 steps, 3 seeds; k = g active of
+N = 4g): ‖ΔWᵀ dz‖ / (‖ΔW‖₂‖dz‖) is 0.79 ± 0.03 at k = 1 and 0.77 ± 0.01 at k = 2, while ‖ΔWᵀ dz‖ / Σ_e ‖ΔW_e‖‖dz_e‖
+falls from 0.69 to 0.57. At n = 256, g = 2 the coupled lr (√2 the product's) leaves the stream gradient unchanged
+(n·rms 0.01027 vs 0.01028) and the router path's share of the routed output's gradient (0.0577 vs 0.0578); the grown
+part is 0.0019 of the value path (0.0013 at the product lr). Along width at g = 2 and the coupled lr (n = 64, 256,
+1024) the stream gradient stays flat (n·rms 0.0102, 0.0103, 0.0100) and the grown part's share falls (0.0025, 0.0019,
+0.0010): no sweep gain (values after step 1).
+
+The coupled solve now certifies the routers' mu, min(e^-1/2 n^-1/2, g^1/2 n^-1) (Muon lr g^1/2 n^-1/2); the replicas'
+router init stays held at n^-1 (that evaluation still diverges); `moe`'s W_router init floats to
+min(e^1/2 g^1/2 n^-1, n^-1/2), amended in `test_propagation_prereg.AMENDED`.
+
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 
 Since 8566d08bf5 (cl-autop-diff-bugs) the exact non-lazy check reads an attained-compared row's attained terms, as the
