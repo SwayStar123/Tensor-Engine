@@ -1,11 +1,14 @@
-/- The optimizer step rules (`calculus.Optimizer.lr`, `eps`, `weight_decay` in the multiplier-free gauge): each
-   coefficient's exponent read off its claim, on a transform's step reading (`calculus.Transform.step_reading`, a
-   certificate's `sx` line). Lean core only. -/
+/- The optimizer step coefficients (`calculus.Optimizer.lr`, `eps`, `weight_decay` in the multiplier-free gauge) on a
+   transform's step reading (`calculus.Transform.step_reading`, a certificate's `sx` line). lr and the update-radius
+   weight decay run `Rules/StepRules.lean`, generated from `calculus.STEP_RULES` (tied to Python by generation and
+   `tests/test_rulelang.py`'s freshness test); entry and eps decode the reading's (claim, power) pairs, which
+   `step_reading` probes from the Python transform once and refuses where the pair does not reproduce it. Not
+   generated: the init-radius decay and the overrides of `Optimizer.weight_decay` / `step_entry`. Lean core only. -/
 import TensorEngine.Rules.Claims.AdamDamping
 import TensorEngine.Rules.Claims.AdamStepBound
 import TensorEngine.Rules.Claims.SgdMomentum
 import TensorEngine.Rules.Claims.SignStep
-import TensorEngine.Rules.Claims.WeightDecayEquilibrium
+import TensorEngine.Rules.StepRules
 
 namespace TensorEngine.Rules.Step
 
@@ -34,8 +37,18 @@ def read (name : String) (env : List (String × Exp)) (among : List Claim := cla
 /-- `Transform.entry`: the step's entry exponent per unit lr. -/
 def entry (r : Reading) (g : Exp) : Except String Exp := read r.entry [("grad", g)]
 
-/-- `Optimizer.lr`: the stored update less the step's entry, so no step is larger than the update asked for. -/
-def lr (r : Reading) (mu g : Exp) : Except String Exp := do pure (mu.sub (← entry r g))
+/-- A step rule's environment: no op, each name bound to one term (`rulelang.semantics.bound_term`). -/
+def env (values : List (String × Exp)) : Env :=
+  { op := { kind := "step" }, xs := [], p := none, ctx := {}, bound := values.map fun (n, v) => (n, [v]) }
+
+/-- A step rule's one term at `values`. -/
+def run (e : Expr) (values : List (String × Exp)) : Except String Exp := do
+  match ← (eval (env values) e).run' {} with
+  | [t] => pure t
+  | ts => throw s!"a step rule: {ts.length} terms"
+
+/-- `Optimizer.lr` (`calculus.STEP_LR`) at stored update `mu`. -/
+def lr (r : Reading) (mu g : Exp) : Except String Exp := do run StepRules.lr [("update", mu), ("entry", ← entry r g)]
 
 /-- `Transform.eps`: eps tracks the quantity it is added to (none: undamped). -/
 def eps (r : Reading) (g : Exp) : Except String (Option Exp) :=
@@ -43,9 +56,8 @@ def eps (r : Reading) (g : Exp) : Except String (Option Exp) :=
   | none => pure none
   | some (name, power) => do pure (some ((← read name [("grad", g)]).smul power))
 
-/-- `Optimizer.weight_decay` at the update radius (ratio 1): decay the size of the update. -/
-def weightDecay (lr : Exp) : Except String Exp :=
-  read Claims.WEIGHT_DECAY_EQUILIBRIUM.name [("ratio", Exp.one), ("lr", lr)] [Claims.WEIGHT_DECAY_EQUILIBRIUM]
+/-- `Optimizer.weight_decay` at the update radius (`calculus.UPDATE_DECAY`). -/
+def weightDecay (lr : Exp) : Except String Exp := run StepRules.weightDecay [("lr", lr)]
 
 /-- `sx` fields: `<entry claim> <eps claim|-> <power> <relative 0|1> <peak 0|1> <eps sized 0|1>`. -/
 def Reading.parse (rat : String → Except String Rat) : List String → Except String Reading
