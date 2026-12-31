@@ -174,7 +174,7 @@ def test_an_entrywise_post_moment_is_refused_at_a_fixed_measured_count():
     """Declared at the measurement (512 fixed uses above the fans' 64), the rank is the fixed count in the limit, below
     the full rank an entrywise post-moment needs: refused, not measured below its 8x crossover."""
     measured = at_measurement(dense_tanh_mlp(), {"in": 64, "hidden": 64, "out": 64}, {}, batch=512, seq=1)
-    with pytest.raises(DerivationError, match="entrywise division of a flat update below full rank"):
+    with pytest.raises(DerivationError, match="entrywise normalised flat step below full rank"):
         derive_for(measured, Chain(PostSecondMoment(Orthogonal(), block="entry")), init_independent_of=("depth",))
 
 

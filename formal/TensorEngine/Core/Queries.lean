@@ -1,5 +1,5 @@
 /- Protocol: a request is whitespace-separated tokens, the op name first; the reply is `ok <answer>` or
-   `error <message>`. Scales (`le`, `witness`, `max`, `add`, `unit-shift`): `Core/ScaleApi.lean`; read ops (`reads.*`):
+   `error <message>`. Scales (`le`, `witness`, `add`, `unit-shift`): `Core/ScaleApi.lean`; read ops (`reads.*`):
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
    `Core/GaussApi.lean`; the Mehler tail enclosure (`mehler`): `Core/MehlerApi.lean`; the Gaussian half-line moments
    (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`;
@@ -58,7 +58,7 @@ def proved : List (String × List String) :=
   let time := fun (ts : List String) => ts.map ("TensorEngine.Core.Time." ++ ·)
   let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
-   ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
+   ("add", scale ["sval_add", "wf_add"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
    ("reads.pull", reads "pullAt_holds"), ("reads.pullev", reads "pullEventually_holds"),
    ("reads.flow", reads "flow_sound"), ("reads.demand", reads "demand_sound"),
@@ -158,8 +158,10 @@ def proved : List (String × List String) :=
    ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
      "TensorEngine.Core.ParamUse.outer"]),
-   ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
-   ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
+   ("structure", ["TensorEngine.Core.Structure.Desc.parse_wf", "TensorEngine.Core.Structure.Desc.decide_sound",
+                  "TensorEngine.Core.Structure.Spec.deterministic"]),
+   ("rank", ["TensorEngine.Core.Structure.Desc.parse_wf", "TensorEngine.Core.Structure.Desc.rank_sound",
+             "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moments", ["TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",

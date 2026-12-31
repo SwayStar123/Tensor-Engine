@@ -660,6 +660,7 @@ end TensorEngine.Core.Lookup
 namespace TensorEngine.Core.Structure
 
 #print axioms signOuter_iff
+#print axioms Desc.parse_wf
 #print axioms Desc.decide_sound
 #print axioms Spec.deterministic
 #print axioms rank_unread

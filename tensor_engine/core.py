@@ -300,7 +300,7 @@ def _ray(answer: str) -> tuple | None:
     return None if answer == "none" else read_mono(iter(answer.split()))._powers
 
 
-_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
+_READ = {"le": _truth, "witness": _ray}
 
 
 @lru_cache(maxsize=1 << 16)
@@ -360,26 +360,6 @@ def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None | Unknown:
     """A ray on which ``x`` exceeds ``y`` (None: none, `violation_none` / `violation_some`)."""
     ray = _answer("witness", representation(x), representation(y))
     return None if ray is None else dict(ray)
-
-
-def _exact_max(x: Scale, y: Scale) -> Scale:
-    """`Scale.max`'s construction (both scales' groups), in normal form."""
-    return normal(representation(x) + representation(y))
-
-
-def _exact_sum(x: Scale, y: Scale) -> Scale:
-    """`Scale.add`'s construction (a group per pair of groups, of the pairwise sums), in normal form."""
-    return normal([[m + n for m in f for n in g] for f in representation(x) for g in representation(y)])
-
-
-@verified(_exact_max)
-def scale_max(x: Scale, y: Scale) -> Scale:
-    return _answer("max", representation(x), representation(y))
-
-
-@verified(_exact_sum)
-def scale_add(x: Scale, y: Scale) -> Scale:
-    return _answer("add", representation(x), representation(y))
 
 
 def unit_shift(x: Mono, e: Mono) -> Mono:
@@ -1078,8 +1058,8 @@ def _parse_request(text: str) -> tuple[str, Scale, Scale]:
 
 # each op's answer, compared by meaning (a witness by whether there is one: rays can differ), from a reply and from
 # `exponents`
-_MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "max": decode, "add": decode}
-_EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "max": lambda x, y: x.max(y), "add": lambda x, y: x + y}
+_MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "add": decode}
+_EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "add": lambda x, y: x + y}
 
 
 def replay(log: Path) -> int:

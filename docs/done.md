@@ -3329,6 +3329,15 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   beside `multiplier`; `sink_softmax` takes `mask` as `Graph.sink_softmax` does. Left: dropout (library drop-path
   tables), grouped (reused / tied weights, op named by its parameter), mix (broadcast weights), pool (zero-logit
   tables, block position lineage), rope (frequency tables), route (selection-bias buffer, configurations).
+- **Core boundary fixes (2026-12-30).** A wrapper's structure descriptor is its inner's only for a positive-scalar
+  multiple (`Wrapper.scalar_multiple`); `PostSecondMoment` per entry sends `entrywise <inner>`, which the core decides
+  sign for a plain gradient sum (RMSprop: Adam's lr, measured first step sign(G) / sqrt(1 - alpha)) and the inner's
+  structure otherwise (`Spec.entrywise*`; a flat one reads no cap, `RankSpec.entrywise`), stating Adam's coherence
+  premise where sign-like. Step leaves raise their flats and kinks as hazards
+  (h 1[h > 0] states relu's premises). Without the core `Balanced` claims no sign outer product. The unused
+  `core.scale_max` / `scale_add` and the core's `max` op are gone.
+- **Bounds items (2026-12-30).** `bounds.scaled` answers None, not an empty truthy `Scaled()`, where its table has no
+  statistics. `positive_floor`'s "always" says it holds in every executed dtype.
 - **Duration conformance (2026-12-31).** `training_conformance` (was `batch_conformance`) runs along tokens at a fixed
   batch as well as along batch over fixed data: each parameter's displacement orthogonal to its init against Delta, and
   each decayed init's lost share against ISO_HORIZON's fixed decay horizon, neither read from the schedule under

@@ -36,7 +36,8 @@ import math
 from dataclasses import dataclass
 
 from . import core
-from .assumptions import BALANCED_ROW_ENERGY, DENSE_RANK_ONE_FACTOR, ExactRank, NOMINAL_SHAPE_RMS, Stated, Structure
+from .assumptions import (BALANCED_ROW_ENERGY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, DENSE_RANK_ONE_FACTOR, ExactRank,
+                          NOMINAL_SHAPE_RMS, Stated, Structure)
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, Identity,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2, spread,
@@ -362,8 +363,8 @@ class Balanced(Transform):
     @property
     def _rank_one_is_sign(self) -> bool:
         """The step on a rank-one gradient is the sign outer product: the core's aligned reading of it
-        (claims.BALANCED_RANK_ONE_SIGN)."""
-        return core.structure(f"balanced 1 {self.iterations}") is Structure.ALIGNED
+        (claims.BALANCED_RANK_ONE_SIGN); never without the core, whose fallback reads every step aligned."""
+        return core.available() and core.structure(f"balanced 1 {self.iterations}") is Structure.ALIGNED
 
     @property
     def assumes(self):
@@ -602,9 +603,10 @@ ENTRY_MOMENTS_SPREAD = Stated(
     "(tests/test_update_norms.py).")
 ENTRY_REWEIGHT_ALIGNED = Stated(
     "entry_reweight_aligned",
-    "Q / sqrt(V) per entry of an aligned Q is rank one only if Q's entries share one magnitude (Newton-Schulz of a "
-    "rank-one Sign(M): V a scalar); otherwise it is read as aligned, a positive reweighting acting on Q's own input "
-    "as a sum of positive terms. On other inputs: not derived.")
+    "Q / sqrt(V) per entry of an aligned rank-one Q (not a gradient sum, which it normalises to Adam's sign step) is "
+    "rank one only if Q's entries share one magnitude (Newton-Schulz of a rank-one Sign(M): V a scalar); otherwise it "
+    "is read as aligned, a positive reweighting acting on Q's own input as a sum of positive terms. On other inputs: "
+    "not derived.")
 
 
 @dataclass(frozen=True)
@@ -616,8 +618,9 @@ class PostSecondMoment(Wrapper):
 
     Entries are O(1), degree 0 (|u| <= (1 - beta)^-1/2 per entry, per row RMS for rows). Eps tracks sqrt(V) or, where
     smaller, the inner's damped quantity (`SHARED_DAMPING`). A row or column block is D Q or Q D (rank and
-    cap kept, `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank
-    flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Its eps is a damping of its own, resting on
+    cap kept, `BLOCK_MOMENTS_COMPARABLE`); per entry a gradient sum turns sign-like (Adam's step at beta1 = 0), an
+    aligned rank-one Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank flat Q flat (`ENTRY_MOMENTS_SPREAD`), a
+    rank-capped flat Q is refused. Its eps is a damping of its own, resting on
     `attained step magnitude`. Vectors run the inner's vector rule (this step, where the inner runs on vectors
     unchanged); the step correlation is the inner's, V read as slowly varying and even over blocks (Adam's
     approximation)."""
@@ -655,10 +658,11 @@ class PostSecondMoment(Wrapper):
             if tails > 1:
                 raise DerivationError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "
                                       f"inner's filter, which has {tails}")
-        if (self.block is SecondMoment.ENTRY and not self.inner.unresolved_rank
-                and self.inner.structure == Structure.FLAT and self.inner.cap is not None):
-            raise DerivationError(f"PostSecondMoment of {self.inner.name} with rank {self.inner.cap}: an entrywise "
-                                  "division of a flat update below full rank is not derived")
+        if self.block is SecondMoment.ENTRY and not self.inner.unresolved_rank:
+            try:                    # the core refuses an entrywise division of a capped flat step (`Desc.wf`)
+                self.structure
+            except core.CoreError as error:
+                raise DerivationError(f"PostSecondMoment of {self.inner.name}: {error}") from error
 
     @property
     def name(self):
@@ -715,12 +719,21 @@ class PostSecondMoment(Wrapper):
         return dataclasses.replace(self, inner=self.inner.resolved(geometry))
 
     @property
+    def descriptor(self):
+        # per entry the inner's step normalised entrywise (`Core/Structure.lean`'s `entrywise`); a row or column block
+        # is D Q or Q D, a positive diagonal rescaling of the inner's step
+        return f"entrywise {self.inner.descriptor}" if self.block is SecondMoment.ENTRY else self.inner.descriptor
+
+    @property
     def own_assumptions(self):
         if self.inner.structure == Structure.FLAT:
             shape = ENTRY_MOMENTS_SPREAD if self.block is SecondMoment.ENTRY else BLOCK_MOMENTS_COMPARABLE
         else:
-            shape = ENTRY_REWEIGHT_ALIGNED if self.block is SecondMoment.ENTRY else None
-        return (SHARED_DAMPING,) + (() if shape is None else (shape,))
+            aligned = self.block is SecondMoment.ENTRY and self.structure == Structure.ALIGNED
+            shape = ENTRY_REWEIGHT_ALIGNED if aligned else None
+        # a sign-like step's gain is Adam's Stein reading (`rules.update_gains`), on Adam's premise
+        sign = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) if self.structure == Structure.SIGN else ()
+        return (SHARED_DAMPING, *sign) + (() if shape is None else (shape,))
 
     def entry(self, g, fi, fo):
         return ONE      # |Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry (row RMS for rows): O(1), degree 0
