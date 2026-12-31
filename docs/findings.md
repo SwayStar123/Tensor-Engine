@@ -740,6 +740,7 @@ before they are relied on.
 
 - [A rank reading's crossover reaches the rules whose step reads the rank](findings_log.md#2026-12-30--a-rank-readings-crossover-reaches-the-rules-whose-step-reads-the-rank)
 - [tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width](findings_log.md#2026-12-28--tied_roundtrips-w-init-is-n-1-its-tied-uses-are-non-lazy-along-width)
+- [Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived](findings_log.md#2026-12-25--along-seq-a-uses-count-is-a-joint-gram-statistic-a-step-whose-cotangent-mixes-positions-is-not-derived)
 - [AutoP differential defects fixed; a one-matrix branch's α is the non-lazy desideratum's](findings_log.md#2026-12-24--autop-differential-defects-fixed-a-one-matrix-branchs-α-is-the-non-lazy-desideratums)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
