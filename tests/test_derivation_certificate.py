@@ -1,6 +1,8 @@
 """The derivation certificate boundary: capture, emission, verdicts and what-ifs against the engine."""
 from __future__ import annotations
 
+import base64
+import math
 import re
 import struct
 from collections import Counter
@@ -15,7 +17,8 @@ from urllib.parse import quote
 import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, claims, core, derive_for, measurable,
-                           param_geometry, parameterize, provenance, rulecheck_fields, rules, solve, term_witness)
+                           param_geometry, parameterize, primitives, provenance, rulecheck_fields, rules, solve,
+                           term_witness)
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Decided, Decision, Structure,
                                       attained_divisors)
 from tensor_engine.calculus import SGD, SHAMPOO, Chain, Identity, MemoryClass
@@ -23,6 +26,8 @@ from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
+from tensor_engine.defn import scalar, term
+from tensor_engine.defn.memo import term_for
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
@@ -3383,14 +3388,30 @@ def _factor_as_three(op, wire: str) -> str:
     return " ".join([*tokens[:k], "c", "3", "1", *tokens[k + 1:]])
 
 
+def _values(value: str) -> list[float]:
+    """A witness tensor's entries (base64 of big-endian float64s)."""
+    data = base64.b64decode(value)
+    return list(struct.unpack(f">{len(data) // 8}d", data))
+
+
+def _tensor(values: list[float]) -> str:
+    return base64.b64encode(struct.pack(f">{len(values)}d", *values)).decode()
+
+
 def _moved(op, value: str) -> str:
     """A tensor's first entry moved by 1."""
-    first, *rest = value.split(",")
-    return ",".join([struct.pack(">d", struct.unpack(">d", bytes.fromhex(first))[0] + 1).hex().upper(), *rest])
+    first, *rest = _values(value)
+    return _tensor([first + 1, *rest])
 
 
 def _zeroed(op, value: str) -> str:
-    return ",".join(["0" * 16] * len(value.split(",")))
+    return _tensor([0.0] * len(_values(value)))
+
+
+def _shortened(op, value: str) -> str:
+    """The first input less its first entry."""
+    first, *rest = value.split(";")
+    return ";".join([_tensor(_values(first)[1:]), *rest])
 
 
 def _same_dim_apart(op, ve: str) -> str:
@@ -3439,14 +3460,25 @@ TERM_PLANTS = {
                   "a malformed witness: no dw field"),
     "no parameter gradient": (_line_edit("linear", "wit", _raw("dw", lambda op, v: "_")), "linear", "vt",
                               "a witness not of its op's inputs and parameter"),
-    "box": (_line_edit("act", "wit", _raw("x", lambda op, v: v.split(",", 1)[1])), "act", "vt",
+    "box": (_line_edit("act", "wit", _raw("x", _shortened)), "act", "vt",
             "a witnessed tensor not over its node's box"),
     "degenerate": (_line_edit("act", "wit", _raw("y", _zeroed)), "act", "vt", "a degenerate witness"),
+    "a NaN output": (_line_edit("act", "wit", _raw("y", lambda op, v: _tensor([math.nan, *_values(v)[1:]]))), "act",
+                     "vt", DIFFERS),
+    "an infinite output": (_line_edit("act", "wit", _raw("y", lambda op, v: _tensor([-math.inf, *_values(v)[1:]]))),
+                           "act", "vt", DIFFERS),
     "untied factor": (_line_edit("linear", "op", lambda op, l: re.sub(r" adUse=\S+", "", l)), "linear", "vt",
                       "a factor leaf the certificate does not bind"),
     "floor": (_line_edit("act", "op", _field("prog", lambda op, p: p.replace(" in 0 _ 0 0 ", " in 0 positive 0 0 "))),
               "act", "prog", "an input floor the witnessed input breaks"),
-}
+} | {     # the core's base64 decoder, on the act's witnessed output
+    f"decoder: {why}": (_line_edit("act", "wit", _raw("y", lambda op, v, bad=bad: bad)), "act", "vt",
+                        f"a malformed witness: {reason}")
+    for why, bad, reason in (("a bad digit", "AA!A", "a base64 digit !"), ("three pads", "A===", "malformed base64"),
+                             ("a pad mid-string", "AA=A", "a base64 digit ="),
+                             ("a length not a multiple of 4", "AAAAA", "malformed base64"),
+                             ("three bytes", "AAAA", "not a whole number of floats"),
+                             ("five bytes", "AAAAAAA=", "not a whole number of floats"))}
 
 
 @needs_core
@@ -3470,14 +3502,85 @@ def test_a_term_its_witness_does_not_bind_is_unbound_with_its_reason(plant):
     assert set(bound[key].values()) - {reason} == {"ok"} and list(bound[key].values()).count(reason) == 1
 
 
+def _program(op):
+    """``op``'s scalar program as `prog` sends it: its nodes and its wire before the key visibility."""
+    defn = term_for(primitives.of(op), op)
+    nodes, wire, _ = scalar._guarded(op, defn, "exact")
+    return nodes, wire
+
+
+def _asserting_nothing(op, prog: str) -> str:
+    """The program's key visibility at (1, 1), which asserts nothing."""
+    _, wire = _program(op)
+    assert prog.startswith(wire + " 0 0 ")
+    return wire + " 1 1 " + prog[len(wire) + 5:]
+
+
+def _relation_as_leaf(op, prog: str) -> str:
+    """Its mask's relation sent as a data-free leaf, at (1, 1)."""
+    return re.sub(r"rel <= (\d+) (\d+) 0 0", "leaf 0 0 0 0 1", _asserting_nothing(op, prog), count=1)
+
+
+def _pm_at(op, pm: str, n: int, value: str) -> str:
+    entries = pm.split(";")
+    entries[n] = value
+    return ";".join(entries)
+
+
+def _unshared_predicate(op, pm: str) -> str:
+    """The program's predicate node shares no `vt` node."""
+    nodes, _ = _program(op)
+    return _pm_at(op, pm, next(n for n, t in enumerate(nodes) if isinstance(t, term.Pred)), "_")
+
+
+def _both(*edits):
+    def edit(graph, line):
+        for e in edits:
+            line = e(graph, line)
+        return line
+    return edit
+
+
+VISIBLE = _line_edit("softmax", "op", _field("prog", _asserting_nothing))
+AS_LEAF = _line_edit("softmax", "op", _field("prog", _relation_as_leaf))
+PROGRAM_CLEAN = {   # name -> (edit, the kind of the op), each binding its program on attention_block
+    "a reshape's regrouping read off its vt node": (None, "reshape"),
+    "a softmax asserting nothing of its keys": (VISIBLE, "softmax"),
+    "its mask's relation as a leaf read off its vt predicate": (AS_LEAF, "softmax"),
+}
+PROGRAM_PLANTS = {  # name -> (edit, the kind of the op, the program's reason) on attention_block
+    "a key visibility claimed": (None, "softmax", "its key visibility is a claim the witness does not bind"),
+    "a regrouping read as a copy": (_line_edit("reshape", "op", _field("prog", lambda op, p: p.replace(" radix ",
+                                                                                                     " copy "))),
+                                    "reshape", "not evaluable: a move outside its instruction's class"),
+    "a move on an unshared operand": (_line_edit("reshape", "wit", _raw("pm", lambda op, v: _pm_at(op, v, 0, "_"))),
+                                      "reshape", "not evaluable: a move on another operand"),
+    "labels of another count": (_line_edit("reshape", "wit", _raw("pm", lambda op, v: _pm_at(op, v, 1, "0"))),
+                                "reshape", "its program's labels are not its term's"),
+    "a leaf no vt node computes": (_both(AS_LEAF, _line_edit("softmax", "wit", _raw("pm", _unshared_predicate))),
+                                   "softmax", "not evaluable: a leaf no shared vt node computes or supplies"),
+}
+
+
 @needs_core
-def test_a_program_with_a_max_is_unbound_and_without_it_binds():
-    """A max's key visibility is no value: a norm's program reading `red max` for its mean is unbound; unedited, it
-    binds."""
-    plant = _line_edit("norm", "op", _field("prog", lambda op, p: p.replace(" red mean ", " red max ", 1)))
-    i = _first(_zoo_emitted("prenorm_mlp_stack")[0].graph, "norm")
-    assert _bound_terms(model="prenorm_mlp_stack")["prog"][i] == "ok"
-    assert _bound_terms(plant, "prenorm_mlp_stack")["prog"][i] == "its key visibility (a max) is no value"
+@pytest.mark.parametrize("name", PROGRAM_CLEAN)
+def test_a_program_whose_moves_leaves_and_visibility_its_term_and_witness_fix_binds(name):
+    """A data-free move or leaf binds as the `vt` node it shares (`pm`), a mask at −∞, a key visibility asserting no
+    more than (1, 1) (the clean cases of `PROGRAM_PLANTS`)."""
+    edit, kind = PROGRAM_CLEAN[name]
+    i = _first(_zoo_emitted("attention_block")[0].graph, kind)
+    assert _bound_terms(edit, "attention_block")["prog"][i] == "ok"
+
+
+@needs_core
+@pytest.mark.parametrize("name", PROGRAM_PLANTS)
+def test_a_program_move_leaf_or_visibility_nothing_binds_is_unbound_with_its_reason(name):
+    """A key visibility claiming a row safe (a structural claim no witness binds), a move outside its instruction's
+    class or on an operand it does not share, labels not one to one with its term's, a leaf no shared `vt` node
+    computes or supplies: each leaves the program unbound with its reason."""
+    edit, kind, reason = PROGRAM_PLANTS[name]
+    i = _first(_zoo_emitted("attention_block")[0].graph, kind)
+    assert _bound_terms(edit, "attention_block")["prog"][i] == reason
 
 
 NO_DATA = "not evaluable: an instruction with no value data"
@@ -3486,9 +3589,9 @@ ZOO_UNBOUND = {     # model -> projection -> {(kind, the core's reason): ops}
     "lookup_mlp": {"vt": {}, "prog": {}},
     "prenorm_mlp_stack": {"vt": {("stream", "not evaluable: fold"): 1, ("residual", UNTIED): 1},
                           "prog": {("stream", NO_DATA): 1, ("residual", NO_DATA): 1}},
-    "attention_block": {"vt": {("contract", UNTIED): 1, ("softmax", "not evaluable: masked"): 1},
-                        "prog": {("contract", UNTIED): 1, ("softmax", "its key visibility (a max) is no value"): 1,
-                                 ("reshape", NO_DATA): 1}},
+    "attention_block": {"vt": {("contract", UNTIED): 1},
+                        "prog": {("contract", UNTIED): 1,
+                                 ("softmax", "its key visibility is a claim the witness does not bind"): 1}},
 }
 
 
@@ -3531,3 +3634,39 @@ def test_a_route_reads_no_ranking_tensor_the_core_does_not_derive():
     verdicts = [v for r in reports for v in r.verdicts.values()]
     assert verdicts and all(v.startswith("uncertified") for v in verdicts)
     assert any("no recipe forward call for routed's regime reads" in v for v in verdicts), verdicts[:3]
+
+
+def _fixed_head(extent: int):
+    """A linear from a growing dim to a fixed one of ``extent`` (a head dim's), its output the loss."""
+    g = Graph()
+    d, f = g.dim("d", width=1), g.dim("f", base_size=extent)
+    g.loss(g.linear(g.input("x", d, encoding=DENSE), f, "W"), MSE)
+    return g
+
+
+@needs_core
+def test_an_op_with_a_fixed_dim_above_the_first_runs_is_witnessed_at_its_extent_and_binds():
+    """A fixed dim of 64 is moved in the first run (at most `FIXED_SMALL` kept) and kept in the second: the linear's
+    witness holds 64 and its term binds."""
+    g = _fixed_head(64)
+    derivation, (emitted, *_) = certificate.emit(lambda: derive_for(g, ADAM))
+    wit = next(l for l in emitted.text.split("\n") if l.startswith("wit 0 "))
+    assert "64" in re.search(r" ve=(\S+)", wit).group(1).split(";")
+    assert term_witness.bindings(emitted.text)["vt"][0] == "ok"
+
+
+def test_an_op_with_a_fixed_dim_above_the_second_runs_keeps_the_moved_refusal():
+    """A fixed dim of 200 (above `FIXED_MAX`) is moved in both runs: no witness data, the moved reason."""
+    assert term_witness.witnesses(_fixed_head(200))[0] == "its fixed dims ['f'] are witnessed at other extents"
+
+
+def test_a_second_run_that_fails_gives_its_reason_in_place_of_the_moved_one():
+    """The second run failing replaces the first run's moved entry with its own reason."""
+    run = term_witness._run
+
+    def failing(graph, buffers, fixed_max):
+        if fixed_max > term_witness.FIXED_SMALL:
+            raise ValueError("planted")
+        return run(graph, buffers, fixed_max)
+    with mock.patch.object(term_witness, "_run", failing):
+        assert term_witness.witnesses(_fixed_head(64))[0] == "its graph does not run at the witness extents: planted"

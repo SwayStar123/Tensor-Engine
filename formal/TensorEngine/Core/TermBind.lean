@@ -3,18 +3,22 @@
 
    Soundness statement. An op's valued term (`vt`) is bound when, at its witness: every label holds extent ≥ 2, a
    label on a dim the dim's one extent (distinct dims distinct extents) and a fixed label its literal; `Valued.eval`
-   (`Core/TermEval`, Float) equals the executed output and `Valued.vjp` at the witnessed cotangent equals each input's
-   and the parameter's witnessed gradient (one with no autograd path: exactly zero), each entry within
-   `tol · max(m, tiny)`, `m` the largest witnessed magnitude of that tensor; the output, cotangent, every gradient
+   (`Core/TermEval`, Float) equals the executed output and `Valued.vjp` at the fixed `cotangent` equals each input's
+   and the parameter's witnessed gradient (one with no autograd path: exactly zero), each entry finite and within
+   `tol · max(m, tiny)`, `m` the largest witnessed magnitude of that tensor; the output, every gradient
    with a path and every input and parameter the term reads are nonzero and not constant; each factor leaf equals the
    op line's fused literal (`adUse`, `adFactor`). Its scalar program (`prog`, read as a valued term by `ofProgram`)
    is bound under the same comparison, its extents (checked as the term's) and context leaves those of the `vt` nodes
-   it shares (`pm`), its input floors holding of the witnessed inputs, and no max (whose key visibility is no value).
+   it shares (`pm`; a data-free move, checked within its instruction's class, or leaf is the `vt` node it shares),
+   its input floors holding of the witnessed inputs, and its key visibility asserting no more than (1, 1). A mask
+   (in `vt` or `prog`) is −∞ in this Float evaluation only; `Num ℝ` and the proofs never see it.
    This is a finite differential at one point (class 2): not a proof that the term is the kernel. Free witness data
    the core does not tie: the values of buffer and table leaves and of draws (a term reading one is bound relative to
-   those values), and `prog`'s labelling. Residual: the witnessed values are Python's torch run (trace faithfulness),
-   compared in floats. `tol` = 10⁻¹²: float64 round-off at these extents is ~10⁻¹⁶ of the scale (largest seen on
-   llama-dense and the model zoo: 6·10⁻¹⁶). -/
+   those values), and `prog`'s labelling. `pm` is the emitter's node correspondence, trusted as witness data: the core
+   checks extents, labels (one to one) and operands along it, and a wrong `pm` can only make the program evaluate
+   another `vt` node's data, which the comparison with the kernel then judges. Residual:
+   the witnessed values are Python's torch run (trace faithfulness), compared in floats. `tol` = 10⁻¹²: float64
+   round-off at these extents is ~10⁻¹⁶ of the scale (largest seen on llama-dense and the model zoo: 6·10⁻¹⁶). -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.TermBind
@@ -33,20 +37,41 @@ structure Witness where
   xs : List (Option (Array Float))    -- each input (none: no term node reads it)
   w : Option (Array Float)
   y : Array Float
-  dy : Array Float
   dxs : List (Array Float)
   dw : Option (Array Float)
   du : List Bool                      -- per input, then the parameter: no autograd path to it
 
-/-- A float as its IEEE-754 binary64 bit pattern, 16 upper-case hex digits. -/
-def hexFloat (s : String) : Except String Float := do
-  if s.length != 16 then throw s!"a float of {s.length} hex digits"
-  match Core.Protocol.hexNat s.toUTF8 0 16 with
-  | some n => pure (Float.ofBits (UInt64.ofNat n))
-  | none => throw s!"a malformed float {s}"
+/-- A base64 digit's value. -/
+def digit (c : Char) : Option Nat :=
+  if 'A' ≤ c && c ≤ 'Z' then some (c.toNat - 'A'.toNat)
+  else if 'a' ≤ c && c ≤ 'z' then some (c.toNat - 'a'.toNat + 26)
+  else if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat + 52)
+  else if c == '+' then some 62 else if c == '/' then some 63 else none
 
-def tensor (s : String) : Except String (Array Float) :=
-  if s == "-" then pure #[] else (·.toArray) <$> (s.splitOn ",").mapM hexFloat
+/-- Padded base64 as bytes. -/
+def unbase64 (s : String) : Except String ByteArray := do
+  let cs := s.toList.reverse.dropWhile (· == '=') |>.reverse
+  if s.length % 4 != 0 || s.length - cs.length > 2 then throw "malformed base64"
+  let mut acc := 0
+  let mut bits := 0
+  let mut out := ByteArray.emptyWithCapacity (cs.length * 3 / 4)
+  for c in cs do
+    let some v := digit c | throw s!"a base64 digit {c}"
+    acc := acc * 64 + v
+    bits := bits + 6
+    if 8 ≤ bits then
+      bits := bits - 8
+      out := out.push (acc / 2 ^ bits).toUInt8
+      acc := acc % 2 ^ bits
+  pure out
+
+/-- A tensor: its float64 entries, big-endian, in base64 (`-`: none). -/
+def tensor (s : String) : Except String (Array Float) := do
+  if s == "-" then return #[]
+  let b ← unbase64 s
+  if b.size % 8 != 0 then throw "not a whole number of floats"
+  let word := fun k => (List.range 8).foldl (fun (acc : UInt64) j => acc * 256 + (b.get! (8 * k + j)).toUInt64) 0
+  pure ((Array.range (b.size / 8)).map (Float.ofBits ∘ word))
 
 def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
 
@@ -68,7 +93,7 @@ def Witness.parse (fields : List String) : Except String Witness := do
          pe := ← (items (← get "pe")).mapM natOf,
          pm := ← (items (← get "pm")).mapM fun n => if n == "_" then pure none else some <$> natOf n,
          xs := ← (items (← get "x")).mapM optTensor, w := ← optTensor (← get "w"), y := ← tensor (← get "y"),
-         dy := ← tensor (← get "dy"), dxs := ← (items (← get "dx")).mapM tensor, dw := ← optTensor (← get "dw"),
+         dxs := ← (items (← get "dx")).mapM tensor, dw := ← optTensor (← get "dw"),
          du := ← (items (← get "du")).mapM fun b => match b with
            | "0" => pure false
            | "1" => pure true
@@ -86,10 +111,16 @@ def Witness.fits (w : Witness) (g : GOp) : Bool :=
   w.xs.length == g.encs.length && w.dxs.length == w.xs.length && w.w.isSome == g.param.isSome &&
     w.dw.isSome == g.param.isSome && w.du.length == w.xs.length + (if g.param.isSome then 1 else 0)
 
-/-- Each entry of `got` within `tol · max(m, tiny)` of `want`'s (NaN never is). -/
+/-- The witness cotangent over `n` root entries in label order: the high 16 bits r of k 2654435761 mod 2^32 as
+    (2 r + 1) / 2^16 - 1, exact in float64, never 0 (`term_witness.cotangent`). -/
+def cotangent (n : Nat) : Array Float :=
+  (Array.range n).map fun k => Float.ofNat (2 * (k * 2654435761 % 2 ^ 32 / 2 ^ 16) + 1) / 65536 - 1
+
+/-- Each entry of `got` within `tol · max(m, tiny)` of `want`'s, every entry finite (NaN and ±∞, shared or not, never
+    match: an infinite entry would make the tolerance infinite). -/
 def close (got want : Array Float) : Bool :=
   let m := want.foldl (fun m v => if v.abs > m then v.abs else m) tiny
-  got.size == want.size && (got.zip want).all fun (g, v) => (g - v).abs ≤ tol * m
+  got.size == want.size && (got ++ want).all (·.isFinite) && (got.zip want).all fun (g, v) => (g - v).abs ≤ tol * m
 
 def anyNonzero (a : Array Float) : Bool := a.any (· != 0)
 
@@ -132,6 +163,10 @@ def factorFault (g : GOp) (t : Valued) (leaf : Nat → Option (Array Float)) : O
 structure Point where
   ext : List Nat
   leaf : Nat → Option (Array Float)
+  hidden : Nat → Bool := fun _ => false     -- a leaf at −∞ everywhere (a mask): the core supplies it
+
+/-- −∞, a mask's value on Float: Float evaluation only, never a `Num ℝ` value (`AdamLink` keeps masks out). -/
+def negInf : Float := -1 / 0
 
 /-- Why `t` at the witness differs from the kernel, none where every value is `close` and none is degenerate. -/
 def mismatch (t : Valued) (w : Witness) (p : Point) : Option String := Id.run do
@@ -144,16 +179,16 @@ def mismatch (t : Valued) (w : Witness) (p : Point) : Option String := Id.run do
   let data := fun n => match t.nd n, t.val n with
     | .input i _, _ => w.xs.getD i none
     | _, .param => w.w
-    | _, _ => p.leaf n
+    | _, _ => if p.hidden n then some (Array.replicate (size n) negInf) else p.leaf n
   if (t.inputNodes ++ t.suppliedNodes ++ t.drawNodes).any fun n => (data n).all (·.size != size n) then
     return some "a witnessed tensor not over its node's box"
-  if w.y.size != size t.term.root || w.dy.size != w.y.size then return some "a witnessed output not over its box"
+  if w.y.size != size t.term.root then return some "a witnessed output not over its box"
   if t.inputNodes.any fun n => match t.nd n with
       | .input i _ => w.xs.length ≤ i
       | _ => false then
     return some "an input node of no op input"
   let params := nodes.filter fun n => t.val n matches .param
-  if !anyNonzero w.y || !anyNonzero w.dy || (t.inputNodes ++ params).any (fun n => !(data n).any varies) then
+  if !anyNonzero w.y || (t.inputNodes ++ params).any (fun n => !(data n).any varies) then
     return some "a degenerate witness"
   let read := fun n xs => ((data n).getD #[]).getD (flat ext (t.labelsOf n) xs) 0
   let inputNode := fun i => t.inputNodes.find? fun n => match t.nd n with
@@ -164,7 +199,7 @@ def mismatch (t : Valued) (w : Witness) (p : Point) : Option String := Id.run do
   let load := t.lookup ext
   let vs := t.valuesWith env #[] store load
   if !close (vs.getD t.term.root #[]) w.y then return some "its output differs from its kernel's"
-  let cs := t.cotangentsWith env #[] store load (load t.term.root w.dy)
+  let cs := t.cotangentsWith env #[] store load (load t.term.root (cotangent w.y.size))
   let table := fun n => store n (load n (cs.getD n #[]))
   -- a source with an autograd path has a nonzero gradient; one without, exactly zero
   let gradient := fun (k : Nat) (got want : Array Float) =>
@@ -180,10 +215,67 @@ def mismatch (t : Valued) (w : Witness) (p : Point) : Option String := Id.run do
   | none => if !params.isEmpty then return some "a parameter leaf with no witnessed parameter"
   return none
 
-/-- A scalar program as a valued term over `count` labels: its covered instructions, each the `Term` node it computes
-    (`ScalarTerm.Op`), its root its last node; the instruction it does not cover otherwise. -/
-def ofProgram (p : Scalar.Program) (count : Nat) : Except String Valued := do
+/-- Which `Term` moves a data-free move instruction stands for. The core reads such an instruction only by its class,
+    operand and labels (`ScalarTerm.transfer`: `copy` and `radix` pass their operand's entries, `patch` its entries
+    or zeros), so the class is its whole semantics: `copy` a pick, slice, gather or roll; `radix` a regrouping;
+    `patch` a broadcast or a zero-padded window. -/
+def standsFor : Scalar.Op → Action → Bool
+  | .copy, .pick _ | .copy, .slice .. | .copy, .gather .. | .copy, .roll .. => true
+  | .patch, .copy | .patch, .affine .. => true
+  | .radix, .radix .. => true
+  | _, _ => false
+
+def renameSize (f : Nat → Option Nat) : Size → Option Size
+  | .lit n => some (.lit n)
+  | .dim d => some (.dim d)
+  | .unknown => some .unknown
+  | .axis l => (f l).map .axis
+  | .round l q => (f l).map (.round · q)
+  | .add a b => return .add (← renameSize f a) (← renameSize f b)
+  | .mul a b => return .mul (← renameSize f a) (← renameSize f b)
+  | .div a b => return .div (← renameSize f a) (← renameSize f b)
+
+def renameIx (f : Nat → Option Nat) : Ix → Option Ix
+  | .coord l => (f l).map .coord
+  | .size l => (f l).map .size
+  | .table data i => (renameIx f i).map (.table data)
+  | .floor32 e q => (renameIx f e).map (.floor32 · q)
+  | .bin op a b => return .bin op (← renameIx f a) (← renameIx f b)
+  | .lit n => some (.lit n)
+
+/-- A move's action with its labels renamed by `f` (none: one it cannot rename). -/
+def renameAction (f : Nat → Option Nat) : Action → Option Action
+  | .copy => some .copy
+  | .pick k => some (.pick k)
+  | .slice out a b c => return .slice (← f out) a b c
+  | .gather out ids => return .gather (← f out) ids
+  | .roll out shift tile => return .roll (← f out) (← renameSize f shift) tile
+  | .affine w tap frames => return .affine (← f w) (← tap.mapM f) (← frames.mapM fun r =>
+      return ⟨← renameSize f r.lo, ← renameSize f r.hi, ← renameSize f r.stride, ← renameSize f r.dilation,
+        ← renameSize f r.kernel⟩)
+  | .radix axes outs => return .radix (← axes.mapM f) (← outs.mapM f)
+  | _ => none
+
+/-- The program label each `vt` label stands for, read off the nodes they share (`pm`) label by label: none where a
+    shared node's label counts differ or the pairing is not one to one. -/
+def labelMap (p : Scalar.Program) (t : Valued) (pm : List (Option Nat)) : Option (List (Nat × Nat)) :=
+  pm.zipIdx.foldlM (fun acc (m, n) => match m with
+    | none => some acc
+    | some m =>
+      let ps := p.labels.getD n []
+      let vs := t.labelsOf m
+      if ps.length != vs.length then none
+      else (vs.zip ps).foldlM (fun acc (v, q) => match acc.lookup v, acc.find? (·.2 == q) with
+        | some q', _ => if q == q' then some acc else none
+        | none, some _ => none
+        | none, none => some ((v, q) :: acc)) acc) []
+
+/-- A scalar program as a valued term over `count` labels, each instruction the `Term` node it computes; a data-free
+    move or leaf the `vt` node it shares (`pm`), renamed; a mask a leaf at −∞ (`Point.hidden`). -/
+def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option Nat)) : Except String Valued := do
   let label : Label := { sort := .feature, base := 0, scale := 0, extent := .lit 0 }
+  let some shared := labelMap p t pm | throw "its program's labels are not its term's"
+  let toProgram := fun (v : Nat) => shared.lookup v
   let nodes : List (Node × Val) ← p.nodes.zipIdx.mapM fun (nd, i) => do
     let ls := p.labels.getD i []
     let a := nd.args.headD 0
@@ -192,7 +284,15 @@ def ofProgram (p : Scalar.Program) (count : Nat) : Except String Valued := do
     | .param .. => pure (.leaf ls, .param)
     | .const q => pure (.leaf ls, .lit q)
     | .epsilon => pure (.leaf ls, .lit (1 / 2 ^ 52))     -- float64's: the witness runs in float64
-    | .leaf .. => pure (.leaf ls, .buffer)
+    | .mask => pure (.leaf ls, .buffer)
+    -- a table or predicate leaf: the `vt` node it shares, which computes it or reads its witnessed values
+    | .leaf .. => match (pm.getD i none).map fun m => (t.nd m, t.val m) with
+      | some (.pred _ _, .pred e) => match renameIx toProgram e with
+        | some e => pure (.pred ls .other, .pred e)
+        | none => throw "not evaluable: a leaf whose labels do not rename"
+      | some (.leaf _, .lit q) => pure (.leaf ls, .lit q)
+      | some (.leaf _, .buffer) | some (.leaf _, .factor) => pure (.leaf ls, .buffer)
+      | _ => throw "not evaluable: a leaf no shared vt node computes or supplies"
     | .draw => pure (.draw ls, .none)
     | .co fn => pure (.co ls fn nd.args, .none)
     | .sharedMul => pure (.co ls "mul" nd.args, .none)
@@ -207,7 +307,14 @@ def ofProgram (p : Scalar.Program) (count : Nat) : Except String Valued := do
       | "=" => pure (.pred ls .other, .pred (.bin .eq (.coord i) (.coord j)))
       | "<=" => pure (.pred ls .other, .pred (.bin .le (.coord i) (.coord j)))
       | _ => throw s!"not evaluable: rel {op}"
-    | _ => throw "not evaluable: an instruction with no value data"
+    | op => match (pm.getD i none).map fun m => (m, t.nd m) with
+      | some (m, .move _ [(va, axes, act)]) =>
+        if !standsFor op act then throw "not evaluable: a move outside its instruction's class"
+        if pm.getD a none != some va then throw "not evaluable: a move on another operand"
+        match axes.mapM toProgram, renameAction toProgram act with
+        | some axes, some act => pure (.move ls [(a, axes, act)], t.val m)
+        | _, _ => throw "not evaluable: a move whose labels do not rename"
+      | _ => throw "not evaluable: an instruction with no value data"
   if nodes.isEmpty then throw "not evaluable: no node"
   pure ⟨⟨Array.replicate count label, (nodes.map (·.1)).toArray, nodes.length - 1, []⟩, (nodes.map (·.2)).toArray⟩
 
@@ -216,13 +323,18 @@ def within (r : Scalar.Range) (v : Float) : Bool :=
   (!r.sign.pos || v > 0) && (!r.sign.nn || v ≥ 0) && (!r.sign.np || v ≤ 0) &&
     r.bounds.all fun (a, b) => Float.ofInt a ≤ v && v ≤ Float.ofInt b
 
-/-- Why its program's floors or key visibility are not bound by the witness, none where they are. -/
-def unboundFacts (p : Scalar.Program) (w : Witness) : Option String :=
-  if p.nodes.any fun nd => nd.op matches .red "max" .. then some "its key visibility (a max) is no value"
-  else if p.nodes.any fun nd => match nd.op with
+/-- Why its program's floors or key visibility are not bound, none where they are. The visibility (`masked`,
+    `empty`) reaches the core only as a normalised row's safety (`Scalar.rowSafe masked empty sink`, `analyze`):
+    bound where it asserts no more than (1, 1) would; otherwise it is a structural claim no witness binds. -/
+def unboundFacts (p : Scalar.Program) (masked empty : Bool) (w : Witness) : Option String :=
+  if p.nodes.any fun nd => match nd.op with
       | .input k r => !((w.xs.getD k none).getD #[]).all (within r)
       | _ => false then some "an input floor the witnessed input breaks"
-  else none
+  else match Scalar.normalized p.nodes.toArray p.labels with
+    | some (_, _, sink) =>
+      if Scalar.rowSafe masked empty sink == Scalar.rowSafe true true sink then none
+      else some "its key visibility is a claim the witness does not bind"
+    | none => none
 
 /-- Each op's witness by index (`wit` lines among the bound ones; `emit` puts them in a derivation's first solve), or
     why it has none. -/
@@ -257,13 +369,21 @@ def witnessed (g : GOp) (i : Nat) (ws : Array (Except String Witness)) : Except 
 /-- The `vt` context leaf of node `n`. -/
 def vtLeaf (w : Witness) (n : Nat) : Option (Array Float) := (w.vl.find? (·.1 == n)).map (·.2)
 
-/-- Per op with a valued term (`vt`): none where its witness binds it, else why not. -/
+/-- `t` with each mask a leaf the core gives −∞ (`Point.hidden`). -/
+def unmasked (t : Valued) : Valued :=
+  let hide := fun n => (t.nd n) matches .masked
+  { term := { t.term with nodes := t.term.nodes.map fun nd => if nd matches .masked then .leaf [] else nd },
+    vals := (Array.range t.term.nodes.size).map fun n => if hide n then .buffer else t.val n }
+
+/-- Per op with a valued term (`vt`): none where its witness binds it, else why not. The witnesses sit in a
+    derivation's first solve's certificate only: on a later solve every op reads `no witness`. -/
 def vtBinding (c : Cert) : List (Nat × Option String) :=
   let ws := witnesses c
   c.ops.zipIdx.filterMap fun (g, i) => (vtTerm g).map fun _ => (i, match witnessed g i ws with
     | .error e => some e
     | .ok (t, w) => (extentFault t (w.ve.getD · 0)).orElse fun _ =>
-      (factorFault g t (vtLeaf w)).orElse fun _ => mismatch t w ⟨w.ve, vtLeaf w⟩)
+      (factorFault g t (vtLeaf w)).orElse fun _ =>
+      mismatch (unmasked t) w ⟨w.ve, vtLeaf w, fun n => (t.nd n) matches .masked⟩)
 
 /-- Why the program's extents are not those of the `vt` nodes it shares (`pm`): the same labels' extents, or the same
     box where one holds a packed label. -/
@@ -275,17 +395,19 @@ def sharedFault (p : Scalar.Program) (t : Valued) (w : Witness) : Option String 
       if a.length == b.length then a == b else a.foldl (· * ·) 1 == b.foldl (· * ·) 1) then none
   else some "its program's extents are not its term's"
 
-/-- Per op with a scalar program (`prog`): none where its witness binds it, else why not. -/
+/-- Per op with a scalar program (`prog`): none where its witness binds it, else why not; from the first solve's
+    certificate only, as `vtBinding`. -/
 def progBinding (c : Cert) : List (Nat × Option String) :=
   let ws := witnesses c
-  c.ops.zipIdx.filterMap fun (g, i) => g.program.map fun (p, _) => (i, match witnessed g i ws with
+  c.ops.zipIdx.filterMap fun (g, i) => g.program.map fun (p, masked, empty) => (i, match witnessed g i ws with
     | .error e => some e
-    | .ok (t, w) => (unboundFacts p w).orElse fun _ => (extentFault t (w.ve.getD · 0)).orElse fun _ =>
+    | .ok (t, w) => (unboundFacts p masked empty w).orElse fun _ => (extentFault t (w.ve.getD · 0)).orElse fun _ =>
       (sharedFault p t w).orElse fun _ =>
       let leaf := fun n => (w.pm.getD n none).bind (vtLeaf w)
-      match ofProgram p w.pe.length with
+      let hidden := fun n => (p.nodes[n]?).any (·.op matches .mask)
+      match ofProgram p w.pe.length t w.pm with
       | .error e => some e
-      | .ok q => (factorFault g t (vtLeaf w)).orElse fun _ => mismatch q w ⟨w.pe, leaf⟩)
+      | .ok q => (factorFault g t (vtLeaf w)).orElse fun _ => mismatch q w ⟨w.pe, leaf, hidden⟩)
 
 /-- The `term-bind` request's reply: a line per bound projection, `vt|prog <op> ok` or its reason. -/
 def answer (text : String) : Except String String := do
