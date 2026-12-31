@@ -28,6 +28,11 @@ def regrouped (ls : List Nat) : Action → List Nat
   | .radix ins outs => if ins.all ls.contains then outs else []
   | _ => []
 
+/-- The labels a regroup edge makes of any of the labels `ls` (a copied input digit copies the packed output). -/
+def packs (ls : List Nat) : Action → List Nat
+  | .radix ins outs => if ins.any ls.contains then outs else []
+  | _ => []
+
 /-- Per node, the labels its value varies along through the op's drawn parameter (`draws`: the parameter is a fresh
     draw): a parameter leaf's, kept by products and by one-to-one moves (and regrouped), else none. -/
 def varying (v : Valued) (draws : Bool) : Array (List Nat) :=
@@ -55,7 +60,7 @@ def copied (v : Valued) (draws weigh : Bool) (src : Nat → Node → Bool) : Arr
         (true, n.operands.zipIdx.flatMap fun (a, i) => if (get a).1 then (get a).2 ++ fresh a (others i) else [])
       | .move ls es => if !oneToOne es then (true, ls) else
         (true, (es.filter fun (a, _, _) => (get a).1).flatMap fun (a, _, x) =>
-          (get a).2 ++ fresh a (regrouped (labels a) x))
+          (get a).2 ++ packs (get a).2 x ++ fresh a (regrouped (labels a) x))
       | _ => (true, n.labels)
 
 /-- The output feature dims (`y`: dim and label) along labels in `copies`. -/
@@ -101,8 +106,8 @@ def own (f : Facts) : Bool :=
     | none => true
     | some (_, ds) => bounded f ds)
 
--- `copied` on small terms (labels 0, 1; output dim `h` on label 1): a broadcast, a tiled roll and a scan copy; an
--- untiled roll does not; a contraction weighs only along a drawn parameter's varying labels
+-- `copied` on small terms (output dim `h`): a broadcast, a tiled roll and a scan copy, an untiled roll does not; a
+-- contraction weighs only along a drawn parameter's varying labels
 private def lab : Label := { sort := .feature, base := 0, scale := 0, extent := .unknown }
 private def ex (nodes : Array Node) (vals : Array Val) (draws : Bool) : List String :=
   ((sums ⟨⟨#[lab, lab], nodes, nodes.size - 1, []⟩, vals⟩ draws 1 [("h", 1)]).1.head?).getD []
@@ -114,5 +119,9 @@ private def ex (nodes : Array Node) (vals : Array Val) (draws : Bool) : List Str
 #guard ex #[.input 0 [0], .leaf [0, 1], .ein [1] [0, 1]] #[.none, .param, .none] false == ["h"]
 #guard ex #[.input 0 [0], .leaf [0], .move [0, 1] [(1, [], .copy)], .ein [1] [0, 2]] #[.none, .param, .none, .none]
   true == ["h"]
+-- a repeat: a broadcast digit (label 1) packed with the input's label 0 into the output's label 2
+private def ex3 (nodes : Array Node) : List String :=
+  ((sums ⟨⟨#[lab, lab, lab], nodes, nodes.size - 1, []⟩, nodes.map fun _ => .none⟩ true 1 [("h", 2)]).1.head?).getD []
+#guard ex3 #[.input 0 [0], .move [0, 1] [(0, [], .copy)], .move [2] [(1, [0, 1], .radix [0, 1] [2])]] == ["h"]
 
 end TensorEngine.Core.Copies
