@@ -772,6 +772,20 @@ def test_a_regroup_passes_a_gradient_where_its_term_reads_each_entry_once():
 
 
 @needs_core
+@pytest.mark.parametrize("index, shown", [(slice(0, 2), True), ((0, 1), False)])
+def test_a_slice_is_shown_injective_off_its_term_and_a_pick_list_is_not(index, shown):
+    """`Selection.once` on the emitted term: a slice's backward scatter rests on no `injective selection` the core leaves
+    to the engine; a pick list's does, even with distinct entries."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("din", width=1), encoding="dense"), d, "W")
+    g.loss(g.linear(g.slice(h, (d,), "pick", position_index=(1, index)), g.dim("y"), "head"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())), ADAM)
+    why = certificate.check([e], certificate.TRUSTED)[0].steps[("grad", "W")]
+    assert ("injective selection" not in why) == shown, why
+
+
+@needs_core
 @pytest.mark.parametrize("route", ["pad", "sum", "prod", "mean"])
 def test_a_direct_gradient_needs_a_passthrough_witness(route):
     """Padding can drop the entire gradient. Of the two scan variants only a prefix sum preserves its scale."""
@@ -2691,6 +2705,30 @@ def test_a_fixed_norm_group_has_room_on_its_stated_premise(edit, room):
     assert (_q_norm_grad(edit)[0] != "unattained") == room
     with pytest.raises(core.CoreError, match="a sent grpn field"):
         _q_norm_grad(lambda line: line + " grpn=2" if line.startswith("op ") and " out=q_norm " in line else line)
+
+
+def _q_norm_grad_sized(size: int, edit=lambda line: line) -> tuple:
+    """`_q_norm_grad` with deep_transformer's head dim traced at ``size``."""
+    dim = Graph.dim
+
+    def sized(self, name, *args, **kwargs):
+        return dim(self, name, *args, **({"base_size": size} | kwargs if name == "head_dim" else kwargs))
+    with mock.patch.object(Graph, "dim", sized):
+        _, solves = certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)
+    emitted = plants._classes(solves)[0]
+    edited = certificate.rebound(emitted, [kept for line in emitted.text.split("\n") if (kept := edit(line)) is not None])
+    return certificate.check([edited], certificate.TRUSTED)[0].step_blockers.get(("grad", "W_q"), ("certified",))
+
+
+@needs_core
+@pytest.mark.parametrize("size, edit, room", [
+    (2, lambda line: None if line == "stated fixed%20norm%20group%20entries" else line, True),
+    (1, lambda line: line, False),
+], ids=["two entries", "one entry stated"])
+def test_a_fixed_norm_group_has_room_on_two_traced_entries(size, edit, room):
+    """`Core/NormStatistic.lean` reads q_norm's entries off its bound term at the traced head size: two entries give an
+    rms statistic room without any premise, one never does, whatever is stated."""
+    assert (_q_norm_grad_sized(size, edit)[0] != "unattained") == room
 
 
 def _trainer(build, objective=CROSS_ENTROPY):
