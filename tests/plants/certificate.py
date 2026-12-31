@@ -490,7 +490,8 @@ def _input_below_its_change(below: bool = True):
     grown = "stated " + rulecheck_fields.token(ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name)
     assert grown in lines
     return _checked([" ".join("-2" if below and i == 1 + k else w for i, w in enumerate(line.split()))
-                     if line.startswith("point ") else line for line in lines if line != grown], rebound=True)
+                     if line.startswith("point ") else line
+                     for line in lines if line.split(" ")[:2] != grown.split(" ")], rebound=True)
 
 
 BOUNDED = "step 0 0:1\nub 0:1 L -\npoint 3 0"        # one upper bound, on a form whose value at x* is 3
@@ -512,11 +513,12 @@ def _bound_report(forged: bool):
 
 
 def _premises(drop: str = "", add: str = ""):
-    """The certificate with the `stated` line ``drop`` (a premise, or a premise and its op) left out and the line
-    ``add`` added."""
+    """The certificate with the `stated` lines ``drop`` (a premise: each of its lines; a premise and its op: that one)
+    left out and the line ``add`` added."""
     token = " ".join(quote(part, safe="") for part in drop.split(" @ "))
-    return _checked([line for line in _lines() if not (drop and line == f"stated {token}")] + [add] * bool(add),
-                    rebound=True)
+    gone = (lambda line: line == f"stated {token}") if " @ " in drop else \
+        (lambda line: line.split(" ")[:2] == ["stated", token])
+    return _checked([line for line in _lines() if not (drop and gone(line))] + [add] * bool(add), rebound=True)
 
 
 def _split_unstated(report) -> bool:

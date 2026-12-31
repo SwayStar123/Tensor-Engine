@@ -406,7 +406,7 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
   guard (unstated c j rests).isNone
   let rests := rests ++ (← (termMomentRests c env.op.kind direction claims).toOption)
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot
-  pure ((ps.map fun premise => ({ premise } : Source)) ++ rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)).eraseDups
+  pure ((ps.map fun premise => ({ premise := premise } : Source)) ++ rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)).eraseDups
 
 /-- Op `j`'s output gradient read as attained through the gradient route: where it marks the op (`c.limit.grad`) and
     `limitPremise` is stated, undecided, as at a forward row the route reads (`gradNode_route_sound`). -/

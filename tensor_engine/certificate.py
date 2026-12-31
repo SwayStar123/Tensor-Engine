@@ -546,8 +546,9 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
 
 
 def _premise_lines(d) -> list[str]:
-    """The `stated` lines: a premise stated at an op (`Derivation.stated_at`) is stated for those ops, one only a
-    parameter's set holds (`Derivation.param_stated`) for that parameter's uses, a premise on the whole model
+    """The `stated` lines: a premise stated at an op (`Derivation.stated_at`) is stated for those ops, one a parameter's
+    set holds (`Derivation.param_stated`) for that parameter's uses, also where it is stated for the whole derivation
+    (a reader of a parameter's premise reads it there: `Cert.premisedAt`), a premise on the whole model
     (`Stated.whole`) and any other for the whole derivation."""
     facts = measurable.analyse(d.graph)
     scopes: dict = {}
@@ -555,14 +556,16 @@ def _premise_lines(d) -> list[str]:
         for s in d.stated_at(op, facts):
             if not s.whole:
                 scopes.setdefault(s, []).append(op.output.name)
+    whole = {s for s in d.stated if s not in scopes}
     for name, held in d.param_stated.items():
         uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
         for s in held:
-            if s not in d.stated and not s.whole:
+            if not s.whole and (s not in d.stated or s in whole):
                 scopes.setdefault(s, []).extend(uses)
     every = dict.fromkeys([*d.stated, *(s for ss in d.param_stated.values() for s in ss)])
-    return list(dict.fromkeys(f"stated {token(s.name)}" + ("" if s not in scopes else f" {token(out)}")
-                              for s in every for out in dict.fromkeys(scopes.get(s, [None]))))
+    return list(dict.fromkeys(line for s in every for line in (
+        *([f"stated {token(s.name)}"] if s in whole or s not in scopes else []),
+        *(f"stated {token(s.name)} {token(out)}" for out in dict.fromkeys(scopes.get(s, []))))))
 
 
 def _rank_source(a: Assumptions) -> None:

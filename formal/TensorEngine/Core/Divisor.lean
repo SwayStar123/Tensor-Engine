@@ -82,14 +82,14 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
   let lower := kind.startsWith "A"
   let dropped := if lower then droppedChange c k else Option.none
   let premise := Generated.noncancellingChange
-  let path := (if lower then updatePath c k else some []).map (· ++ dropped.toList.map fun _ => { premise })
+  let path := (if lower then updatePath c k else some []).map (· ++ dropped.toList.map fun _ => { premise := premise })
   let fact := path.isSome || c.acceptsDecided "update attained"
   if let some e := dropped.bind fun (op, t) => unstated c op [(s!"the absent change of {t}", premise)] then
     [.error (e.prefixed s!"call {k}: ")]
   else
     let make := fun what (rp : Replayed) own pass sub p => match operandRows c sub p with
       | some (l, g) =>
-        let upperPs := if lower then (rp.upperOn.toOption.getD []).map fun premise => { premise } else []
+        let upperPs := if lower then (rp.upperOn.toOption.getD []).map fun premise => { premise := premise } else []
         Except.ok (Demand.mk what rp own pass l g (path.getD [] ++ upperPs) fact)
       | Option.none => .error (.other s!"{what} is not along {c.axis}")
     let bounds := match termReplay lowerCall c rs kind k with
@@ -136,7 +136,7 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
     let rests := restsOn c rp.op d.pass rp.used
     match unstated c rp.op rests with
     | some e => .error (e.prefixed s!"call {k}: ")
-    | Option.none => .ok (reread c rp.op d.pass rp.used, (rests.map fun (_, premise) => { premise }) ++ d.path, rp.frag)
+    | Option.none => .ok (reread c rp.op d.pass rp.used, (rests.map fun (_, premise) => { premise := premise }) ++ d.path, rp.frag)
   | _ =>
     -- An unrelated exact-input or attained call cannot explain a mismatch of a replayed recipe term.
     let mismatch := Rejection.other s!"no replayed term of calls {calls} in the variable's channels justifies the row"
@@ -470,7 +470,7 @@ def divisorPremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) 
     (candidates lowerCall c rs Option.none k).filterMap Except.toOption
   let roots := used.flatMap fun d =>
     (divisors c d.own d.left ++ divisors c d.own d.right).filterMap fun e => (c.vars[e.1]?).map (·.2)
-  ((scalePremises c rs ex roots).map fun premise => { premise }) ++ (used.filter (·.fact)).flatMap (·.path)
+  ((scalePremises c rs ex roots).map fun premise => { premise := premise }) ++ (used.filter (·.fact)).flatMap (·.path)
 
 /-- Move a divisor's contribution to the bound. -/
 def substitute (c : Cert) (ss : Scales) (own : Option Nat) (r : Row) : Row :=

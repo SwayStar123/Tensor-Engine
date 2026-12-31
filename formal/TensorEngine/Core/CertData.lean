@@ -2,6 +2,7 @@
    checks them): the graph IR's ops and variables, each rule call's fields (`fieldsOf`), the rows' justifications, the
    calls and channels a variable's rows read, and the parser. Free of the rule executor, which only the check replays.
    Lean core only. -/
+import Std.Data.HashSet.Basic
 import TensorEngine.Core.Coherence
 import TensorEngine.Core.DepthRead
 import TensorEngine.Core.DepthTie
@@ -89,7 +90,7 @@ structure GOp where
   csum : Bool                             -- a bounded copy sum cuts its inputs' gradients (`solve.copy_cut_sites`)
   osum : Bool                             -- a bounded copy sum cuts its parameter's own gradient (likewise)
   live : Bool                             -- it may pass its parameter a gradient: `GOp.decideLive` (set by `parse`)
-  -- `sends` and `live` where the gradient is shown not identically zero: what attainment reads (`decideAttained`);
+  -- `sends` and `live` where the gradient is nonzero on the stated premise: what attainment reads (`decideAttained`);
   -- until `parse` sets them, none: fail-closed, nothing attained
   attSends : List Bool := []
   attLive : Bool := false
@@ -596,47 +597,54 @@ def Cert.premised (c : Cert) (out p : String) : Bool :=
 
 /-- `reachesAvoiding`'s step at op `g` (index `j`) given what the later ops reach (`acc`): where `g` reaches, its
     output and the inputs it sends a gradient to other than `e`. -/
-def avoidStep (e : Option (Nat × Nat)) : GOp × Nat → List String → List String
+def avoidStep (e : Option (Nat × Nat)) : GOp × Nat → Std.HashSet String → Std.HashSet String
   | (g, j), acc =>
     if g.loss || acc.contains g.out then
-      g.out :: (g.ins.zip g.sends).zipIdx.filterMap (fun ((t, s), i) => if s && e != some (j, i) then some t else none)
-        ++ acc
+      (acc.insert g.out).insertMany
+        ((g.ins.zip g.sends).zipIdx.filterMap fun ((t, s), i) => if s && e != some (j, i) then some t else none)
     else acc
 
 /-- The tensors a may-live path (the ops' `sends`) carries to a loss input avoiding edge `e` (op index, input slot):
     each op's output where it is a loss input or a reaching later op reads it, from the last op backwards
-    (`livePath_reaches`). -/
-def reachesAvoiding (ops : List GOp) (e : Option (Nat × Nat)) : List String := ops.zipIdx.foldr (avoidStep e) []
+    (`livePath_reaches`). Linear in the ops and edges. -/
+def reachesAvoiding (ops : List GOp) (e : Option (Nat × Nat)) : Std.HashSet String := ops.zipIdx.foldr (avoidStep e) ∅
 
 /-- Its output is a loss input or among `avoid` (`reachesAvoiding`'s). -/
-def GOp.reaches (g : GOp) (avoid : List String) : Bool := g.loss || avoid.contains g.out
+def GOp.reaches (g : GOp) (avoid : Std.HashSet String) : Bool := g.loss || avoid.contains g.out
 
 /-- Parameter `p`'s live uses, with their op index. -/
 def Cert.liveUses (c : Cert) (p : String) : List (GOp × Nat) :=
   c.ops.zipIdx.filter fun (g, _) => g.param == some p && g.live
 
-/-- Parameter `p`'s gradient is not identically zero by `attainPremises`, stated and undecided at each live use. -/
+/-- Premise `p` stated for op output `out` itself (not only for the whole derivation) and not decided there. -/
+def Cert.premisedAt (c : Cert) (out p : String) : Bool :=
+  c.statedAt.contains (p, out) && !c.decidedHere out p
+
+/-- Parameter `p`'s gradient is not identically zero by `attainPremises`, stated for and undecided at each live use: a
+    whole-derivation statement names no parameter. -/
 def Cert.attainCovered (c : Cert) (p : String) : Bool :=
-  (c.liveUses p).all fun (g, _) => attainPremises.all (c.premised g.out ·)
+  (c.liveUses p).all fun (g, _) => attainPremises.all (c.premisedAt g.out ·)
 
 /-- The trained parameters with a live use that `attainCovered` covers. -/
 def Cert.attainParams (c : Cert) : List String :=
   (c.ops.filterMap fun g => if g.live && g.trainable then g.param else none).eraseDups.filter c.attainCovered
 
-/-- Attainment's reads (`attSends`, `attLive`): the gradient on an edge or a use not identically zero, by the chain
-    rule through a cut. An `attainParams` parameter's gradient is not identically zero; where no may-live path from
-    its live uses reaches a loss input avoiding edge `e`, that gradient factors through `e`'s, which is then not
-    identically zero either; a use is where every other live use of its parameter reaches no loss input
-    (`decideAttained_sends`, `decideAttained_live`). Nothing else is attained. -/
+/-- Attainment's reads (`attSends`, `attLive`): the gradient on an edge or a use nonzero on the stated premise, by the
+    chain rule through a cut (argued, not formalised). An `attainParams` parameter's gradient is not identically zero
+    (`attainPremises`); where no may-live path from its live uses reaches a loss input avoiding edge `e`, that gradient
+    factors through `e`'s, which is then not identically zero either; a use is where every other live use of its
+    parameter reaches no loss input, so a tied parameter with two reaching uses attains neither
+    (`decideAttained_sends`, `decideAttained_live`). Paths are the ops' inputs and `sends` (reads carry none). Each
+    edge's set is built once, the parameters' uses once. Nothing else is attained. -/
 def decideAttained (c : Cert) : List GOp :=
-  let params := c.attainParams
+  let table := c.attainParams.map fun p => (p, c.liveUses p)
   let full := reachesAvoiding c.ops none
   c.ops.zipIdx.map fun (g, j) =>
     { g with attSends := g.sends.zipIdx.map fun (s, i) => s &&
                (let avoid := reachesAvoiding c.ops (some (j, i))
-                params.any fun p => (c.liveUses p).all fun (u, _) => !u.reaches avoid),
-             attLive := g.live && g.param.any fun p => params.contains p &&
-               (c.liveUses p).all fun (u, k) => k == j || !u.reaches full }
+                table.any fun (_, us) => us.all fun (u, _) => !u.reaches avoid),
+             attLive := g.live && g.param.any fun p =>
+               table.any fun (q, us) => q == p && us.all fun (u, k) => k == j || !u.reaches full }
 
 /-- Premise `p` is stated for the whole derivation, or for some op unless it is a premise on the whole model. -/
 def Cert.statedAny (c : Cert) (p : String) : Bool :=
