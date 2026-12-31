@@ -144,7 +144,7 @@ def ready (c : Cert) : Cert := (prepare c).1.withOptim
 
 /-- The keys the wire's solve `c` binds by a check on witness data (`Trust.Reading.bound`), with its optimizer
     bindings: each op's `vt` and `prog` its kernel's witness binds (`TermBind`; its own `wit` lines, else `shared`'s,
-    an earlier solve of the derivation with the same `op` lines), at its output; each parameter's `xf` (at its
+    an earlier solve of the derivation with the same ops: `TermBind.sharing`), at its output; each parameter's `xf` (at its
     descriptor's `st` token) where its optimizer witness binds the descriptor, and its `sx` where the step reading is
     also the bound step's (`Optim.bindings`, `readingFault`). -/
 def witnessBound (c : Cert) (shared : Option Cert := none) :
