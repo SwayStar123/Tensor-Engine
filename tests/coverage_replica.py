@@ -31,6 +31,13 @@ def _proxy(model: str):
     return proxy_config(model.removeprefix("llama "), seq=TRACE_SEQ)
 
 
+def _executed(model: str) -> dict:
+    """A replica's base along the training axes: its example's sequences per step and one step's tokens, the build the
+    gate executes, so its counts are the run's and the shipped rules' batch and duration factors are 1 there."""
+    sequences, seq = 2, _replicas()[model].seq
+    return {"batch": sequences, "tokens": sequences * seq}
+
+
 def build_of(model: str):
     if model in REPLICAS:
         return _replicas()[model].build
@@ -40,7 +47,7 @@ def build_of(model: str):
 
 def _example_of(model: str):
     if model in REPLICAS:
-        return lambda module: (torch.randint(0, 256, (2, _replicas()[model].seq)),)
+        return lambda module: (torch.randint(0, 256, (_executed(model)["batch"], _replicas()[model].seq)),)
     from experiments.release import arms
     return arms._builders(arms._engine_key(_proxy(model)))[1]
 
@@ -54,7 +61,7 @@ def derived(model: str):
     replica = _replicas()[model]
     torch.manual_seed(0)
     traced = trace(replica.build, _example_of(model), None, {"idx": "BT"}, axes=replica.trace_axes,
-                   objective=CROSS_ENTROPY)
+                   scale_bases=_executed(model), objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM, MultiplierFree(),
                                             training=arms.engine_training(derivation))
