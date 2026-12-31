@@ -2716,7 +2716,8 @@ def _q_norm_grad_sized(size: int, edit=lambda line: line) -> tuple:
     with mock.patch.object(Graph, "dim", sized):
         _, solves = certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)
     emitted = plants._classes(solves)[0]
-    edited = certificate.rebound(emitted, [kept for line in emitted.text.split("\n") if (kept := edit(line)) is not None])
+    lines = [kept for line in emitted.text.split("\n") if (kept := edit(line)) is not None]
+    edited = certificate.rebound(emitted, lines)
     return certificate.check([edited], certificate.TRUSTED)[0].step_blockers.get(("grad", "W_q"), ("certified",))
 
 
