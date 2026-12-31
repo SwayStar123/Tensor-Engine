@@ -66,9 +66,9 @@ head+  out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
   read head: rank=full base=8 limits={'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
   update_ranks=[]
   crossover W_in delta: rank reading's term 2 along width crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 8; constant unit, not derived; its terms are alternatives, past step one)
+  crossover head delta: rank reading's term 2 along width crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, fan-out = 8; constant unit, not derived; its terms are alternatives, past step one)
   crossover W delta: rank reading's term 2 along width crosses its leading 1 at 8x the base width (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 64; constant 1; its terms are alternatives, step one)
   crossover W delta: rank reading's term 2 along width crosses its leading 1 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 64; constant unit, not derived; its terms are alternatives, past step one)
-  crossover head delta: rank reading's term 2 along width crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, fan-out = 8; constant unit, not derived; its terms are alternatives, past step one)
 param  shape    multiplier  init std  lr        eps   wd        1-beta1  1-beta2
 -----  -------  ----------  --------  --------  ----  --------  -------  -------
 W_in+  d x in   1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
@@ -94,10 +94,10 @@ head+  out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
   read head: rank=full base=8 limits={'seq': 'fan_out', 'width': 'fan_out'} derived=1 mu=n^-1 stated=['rank reading', 'lag lift']
   update_ranks=[('W', 'exactly min(seq, n)')]
   crossover W_in delta: rank reading's term 1 along seq crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 8; constant unit, not derived; its terms are alternatives, past step one)
+  crossover head delta: rank reading's term 1 along seq crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, fan-out = 8; constant unit, not derived; its terms are alternatives, past step one)
   crossover W delta: rank reading's term 1 along seq crosses its leading 0 at 8x the base seq (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 64; constant 1; its terms are alternatives, step one)
   crossover W delta: rank reading's term 1 along seq crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, read fan-in = 64; constant unit, not derived; its terms are alternatives, past step one)
   crossover W delta: rank reading's term 1 along width crosses its leading 0 at unknown (set by read fan-in = 64, uses per step (batch x positions, summed over its uses) = 8; constant unit, not derived; its terms are alternatives, past step one)
-  crossover head delta: rank reading's term 1 along seq crosses its leading 0 at unknown (set by uses per step (batch x positions, summed over its uses) = 8, fan-out = 8; constant unit, not derived; its terms are alternatives, past step one)
 param  shape    multiplier  init std  lr        eps                wd        1-beta1  1-beta2
 -----  -------  ----------  --------  --------  -----------------  --------  -------  -------
 W_in+  d x in   1           1         n^(1/2)   n^-1               n^(-1/2)  1        1
