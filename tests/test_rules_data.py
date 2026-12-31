@@ -1129,7 +1129,7 @@ def test_an_lr_envelope_names_its_crossovers_in_the_table_and_the_json():
     assert [line.split(":")[0] for line in notes] == sorted(enveloped, key=list(rules).index)
     assert SIGN_UPDATE_COHERENCE.name in notes[0] and "declare P_eff (finite_width.declare)" in notes[0]
     assert rules["W_router"].crossovers == (("init_std", finite_width.CROSSED_FANS),)
-    assert ("W_router: its init_std's branch depends on the build's sizes (crossed fans crossover); init_ executes it"
+    assert ("W_router: its init_std's branch depends on the build's sizes (crossed fans crossover); init_ decides it"
             in format_table(rules))
 
 

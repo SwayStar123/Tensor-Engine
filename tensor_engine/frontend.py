@@ -1372,8 +1372,8 @@ class Traced:
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-              init_law: InitLaw | str = InitLaw.GAUSSIAN,
-              confirmed: frozenset[str] = frozenset()) -> tuple[Stated, ...]:
+              init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(),
+              branches: dict[str, finite_width.Branch] | None = None) -> tuple[Stated, ...]:
         """Re-initialise fresh parameters with the scaled base-model init, zero-mean random ones drawn from
         ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants, the plan
         and the rules' coefficients assume (`init_law.stated`, `init_law.plan_stated`, `qualified_stated`: the
@@ -1381,11 +1381,11 @@ class Traced:
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
         unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised. ``confirmed``: as
-        `torch_bridge.param_groups` takes it. Refused on a model whose plan has multipliers, factors or numeric
-        writes that `apply_multipliers` has not set: call it first.
+        `torch_bridge.param_groups` takes it; ``branches``: as `init_plan` takes it. Refused on a model whose plan has
+        multipliers, factors or numeric writes that `apply_multipliers` has not set: call it first.
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True,
-                          markers=_MULTIPLIERS)
+                          markers=_MULTIPLIERS, branches={} if branches is None else branches)
         setup_runtime.init_(model, plan.init)
         return plan.stated
 
@@ -1399,7 +1399,7 @@ class Traced:
         non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
         ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it. An init
         envelope whose branches move apart executes the branch its crossed fans decide (`finite_width.init_branch`),
-        recorded in ``branches`` by parameter."""
+        recorded in ``branches`` by parameter (`init_` states their premises)."""
         law = InitLaw(init_law)
         unit = unit_rules(rules)
         built, ratios = self._check_built_at(model, scale, frozenset())

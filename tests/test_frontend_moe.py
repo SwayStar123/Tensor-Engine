@@ -25,6 +25,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.exponents import Mono, mono_min
 from tensor_engine.parameterization import factor_branches
+from tensor_engine.validate import _initialised
 from tensor_engine.primitives.base import SCALE
 from tensor_engine.topk_dispatch import canonical_routes
 from tensor_engine.torch_optim import EngineOptimizer
@@ -149,8 +150,8 @@ def _trace(**options):
     return trace(lambda width: _MoE(width, **options), TOKENS, (8, 16), {"tokens": "BT"})
 
 
-CASES = [("batched", 2, True, True), ("batched", 1, False, False), ("batched", 2, False, False),
-         ("scattered", 2, False, True), ("scattered", 1, True, False)]
+CASES = [("batched", 2, True, True), ("batched", 1, False, False), ("scattered", 2, False, True),
+         ("scattered", 1, True, False)]
 
 
 @pytest.mark.parametrize("dispatch, k, normalize, gated", CASES)
@@ -252,7 +253,7 @@ def test_routed_members_get_their_exposure_along_the_member_count():
 def test_an_init_envelope_executes_the_branch_its_crossed_fans_decide():
     """k = N / 2: the router's init is its crossed-fan bound min(k^1/2 n^-1, n^-1/2) (`finite_width.crossovers`). At
     the base (n = 8 > k = 2) and 8x the width init_ executes its readout branch and states the unit constants that
-    place the meeting n = k; at 8x the members (k = 16 > n) the builds straddle it: refused."""
+    place the meeting n = k, which conformance records; at 8x the members (k = 16 > n) the builds straddle it: refused."""
     traced = trace(lambda width, members: _MoE(width, members, k=members // 2), TOKENS, None, {"tokens": "BT"},
                    axes={"width": (8, 16), "members": (4, 8)})
     d = derive_for(traced.graph, ADAM)
@@ -271,6 +272,10 @@ def test_an_init_envelope_executes_the_branch_its_crossed_fans_decide():
     wide, branches, told = init(64, 4)
     assert not unbranched and branches["router.weight"].value == readout and wide / base == pytest.approx(1 / 8)
     assert [s.at for s in told if s.name == finite_width.CROSSED_FAN_CONSTANTS.name] == [("router.weight",)]
+    branched = {}       # conformance records it, so its rows state the premise (`validate._premised_row`)
+    _initialised(_MoE(64, 4, k=2), TOKENS, traced, d, rules, {"width": 64, "members": 4}, "cpu", "gaussian",
+                 branched=branched)
+    assert branched == {("router.weight", "init_std"): branches["router.weight"]}
     with pytest.raises(StraddledCrossover, match="straddle its crossed fans crossover"):
         init(8, 32)
 

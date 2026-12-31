@@ -1919,9 +1919,9 @@ class Executed:
     stepped: Optimizer | None = None
     probed: Optimizer | None = None
     probed_first: Optimizer | None = None
-    # (class, coefficient) -> the branch of its open envelope a declared P_eff decided (`finite_width.Branch`)
+    # (class, coefficient) -> the branch of its open envelope executed (`finite_width.Branch`)
     branches: Mapping[tuple[str, str], finite_width.Branch] = field(default_factory=lambda: MappingProxyType({}))
-    # the rows a decided branch's class's first update reaches, with that branch's premises (`Branch.premises`)
+    # the rows a decided branch reaches, with that branch's premises (`Branch.premises`)
     premised: Mapping[tuple[str, str], tuple[Stated, ...]] = field(default_factory=lambda: MappingProxyType({}))
     # the rows only open lrs with a past ratio reach, and each such (class, coefficient)'s ratio (`_open_at_base`)
     opened: frozenset[tuple[str, str]] = frozenset()
@@ -2609,10 +2609,16 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                for key, why in executed.unread.items()]
     if unread is None:
         checks += _update_checks(derived, rules, axis, ratios, data, checks, grads, executed)
-    # a row a decided lr branch reached rests on that branch's premises (`finite_width.Branch.premises`)
-    return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises)))
-            if isinstance(c, Check) and (premises := executed.premised.get((c.quantity, c.name))) else c
-            for c in checks]
+    return [replace(c, stated=tuple(dict.fromkeys(c.stated + premises))) if isinstance(c, Check)
+            and (premises := _premised_row(executed, c)) else c for c in checks]
+
+
+def _premised_row(executed: "Executed", check: Check) -> tuple[Stated, ...]:
+    """The premises ``check``'s row rests on through the branches executed: a decided lr's where its class's first
+    update reaches the row, a decided init's everywhere (`finite_width.Branch.premises`)."""
+    inits = (p for (_, coefficient), found in executed.branches.items() if coefficient == "init_std"
+             for p in found.premises)
+    return tuple(dict.fromkeys((*executed.premised.get((check.quantity, check.name), ()), *inits)))
 
 
 def _own_row(name: str, derived: Derivation, grads: Derivation, rules, axis: str, ratios, step: int,
@@ -3341,14 +3347,18 @@ def _structural_position(traced, base_positions, name) -> tuple:
 
 
 def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: Mapping[str, float], device,
-                 init_law: InitLaw | str, seq_len: int | None = None) -> tuple:
+                 init_law: InitLaw | str, seq_len: int | None = None, branched: dict | None = None) -> tuple:
     """The user's ``model`` at ``scale`` with its multipliers set (a unit gauge's at ``seq_len``,
-    `Traced.apply_multipliers`) and initialised by ``rules``, and its example inputs."""
+    `Traced.apply_multipliers`) and initialised by ``rules``, and its example inputs. ``branched``: records the init
+    branches executed by (class, "init_std") (`Traced.init_plan`)."""
     branches = factor_branches(d)
     traced.set_multipliers(d.factors, scale, branches)
     traced.apply_multipliers(model, rules, scale, d.factors, branches=branches, derivation=d, seq_len=seq_len,
                              init_law=init_law)
-    traced.init_(model, rules, scale, init_law=init_law)
+    branches = {}
+    traced.init_(model, rules, scale, init_law=init_law, branches=branches)
+    if branched is not None:
+        branched.update({(name, "init_std"): found for name, found in branches.items()})
     return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
 
 
@@ -3485,7 +3495,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     boundary = d.graph.return_inputs[0]          # the first returned value (`frontend.trace`)
     row_blocks, keyed, units_unread, dropped = slice_rows(d), set(), {}, {}
     opened: dict[tuple[str, str], str] = {}     # (class, coefficient) -> why it is open (`_open_at_base`)
-    branched: dict[tuple[str, str], finite_width.Branch] = {}   # the branches a declared P_eff decides
+    branched: dict[tuple[str, str], finite_width.Branch] = {}   # the open envelopes' branches executed
     pasts: dict[tuple[str, str], float] = {}    # open (class, lr) -> the ratio its builds pass its meeting from
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment, literal_zeros = {}, set(), {}, set(), {}, {}, {}
@@ -3523,7 +3533,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                 torch.manual_seed(seed)
                 scale = {**fixed_scale, **values}
                 model, inputs = _initialised(build_at(values).to(device), example, traced, run, rules, scale, device,
-                                             init_law, seq_len)
+                                             init_law, seq_len, branched)
                 model, graph, train_graph = carrier.graphs(model, inputs, f"{axis} at ratio {ratio}, seed {seed}")
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
@@ -3733,9 +3743,9 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     unverified = {**reached, **unverified}
     # the rows only open coefficients with a past ratio reach: the run past their meetings may read them decided
     others = _opened_rows(d, {key: why for key, why in opened.items() if key not in pasts})
-    premised = {}       # the rows a decided branch's class's first update reaches, with its premises
-    for (name, _), found in branched.items():
-        for key in _rows_reached(d, {name: ""}):        # its predicted update bounds the loss-bounded rows too
+    premised = {}       # the rows a decided lr branch's class's first update reaches (an init's: `_premised_row`)
+    for (name, coefficient), found in branched.items():
+        for key in _rows_reached(d, {name: ""}) if coefficient == "lr" else ():
             premised[key] = tuple(dict.fromkeys(premised.get(key, ()) + found.premises))
     unread = {key: why for key, why in unverified.items() if any(key in by_key for by_key in out.values())}
     mixed = _mixed_roundoff(dropped)

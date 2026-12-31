@@ -693,8 +693,9 @@ def _shape(param) -> str:
 BRANCHED = ("init_std", "lr")    # the coefficients whose open envelope a crossover may decide (`finite_width.crossovers`)
 _REMEDIES = {SIGN_UPDATE_COHERENCE.name: "declare P_eff (finite_width.declare); finite_width.moving decides the branch "
                                          "for given builds",
-             finite_width.CROSSED_FANS: f"init_ executes it at a given build (finite_width.init_branch), conditional "
-                                        f"on {finite_width.CROSSED_FAN_CONSTANTS.name}"}
+             finite_width.CROSSED_FANS: f"init_ decides it where the base build's counts locate the meeting "
+                                        f"(finite_width.init_branch), conditional on "
+                                        f"{finite_width.CROSSED_FAN_CONSTANTS.name}"}
 
 
 def _branch_line(rule: Rule, coefficient: str) -> str:

@@ -14,7 +14,7 @@ from .assumptions import Stated
 from .calculus import Optimizer
 from .errors import DerivationError, FrontendError
 from .exponents import Envelope, Mono, joint, moved
-from .finite_width import branch_stated
+from .finite_width import branches_stated
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import (Rule, qualified_stated, require_branch, require_factor_branch, rule_for, unit_rules,
                                unit_stated, unreached_stated)
@@ -78,11 +78,11 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
                init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(), init: bool = False,
                multipliers: Multipliers | None = None, groups: Groups | None = None,
                premises: Mapping[str, tuple[Stated, ...]] | None = None,
-               markers: Mapping[str, float] | None = None) -> SetupPlan:
+               markers: Mapping[str, float] | None = None, branches: dict | None = None) -> SetupPlan:
     """The plan of ``model`` (a `Traced`'s module built at ``scale``, checked first) under ``rules``: the init
     (``init``), the multipliers (``multipliers``), the param groups (``groups``) and, always, the numeric constants.
     ``premises``: the derivation's `parameterization.coefficient_premises`, checked against the rules and read for
-    ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them. ``markers``: the marker values
+    ``qualified_by``. ``init_law``, ``confirmed``, ``branches``: as `Traced.init_` takes them. ``markers``: the marker values
     `init` and ``groups`` read (`frontend.multiplier`'s table, of `SetAt` values); required without ``multipliers``."""
     _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
     reached = traced.reached
@@ -119,10 +119,10 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             raise ValueError(f"the model's multiplier {problem}: call `Traced.set_multipliers` at this scale first")
     told = ()
     if init:
-        branches = {}
+        branches = {} if branches is None else branches
         plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed, branches))
         told = (stated(init_law, traced.graph) + plan_stated(plan["init"]) + unreached_stated(rules)
-                + qualified_stated(rules) + unit_stated(rules) + branch_stated(branches))
+                + qualified_stated(rules) + unit_stated(rules) + branches_stated(branches))
     if multipliers is not None:
         plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
     if groups is not None:
