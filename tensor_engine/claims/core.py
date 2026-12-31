@@ -180,6 +180,7 @@ def change_regimes_active() -> bool:
     return state is not None and state[1] is None
 
 
+# The four reading contexts below are classes, not generators, for speed (one per rule term); an instance is single-use.
 class _regimes_into:
     """Reads inside go to ``log`` (``sink``: where an effect's readings go past the holds, default ``log``). A class,
     not a generator: it runs once per rule term."""

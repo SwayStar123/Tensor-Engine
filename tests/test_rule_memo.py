@@ -889,8 +889,7 @@ def test_a_scope_shares_entry_floors_and_sees_an_edit_between_readings():
 
 
 def test_a_derivation_runs_with_a_relaxed_collector_and_leaves_the_thresholds_as_found(monkeypatch):
-    """`derive_for` collects young garbage rarely while it runs (7-11 % of a derivation's CPU otherwise), whatever
-    its outcome, and leaves the interpreter's thresholds as it found them."""
+    """`derive_for` relaxes the collector's thresholds while it runs, whatever its outcome, and restores them."""
     seen = []
 
     def probe(*args, **kwargs):
@@ -915,6 +914,10 @@ def test_the_last_of_nested_relaxed_blocks_restores_the_thresholds_it_found():
                 inner = gc.get_threshold()
             assert gc.get_threshold() == inner == tuple(map(max, found, collection.THRESHOLD))
         assert gc.get_threshold() == found
+        gc.set_threshold(0, 5, 5)
+        with collection.relaxed():
+            assert gc.get_threshold() == (0, 5, 5)
+        assert gc.get_threshold() == (0, 5, 5)
     finally:
         gc.set_threshold(*before)
 

@@ -18,12 +18,14 @@ _found: tuple[int, int, int] = (0, 0, 0)    # the thresholds the first of them f
 
 @contextmanager
 def relaxed():
-    """At least `THRESHOLD` within it; the thresholds found are restored when the last open block exits."""
+    """At least `THRESHOLD` within it (a disabled collector stays disabled); the thresholds found are restored when
+    the last open block exits."""
     global _open, _found
     with _lock:
         if not _open:
             _found = gc.get_threshold()
-            gc.set_threshold(*map(max, _found, THRESHOLD))
+            if _found[0]:       # a caller's 0 disabled the collector: left alone
+                gc.set_threshold(*map(max, _found, THRESHOLD))
         _open += 1
     try:
         yield
