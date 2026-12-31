@@ -5,7 +5,7 @@ from __future__ import annotations
 from itertools import combinations
 
 from .diff import tangent
-from .term import FEATURE, Co, Ein, Fold, Input, Move, Rec, Red, Sel, Stop, walk
+from .term import FEATURE, Co, Ein, Fold, Input, Move, Rec, Red, Stop, walk
 
 
 def _inputs(t, memo) -> frozenset:
@@ -28,46 +28,54 @@ def _statistic(t, memo) -> bool:
     return memo[id(t)]
 
 
-def _adds(t, k, inputs, stats) -> bool:
-    """Whether node ``t`` keeps a sum in its operand ``k`` a sum: linear in it (the rest input-free or a statistic) or
-    its square (whose mean adds the parts' second moments)."""
-    if isinstance(t, (Move, Stop, Fold)) or isinstance(t, Co) and t.fn in ("add", "sub", "neg", "identity", "sq"):
+def _linear(t, inputs, stats) -> bool:
+    """``t`` is linear in its one input-reached operand, entry by entry: a move, or a scaling by an input-free factor or
+    by a normaliser's statistic."""
+    if isinstance(t, (Move, Stop, Fold)) or isinstance(t, Co) and t.fn in ("neg", "identity"):
         return True
-    if isinstance(t, Red):
-        return t.how in ("sum", "mean") and t.first is None
-    others = [x for j, x in enumerate(t.operands) if j != k]
-    return (isinstance(t, Ein) or isinstance(t, Co) and (t.fn == "mul" or t.fn == "div" and k == 0)) and all(
-        not _inputs(x, inputs) or _statistic(x, stats) for x in others)
+    reached = [k for k, x in enumerate(t.operands) if _inputs(x, inputs)]
+    scaled = [k for k in reached if not _statistic(t.operands[k], stats)]
+    return len(scaled) == 1 and (isinstance(t, Ein) and len(reached) == 1 or isinstance(t, Co) and (
+        t.fn == "mul" or t.fn == "div" and scaled == [0]))
+
+
+def _additive(t) -> bool:
+    return isinstance(t, Co) and t.fn in ("add", "sub") or isinstance(t, Red) and t.how in ("sum", "mean") and (
+        t.first is None)
 
 
 def meetings(defn) -> tuple[tuple[tuple[int, int], ...], bool]:
-    """The input pairs meeting in one entry, and whether every one of them is only added: met at an addition (or summed
-    side by side after a move placed them), every node above keeping the sum a sum (`_adds`) or reading it through a
-    statistic."""
+    """The input pairs meeting in one entry, and whether every one of them is only added: met at an addition or a sum
+    and kept a sum by every node above (an addition, a linear node, or a scaling by a normaliser's statistic of the
+    same sum). Entries a move places side by side meet at the first node above that is not linear."""
     inputs, stats = {}, {}
     added, mixed, placed = {}, {}, {}
-    for t in walk(defn.out, bodies=False):
+    for t in walk(defn.out, bodies=False, auxiliary=True):
         kids = _read(t)
-        a = set().union(*(added.get(id(x), ()) for x in kids))
+        reached = [_inputs(x, inputs) for x in kids]
+        a = [set(added.get(id(x), ())) for x in kids]
         m = set().union(*(mixed.get(id(x), ()) for x in kids))
         side = set().union(*(placed.get(id(x), ()) for x in kids))
-        for k, x in enumerate(kids):
-            if k < len(t.operands) and not (_adds(t, k, inputs, stats) or _statistic(x, stats)):
-                m |= added.get(id(x), set())
-                a -= added.get(id(x), set())
-        reached = [_inputs(x, inputs) for x in kids]
         new = {(min(i, j), max(i, j)) for r, q in combinations(reached, 2) for i in r for j in q if i != j}
-        new -= a | m | side
         if isinstance(t, Move):
-            side |= new
-        elif isinstance(t, Co) and t.fn in ("add", "sub"):
-            a |= new
-        else:
-            m |= new
-        if side and isinstance(t, (Red, Ein, Rec, Sel)):     # entries placed side by side are read together
-            (a if isinstance(t, Red) and t.how in ("sum", "mean") else m).update(side - m)
+            side |= new - set().union(*a) - m
+            new = set()
+        elif not _linear(t, inputs, stats):
+            new |= side
             side = set()
-        added[id(t)], mixed[id(t)], placed[id(t)] = a - m, m, side
+        if isinstance(t, Co) and t.fn in ("mul", "div") and len(kids) == 2:
+            for k, x in enumerate(kids):     # a normaliser's statistic of a sum the other operand carries
+                if _statistic(x, stats) and not _statistic(kids[1 - k], stats):
+                    m -= mixed.get(id(x), set()) & a[1 - k]
+                    a[k] = set()
+        keep = _additive(t) or _linear(t, inputs, stats)
+        sums = set().union(*a)
+        if not keep:
+            m |= sums
+            sums = set()
+        m |= new - sums if not _additive(t) else set()
+        sums |= new - m if _additive(t) else set()
+        added[id(t)], mixed[id(t)], placed[id(t)] = sums - m, m, side
     a, m = added[id(defn.out)], mixed[id(defn.out)]
     return tuple(sorted(a | m)), bool(a) and not m
 
@@ -140,14 +148,15 @@ class _Carry:
 
 
 def carried(op, defn, normalisation) -> tuple:
-    """The inputs whose feature coordinates the output carries: read with a first-order change of value along a path
+    """The inputs whose feature coordinates the output carries (none of a term with an exponential row the core did not
+    analyse, as without the core: its weights are not told from values): read with a first-order change of value along a path
     that sums none of their own coordinates (a mixing's weighted operand excepted), broadcasts them over no other
     coordinate and is not an exponential normalisation's weight (its scores: ``normalisation``'s, where no quotient
     is found)."""
     from .rows import candidate, row
     found = row(op, defn)
     if found is None and normalisation is None and candidate(defn.out):
-        return ()       # an exponential row not analysed (no verified core): its weights are not told from values
+        return ()
     weight = found.quotient[0] if found is not None and found.quotient else None
     scores = () if weight is not None or normalisation is None else normalisation[1]
     mixing = _mixing(defn.out)
