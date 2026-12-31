@@ -77,15 +77,15 @@ theorem block_master_univ {μ : Measure ℝ} (hμ : Std μ)
   have hOK := pivotsOK_of_rankStable (eMat S) (eTr S) (eσ S)
     (rankStableG_of_momentFree (eMat S) (eTr S) (eσ S) hφ hψ (momentFree_eφ S hMF) (K * (D * D)))
     (K * (D * D))
-  have hG : InProb.ToConst (fun m Ws => (∑ j, F (emb S m Ws K j)) / m) (blockLimit S K f) := by
+  have hG : CvP (matsLaw _) (fun m Ws => (∑ j, F (emb S m Ws K j)) / m) (blockLimit S K f) := by
     exact netsorGenM_master_deg (eMat S) (eTr S) (eσ S) hφ hψ (le_refl (K * (D * D))) hOK F L p hF
-  have hQ : InProb.ToConst (fun m Ws => (∑ j, F (emb S m Ws K j)) / m) R := by
+  have hQ : CvP (matsLaw _) (fun m Ws => (∑ j, F (emb S m Ws K j)) / m) R := by
     intro δ hδ
     simpa only [he] using
       (netsorGen_master_free (eMat S) (eTr S) (eσ S) φ hφpl (K * (D * D)) F L p hF δ hδ)
   have hlimit : blockLimit S K f = R :=
-    le_antisymm (InProb.le_of_toConst hG hQ (fun _ _ => le_rfl))
-      (InProb.le_of_toConst hQ hG (fun _ _ => le_rfl))
+    le_antisymm (CvP.le hG hQ (fun _ _ => le_rfl))
+      (CvP.le hQ hG (fun _ _ => le_rfl))
   have hU := netsor_general_master_univ hμ hmom (eMat S) (eTr S) (eσ S) φ
     (polySmooth_eφ S hPS) (K * (D * D)) F L p hF ε hε
   change Tendsto (fun m => iidLaw μ S.Mp m

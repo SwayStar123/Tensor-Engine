@@ -84,7 +84,7 @@ lemma abs_rdLr (hΛ : 0 ≤ Λ) (z : ℕ → ℝ) : |net.rdLr T Λ z| ≤ Λ :=
 lemma lrScl (hη : Tendsto η atTop (𝓝 η₀)) (hΛ : ∀ n, |η n| ≤ Λ) (hΛ₀ : |η₀| ≤ Λ) :
     LrScl (net.rdLr T Λ) (net.seqZ T η) (net.frzZ T η₀) :=
   ⟨fun n _ => η n, fun _ _ => η₀,
-    SCl.of_toConst (toZero_det (by simpa using hη.sub_const η₀)) (toConst_const η₀),
+    SCl.of_toConst (toZero_det (by simpa using hη.sub_const η₀)) (CvP.const η₀),
     fun n Ws i => rdLr_putLr (hΛ n) _, fun n Ws i => rdLr_putLr hΛ₀ _⟩
 
 end Lr
@@ -261,8 +261,8 @@ variable (net T η η₀) in
 structure SGood (B : ℕ) : Prop where
   col : ∀ b < B, net.SC T η η₀ fun u _ => u b
   ev : ∀ e < B, net.SC T η η₀ fun _ z => z e
-  mom : ∀ j < B, ToZero (M := net.nMat T) fun n Ws =>
-    (net.scaleLr (η n)).mE T j n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) j
+  mom : ∀ j < B, CvP (matsLaw (net.nMat T)) (fun n Ws =>
+    (net.scaleLr (η n)).mE T j n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) j) 0
 
 /-- The moment of a step-t instruction below B is a close scalar (0 for the instructions that are not moments). -/
 lemma SGood.scl_momR (hwf : net.WF) {B : ℕ} (h : net.SGood T η η₀ B) (hB : B ≤ net.K T) {b : Tag} {t : ℕ}
@@ -280,7 +280,7 @@ lemma SGood.scl_momR (hwf : net.WF) {B : ℕ} (h : net.SGood T η η₀ B) (hB :
   · exact h0 fun z => by simp only [momR, hi]
   · refine ⟨fun n Ws => (net.scaleLr (η n)).mE T (net.slot b t) n Ws,
       fun _ _ => (net.scaleLr η₀).mStar T (net.Of0 T η₀) (net.slot b t),
-      SCl.of_toConst (h.mom _ hb) (toConst_const _), fun n Ws i => ?_, fun n Ws i => ?_⟩
+      SCl.of_toConst (h.mom _ hb) (CvP.const _), fun n Ws i => ?_, fun n Ws i => ?_⟩
     · simp only [momR, hi, putLr_lt hK]
       exact aZ_mom (net := net.scaleLr (η n)) T Ws (scaleLr_wf hwf (η n)) hi i
     · simp only [momR, hi, putLr_lt hK]
@@ -392,8 +392,8 @@ omit hη in
 lemma mom_close_s {j : ℕ} (hj : j < net.K T) {q q' : RowFn}
     (he : ∀ u z, (net.scaleLr (net.rdLr T Λ z)).psiR u z j = q u z * q' u z) (hq : net.SC T η η₀ q)
     (hq' : net.SC T η η₀ q') (hqC : net.FrzC T η₀ q) (hqC' : net.FrzC T η₀ q') :
-    ToZero (M := net.nMat T) fun n Ws =>
-      (net.scaleLr (η n)).mE T j n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) j := by
+    CvP (matsLaw (net.nMat T)) (fun n Ws =>
+      (net.scaleLr (η n)).mE T j n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) j) 0 := by
   have h := (rowsLLN_frz hwf hreg hno).avg_mul_close hq hq' hqC hqC'
   have h2 := toConst_avgI (net := net.scaleLr η₀) (scaleLr_wf hwf η₀) (scaleLr_reg hreg η₀)
     (outerPL_star T (scaleLr_reg hreg η₀)) hno hj
@@ -405,16 +405,18 @@ lemma mom_close_s {j : ℕ} (hj : j < net.K T) {q q' : RowFn}
       rowAvg (net.frzA T η₀) (net.frzZ T η₀) (fun u z => q u z * q' u z) n Ws := fun n Ws => by
     simp only [avgI, rowAvg, ← he]
     exact congrArg (· / (n : ℝ)) (sum_congr rfl fun l _ => (psiR_putLr hΛ₀ _ _ hwf hj).symm)
-  refine toZero_of_le (fun n Ws => le_of_eq (congrArg _ ?_)) (toZero_add h h2)
+  refine Rate.CvI.zero_of_abs_le_abs Rate.rateClosed_probRate
+    ((h.add ((h2.sub (CvP.const _)).congr_lim (sub_self _))).congr_lim (add_zero 0))
+    fun n Ws => le_of_eq (congrArg _ ?_)
   rw [hE n Ws, hI n Ws]
   ring
 
 /-- The moment at the slot B < K converges to the limit moment at η₀ once everything below B is close. -/
 lemma mom_succ_s {B : ℕ} (hB : B < net.K T) (h : net.SGood T η η₀ B) :
-    ToZero (M := net.nMat T) fun n Ws =>
-      (net.scaleLr (η n)).mE T B n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) B := by
-  have hz : (∀ u z, (net.scaleLr (net.rdLr T Λ z)).psiR u z B = 0) → ToZero (M := net.nMat T) fun n Ws =>
-      (net.scaleLr (η n)).mE T B n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) B := fun h0 =>
+    CvP (matsLaw (net.nMat T)) (fun n Ws =>
+      (net.scaleLr (η n)).mE T B n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) B) 0 := by
+  have hz : (∀ u z, (net.scaleLr (net.rdLr T Λ z)).psiR u z B = 0) → CvP (matsLaw (net.nMat T)) (fun n Ws =>
+      (net.scaleLr (η n)).mE T B n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) B) 0 := fun h0 =>
     mom_close_s hreg hwf hno hΛ hΛ₀ hB (q := fun _ _ => 0) (q' := fun _ _ => 0) (fun u z => by simp [h0 u z])
       (rowClose_const 0) (rowClose_const 0) ((pwClass _ _ _).const 0)
       ((pwClass _ _ _).const 0)
@@ -596,16 +598,16 @@ include hreg hwf hno hη hΛ hΛ₀
 
 /-- **The executed moments at learning rates η n converge in probability to the limit moments at η₀.** -/
 theorem mE_seq {j : ℕ} (hj : j < net.K T) :
-    ToConst (M := net.nMat T) (fun n Ws => (net.scaleLr (η n)).mE T j n Ws)
+    CvP (matsLaw (net.nMat T)) (fun n Ws => (net.scaleLr (η n)).mE T j n Ws)
       ((net.scaleLr η₀).mStar T ((net.scaleLr η₀).Ostar T) j) :=
-  ToConst.of_toZero (toConst_const _) ((sgood_all hreg hwf hno hη hΛ hΛ₀).mom j hj)
+  Rate.CvI.of_sub Rate.rateClosed_probRate (CvP.const _) ((sgood_all hreg hwf hno hη hΛ hΛ₀).mom j hj)
 
 /-- **Every degree-1 pseudo-Lipschitz average of the row expressions at steps ≤ T along η converges** to its
     expectation over the limit rows at η₀ (the expressions regular, their kernel sites without atoms). -/
 theorem avg_seq {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.RegPW net.Bdd ∧ (sel d).2 ≤ T)
     (hsite : ∀ d, (sel d).1.Sites ((net.scaleLr η₀).SiteNA T (net.Of0 T η₀) (sel d).2))
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := net.nMat T)
+    CvP (matsLaw (net.nMat T))
       (fun n Ws => (∑ i, f fun d => (net.scaleLr (η n)).reR ((net.scaleLr (η n)).aA T Ws i)
         ((net.scaleLr (η n)).aZ T Ws i) (sel d).2 (sel d).1) / n)
       (∫ ξ, f (fun d => (net.scaleLr η₀).reR ((net.scaleLr η₀).uStar T ((net.scaleLr η₀).Ostar T) ξ)
@@ -628,7 +630,7 @@ theorem avg_seq {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (se
     its forward use e (by instruction a), Adam step t + 1, the executed outer average of the kernel `oQL` (the own
     update divided by −lr). -/
 theorem own_seq {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec} (ha : net.ins a = .fwd k e) :
-    ToConst (M := net.nMat T)
+    CvP (matsLaw (net.nMat T))
       (fun n Ws => (∑ i, (net.mlr k * ((∑ j, net.oQL k t
         ((net.scaleLr (η n)).oRow k false e (t + 1) ((net.scaleLr (η n)).aA T Ws i) ((net.scaleLr (η n)).aZ T Ws i))
         ((net.scaleLr (η n)).oRow k false e (t + 1) ((net.scaleLr (η n)).aA T Ws j)
@@ -673,7 +675,7 @@ theorem own_seq {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec
 /-- The average of a degree-1 pseudo-Lipschitz function of a vector own update direction converges at η₀. -/
 theorem vdir_seq {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
     (hrs : ∀ d, (rs d).Reg net.Bdd) {f : (Fin 1 → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := net.nMat T)
+    CvP (matsLaw (net.nMat T))
       (fun n Ws => (∑ i, f fun _ =>
         net.vdirQ vs rs t (η n) ((net.scaleLr (η n)).aA T Ws i) ((net.scaleLr (η n)).aZ T Ws i)) / n)
       (∫ ξ, f (fun _ => net.vdirQ vs rs t η₀ ((net.scaleLr η₀).uStar T ((net.scaleLr η₀).Ostar T) ξ)

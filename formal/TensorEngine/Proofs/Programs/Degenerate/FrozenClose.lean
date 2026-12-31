@@ -55,7 +55,7 @@ def RowClose (A Z A' Z' : Rows M) (q : RowFn) : Prop := Close (rowVal A Z q) (ro
     N(0, I_K), along which every functional of P is measurable with polynomial growth. -/
 structure RowsLLN (P : RowFn → Prop) (A Z : Rows M) {K : ℕ} (U Zs : (Fin K → ℝ) → ℕ → ℝ) : Prop where
   lln : ∀ {D : ℕ} (q : Fin D → RowFn), (∀ d, P (q d)) → ∀ (f : (Fin D → ℝ) → ℝ) {Lf : ℝ} {pf : ℕ},
-    PseudoLipschitz f Lf pf → ToConst (fun n Ws => (∑ i, f fun d => q d (A n Ws i) (Z n Ws i)) / n)
+    PseudoLipschitz f Lf pf → CvP (matsLaw _) (fun n Ws => (∑ i, f fun d => q d (A n Ws i) (Z n Ws i)) / n)
       (∫ ξ, f (fun d => q d (U ξ) (Zs ξ)) ∂(stdPi K))
   pb : ∀ q, P q → PB fun ξ => q (U ξ) (Zs ξ)
 
@@ -116,13 +116,13 @@ lemma rowClose_sum {ι : Type*} [Fintype ι] {Q : ι → RowFn} (h : ∀ r, RowC
   rowClose_fsum _ fun r _ => h r
 
 /-- An event equal on every row to a random scalar, the scalars converging together. -/
-lemma rowClose_ev {e : ℕ} {α α' : RV M} (h : ToZero fun n Ws => α n Ws - α' n Ws)
+lemma rowClose_ev {e : ℕ} {α α' : RV M} (h : CvP (matsLaw _) (fun n Ws => α n Ws - α' n Ws) 0)
     (he : ∀ n Ws i, Z n Ws i e = α n Ws) (hi : ∀ n Ws i, Z' n Ws i e = α' n Ws) :
     RowClose A Z A' Z' fun _ z => z e := by
   rw [RowClose, Close, msToZero_iff]
-  have h2 : ToZero (M := M) fun n Ws => (α n Ws - α' n Ws) * (α n Ws - α' n Ws) :=
-    toZero_of_le_mul h (bdd_of_toZero h) fun n Ws => le_of_eq (abs_mul _ _)
-  refine toZero_of_le (fun n Ws => ?_) h2
+  have h2 : CvP (matsLaw M) (fun n Ws => (α n Ws - α' n Ws) * (α n Ws - α' n Ws)) 0 :=
+    CvP.zero_of_le_mul h (bdd_of_toZero h) fun n Ws => le_of_eq (abs_mul _ _)
+  refine Rate.CvI.zero_of_abs_le_abs Rate.rateClosed_probRate h2 fun n Ws => ?_
   rw [abs_of_nonneg (ms_nonneg _)]
   refine (ms_le_sq_of_abs_le (B := |α n Ws - α' n Ws|) fun i => by
     show |Z n Ws i e - Z' n Ws i e| ≤ _
@@ -142,12 +142,12 @@ include h
 -- q is inferred from `hq`: unifying the expected type first loops on `?q (A' n Ws i) (Z' n Ws i)` (not a pattern)
 @[elab_without_expected_type]
 lemma avg {q : RowFn} (hq : P q) {f : ℝ → ℝ} (hf : Plx fun v : Fin 1 → ℝ => f (v 0)) :
-    ToConst (fun n Ws => (∑ i, f (q (A' n Ws i) (Z' n Ws i))) / n) (∫ ξ, f (q (U ξ) (Zs ξ)) ∂(stdPi K)) := by
+    CvP (matsLaw _) (fun n Ws => (∑ i, f (q (A' n Ws i) (Z' n Ws i))) / n) (∫ ξ, f (q (U ξ) (Zs ξ)) ∂(stdPi K)) := by
   obtain ⟨L, p, hpl⟩ := hf.pl
   exact h.lln (fun _ : Fin 1 => q) (fun _ => hq) (fun v => f (v 0)) hpl
 
 @[elab_without_expected_type]
-lemma toConst_avg {q : RowFn} (hq : P q) : ToConst (rowAvg A' Z' q) (∫ ξ, q (U ξ) (Zs ξ) ∂(stdPi K)) :=
+lemma toConst_avg {q : RowFn} (hq : P q) : CvP (matsLaw _) (rowAvg A' Z' q) (∫ ξ, q (U ξ) (Zs ξ) ∂(stdPi K)) :=
   h.avg hq (f := id) (plx_coord 0)
 
 @[elab_without_expected_type]
@@ -182,10 +182,11 @@ lemma rowClose_mul_scl {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : P q) {σ 
 /-- A close row times g of an event that is a random scalar on the first rows converging to its value on the second
     rows, g Lipschitz. -/
 lemma rowClose_mul_lip {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : P q) {e : ℕ} {α : RV M} {a : ℝ}
-    (hα : ToConst α a) (he : ∀ n Ws i, Z n Ws i e = α n Ws) (hi : ∀ n Ws i, Z' n Ws i e = a) {g : ℝ → ℝ}
+    (hα : CvP (matsLaw _) α a) (he : ∀ n Ws i, Z n Ws i e = α n Ws) (hi : ∀ n Ws i, Z' n Ws i e = a) {g : ℝ → ℝ}
     (hg : Lip g) : RowClose A Z A' Z' fun u z => g (z e) * q u z := by
   obtain ⟨L, hL0, hL⟩ := hg
-  exact h.rowClose_mul_scl hq hqPL ((SCl.of_toConst hα (toConst_const a)).lip hL0 hL) (fun n Ws i => by rw [he])
+  exact h.rowClose_mul_scl hq hqPL
+    ((SCl.of_toConst ((hα.sub (CvP.const a)).congr_lim (sub_self a)) (CvP.const a)).lip hL0 hL) (fun n Ws i => by rw [he])
     fun n Ws i => by rw [hi]
 
 /-- **Closeness through a step**: the unit step of a close row functional whose limit has no atom at 0 is close (the
@@ -199,7 +200,7 @@ lemma rowClose_heav {q : RowFn} (hq : RowClose A Z A' Z' q) (hqP : P q)
   have hB := (msToZero_iff.1 hq) (ε * δ ^ 2 / 2) (by positivity)
   refine tendsto_measure_zero_of_subset (fun n Ws hW => ?_) hA hB
   by_contra hcon
-  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hcon hW
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le, sub_zero] at hcon hW
   obtain ⟨h1, h2⟩ := hcon
   rw [abs_of_nonneg (ms_nonneg _)] at hW h2
   have hk := ms_heav_le (n := n) hδ (rowVal A Z q n Ws) (rowVal A' Z' q n Ws)
@@ -212,7 +213,7 @@ lemma rowClose_heav {q : RowFn} (hq : RowClose A Z A' Z' q) (hqP : P q)
 /-- Averages of products of two close row functionals converge together (no boundedness). -/
 @[elab_without_expected_type]
 lemma avg_mul_close {q r : RowFn} (hq : RowClose A Z A' Z' q) (hr : RowClose A Z A' Z' r) (hqP : P q) (hrP : P r) :
-    ToZero fun n Ws => rowAvg A Z (fun u z => q u z * r u z) n Ws - rowAvg A' Z' (fun u z => q u z * r u z) n Ws :=
+    CvP (matsLaw _) (fun n Ws => rowAvg A Z (fun u z => q u z * r u z) n Ws - rowAvg A' Z' (fun u z => q u z * r u z) n Ws) 0 :=
   InProb.avg_mul_close (X := rowVal A Z q) (X' := rowVal A' Z' q) (Y := rowVal A Z r) (Y' := rowVal A' Z' r) hq hr
     (h.msBdd hqP) (h.msBdd hrP)
 
@@ -251,14 +252,14 @@ theorem avg_transfer_of_close {D : ℕ} {q : Fin D → RowFn} (hq : ∀ d, P (q 
     {X : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin D → ℝ}
     (hc : ∀ d, Close (fun n Ws i => X n Ws i d) (fun n Ws i => q d (A' n Ws i) (Z' n Ws i)))
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (fun n Ws => (∑ i, f (X n Ws i)) / n) (∫ ξ, f (fun d => q d (U ξ) (Zs ξ)) ∂(stdPi K)) :=
+    CvP (matsLaw _) (fun n Ws => (∑ i, f (X n Ws i)) / n) (∫ ξ, f (fun d => q d (U ξ) (Zs ξ)) ∂(stdPi K)) :=
   avg_limit_transfer (fun n Ws i d => q d (A' n Ws i) (Z' n Ws i)) X (fun d => msToZero_comm.1 (hc d)) _
     (h.lln q hq (fun v => ‖v‖ ^ 2) pseudoLipschitz_normSq) hf _ (h.lln q hq f hf)
 
 /-- **Degree-1 averages of close row functionals converge to the limit.** -/
 theorem avg_transfer {D : ℕ} {q : Fin D → RowFn} (hq : ∀ d, P (q d)) (hc : ∀ d, RowClose A Z A' Z' (q d))
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (fun n Ws => (∑ i, f fun d => q d (A n Ws i) (Z n Ws i)) / n)
+    CvP (matsLaw _) (fun n Ws => (∑ i, f fun d => q d (A n Ws i) (Z n Ws i)) / n)
       (∫ ξ, f (fun d => q d (U ξ) (Zs ξ)) ∂(stdPi K)) :=
   h.avg_transfer_of_close hq hc hf
 

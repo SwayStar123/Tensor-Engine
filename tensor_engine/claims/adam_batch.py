@@ -415,14 +415,14 @@ ADAM_BATCH_DEDUP = Claim(
 ∀ {d : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ) (s : ℕ → ℝ), §Dedup c c' σ s →
   (∀ {n : ℕ} (S0 : §Net n d) (t : ℕ), §run c' S0 t = §run c S0 t) ∧
   (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ) (hd_batch_index : b < c.B),
-    Programs.InProb.ToConst (M := §K c'.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c'.B d T + 1) n → ℝ) =>
+    Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (§K c'.B d T + 1) n → ℝ) =>
       """) + _OUT.format(act="c'.act", c="c'", x="c'.xs (σ b)") + lean_ns(""") L →
-    Programs.InProb.ToConst (M := §K c.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ) =>
+    Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ) =>
       """) + _OUT.format(act="c.act", c="c", x="c.xs b") + lean_ns(""") (s b * L)) ∧
   (c'.B ≤ c.B → ∀ (T t : ℕ) (F : ∀ n, §Net n d → ℝ) (L : ℝ),
-    Programs.InProb.ToConst (M := §K c'.B d T + 1)
+    Programs.CvP (Programs.matsLaw (§K c'.B d T + 1))
       (fun n Ws => F n (§run c' (§init c' T Ws) t)) L →
-    Programs.InProb.ToConst (M := §K c.B d T + 1)
+    Programs.CvP (Programs.matsLaw (§K c.B d T + 1))
       (fun n Ws => F n (§run c (§init c T Ws) t)) L)
 """),
 )
@@ -506,7 +506,7 @@ ADAM_BATCH_TANH_WEIGHTED_LIMIT = Claim(
   let ce := §expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0
   ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < B) →
     ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
-    Programs.InProb.ToConst (M := §K B d T + 1)
+    Programs.CvP (Programs.matsLaw (§K B d T + 1))
       (fun n Ws => (∑ i, f fun e => §netQ ce T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n)
       (∫ ξ, f (fun e => §sCoef B B' σ mult s ys (sel e).2.2 (sel e).1
           * §trainQ c (§qIdx (s (sel e).2.2) (sel e).1) (sel e).2.1 (σ (sel e).2.2) """) + _STAR_W + lean_ns(""")

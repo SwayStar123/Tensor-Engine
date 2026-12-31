@@ -79,7 +79,7 @@ include hc
 
 /-- An observable that is an executed moment. -/
 lemma obs_mom (a : FTag c.L c.H c.S c.O) {Y : RV ((tfF c).net.nMat T)} (hY : ∀ n Ws, Y n Ws = exMom c T Ws t a) :
-    (∀ n, Measurable (Y n)) ∧ (t ≤ T → ToConst Y (momLim c T t a)) := by
+    (∀ n, Measurable (Y n)) ∧ (t ≤ T → CvP (matsLaw _) Y (momLim c T t a)) := by
   rw [show Y = fun _ Ws => exMom c T Ws t a from funext fun n => funext (hY n)]
   exact ⟨fun _ => Net.measurable_exMom (FNet.net_reg (tfF_reg hc)) T t ((tfF c).fw a), fun ht => Net.mom_limit
     (FNet.net_reg (tfF_reg hc)).pw (FNet.net_wf tfF_wf) (Net.NoAtom.of_reg (FNet.net_reg (tfF_reg hc)) T _) ht
@@ -87,31 +87,31 @@ lemma obs_mom (a : FTag c.L c.H c.S c.O) {Y : RV ((tfF c).net.nMat T)} (hY : ∀
 
 lemma obs_f (p : Fin c.S) (o : Fin c.O) :
     (∀ n, Measurable fun Ws : Idx ((tfF c).net.nMat T) n → ℝ => (runW c T Ws t).f p o) ∧
-      (t ≤ T → ToConst (M := (tfF c).net.nMat T) (fun _ Ws => (runW c T Ws t).f p o) (momLim c T t (.f p o))) :=
+      (t ≤ T → CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => (runW c T Ws t).f p o) (momLim c T t (.f p o))) :=
   obs_mom hc _ fun _ Ws => (transformer_adam_executed c t Ws).2.1 p o
 
 lemma obs_sc (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S) :
     (∀ n, Measurable fun Ws : Idx ((tfF c).net.nMat T) n → ℝ => ((runW c T Ws t).fwd l).sc h p q) ∧
-      (t ≤ T → ToConst (M := (tfF c).net.nMat T) (fun _ Ws => ((runW c T Ws t).fwd l).sc h p q)
+      (t ≤ T → CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => ((runW c T Ws t).fwd l).sc h p q)
         (momLim c T t (.s l h p q))) :=
   obs_mom hc _ fun _ Ws => (transformer_adam_executed c t Ws).2.2.1 l h p q
 
 lemma obs_msx (l : Fin (c.L + 1)) (p : Fin c.S) :
     (∀ n, Measurable fun Ws : Idx ((tfF c).net.nMat T) n → ℝ => Stab.ms ((runW c T Ws t).x l p)) ∧
-      (t ≤ T → ToConst (M := (tfF c).net.nMat T) (fun _ Ws => Stab.ms ((runW c T Ws t).x l p))
+      (t ≤ T → CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => Stab.ms ((runW c T Ws t).x l p))
         (momLim c T t (.msx l p))) :=
   obs_mom hc _ fun _ Ws => (transformer_adam_executed c t Ws).2.2.2.2 l p
 
 /-- The attention weights: the causal softmax of the executed scores. -/
 lemma obs_P (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S) :
     (∀ n, Measurable fun Ws : Idx ((tfF c).net.nMat T) n → ℝ => ((runW c T Ws t).fwd l).P h p q) ∧
-      (t ≤ T → ToConst (M := (tfF c).net.nMat T) (fun _ Ws => ((runW c T Ws t).fwd l).P h p q)
+      (t ≤ T → CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => ((runW c T Ws t).fwd l).P h p q)
         (causalSoftmaxRow p (fun j => momLim c T t (.s l h p j)) q)) := by
   have hs := fun j => obs_mom hc (T := T) (t := t) (.s l h p j) fun _ _ => rfl
   have e : ∀ n (Ws : Idx ((tfF c).net.nMat T) n → ℝ), ((runW c T Ws t).fwd l).P h p q =
       causalSoftmaxRow p (fun j => exMom c T Ws t (.s l h p j)) q :=
     fun _ Ws => (transformer_adam_executed c t Ws).2.2.2.1 l h p q
-  refine ⟨fun n => ?_, fun ht => toConst_congr (fun _ _ => e _) (GenX.cvp_comp_vec (fun j => (hs j).2 ht)
+  refine ⟨fun n => ?_, fun ht => CvP.congr_pos (fun _ _ => e _) (GenX.cvp_comp_vec (fun j => (hs j).2 ht)
     (c := fun s => causalSoftmaxRow p s q) (AttnNet.softmaxRow_pl p q).continuous.continuousAt)⟩
   rw [funext (e n)]
   exact (AttnNet.softmaxRow_pl p q).continuous.measurable.comp (measurable_pi_iff.2 fun j => (hs j).1 n)
@@ -124,9 +124,9 @@ lemma fldRE_reg (F : Fld c.L c.H c.S c.O) : (fldRE F).Reg (tfF c).net.Bdd := by
 
 lemma fld_program {D : ℕ} (sel : Fin D → Fld c.L c.H c.S c.O × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := (tfF c).net.nMat T)
+    CvP (matsLaw ((tfF c).net.nMat T))
       (fun n Ws => (∑ i, f fun d => (runW c T Ws (sel d).2).fld (sel d).1 i) / n) (fldLim c T sel f) :=
-  toConst_congr (fun n _ Ws => congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => congrArg f (funext fun d =>
+  CvP.congr_pos (fun n _ Ws => congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => congrArg f (funext fun d =>
     (transformer_adam_executed c (sel d).2 Ws).1 _ i)))
     (Net.avg_limit (net := (tfF c).net) (FNet.net_reg (tfF_reg hc)).pw (FNet.net_wf tfF_wf)
       (Net.NoAtom.of_reg (FNet.net_reg (tfF_reg hc)) T _) (sel := fun d => (fldRE (sel d).1, (sel d).2))
@@ -226,34 +226,35 @@ include hc
 
 /-- **The own-update limits of every group.** -/
 theorem own_program (ht : t + 1 ≤ T) (g : Group c.L c.H) (p : Fin c.S) :
-    ToConst (M := (tfF c).net.nMat T) (fun _ Ws => Stab.ms ((runW c T Ws t).own (runW c T Ws (t + 1)) g p))
+    CvP (matsLaw ((tfF c).net.nMat T))
+        (fun _ Ws => Stab.ms ((runW c T Ws t).own (runW c T Ws (t + 1)) g p))
       (ownLim c T t g p) := by
   have hreg := FNet.net_reg (tfF_reg hc)
   have hno := Net.NoAtom.of_reg hreg T ((tfF c).net.Ostar T)
   cases g with
   | embed =>
-    exact toConst_congr (fun _ _ Ws => own_embed_eq Ws t p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
+    exact CvP.congr_pos (fun _ _ Ws => own_embed_eq Ws t p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
       (fun d : Fin c.d => Vec.emb d) (rs := fun d => RE.cst (c.x p d)) fun _ => trivial)
   | mat m =>
-    exact toConst_congr (fun _ _ Ws => own_mat_eq Ws t m p) (Net.own_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
+    exact CvP.congr_pos (fun _ _ Ws => own_mat_eq Ws t m p) (Net.own_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
       (ins_useTag m p))
   | gainA l =>
-    exact toConst_congr (fun _ _ Ws => own_gainA_eq Ws t l p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
+    exact CvP.congr_pos (fun _ _ Ws => own_gainA_eq Ws t l p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
       (fun _ : Fin 1 => Vec.gA l) (rs := fun _ => nrm c.εN (φ (.msx l.castSucc p)) (.row (φ (.x l.castSucc p))))
       fun _ => ⟨pl_sN hc.εN, trivial⟩)
   | gainM l =>
-    exact toConst_congr (fun _ _ Ws => own_gainM_eq Ws t l p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
+    exact CvP.congr_pos (fun _ _ Ws => own_gainM_eq Ws t l p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
       (fun _ : Fin 1 => Vec.gM l) (rs := fun _ => nrm c.εN (φ (.msy l p)) (.row (φ (.y l p))))
       fun _ => ⟨pl_sN hc.εN, trivial⟩)
   | gainF =>
-    exact toConst_congr (fun _ _ Ws => own_gainF_eq Ws t p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
+    exact CvP.congr_pos (fun _ _ Ws => own_gainF_eq Ws t p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
       (fun _ : Fin 1 => Vec.gF) (rs := fun _ => nrm c.εN (φ (.msx (Fin.last c.L) p)) (.row (φ (.x (Fin.last c.L) p))))
       fun _ => ⟨pl_sN hc.εN, trivial⟩)
   | readout =>
-    have ho : ∀ o : Fin c.O, ToConst (M := (tfF c).net.nMat T)
+    have ho : ∀ o : Fin c.O, CvP (matsLaw ((tfF c).net.nMat T))
         (fun _ Ws => (runW c T Ws t).own (runW c T Ws (t + 1)) .readout p o)
         ((tfF c).net.vownMean T (fun _ : Fin 1 => Vec.rd o) (fun _ => RE.row (φ (.z p))) t) := fun o =>
-      toConst_congr (fun _ _ Ws => own_readout_eq Ws t p o) (Net.vown_mean_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
+      CvP.congr_pos (fun _ _ Ws => own_readout_eq Ws t p o) (Net.vown_mean_limit hreg.pw (FNet.net_wf tfF_wf) hno ht
         (fun _ : Fin 1 => Vec.rd o) (rs := fun _ => RE.row (φ (.z p))) fun _ => trivial)
     exact GenX.cvp_comp_vec ho (c := fun v : Fin c.O → ℝ => (∑ o, v o ^ 2) / c.O)
       (continuous_meanSq c.O).continuousAt
@@ -308,17 +309,16 @@ end Program
     for t + 1 ≤ T, ms of every group's own update at step t + 1 to `ownLim` (`ownStar`, `vownStar`, `vownMean`). -/
 theorem transformer_adam_limit_program (hc : Reg c) (T : ℕ) :
     (∀ t ≤ T,
-      (∀ p o, ToConst (M := (tfF c).net.nMat T) (fun _ Ws => (runW c T Ws t).f p o) (momLim c T t (.f p o))) ∧
-      (∀ l h p q, ToConst (M := (tfF c).net.nMat T) (fun _ Ws => ((runW c T Ws t).fwd l).sc h p q)
+      (∀ p o, CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => (runW c T Ws t).f p o) (momLim c T t (.f p o))) ∧
+      (∀ l h p q, CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => ((runW c T Ws t).fwd l).sc h p q)
         (momLim c T t (.s l h p q))) ∧
-      (∀ l h p q, ToConst (M := (tfF c).net.nMat T) (fun _ Ws => ((runW c T Ws t).fwd l).P h p q)
+      (∀ l h p q, CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => ((runW c T Ws t).fwd l).P h p q)
         (causalSoftmaxRow p (fun j => momLim c T t (.s l h p j)) q)) ∧
-      (∀ l p, ToConst (M := (tfF c).net.nMat T) (fun _ Ws => Stab.ms ((runW c T Ws t).x l p))
+      (∀ l p, CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => Stab.ms ((runW c T Ws t).x l p))
         (momLim c T t (.msx l p))) ∧
-      (t + 1 ≤ T → ∀ g p, ToConst (M := (tfF c).net.nMat T)
-        (fun _ Ws => Stab.ms ((runW c T Ws t).own (runW c T Ws (t + 1)) g p)) (ownLim c T t g p))) ∧
+      (t + 1 ≤ T → ∀ g p, CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => Stab.ms ((runW c T Ws t).own (runW c T Ws (t + 1)) g p)) (ownLim c T t g p))) ∧
     ∀ {D : ℕ} (sel : Fin D → Fld c.L c.H c.S c.O × ℕ), (∀ d, (sel d).2 ≤ T) →
-      ∀ (F : (Fin D → ℝ) → ℝ) (K : ℝ), PseudoLipschitz F K 1 → ToConst (M := (tfF c).net.nMat T)
+      ∀ (F : (Fin D → ℝ) → ℝ) (K : ℝ), PseudoLipschitz F K 1 → CvP (matsLaw ((tfF c).net.nMat T))
         (fun n Ws => (∑ i, F fun d => (runW c T Ws (sel d).2).fld (sel d).1 i) / n) (fldLim c T sel F) :=
   ⟨fun _ ht => ⟨fun p o => (obs_f hc p o).2 ht, fun l h p q => (obs_sc hc l h p q).2 ht,
     fun l h p q => (obs_P hc l h p q).2 ht, fun l p => (obs_msx hc l p).2 ht, fun ht' => own_program hc ht'⟩,

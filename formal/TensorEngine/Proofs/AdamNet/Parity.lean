@@ -260,7 +260,7 @@ lemma blk_flipArr (Ws : Idx M n → ℝ) (w : Fin M) (i j : Fin n) :
   cases F w <;> simp
 
 /-- A limit in probability of variables that are odd under the flip is 0. -/
-lemma toConst_odd {X : RV M} {c : ℝ} (hX : ToConst X c) (hodd : ∀ n Ws, X n (flipArr F Ws) = -X n Ws) : c = 0 :=
+lemma toConst_odd {X : RV M} {c : ℝ} (hX : CvP (matsLaw _) X c) (hodd : ∀ n Ws, X n (flipArr F Ws) = -X n Ws) : c = 0 :=
   AttnNet.cvp_zero_of_odd (μ := fun n => matsLaw M n) (fun ε hε => hX ε hε) (fun n => flipArrE M n F)
     (fun _ => flipArrE_mp F) hodd
 
@@ -667,7 +667,7 @@ theorem mStar_odd {a : Tag} {t : ℕ} (ha : net.slot a t < J) (hρ : ρ t a ≠ 
 
 /-- **The executed moments of non-even class converge to 0.** -/
 theorem mom_limit_odd {a : Tag} {t : ℕ} (ha : net.slot a t < J) (hρ : ρ t a ≠ 1) :
-    ToConst (M := net.nMat T) (fun _ Ws => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a) 0 := by
+    CvP (matsLaw (net.nMat T)) (fun _ Ws => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a) 0 := by
   have h := mom_limit hreg.pw hwf (NoAtom.of_reg hreg T _) (step_le (ha.trans_le hP.le_K)) a
   rwa [mStar_odd hreg hwf hP ha hρ] at h
 
@@ -681,7 +681,7 @@ lemma stepOK_prev {a : Tag} {t : ℕ} (ha : net.slot a t < J) {r : ℕ} (hr : r 
     use below J whose own factors have class 0 has mean square → 0. -/
 theorem own_ms_zero {a : Tag} {k : Mat} {e : RE Tag Vec} {t : ℕ} (ha : net.slot a t < J)
     (hi : net.ins a = .fwd k e) (hown : net.OwnPar ρ ρv k false t 0) :
-    ToConst (M := net.nMat T) (fun n Ws => Stab.ms (Ops.linear (1 / Real.sqrt n)
+    CvP (matsLaw (net.nMat T)) (fun n Ws => Stab.ms (Ops.linear (1 / Real.sqrt n)
       (fun i j => (net.exRun T Ws t).W k i j - net.W0 T Ws k i j)
       (net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e))) 0 := by
   have ht := step_le (ha.trans_le hP.le_K)
@@ -709,15 +709,17 @@ theorem own_ms_zero {a : Tag} {k : Mat} {e : RE Tag Vec} {t : ℕ} (ha : net.slo
     rw [hsub, ← h1, ← h3, h2]
     ring
   have hev := CQ_ev hreg.pw hwf (NoAtom.of_reg hreg T _) (slot_lt_K ht a)
-  have hZ : ToZero (M := net.nMat T) fun n Ws => Stab.ms fun i => net.aZ T Ws i (net.slot a t) := by
+  have hZ : CvP (matsLaw (net.nMat T)) (fun n Ws => Stab.ms fun i => net.aZ T Ws i (net.slot a t)) 0 := by
     intro ε hε
     have h := hev ε hε
     refine h.congr fun n => congrArg _ (Set.ext fun Ws => ?_)
-    simp only [Set.mem_ofPred_eq, abs_of_nonneg (Stab.ms_nonneg _), GenX.rowVal]
+    simp only [Set.mem_ofPred_eq, sub_zero, abs_of_nonneg (Stab.ms_nonneg _), GenX.rowVal]
     congr! 3 with i
     rw [(idZ_zero hwf (fun r hr => stepOK_prev hreg hwf hP ha hr) (Or.inl ⟨hi, rfl⟩) hown Ws i).1, sub_zero]
-  refine toZero_of_le (fun n Ws => le_of_eq (congrArg _ ?_)) (toZero_const_mul hZ (net.mlr k ^ 2))
-  simp only [hown_eq, Stab.ms, sub_zero, Finset.mul_sum, mul_div_assoc']
+  refine Rate.CvI.zero_of_abs_le_abs Rate.rateClosed_probRate
+    (((CvP.const (net.mlr k ^ 2)).mul hZ).congr_lim (mul_zero _))
+    fun n Ws => le_of_eq (congrArg _ ?_)
+  simp only [hown_eq, Stab.ms, Finset.mul_sum, mul_div_assoc']
   congr 1
   exact Finset.sum_congr rfl fun i _ => by ring
 

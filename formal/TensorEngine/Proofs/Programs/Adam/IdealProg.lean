@@ -9,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
 
-open GenX Limits Stab InProb
+open GenX Limits Stab
 
 lemma eg_castLE' {k K : ℕ} (h : k ≤ K) (w : Fin K → ℝ) {i : ℕ} (hi : i < k) :
     eg (fun c : Fin k => w (Fin.castLE h c)) i = eg w i := by

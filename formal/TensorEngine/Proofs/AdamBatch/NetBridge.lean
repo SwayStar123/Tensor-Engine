@@ -32,7 +32,7 @@ def oT (b : Fin c.B) : Tg c := ⟨3 * b + 1, by omega⟩
 def d1T (b : Fin c.B) : Tg c := ⟨3 * b + 2, by omega⟩
 
 /-- h1_b = Σ_j x_bj U_j. -/
-def H1 (b : Fin c.B) : RE (Tg c) (Vc d) := .sum fun j => RE.smul (c.xs b j) (.vpar (colV j))
+def H1 (b : ℕ) : RE (Tg c) (Vc d) := .sum fun j => RE.smul (c.xs b j) (.vpar (colV j))
 
 /-- δh2_b = act'(h2_b) ℓ'_b(f_b) v. -/
 def DD (e : NonSmooth.PExpr 1) (b : Fin c.B) : RE (Tg c) (Vc d) :=

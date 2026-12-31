@@ -107,18 +107,14 @@ variable {c : Cfg d} {T : ℕ} {Fs Gs : OuterFns c.B} {e : PExpr 1} (H : PairHyp
 include H
 
 lemma meas_sh1 (t b : ℕ) : Measurable (sh1 c T Fs Gs a t b) :=
-  meas_row H.prog (Ev := idealZ c Fs Gs) (q := fun u z => h1 c u z t b)
-    (pw_h1 H.hc H.he H.hde AdamMlp.pw_rowV (E := 3 * (t * c.B)) (fun e' _ => H.pw0Z e') b le_rfl
-      fun r _ b' hb' => (kinksBelow_zero (c := c) (e := e) (sI c.B d (r + 1)) r b' hb').1 le_rfl)
+  meas_row H.prog (Ev := idealZ c Fs Gs) (q := fun u z => h1 c u z t b) (H.pw0_h1 t b)
 
-lemma meas_sd1 (t b : ℕ) : Measurable (sd1 c T Fs Gs a t b) :=
-  meas_row H.prog (Ev := idealZ c Fs Gs) (q := fun u z => d1 c u z t b)
-    (pw_d1 AdamMlp.pw_rowV (E := eB c.B t b + 1) (fun e' _ => H.pw0Z e') (by omega))
+lemma meas_sd1 (t : ℕ) {b : ℕ} (hb : b < c.B) : Measurable (sd1 c T Fs Gs a t b) :=
+  meas_row H.prog (Ev := idealZ c Fs Gs) (q := fun u z => d1 c u z t b) (H.pw0_d1 t hb)
 
-lemma meas_sh2 (t b : ℕ) : Measurable fun ξ : Fin a → ℝ =>
+lemma meas_sh2 (t : ℕ) {b : ℕ} (hb : b < c.B) : Measurable fun ξ : Fin a → ℝ =>
     h2 c ((limP c T Fs Gs).pRow a ξ) (sEv c T Fs Gs a ξ) t b :=
-  meas_row H.prog (Ev := idealZ c Fs Gs) (q := fun u z => h2 c u z t b)
-    (pw_h2 AdamMlp.pw_rowV (E := eF c.B t b + 1) (fun e' _ => H.pw0Z e') (by omega))
+  meas_row H.prog (Ev := idealZ c Fs Gs) (q := fun u z => h2 c u z t b) (H.pw0_h2 t hb)
 
 end Meas
 

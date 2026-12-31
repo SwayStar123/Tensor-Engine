@@ -92,7 +92,7 @@ include hmap hsgn hκ hfiber hmult hβ₂ hβ₂' hε
 theorem weighted_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
     (hsel : ∀ e, (sel e).2.1 ≤ T) (hselB : ∀ e, (sel e).2.2 < B)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := K B d T + 1)
+    CvP (matsLaw (K B d T + 1))
       (fun n Ws => (∑ i, f fun e => netQ (expCfg hB σ s ys xs η β₁ β₂ ε) T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n)
       (∫ ξ, f (fun e => sCoef B B' σ mult s ys (sel e).2.2 (sel e).1
           * trainQ (wCfg B hB' mult κ xs η β₁ β₂ ε) (qIdx (s (sel e).2.2) (sel e).1) (sel e).2.1 (σ (sel e).2.2)
@@ -110,7 +110,7 @@ theorem weighted_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
   let sel' : Fin D → Fin 5 × ℕ × ℕ := fun e => (qIdx (s (sel e).2.2) (sel e).1, (sel e).2.1, σ (sel e).2.2)
   let F : ∀ n, (ℕ → Net n d) → ℝ := fun n S =>
     (∑ i, f fun e => sc e * netQState c' (S (sel e).2.1) (qIdx (s (sel e).2.2) (sel e).1) (σ (sel e).2.2) i) / n
-  have hlim : ToConst (M := K c'.B d T + 1) (fun n Ws => F n (fun t => run c' (init c' T Ws) t))
+  have hlim : CvP (matsLaw (K c'.B d T + 1)) (fun n Ws => F n (fun t => run c' (init c' T Ws) t))
       (∫ ξ, f (fun e => sc e * trainQ c' (qIdx (s (sel e).2.2) (sel e).1) (sel e).2.1 (σ (sel e).2.2)
         (uStar c' T (Fstar c' T) (Gstar c' T) ξ) (zStar c' T (Fstar c' T) (Gstar c' T) ξ)) ∂(stdPi (K c'.B d T))) := by
     simpa [F, netQ, sel'] using adam_net_avg_limit hreg.regA hreg.dactB hreg.dact sel' (fun e => hsel e)
