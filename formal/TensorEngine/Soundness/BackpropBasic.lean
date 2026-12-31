@@ -2,7 +2,6 @@
    (`lawVec`): its RMS is bounded below and its normalised fourth moment above (`tendsto_lam_bad`), plus transport
    tools. -/
 import TensorEngine.Soundness.DeepInitBasic
-import TensorEngine.Soundness.RatesBasic
 import TensorEngine.Soundness.RatesProd
 
 open Finset MeasureTheory ProbabilityTheory Filter Topology
@@ -413,7 +412,7 @@ lemma tight_zeta4 :
       rw [one_mul, abs_pow]
       exact pow_le_pow_left₀ (abs_nonneg t) (by linarith [abs_nonneg t]) 4) 1
   have h := CvP.pi_mean (gaussianReal 0 1) hψ
-  exact tight_of_cvP (h.transport (f := fun n (q : Ω n × (Fin n → ℝ)) => q.2) (fun _ => measurable_snd) fun n => by
+  exact Programs.Tight.of_tendsto _ (h.transport (f := fun n (q : Ω n × (Fin n → ℝ)) => q.2) (fun _ => measurable_snd) fun n => by
     rw [Measure.map_snd_prod, measure_univ, one_smul]
     rfl)
 

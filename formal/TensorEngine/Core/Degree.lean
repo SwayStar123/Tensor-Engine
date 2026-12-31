@@ -86,7 +86,7 @@ def total (get : Nat → Fact) : List Nat → Option Rat
 /-- Value data absent from the VJP wire: products, group indexing and nonliteral constants. -/
 inductive Extra where
   | prod | group | const | pad (mode : String) | none
-  deriving BEq, Inhabited
+  deriving BEq, DecidableEq, Inhabited
 
 structure Diagram extends Valued where
   extra : Array Extra
@@ -179,9 +179,110 @@ def ray (t : Diagram) (i : Nat) (keep : List Nat) : Bool :=
     | some (.exact d) => d == 0
     | _ => false
 
+/- A power profile for a single dense input. The statistic retains its DAG
+    address, so that its executed box (not a dimension of equal size) is read.
+    The scalar-law and divisor powers are independent until the final test. -/
+namespace Row
+
+inductive Form where
+  | unknown | input | lit (q : Rat) | mag (p : Nat)
+  | stat (site p : Nat) (eps exponent : Rat)
+  | ratio (site p : Nat) (eps exponent : Rat)
+  deriving Inhabited
+
+def raiseTo (q : Rat) : Form → Form
+  | .input =>
+    let k := q.num.toNat / 2
+    if 0 < k ∧ q = ((2*k : Nat) : Rat) then .mag (2*k) else .unknown
+  | .mag p =>
+    let k := q.num.toNat
+    if 0 < k ∧ q = (k : Rat) then .mag (p*k) else .unknown
+  | .stat i p e a =>
+    -- A root chain only contracts exponents. Inversion, if any, is the final edge.
+    if 0 < a ∧ -1 ≤ q ∧ q ≤ 1 then .stat i p e (a*q) else .unknown
+  | _ => .unknown
+
+def one (a : Form) : Function → Form
+  | .basic .sq => raiseTo 2 a
+  | .basic .sqrt => raiseTo (1/2) a
+  | .basic .rsqrt => raiseTo (-(1/2)) a
+  | .inv => raiseTo (-1) a
+  | .basic .abs => match a with
+    | .input => .mag 1
+    | .mag p => .mag p
+    | _ => .unknown
+  | _ => .unknown
+
+def times : Form → Form → Form
+  | .input, .input => .mag 2
+  | .mag m, .mag n => .mag (m+n)
+  | .lit a, .lit b => .lit (a*b)
+  | .input, .stat i p e q | .stat i p e q, .input => .ratio i p e q
+  | _, _ => .unknown
+
+def plus : Form → Form → Form
+  | .stat i p e a, .lit q | .lit q, .stat i p e a =>
+    if a = 1 ∧ e = 0 ∧ 0 ≤ q then .stat i p q 1 else .unknown
+  | _, _ => .unknown
+
+def two (a b : Form) : Function → Form
+  | .basic .mul => times a b
+  | .basic .add => plus a b
+  | .basic .div => match a, b with
+    | .input, .stat i p e q => .ratio i p e (-q)
+    | _, _ => .unknown
+  | .power => match b with
+    | .lit q => raiseTo q a
+    | _ => .unknown
+  | _ => .unknown
+
+def transfer (t : Diagram) (axes : List Nat) (get : Nat → Form) (n : Nat) : Form :=
+  match t.nd n with
+  | .input i ls => if i = 0 ∧ ls = (t.nd t.term.root).labels then .input else .unknown
+  | .leaf _ => match t.val n with
+    | .lit q => .lit q
+    | _ => .unknown
+  | .red _ over a _ =>
+    if over = axes ∧ t.tag n = .none then
+      match t.val n, get a with
+      | .how .mean, .mag p => .stat n p 0 1
+      | _, _ => .unknown
+    else .unknown
+  | .co _ name [a] => one (get a) (function name (t.val n))
+  | .co _ name [a,b] => two (get a) (get b) (function name (t.val n))
+  | _ => .unknown
+
+def scan (t : Diagram) (axes : List Nat) : Array Form :=
+  (List.range t.term.nodes.size).foldl
+    (fun ds n => ds.push (transfer t axes (ds.getD · .unknown) n)) #[]
+
+def result : Form → Option (Nat × Nat × Rat)
+  | .ratio i p e q => if 0 < p ∧ q = -(1 / (p : Rat)) then some (i,p,e) else none
+  | _ => none
+
+def read (t : Diagram) (axes : List Nat) : Option (Nat × Nat × Rat) :=
+  result ((scan t axes).getD t.term.root .unknown)
+
+/-- Cuts only propose regions. The bound term must pass `read` again. -/
+def cuts (t : Diagram) (axes : List Nat) : List Nat :=
+  (scan t axes).toList.zipIdx.filterMap fun (f,n) => (result f).map fun _ => n
+
+/-- Which side of the absolute moment is determined by the RMS bound.
+    Return the exact ratio; in particular a rounded quotient never selects a branch. -/
+def bound (p : Nat) (eps b : Rat) (lo hi : Bool) : Option (Bool × Bool × Rat) :=
+  if 0 < p ∧ p ≤ 32 ∧ 0 < eps ∧ 0 < b then
+    some (lo && decide (2 ≤ p), hi && decide (p ≤ 2), eps / b^p)
+  else none
+
+end Row
+
 open Protocol
 
 def showRat (q : Rat) := s!"{ScaleCodec.showInt q.num} {ScaleCodec.showInt q.den}"
+
+def rowBound : Parser String := do
+  let some (l,h,r) := Row.bound (← nat) (← rat) (← rat) (← flag) (← flag) | return "_"
+  return s!"{l} {h} {showRat r}"
 
 def Profile.tokens (p : Profile) : List String :=
   showRat p.degree :: toString p.shifts.size ::
@@ -224,7 +325,7 @@ def record (parser : Parser α) : Parser α := do
 
 /-- The valued wire without read-specific masks or dimension links. Multiple
     Input nodes can name the same scaled slot. -/
-def run (rows : Bool) : Parser String := do
+def run (rows : Bool) (moment : Bool := false) (cuts : Bool := false) : Parser String := do
   let arity ← nat
   let labels ← repeatP (record ReadsApi.label) (← nat)
   let nodes ← repeatP (record parseNode) (← nat)
@@ -248,6 +349,12 @@ def run (rows : Bool) : Parser String := do
     | .red ls over a _ => nd.valid t [] n && over.Nodup && reductionLabels diagram n a ls over
     | _ => nd.valid t [] n
   if let some (i, keep) := scope then
+    if moment then
+      if valid && arity == 1 && i == 0 then
+        if cuts then return " ".intercalate ("sites" :: (Row.cuts diagram keep).map toString)
+        if let some (site,p,eps) := Row.read diagram keep then
+          return s!"{site} {p} {showRat eps}"
+      return "_"
     return if valid && i < arity && ray diagram i keep then "1" else "_"
   if !valid then return " ".intercalate (slots.map fun _ => "_")
   return " ".intercalate (slots.flatMap fun i => tokensOf (read diagram i))

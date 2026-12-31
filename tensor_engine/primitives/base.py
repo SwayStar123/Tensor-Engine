@@ -775,20 +775,31 @@ class Primitive:
         return positions_law(op, graph, ratios) if op.param is not None else None
 
     def eps_moment(self, op: Op, ins: list[Mono],
-                   bases: list[Base | None]) -> tuple[Mono, float, str] | None:
+                   bases: list[Base | None]) -> tuple[Mono, float | Fraction, str] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
         over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
-        from ..defn import laws, queries
+        from ..defn import laws, moment, queries
         from ..defn.normalise import divisor_term
         defn = divisor_term(self, op)
         if defn is None:
             return None
         if r := laws.radial(defn.out):
             return queries.eps_moment(r, op, ins, bases) if self.floored(op) else None
+        if ratio := moment.certified(op, defn.out):
+            return ratio.comparison(ins, bases)
         return queries.composed_moment(defn.out, op, ins)
 
+    def eps_power(self, op):
+        """Power relating the eps moment to the divisor, for the crossover attenuation diagnostic."""
+        from ..defn import moment
+        ratio = moment.at(self, op)
+        return ratio.power if ratio else 2
+
     def exactly_scale_free(self, op):
+        from ..defn import moment
+        if ratio := moment.at(self, op):
+            return ratio.eps is None
         return self.floored(op) is False
 
     def floor_rows(self, op):
@@ -804,7 +815,7 @@ class Primitive:
         return d is not None and multiple(op, d.out, over)
 
     def floored(self, op: Op, precision: str = "exact") -> bool | None:
-        """A positive norm floor (None: no norm). Where the core decides nothing a norm is floored unless proven not,
+        """A positive quadratic norm floor (None: no quadratic transfer). Where the core decides nothing a norm is floored unless proven not,
         so only a proven False reads as scale-free. Scale equations use exact constants, kernels their dtype."""
         from ..defn.normalise import divisor_term
         defn = divisor_term(self, op)
@@ -1012,8 +1023,7 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        from ..defn.rules import forward
-        return forward(self._rules(op), op, xs, p, ctx)
+        return semantics.forward(self._rules(op), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
@@ -1023,10 +1033,7 @@ class Primitive:
     def backward(self, op: Op, xs: list, g, p, factor, a) -> list:
         """The gradient scale of each input, given the output's ``g``, the op's fused multiplier ``factor`` (None
         without one) and the `Assumptions` ``a``."""
-        grads = semantics.backward(self._rules(op), op, xs, g, p, factor, a)
-        if len(op.inputs) > 1 and (defn := term_for(self, op)) is not None:
-            return pointwise.pullback(op, defn, grads, a)
-        return grads
+        return semantics.pullback(op, semantics.backward(self._rules(op), op, xs, g, p, factor, a), a)
 
     def param_activation(self, op: Op, xs: list, a, factor=ONE):
         """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only
@@ -1040,7 +1047,7 @@ class Primitive:
         if declared.source is None:
             return declared
         from ..defn.rules import instantiate
-        memo = scoped_memo("term exponent rules", declared)
+        memo = scoped_memo("term exponent rules", declared, core.available())
         if op not in memo:
             memo[op] = instantiate(op, None, declared)
         return memo[op]
@@ -1092,8 +1099,10 @@ class Primitive:
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
         (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
-        Default: every slot pinned, so an op without a rule of its own can hide a gauge but never invent one."""
-        return rescaled(op, {})
+        Default: a certified row ratio's degree-zero ray, all other slots pinned."""
+        from ..defn import moment
+        ratio = moment.at(self, op)
+        return ratio.action(op) if ratio else rescaled(op, {})
 
     def linear_inputs(self, op: Op) -> tuple:
         """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,
@@ -1391,12 +1400,12 @@ class Primitive:
         return defn is None or bounds.hazards(defn.out)[0]
 
     def projects_backward(self, op: Op) -> bool:
-        """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
-        y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
-        (`kernel_regularity`)."""
+        """Whether the backward subtracts a row-wide correction (possibly oblique), so an entry whose
+        output gradient is exactly zero can receive one (`kernel_regularity`)."""
+        from ..defn import moment
         from ..defn.normalise import projected
         defn = term_for(self, op)
-        return defn is not None and projected(defn.out) is not None
+        return defn is not None and (projected(defn.out) is not None or moment.certified(op, defn.out) is not None)
 
     def variant(self, op: Op) -> str | None:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
@@ -1407,13 +1416,19 @@ class Primitive:
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
         sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
+        if (d := term_for(self, op)) and d.origins and pointwise.same_coordinates(d.out, layout=True):
+            return tuple(op.inputs[i] for i in d.origins)
         raise NotImplementedError(f"{self.kind}: carried")
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
-        raise NotImplementedError(f"{self.kind}: dependence")
+        from ..defn import moment
+        if len(op.inputs) == 1 and op.param is None and (self.elementwise(op) or moment.at(self, op)):
+            return Dependence()  # a scalar read, or one row under a stated moment law
+        from ..defn.program import require
+        require(False, _out(self, op), "an input dependence law for the verified term")
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
@@ -1679,10 +1694,25 @@ class Primitive:
             raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
         return self.divisor_nonzero(op, z) and jet(op, defn, z, pz).zero
 
+    def shift_free(self, op: Op, values: list) -> list:
+        """The inputs' one values (None: not known one), each read as zero where the op is exactly invariant to adding a
+        constant to that input (a shift of its own `invariance`): it is the same function there as at zero."""
+        if all(v is None or v.zero for v in values):
+            return values
+        own = self.invariance(op, frozenset(), [frozenset()] * len(op.inputs))
+        return [ZERO_VALUE if v is not None and kinds & (SHIFTS | {FEATURES, ANY}) and LOCAL not in kinds else v
+                for v, kinds in zip(values, own)]
+
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
-        not known one). Default: zero where `forward_zero` holds."""
-        if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
+        not known one, `shift_free`). Default: zero where `forward_zero` holds."""
+        from ..defn import moment
+        values = self.shift_free(op, values)
+        zeros = [v is not None and v.zero for v in values]
+        if any(zeros):
+            from ..defn.program import require
+            require(not moment.at(self, op), _out(self, op), "a nonzero input for the homogeneous row law")
+        if self.forward_zero(op, zeros, pz):
             return ZERO_VALUE
         defn = term_for(self, op)
         return None if defn is None else uniform(op, defn, values)
@@ -1771,13 +1801,16 @@ class Primitive:
         those of the output (``out``, a subset of `ALL`; `FEATURES`: one value per position added at every feature) and
         the axes (positions) along which each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
         (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
-        output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
+        output's operands are ignored (`passes`); a certified row ratio ignores SCALE. Contract (`liveness`): a kind for an
         operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
         all; exactly, or for a rescaling kind under the slot's `Rescaling.stated`, which the readers carry), and the
         rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
         holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
         (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
         what ``out`` carries."""
+        from ..defn import moment
+        if (ratio := moment.at(self, op)) and ratio.action(op).degrees:
+            return [passes(out) | {SCALE}]
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
     def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
@@ -1879,8 +1912,17 @@ class Primitive:
         defn = term_for(self, op)
         return False if defn is None else divisor(op, defn, z)
 
+    def has_eps(self, op: Op) -> bool:
+        """Whether some normaliser in the op may be set by its epsilon: a clamp or reciprocal root anywhere in its term
+        (where `eps_dominated` can answer True)."""
+        defn = term_for(self, op)
+        if defn is None:
+            return self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
+        return any(isinstance(t, term.Co) and t.fn in ("clamp", "rsqrt") for t in term.walk(defn.out))
+
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
-        """Whether a zero input may leave a normaliser set by its epsilon (`onset.Onset.eps_dominated`)."""
+        """Whether a zero input may leave a normaliser set by its epsilon (`onset.Onset.eps_dominated`). False rests on
+        the core's zero-slice tracking (`ZERO_SLICES_TRACKED`, stated by the derivation via `onset.eps_unset`)."""
         defn = term_for(self, op)
         if defn is None:
             return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
@@ -1910,6 +1952,9 @@ class Primitive:
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
+        if len(xs) == 1 and op.param is None:
+            x, = xs
+            return x if self.odd_slots(op) else provenance.par_generic(x)
         raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
@@ -1945,17 +1990,21 @@ class Primitive:
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""
-        from ..defn import accumulate
+        from ..assumptions import MOMENT_SUM_DISPERSION
+        from ..defn import accumulate, moment
         defn = term_for(self, op)
         if defn is None:
             raise TypeError(f"accumulation: {self.kind} declares sums but has no sum rule (an engine bug)")
         forward, backward = accumulate.sites(self, op, d, defn, gradient_formed)
         stated = d.stated_at(op, measurable.analyse(d.graph))
         sums = []
+        ratio = moment.at(self, op)
         for t, site in forward:
-            law = accumulate.coherence(t)
+            statistic = ratio is not None and t is ratio.statistic
+            law = Coherence.ALIGNED if statistic else accumulate.coherence(t)
             if law is not None:
-                sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), (),
+                assumptions = (MOMENT_SUM_DISPERSION,) if statistic else ()
+                sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), assumptions,
                                          forward=True))
             elif (gain := accumulate.product_gain(defn.out, t, d.trained(op.output.name),
                                                   (read := _Reads(op, d)).leaf)) is not None:
@@ -2002,7 +2051,10 @@ class Primitive:
         0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
         then raises `errors.UnsupportedMeasurementError`.
         Top: `validate` raises where `eps_moment` declares an epsilon and this answers None."""
+        from ..defn import moment
         from ..defn.normalise import measure, row_statistic
+        if ratio := moment.at(self, op):
+            return ratio.measure(op, xs)
         if (d := term_for(self, op)) and (r := row_statistic(d.out)):
             return measure(r, op, xs, w, ctx)
 
@@ -2444,8 +2496,18 @@ class Base(NamedTuple):
     mean_over: frozenset = frozenset()
     premises: frozenset = frozenset()       # what ``lower`` rests on
 
-    def scaled(self, factor: float) -> "Base":
-        return self._replace(value=factor * self.value, lower=None if self.lower is None else factor * self.lower)
+    # Exact square when the RMS itself has rounded (a radical, or a chain of declared multipliers).
+    square: Fraction | None = None
+
+    def scaled(self, factor: float, *, factor_square=None) -> "Base":
+        value = factor * self.value
+        square = None
+        if math.isfinite(value):
+            before = self.square if self.square is not None else Fraction(self.value) ** 2
+            exact = before * (Fraction(factor) ** 2 if factor_square is None else factor_square)
+            if exact != Fraction(value) ** 2:
+                square = exact
+        return self._replace(value=value, square=square, lower=None if self.lower is None else factor * self.lower)
 
     def premised(self) -> "Base | None":
         """Its reading under its premises. `AT_MOST` or `PREMISED`: its ``lower`` as `AT_LEAST`, resting on its
@@ -2567,7 +2629,7 @@ def _input_base(t: Tensor) -> Base | None:
     if not is_lookup_input(t):
         return Base(1.0, EXACT)
     sizes = [dim.base_size for dim in t.dims]
-    return None if None in sizes else Base(math.prod(sizes) ** -0.5, EXACT)
+    return None if None in sizes else Base(math.prod(sizes) ** -0.5, EXACT, square=Fraction(1, math.prod(sizes)))
 
 
 def floor_bound(op: Op) -> bool:

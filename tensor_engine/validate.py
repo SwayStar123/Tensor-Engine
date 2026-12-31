@@ -102,7 +102,7 @@ from .parts import slices_of
 from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
-                    Unsettled, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
+                    Unsettled, check_ray_domain, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -839,6 +839,13 @@ def _classes(graph, shape: Shape) -> int:
     return shape.size(graph, logits.dims[0].name)
 
 
+def _class_grid(reserved, prefix) -> tuple:
+    """Keep the original random stream for a logits prefix covered by the reserved label grid."""
+    if len(reserved) == len(prefix) and all(n >= k for n, k in zip(reserved, prefix)):
+        return reserved
+    return prefix
+
+
 def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
     """The loss of one loss input ``t`` (executed value ``y``) under its objective's law (`objectives.law`), summed over
     its feature entries and positions and averaged over the batch: cross-entropy over its classes (its one feature dim)
@@ -862,10 +869,10 @@ def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
         return F.cross_entropy(rows, torch.multinomial(finite.double(), 1).squeeze(1), reduction="sum") / batch
     if len(t.dims) != 1:
         raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
-    if targets is None:
-        targets = torch.randint(0, y.shape[-1], y.shape[:2])
     expected = y.shape[:-1]
-    if targets.ndim != len(expected) or any(have < want for have, want in zip(targets.shape, expected)):
+    if targets is None:
+        targets = torch.randint(0, y.shape[-1], expected)
+    if _class_grid(targets.shape, expected) != targets.shape:
         raise ValueError(f"targets shape {tuple(targets.shape)} cannot label logits prefix {tuple(expected)}")
     targets = targets[tuple(slice(0, size) for size in expected)]
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
@@ -962,7 +969,7 @@ class _HeldObjective:
             return None
         if y.dim() == 3 + len(self.t.dims):
             return torch.multinomial(_visible_rows(y)[1].double(), 1, generator=self.generator).squeeze(1)
-        return torch.randint(0, y.shape[-1], y.shape[:2], generator=self.generator)
+        return torch.randint(0, y.shape[-1], y.shape[:-1], generator=self.generator)
 
 
 def _auxiliary(graph, traced, base_positions: Mapping, ratios, draw: int, data=None) -> dict:
@@ -1410,7 +1417,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     executed = {}
     out, retraction, alignment = ({s: {} for s in steps} for _ in range(3))
     measures = expected_quantities(graph, first_step=True)      # only first-step rows rest on these counts
-    unread = per_step(lambda s: {key: why for key, why in _unverified_rows(d, counted[s][1]).items()
+    limited = _step_limited_rows(d, rules, axis)
+    unread = per_step(lambda s: {key: why for key, why in (_unverified_rows(d, counted[s][1]) | limited).items()
                                  if key in measures})
     earliest = per_step(lambda s: earliest_on(gradient_reading(d, gradient_scale, s == 1)[0], axis, ratios))
     flags = per_step(lambda s: _null_flags(d, s))
@@ -1434,6 +1442,13 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                           for n, x in _inputs(graph, shape, batch, T).items()}
                 return inputs, torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
 
+            def on_grid(logits, targets) -> torch.Tensor | None:
+                if targets is not None:
+                    y, = logits
+                    if _class_grid(targets.shape, y.shape[:-1]) != targets.shape:
+                        return None   # draw from the actual prefix in _objective
+                return targets
+
             runs, measured, damped, widened = [torch.get_default_dtype()], {}, {}, []
             for again, dtype in enumerate(runs):    # a float64 rerun is appended when a unit reads at roundoff
                 update = 1
@@ -1450,6 +1465,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         if again or update not in live:     # the rerun takes the measured steps unmeasured
                             opt.zero_grad()
                             logits, _ = model(None, inputs=inputs)
+                            targets = on_grid(logits, targets)
                             mean_loss(graph, logits, targets, batch, shape.ratios).backward()
                             opt.step()
                             trained.append(damped_sizes(opt, _layer_name))
@@ -1462,6 +1478,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                             opt.zero_grad()
                             masks = generator_states()    # the after-step forward redraws the same random ops (dropout)
                             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+                            targets = on_grid(logits, targets)
                             mean_loss(graph, logits, targets, batch, shape.ratios).backward()
                             if uncounted := _verify_use_counts(
                                     graph, _expected_uses(step_counted, shape.ratios),
@@ -3359,10 +3376,17 @@ def _built_size(traced, model, scale) -> Callable:
 
 
 def _past_crossovers(d: Derivation, rules: Mapping) -> tuple[Derivation, dict]:
-    """(``d``, ``rules``) run past every crossover the rules and the derived factors rest on: a build measured there."""
+    """(``d``, ``rules``) run past every crossover the rules and the derived factors rest on, and stepped where a step is
+    not derived (its rows unread, `_step_limited_rows`): a build measured there."""
     return (replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
                                    for key, cs in d.crossovers.items()}),
-            {name: replace(rule, past_crossover=()) for name, rule in rules.items()})
+            {name: replace(rule, past_crossover=(), step_limits=()) for name, rule in rules.items()})
+
+
+def _step_limited_rows(d: Derivation, rules: Mapping, axis: str) -> dict[tuple[str, str], str]:
+    """The rows each class's first update reaches where its step is not derived along ``axis`` (`Rule.step_limits`)."""
+    return _rows_reached(d, {name: "; ".join(limit.reason for limit in found) for name, rule in rules.items()
+                             if (found := check_ray_domain(rule.step_limits, {axis: Fraction(1)}))})
 
 
 @dataclass
@@ -3489,7 +3513,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     pasts: dict[tuple[str, str], float] = {}    # open (class, lr) -> the ratio its builds pass its meeting from
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment, literal_zeros = {}, set(), {}, set(), {}, {}, {}
-    unverified = _unverified_rows(d, unverified)
+    unverified = _unverified_rows(d, unverified) | _step_limited_rows(d, rules, axis)
     unchecked = {}
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     # step one's change rows lacking every own step at some block, where zero-gradient rows take no step (no decay
@@ -6605,9 +6629,8 @@ def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int,
 
 
 def draw_targets(graph, data, outputs: Sequence[torch.Tensor], batch: int, seq: int) -> dict:
-    """Each loss input's random targets under its law, drawn in order (``outputs``: their values): (batch, seq) classes
-    from ``data.targets`` (default uniform) for a cross-entropy, Gaussian ones of ``data``'s RMS for a squared error,
-    none for the value; a supplied law's are not drawn."""
+    """Draw targets in loss order: classes from ``data.targets`` (default uniform) per example or token for
+    cross-entropy, Gaussian ones of ``data``'s RMS for squared error, none for the value."""
     out = {}
     for t, logits in zip(graph.loss_inputs, outputs, strict=True):
         law = objective_law(graph, t)
@@ -6620,11 +6643,16 @@ def draw_targets(graph, data, outputs: Sequence[torch.Tensor], batch: int, seq: 
             out[t] = None
         elif law != "cross_entropy":
             raise UnsupportedMeasurementError(f"{t.name}: a supplied cotangent law's targets are not drawn")
-        elif data is None or data.targets is None:
-            out[t] = torch.randint(0, logits.shape[-1], (batch, seq))
         else:
-            law = torch.as_tensor(data.targets, dtype=torch.float64)
-            out[t] = torch.multinomial(law, batch * seq, True).view(batch, seq)
+            # Pairwise losses draw visible keys separately in _objective; retain their RNG reservation.
+            grid = (batch, seq)
+            if logits.dim() != 3 + len(t.dims):
+                grid = _class_grid(grid, logits.shape[:-1])
+            if data is None or data.targets is None:
+                out[t] = torch.randint(0, logits.shape[-1], grid)
+            else:
+                law = torch.as_tensor(data.targets, dtype=torch.float64)
+                out[t] = torch.multinomial(law, math.prod(grid), True).view(grid)
     return out
 
 

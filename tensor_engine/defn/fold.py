@@ -118,19 +118,24 @@ def _identities(items, ids):
 
 @dependent
 def state_projection(op, defn, i, premise):
-    """The core identifies both the history input and any repeated occurrence of its first key."""
-    from ..graph import Graph
+    """The core identifies both the history input and any repeated occurrence of its first key, given the modes of
+    the updates between the stream's start and the read."""
     from ..primitives import of
     source = op.inputs[i]
     if source.producer is None or source.producer.stream_role is None:
         return None
-    start = Graph.stream_of(source).producer
+    modes, node = [], source.producer
+    while node.stream_role == "update":
+        modes.append(update(of(node), node).mode)
+        node = node.inputs[node.stream_input].producer
+    start = node
     if not of(start).keeps_writes:
         return None
     wire, _ = valued(op, defn, "fold.history")
     origin, _ = valued(start, term_for(of(start), start), "fold.history")
     ids = {x: j for j, x in enumerate((*start.inputs, *op.inputs))}
-    request = " ".join([wire, origin.partition(" ")[2], str(i), _identities(op.inputs, ids), _identities(start.inputs, ids)])
+    request = " ".join([wire, origin.partition(" ")[2], str(i), _identities(op.inputs, ids), _identities(start.inputs, ids),
+                        str(len(modes)), *modes])
     return tuple(map(int, _scope(op, request).split(","))), premise
 
 

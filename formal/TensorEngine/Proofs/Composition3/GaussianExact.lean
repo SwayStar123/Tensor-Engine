@@ -58,7 +58,7 @@ theorem gaussian_lincomb_ne {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure
   have hh2 : ∫ ω, h ω ^ 2 = k ^ 2 * ((v : ℝ) * ∑ l, x l ^ 2) := by
     have hv' : ∀ l, ∫ ω, (V l ω) ^ 2 = (Real.sqrt v) ^ 2 := fun l => by
       rw [hvar l, Real.sq_sqrt v.coe_nonneg]
-    have := second_moment_weighted m (Real.sqrt v) V x hL2 hind hmean hv'
+    have := Gram.second_moment_orth (Real.sqrt v) V x hL2 (Gram.orth_of_iIndepFun V hL2 hind hmean) hv'
     rw [Real.sq_sqrt v.coe_nonneg] at this
     rw [← this, ← integral_const_mul]
     congr 1; ext ω; simp only [hhdef]; ring

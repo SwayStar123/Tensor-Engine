@@ -325,6 +325,9 @@ def test_rules_hold_on_the_executed_ops(seed):
             model(None, inputs=inputs)
             tape, model.tape = model.tape, None
             for op, layer, xs, _ in tape:
+                from tensor_engine.defn import moment
+                if moment.at(of(op), op):
+                    ruled.add(op.kind)  # a checked ratio need not override the generic rule
                 rule = of(op).rescaling(op)
                 present = slots(op)
                 basis = kernel([[tie.get(s, 0) for s in present] for tie in rule.ties], len(present))

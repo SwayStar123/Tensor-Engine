@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.ActLower.HomMean
 import TensorEngine.Proofs.AttnBall.SmallBall
 

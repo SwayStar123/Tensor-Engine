@@ -115,7 +115,7 @@ theorem deep_mlp_init (C c : ℝ) (hact : Measurable act) (hC : ∀ z, act z ^ 2
       (ψ := fun v : Fin (n (l + 1)) → ℝ => fun j => act (v j)) (measurable_pi_apply i)
       (Measurable.of_eval fun j => hact.comp (measurable_pi_apply j))
   have hunc : ∀ l i, ∀ j j', j ≠ j' → ∫ ω, W l ω i j * W l ω i j' = 0 := fun l i =>
-    uncorrelated_of_iIndep (fun j ω => W l ω i j) (hL2 l i) (hrow l i) (hmean l i)
+    Gram.orth_of_iIndepFun (fun j ω => W l ω i j) (hL2 l i) (hrow l i) (hmean l i)
   have hstepEq : ∀ l ω i, h (l + 1) ω i = (∑ j, W (l + 1) ω i j * act (h l ω j)) * k (l + 1) := by
     intro l ω i; rw [hrec l ω]; simp only [linear_apply]
   have h0Eq : ∀ ω i, h 0 ω i = (∑ j, W 0 ω i j * x j) * k 0 := by

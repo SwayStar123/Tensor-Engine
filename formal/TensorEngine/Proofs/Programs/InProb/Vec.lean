@@ -6,6 +6,7 @@
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.InProb.Prob
+import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
@@ -67,7 +68,7 @@ end Det
 /-- A vector close to a mean-square bounded one is mean-square bounded. -/
 lemma MsBdd.of_close {X X' : RVec M} (hX : Close X X') (hX' : MsBdd X') : MsBdd X := by
   have hd : BddInProb (M := M) fun n Ws => ms (fun i => X n Ws i - X' n Ws i) :=
-    bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero]) (msToZero_iff.1 hX) ε hε
+    Programs.Tight.of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero]) (msToZero_iff.1 hX) ε hε
   refine Tight.mono (.of_forall fun n Ws => ?_)
     (Tight.add (Tight.const_mul hd (a := 2) zero_le_two) (Tight.const_mul hX' (a := 2) zero_le_two))
   have := ms_add_le (X n Ws - X' n Ws) (X' n Ws)
@@ -214,7 +215,7 @@ lemma close_smul {α α' : RV M} (hα : ToZero fun n Ws => α n Ws - α' n Ws)
     Close (fun n Ws i => α n Ws * X n Ws i) (fun n Ws i => α' n Ws * X' n Ws i) := by
   have hdX := msToZero_iff.1 hX
   have hd : BddInProb (M := M) fun n Ws => |α n Ws - α' n Ws| :=
-    bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero, abs_abs]) hα ε hε
+    Programs.Tight.of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero, abs_abs]) hα ε hε
   have hZ1 : BddInProb (M := M) fun n Ws => 2 * (|α' n Ws| + |α n Ws - α' n Ws|) ^ 2 :=
     Tight.const_mul (Tight.pow (Tight.add hα' hd) (fun n Ws => by positivity) 2) (by norm_num)
   have hT1 : ToZero (M := M) fun n Ws => 2 * α n Ws ^ 2 * ms (fun i => X n Ws i - X' n Ws i) := by

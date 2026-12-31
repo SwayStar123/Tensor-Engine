@@ -929,8 +929,6 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # E expVjp(g, x)^2 = E g^2 E exp(x)^2 >= e^(-2 sqrt(2M + 1)) E g^2 / 2 for g independent of x, E x^2 <= M
     ('act', 'backward', 'act_exp_nonpositive_backward', 0, 'exp (nonpositive): in0: g'):
         'lower: act_exp_nonpositive_backward',
-    ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'):
-        "upper_only: 1 / (2 sqrt x) <= 1 / (2 sqrt m) on the floor; bounded below only on a bounded range, not derived",
     # ----- add -----
     ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',
     ('add', 'forward', 'add_forward', 1, 'x1'): 'exact',
@@ -1507,6 +1505,19 @@ READINGS = {key: (reading,) for key, reading in {
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,
     **OFFSET_FORWARD_READINGS, SCATTER_KEY: REPEATED_SELECTION}.items()} | OWN_UPDATE_READINGS
+
+
+def activation_lower_bounds(claims):
+    """The activation pullback passes g. Its own lower credit supplies every condition of that reading."""
+    from ..activations import ACTIVATIONS
+    for fn, activation in ACTIVATIONS.items():
+        claim = claims[(activation.backward_claim or "ACT_BACKWARD").lower()]
+        if lower := claim.lower:
+            for index, term in enumerate(claim.terms):
+                key = ("act", "backward", claim.name, index, f"{fn}: in0: {render_role(sorted(term))}")
+                ATTAINS[key] = f"conditional: {claim.name} given {'; '.join(lower.conditions)}"
+                for premise in lower.premises:
+                    add_readings({key: premise})
 
 
 def add_readings(extra: dict) -> None:

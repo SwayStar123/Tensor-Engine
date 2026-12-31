@@ -118,9 +118,9 @@ theorem init_eps0_aux (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B
     exact lt_of_lt_of_le hδ (not_lt.1 hW)
   have hid := fun (n : ℕ) (Ws : Idx (kN 0 + 1) n → ℝ) (hW : Ws ∉ Bn n) =>
     stateN_identity (ε := 0) (good n Ws hW) (le_refl 0)
-  refine ⟨cvp_of_good hBprob (fun n Ws hW => (hid n Ws hW).2.2.2.2.2.2.2.2) hμ, ?_, ?_, ?_, ?_⟩
+  refine ⟨Rate.CvI.congr_off Rate.rateClosed_probRate hBprob (fun n Ws hW => (hid n Ws hW).2.2.2.2.2.2.2.2) hμ, ?_, ?_, ?_, ?_⟩
   · -- the norm's output: ms(x1) = γ² μ/μ = γ²
-    refine cvp_of_good hBprob (Y := fun n Ws => γ ^ 2 * (MoN act dact dl (sD δ) η γ 0 Ws (muI 0 0)
+    refine Rate.CvI.congr_off Rate.rateClosed_probRate hBprob (Y := fun n Ws => γ ^ 2 * (MoN act dact dl (sD δ) η γ 0 Ws (muI 0 0)
         / (MoN act dact dl (sD δ) η γ 0 Ws (muI 0 0) + 0))) (fun n Ws hW => ?_) ?_
     · have h := (rms_norm_output_identity_holds n 0 γ
         (netAN act (stateN act dact dl (sD δ) 0 η γ 0 Ws 0).1 ![1, 0]) le_rfl).1
@@ -130,12 +130,12 @@ theorem init_eps0_aux (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B
         (continuousAt_const.mul (continuousAt_id.div (continuousAt_id.add continuousAt_const) (by simpa using hμpos.ne')))
       refine CvP.congr_lim ?_ this
       rw [add_zero, div_self hμpos.ne', mul_one]
-  · refine cvp_of_good hBprob (fun n Ws hW => ?_) hυ
+  · refine Rate.CvI.congr_off Rate.rateClosed_probRate hBprob (fun n Ws hW => ?_) hυ
     rw [MoN_up act dact dl (sD δ) η γ 0 Ws le_rfl, Ops.meanSquare_eq]
     congr 1
     refine Finset.sum_congr rfl fun j _ => ?_
     rw [(hid n Ws hW).2.2.2.2.2.2.1 j, sq]
-  · refine cvp_of_good hBprob (fun n Ws hW => ?_) hτ
+  · refine Rate.CvI.congr_off Rate.rateClosed_probRate hBprob (fun n Ws hW => ?_) hτ
     have hI := invN_all (good n Ws hW) 0 le_rfl
     rw [MoN_tau act dact dl (sD δ) η γ 0 Ws le_rfl]
     congr 1
@@ -153,7 +153,7 @@ theorem init_eps0_aux (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| ≤ B
     have h1 := hυ.div (hμ.add (CvP.const 0)) (by simpa using hμpos.ne')
     have h2 := hnum.div hden (by simpa using hμpos.ne')
     have h3 := h1.sub h2
-    refine cvp_of_good hBprob (Y := fun n Ws => dAStar 0 (MoN act dact dl (sD δ) η γ 0 Ws (upI 0 0))
+    refine Rate.CvI.congr_off Rate.rateClosed_probRate hBprob (Y := fun n Ws => dAStar 0 (MoN act dact dl (sD δ) η γ 0 Ws (upI 0 0))
         (MoN act dact dl (sD δ) η γ 0 Ws (tauI 0 0)) (MoN act dact dl (sD δ) η γ 0 Ws (muI 0 0))) (fun n Ws hW => ?_)
       (CvP.congr_lim ?_ (CvP.congr (fun n Ws => ?_) h3))
     · have := ms_dA_formula_gen act dact dl (sD δ) 0 η γ 0 Ws le_rfl (good n Ws hW) (t := 0) le_rfl

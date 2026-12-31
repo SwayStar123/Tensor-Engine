@@ -52,7 +52,7 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 REPLICA_GOLDENS = (("deepseek_v41", "adam"), ("deepseek_v41", "muon"), ("deepseek_v41", "dual"),
                    ("deepseek_v41_headwise", "deepseek_v41"),
                    ("kimi_k3", "adam"), ("kimi_k3", "muon"), ("kimi_k3", "dual"), ("kimi_k3", "hyperp"),
-                   ("kimi_k3", "moonlight"))
+                   ("kimi_k3", "block_unit_rms"))
 
 
 def derivation_shards() -> dict:
@@ -342,6 +342,7 @@ RULE_RECORD = {
     "role": (lambda role: {"key": list(role.role_key), "gates": list(role.gates)}, _role),
     **{f: (_mono_json, _mono) for f in RULE_FIELDS},
     "ray_limits": (_limits_json, _limits),
+    "step_limits": (_limits_json, _limits),
     "refused": (list, tuple),
     "decided": (lambda found: [{"name": d.name, "outcome": d.outcome.value, "reason": d.reason, "ray": d.ray}
                                for d in found], _decided),

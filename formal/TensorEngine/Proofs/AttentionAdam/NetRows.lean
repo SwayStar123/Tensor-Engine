@@ -198,9 +198,9 @@ lemma rk_v_Y (r q : Fin S) : (net c).N.rk (.v r) < (net c).N.rk (.Y q) := by
 
 /-- The limit input of the step-0 W_O use at q at stage u: A_0q = Σ_r P_0qr V_0r. -/
 lemma inp_Y0 (q : Fin S) (hs : (net c).slot (.Y q) 0 ≤ u) :
-    (net c).pInp T u ((net c).slot (.Y q) 0) ξ = ∑ r, causalSoftmaxRow q
-      (fun k => (net c).pMom T u ((net c).slot (.s q k) 0)) r * (net c).pRow T u ξ ((net c).slot (.v r) 0) := by
-  rw [Net.pInp, Net.inpM_stage net_wf hs, Net.phiR_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl,
+    ((net c).limP T).pInp u ((net c).slot (.Y q) 0) ξ = ∑ r, causalSoftmaxRow q
+      (fun k => ((net c).limP T).pMom u ((net c).slot (.s q k) 0)) r * ((net c).limP T).pRow u ξ ((net c).slot (.v r) 0) := by
+  rw [Net.inpM_stage net_wf hs, Net.phiR_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl,
       reR_A]
   refine sum_congr rfl fun r _ => ?_
   rw [Net.reR_row_fwd _ _ 0 (b := .v r) (k := 2) (e := Hs c r) rfl,
@@ -211,11 +211,11 @@ lemma inp_Y0 (q : Fin S) (hs : (net c).slot (.Y q) 0 ≤ u) :
     G_r(κ y) = λ_r g(y) of the step-0 backward signal. -/
 lemma inp_Y1 (hc : Reg c) (hφ : JointPL ((net c).idealPhi ((net c).Ostar T))) (q : Fin S)
     (hs : (net c).slot (.Y q) 1 ≤ u) (huK : u ≤ (net c).K T) :
-    (net c).pInp T u ((net c).slot (.Y q) 1) ξ = ∑ r, causalSoftmaxRow q
-      (fun k => (net c).pMom T u ((net c).slot (.s q k) 1)) r *
-        ((net c).pRow T u ξ ((net c).slot (.v r) 0) - c.adam.η * (lam c (kap c ((net c).pMom T u)) r *
-          gStep c T (kap c ((net c).pMom T u)) ((net c).pRow T u ξ ((net c).slot .bO 0)))) := by
-  rw [Net.pInp, Net.inpM_stage net_wf hs, Net.phiR_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl,
+    ((net c).limP T).pInp u ((net c).slot (.Y q) 1) ξ = ∑ r, causalSoftmaxRow q
+      (fun k => ((net c).limP T).pMom u ((net c).slot (.s q k) 1)) r *
+        (((net c).limP T).pRow u ξ ((net c).slot (.v r) 0) - c.adam.η * (lam c (kap c (((net c).limP T).pMom u)) r *
+          gStep c T (kap c (((net c).limP T).pMom u)) (((net c).limP T).pRow u ξ ((net c).slot .bO 0)))) := by
+  rw [Net.inpM_stage net_wf hs, Net.phiR_fwd (net := net c) (a := .Y q) (k := 3) (e := .row (.A q)) rfl,
       reR_A]
   refine sum_congr rfl fun r _ => ?_
   have hv : (net c).slot (.v r) 1 < u := lt_of_lt_of_le (Net.slot_lt_slot_rk (rk_v_Y r q) 1) hs
@@ -225,9 +225,9 @@ lemma inp_Y1 (hc : Reg c) (hφ : JointPL ((net c).idealPhi ((net c).Ostar T))) (
   simp only [momR_stage]
   rw [show (net c).ownRow 2 false (Hs c r) 1 _ _ = fun cc => kap c _ (finProdFinEquiv.symm cc).2 * _ from
     funext (ownRow_v1 T r _ _)]
-  exact congrArg (fun x => causalSoftmaxRow q (fun k => (net c).pMom T u ((net c).slot (.s q k) 1)) r *
-    ((net c).pRow T u ξ ((net c).slot (.v r) 0) - (net c).mlr 2 * x))
-    (Ostar_prop T hc (kap c ((net c).pMom T u)) r ((net c).pRow T u ξ ((net c).slot .bO 0)))
+  exact congrArg (fun x => causalSoftmaxRow q (fun k => ((net c).limP T).pMom u ((net c).slot (.s q k) 1)) r *
+    (((net c).limP T).pRow u ξ ((net c).slot (.v r) 0) - (net c).mlr 2 * x))
+    (Ostar_prop T hc (kap c (((net c).limP T).pMom u)) r (((net c).limP T).pRow u ξ ((net c).slot .bO 0)))
 
 end Stage
 

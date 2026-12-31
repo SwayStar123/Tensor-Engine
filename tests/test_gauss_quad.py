@@ -276,8 +276,8 @@ def test_hermite_coefficients_contain_their_references(fn, r):
 
 
 def test_uncorrelated_entries_keep_exactly_zero_covariance_through_an_activation():
-    """`step_constants._forward_along` reads the squared mean as h(0) from the same certified map (Mehler): an uncorrelated pair's
-    output covariance is exactly 0 and every entry keeps unit mean square."""
+    """`step_constants._forward_along` reads the squared mean as h(0) from the same certified Mehler map: an
+    uncorrelated pair's output covariance is exactly zero and every entry keeps unit mean square."""
     from tensor_engine.along import Along
     from tensor_engine.step_constants import _forward_along
     h = constants.act_corr_map("silu", 0.25)

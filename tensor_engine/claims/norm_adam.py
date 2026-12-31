@@ -111,9 +111,9 @@ _PWE = ("act' bounded and equal to e, a piecewise expression whose function node
 NORM_MLP_ADAM_OUTER_CONSISTENT = Claim(
     name="norm_mlp_adam_outer_consistent",
     used_by=("the limit outer functions of `norm_mlp_adam_t_steps_limit` exist (its ideal program is well defined)"),
-    statement=("For every configuration with " + _HYP_A + ", act' bounded and equal to a Lipschitz-well-formed "
-               "piecewise expression e (`NonSmooth.PExpr.LipWF`: Lipschitz maps and unit steps, so act' may jump, e.g. "
-               "relu' = step(var 0); a Lipschitz act' is `fnE act' (var 0)`), and every T, the limit outer functions "
+    statement=("For every configuration with " + _HYP_A + ", act' equal to a well-formed piecewise "
+               "expression e (`NonSmooth.PExpr.WF`: pseudo-Lipschitz functions and unit steps, so act' may jump or be "
+               "unbounded, e.g. relu' = step(var 0); a Lipschitz act' is `fnE act' (var 0)`), and every T, the limit outer functions "
                "(`NormAdamExec.Fstar`, `Gstar`: the `AdamNet.Net.Ostar` of the network's net `AsNet.net` read at h2 "
                "and at d1, with e = `fnE act' (var 0)`) are Lipschitz (`AdamMlp.OuterPL`) and CONSISTENT "
                "(`NormAdamExec.Consistent`): Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t] and "
@@ -123,11 +123,11 @@ NORM_MLP_ADAM_OUTER_CONSISTENT = Claim(
                "average of the net's program replaced by Fs_t / Gs_t of the row, each average μ_t, f_t, "
                "τ_t by the program's moment); x1_r is the NORMALISED limit activation g_r act(h1_r) s(μ*_r) with the "
                "limit row's trained gain g_r and s = `NormNet.sN ε_norm`, Lipschitz for ε_norm > 0. Consistency holds "
-               "with no hypothesis on Fs or Gs. act need not be bounded."),
+               "with no hypothesis on Fs or Gs. act and act' need not be bounded."),
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam →
-  (∃ B, ∀ x, |c.dact x| ≤ B) → 0 < c.εNorm → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
+  0 < c.εNorm → e.WF → (∀ x, e.eval ![x] = c.dact x) →
   Programs.AdamMlp.OuterPL ({P}.Fstar c T) ∧ Programs.AdamMlp.OuterPL ({P}.Gstar c T) ∧
     {P}.Consistent c T ({P}.Fstar c T) ({P}.Gstar c T)
 """,

@@ -155,12 +155,22 @@ lemma canonical_ok (t : Valued) (ht : t.evaluable) {n : Nat} (hn : n < t.term.no
       cases how <;> rfl
     · contradiction
 
+/-- Equal values and VJPs at every environment, whose parameter leaf, if any, is node 0 of both
+    wires. That node 0 is the same weight in both is the caller's premise (`reads._wire`). -/
 theorem equivalent_sound {a b : Valued} (h : equivalent a b = true)
     (ha : a.evaluable) (hb : b.evaluable) (env : Env ℝ) :
+    (∀ n, n < a.term.nodes.size → paramLeaf a n → n = 0) ∧
+    (∀ n, n < b.term.nodes.size → paramLeaf b n → n = 0) ∧
     a.eval env = b.eval env ∧ ∀ dy, Reads dy (· ∈ a.labelsOf a.term.root) →
       a.vjp env dy = b.vjp env dy := by
   simp only [equivalent, Bool.and_eq_true, beq_iff_eq, compareForms, ShareCommon.shareCommon'] at h
-  obtain ⟨hl, h⟩ := h
+  obtain ⟨⟨⟨pa, pb⟩, hl⟩, h⟩ := h
+  have zero {t : Valued} (p : onlyParamAtZero t = true) n (hn : n < t.term.nodes.size) (hp : paramLeaf t n) :
+      n = 0 := by
+    have := List.all_eq_true.mp p n (List.mem_range.mpr hn)
+    simp only [Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true'] at this
+    exact this.resolve_right (by simp [hp])
+  refine ⟨zero pa, zero pb, ?_⟩
   split at h
   · rename_i x y hpair
     obtain ⟨hx, hy⟩ := Prod.mk.inj hpair

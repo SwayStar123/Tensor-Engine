@@ -1,7 +1,6 @@
-"""The Lean model of the rules reads the claims' coefficients from a generated file: it must be fresh, and must
-cover every claim `tensor_engine/rules.py` reads. (The model itself is compared with rules.py by
-tests/test_rulecheck_differential_*.py; its soundness theorems are checked with the other areas' proofs by
-tests/test_claims.py, area RuleCheck.)
+"""The Lean model of the rules reads the claims' coefficients from generated files, which must cover every claim
+`tensor_engine/rules.py` reads. (The model itself is compared with rules.py by tests/test_rulecheck_differential_*.py;
+its soundness theorems are checked with the other areas' proofs by tests/test_claims.py, area RuleCheck.)
 
 The coverage gates: every registered kind is modelled (`test_every_kind_is_modelled`), and every
 BRANCH of the modelled rules is run by some query of the differential test
@@ -11,16 +10,11 @@ import re
 
 import pytest
 
-from tests import gen_rulecheck_claims as gen
+from tensor_engine import claims
+from tensor_engine.rulelang.lean import CLAIMS_TARGET, claim_module, claim_modules
+from tests.lean_model import RULES, model_source
 
-RULECHECK_PROOFS = gen.RULES.parent / "Proofs" / "RuleCheck"
-
-
-@pytest.mark.generated("rulecheck claims")
-def test_generated_claims_files_are_fresh():
-    stale = [path.name for path, text in gen.render().items()
-             if not path.exists() or path.read_text(encoding="utf-8") != text] + [path.name for path in gen.stale()]
-    assert not stale, f"formal/TensorEngine/Rules/Claims/ is stale ({stale}): run python -m tests.gen_rulecheck_claims"
+RULECHECK_PROOFS = RULES.parent / "Proofs" / "RuleCheck"
 
 
 def test_backward_linear_soundness_tracks_model_positions_and_routing():
@@ -50,7 +44,7 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
                   "spatial_pool", "spatial_transform", "position_reduce", "feature_reduce", "unfold", "zero", "step",
-                  "score_bias", "feature_softmax", "scan", "stream_map", "pointwise"}
+                  "score_bias", "feature_softmax", "scan", "stream_map", "pointwise", "moment_ratio"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS"}
 # Claims a modelled kind reads outside its exponent rules, which the model does not evaluate.
 NOT_EXPONENT_READS = {
@@ -96,7 +90,7 @@ def test_every_kind_is_modelled():
                                      f"stale entries {sorted(MODELLED_KINDS - kinds)}")
     assert acts == MODELLED_ACTIVATIONS | NOT_YET_MODELLED_ACTIVATIONS, (
         f"unlisted activations {sorted(acts - MODELLED_ACTIVATIONS - NOT_YET_MODELLED_ACTIVATIONS)}")
-    model = gen.model_source()
+    model = model_source()
     for kind in MODELLED_KINDS:
         assert re.search(rf"\b{kind}\b", model), f"{kind} is listed as modelled but the rule model never names it"
 
@@ -194,9 +188,12 @@ def test_model_reads_the_claims_rules_py_reads():
     """Every claim rules.py imports is in the generated file, and the Lean model uses each of the claims the kinds it
     models read (by the same Python name), so neither reads a claim the other ignores."""
     imported = _modelled_claims()
-    generated = {name for name, _ in gen.exported()}
+    modules = claim_modules()
+    generated = {name for name, value in vars(claims).items()
+                 if isinstance(value, claims.Claim) and name.isupper()
+                 and CLAIMS_TARGET / f"{claim_module(value.name)}.lean" in modules}
     assert imported <= generated
-    model = gen.model_source()
+    model = model_source()
     used = {name for name in generated if re.search(rf"\b{name}\b", model)}
     assert used == imported, (sorted(imported - used), sorted(used - imported))
 

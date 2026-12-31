@@ -57,8 +57,8 @@ theorem channelLimit_eq_stable (hPL : BlockPL S.blocks) (K : ℕ)
         (∑ j, channelTest S c b f (bvars S.blocks m W K j)) / m := by
     intro m W
     simp only [π, channelTest_permute, Equiv.swap_apply_left]
-  apply prob_limit_unique (fun m => denseLaw S.blocks m)
-    (fun m W => (∑ j, channelTest S c b f (bvars S.blocks m W K j)) / m) _ hb
+  apply Programs.CvP.unique (μ := (fun m => denseLaw S.blocks m))
+    (X := fun m W => (∑ j, channelTest S c b f (bvars S.blocks m W K j)) / m) _ hb
   exact CvP.congr he htr
 
 lemma classTest_eq_sum {K : ℕ} (c : C) (f : (Fin K → ℝ) → ℝ) (u : Fin K → Fin D → ℝ) :
@@ -90,8 +90,8 @@ theorem classLimit_of_channel_stable (hPL : BlockPL S.blocks) (K : ℕ)
     simp only [classTest_eq_sum, ← Finset.sum_div]
     rw [Finset.sum_comm]
     ring
-  exact prob_limit_unique (fun m => denseLaw S.blocks m)
-    (fun m W => (∑ j, classTest S c f (bvars S.blocks m W K j)) / m)
+  exact Programs.CvP.unique (μ := (fun m => denseLaw S.blocks m))
+    (X := fun m W => (∑ j, classTest S c f (bvars S.blocks m W K j)) / m)
     (block_master S.blocks hPL K hRS (classTest S c f) (classTest_pl c hf)) (CvP.congr he hsum)
 
 theorem channelLimit_eq (hPL : BlockPL S.blocks) (hMF : BlockMomentFree S.blocks) (K : ℕ)

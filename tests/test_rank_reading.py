@@ -13,11 +13,12 @@ import numpy as np
 import mpmath as mp
 import pytest
 
-from tensor_engine import Mono, derive_for, format_table, parameterize, primitives, rules
+from tensor_engine import Mono, derive_for, parameterize, primitives, rules
+from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.errors import DerivationError
 from tensor_engine.claims import FLAT_UPDATE_ACTION
 from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SELECTION, ExactRank, Structure
-from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, RANK_READING, Assignment, Chain,
+from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, MUON, RANK_READING, Assignment, Chain,
                                     Elementwise, Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _ONE_TERM,
                                     _lifted_crossings, _outer_products, counted_rank, read_rank)
 from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, BaseCount, crossovers
@@ -383,15 +384,18 @@ def test_a_fixed_count_bounds_fans_growing_along_different_axes_on_every_ray():
 
 @pytest.mark.parametrize("transform", [Orthogonal(rank="auto"), Kronecker(rank="auto")], ids=lambda t: t.name)
 def test_an_envelope_reading_derives_as_the_cap_it_is(transform):
-    """R ~ seq against fans ~ width reads min(seq, n): derived and parameterised on the declared counts, the rules are
-    those of the declared cap seq on undeclared counts, whose counted rank is the same envelope."""
+    """R ~ seq against fans ~ width reads min(seq, n): derived and parameterised on the declared counts, the rules'
+    coefficients are those of the declared cap seq on undeclared counts, whose counted rank is the same envelope (the
+    reading alone carries its crossovers, `rank_crossovers`)."""
     seq = Mono.of(seq=1)
     declared, undeclared = _graph(8, seq), _graph(None, seq)
     auto = Chain(transform)
     capped = Chain(replace(transform, rank=seq))
     d = derive_for(declared, auto)
     assert dict(d.assumptions.update_ranks)["W"] == ExactRank(mono_min((seq, Mono.of(width=1))))
-    assert format_table(parameterize(d, auto)) == format_table(parameterize(derive_for(undeclared, capped), capped))
+    read, given = parameterize(d, auto), parameterize(derive_for(undeclared, capped), capped)
+    assert {name: [getattr(r, c) for c in COEFFICIENTS] for name, r in read.items()} == {
+        name: [getattr(r, c) for c in COEFFICIENTS] for name, r in given.items()}
 
 
 @pytest.mark.parametrize("transform,past", [(Orthogonal(rank="auto"), set()),
@@ -1079,3 +1083,27 @@ def test_hyperp_on_the_grouped_case_conforms_along_groups():
                              case.deviations(), "groups")
     assert all(c.undetermined is None for c in checks)
     assert validate.off(checks, case.allowance) == []
+
+
+def test_a_rank_crossover_reaches_only_the_fields_reading_the_rank_and_is_enforced():
+    """R = 256 fixed against fans ~ width (64 at the base): HyperP's normalised sphere step reads r = R in the limit, so
+    its lr (n^-1/2) holds only past width R (~4x at step one) and the base lies off it: `param_groups` takes only the
+    base. Muon's action per unit lr reads no rank: no crossover reaches its rule (`rank_crossovers`)."""
+    import torch
+    from tensor_engine.geometry import HYPERP
+    from tensor_engine.torch_bridge import param_groups
+    from tests.derivation_grid import _rank_graph
+    graph = _rank_graph("dense", 256, ONE)
+    rule = parameterize(derive_for(graph, HYPERP), HYPERP)["W"]
+    assert rule.lr == Mono.of(width="-1/2") and {p.fields for p in rule.past_crossover} == {("lr",)}
+    assert min(p.at for p in rule.past_crossover) == pytest.approx(4.0)
+    assert not parameterize(derive_for(graph, MUON), MUON)["W"].past_crossover
+    weight = torch.nn.Parameter(torch.zeros(64, 64))
+
+    def groups(width):
+        return param_groups({"W": weight}, {"W": rule}, {"width": width}, 0.01, 1e-8, optimizer=HYPERP, graph=graph,
+                            base_betas=(0.9, 0.95))
+    assert groups(1)
+    for width in (2, 8):
+        with pytest.raises(DerivationError, match="rank reading limit .* the base build lies off"):
+            groups(width)

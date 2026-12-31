@@ -293,7 +293,7 @@ def act_sqrt_lipschitz_identity : Prop :=
 def act_sqrt_lipschitz_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward `Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, inf). So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the rule's [g] rests on the floor (`assumptions.positive_input_floor`).
+/-- The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward `Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, inf). So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the rule's [g] rests on the floor (`assumptions.positive_input_floor`). Conversely if a fraction ρ of the squared gradient lies on x <= M, then ρ ms(dy) <= 4 M ms(sqrtVjp(dy, x)).
     Used by: rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m).
     Read by (generated): primitives.act.Act.rule_set.backward.
     Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
@@ -305,6 +305,15 @@ def act_sqrt_backward_identity : Prop :=
 /-- Exponent reading of `act_sqrt_backward_identity` (coefficients generated from the engine). -/
 def act_sqrt_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
+
+/-- A lower bound for `act_sqrt_backward_identity`, on the premises gradient mass on bounded inputs. -/
+def act_sqrt_backward_lower : Prop :=
+  ∀ (n : ℕ) (dy x : Fin n → ℝ) (M ρ : ℝ)
+    (hf_positive_input_floor : ∀ i, 0 < x i)
+    (hp_gradient_mass_on_bounded_inputs : 0 < M) (hp_gradient_mass_on_bounded_inputs : 0 < ρ)
+    (hp_gradient_mass_on_bounded_inputs :
+      ρ * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => if x i ≤ M then dy i else 0)),
+    ρ * Ops.meanSquare n dy ≤ 4 * M * Ops.meanSquare n (fun i => Ops.sqrtVjp (dy i) (x i))
 
 /-- For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v (|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = 1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric law), which lies in [1/4, 1]. These are brackets, not the constants: tanh and silu have no closed-form E[act^2] (constants.py evaluates it by quadrature; erf-gelu's is closed form, closed_forms.Gelu); the brackets make those constants checkable (tests/test_claims_elementwise.py). Exact constants are other claims': `act_relu_forward`, `act_leaky_relu_forward`, `act_abs_mean` (two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent reading.
     Used by: tests/test_claims_elementwise.py (provable brackets for the quadrature constants of tanh / silu / sigmoid / gelu that constants.act_rms computes; the engine reads nothing from this claim). -/
@@ -542,7 +551,7 @@ def mul_delta_scaling : Prop :=
     (N ^ ((1 : ℝ) * α + (1 : ℝ) * δb)) ^ 2 = (N ^ α) ^ 2 * (N ^ δb) ^ 2 ∧
     (N ^ ((1 : ℝ) * δa + (1 : ℝ) * δb)) ^ 2 = (N ^ δa) ^ 2 * (N ^ δb) ^ 2
 
-/-- A lower bound of `mul_delta_identity`'s change, on the premises change terms not anticorrelated, product change moments. -/
+/-- A lower bound for `mul_delta_identity`, on the premises change terms not anticorrelated, product change moments. -/
 def mul_delta_lower : Prop :=
   ∀ (n : ℕ) (a b da db : Fin n → ℝ)
     (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (a i) (db i))
@@ -601,7 +610,7 @@ def add_bound_scaling : Prop :=
   ∀ (N α β : ℝ), 0 < N →
     2 * ((N ^ α) ^ 2 + (N ^ β) ^ 2) = 2 * ((N ^ ((1 : ℝ) * α)) ^ 2 + (N ^ ((1 : ℝ) * β)) ^ 2)
 
-/-- A lower bound of `add_bound_identity`'s change, on the premises change terms not anticorrelated. -/
+/-- A lower bound for `add_bound_identity`, on the premises change terms not anticorrelated. -/
 def add_bound_lower : Prop :=
   ∀ (n : ℕ) (x y : Fin n → ℝ) (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, x i * y i),
     Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i)) ∧
@@ -690,7 +699,7 @@ def broadcast_backward_adjoint_identity : Prop :=
 
 /-- The gradient of a bias broadcast over K rows (`Ops.biasVjpB`) or of a feature repeated K times (`Ops.expandVjp`) is the sum over the K incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment s_c^2 = E[xi_c^2] and pairwise uncorrelated, E[xi_c xi_c'] = 0 for c != c'; m a common part, e.g. what training aligns): E[(sum_c dy_c)^2] = K^2 m^2 + sum_c s_c^2; for a common s_c = s this is K^2 m^2 + K s^2 (`broadcast_backward_sum_identity_equal_moments`; the same identity as `sum_of_mean_plus_noise`, here for the executed backward ops). Only second moments enter: independence implies the hypothesis (`broadcast_backward_sum_identity_of_indep`) but is not needed (e.g. xi_c = S_c Z with independent signs S_c and one shared Z are dependent and uncorrelated). The exponent reading takes the copies' moments at one scale s = N^noise (sum_c s_c^2 = K s^2); if they differ it is an upper bound with s^2 the largest s_c^2 (and exact up to a constant when they are all of that scale). With K = N^copies: exponent max(copies + mean, copies/2 + noise): coherent (m) when training has aligned the entries, a CLT sum (xi) at init. Uncorrelatedness across copies is the assumption, and fails for copies whose noise is correlated (e.g. heads sharing a query that see the same data).
     Used by: rules.param_activation (bias, norm) and rules.backward (expand).
-    Read by (generated): defn.pointwise.pullback, primitives.linear.Linear.rule_set.param_activation, primitives.bias.Bias.rule_set.param_activation, primitives.expand.Expand.rule_set.backward, primitives.grouped.Grouped.rule_set.param_activation, primitives.score_bias.ScoreBias.rule_set.param_activation. -/
+    Read by (generated): primitives.linear.Linear.rule_set.param_activation, primitives.bias.Bias.rule_set.param_activation, primitives.expand.Expand.rule_set.backward, primitives.grouped.Grouped.rule_set.param_activation, primitives.score_bias.ScoreBias.rule_set.param_activation. -/
 def broadcast_backward_sum_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (j : Fin n)

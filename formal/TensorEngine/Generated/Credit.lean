@@ -48,6 +48,7 @@ def credits : List Credit := [
   ⟨"act_softplus_forward", .exact, [], [("TensorEngine.act_softplus_forward_identity_holds", "TensorEngine.act_softplus_forward_identity"), ("TensorEngine.act_softplus_forward_scaling_holds", "TensorEngine.act_softplus_forward_scaling")]⟩,
   ⟨"act_softplus_lipschitz", .upper, ["rare threshold straddles"], [("TensorEngine.act_softplus_lipschitz_identity_holds", "TensorEngine.act_softplus_lipschitz_identity"), ("TensorEngine.act_softplus_lipschitz_scaling_holds", "TensorEngine.act_softplus_lipschitz_scaling")]⟩,
   ⟨"act_sqrt_backward", .upper, [], [("TensorEngine.act_sqrt_backward_identity_holds", "TensorEngine.act_sqrt_backward_identity"), ("TensorEngine.act_sqrt_backward_scaling_holds", "TensorEngine.act_sqrt_backward_scaling")]⟩,
+  ⟨"act_sqrt_backward", .lower, ["gradient mass on bounded inputs"], [("TensorEngine.act_sqrt_backward_lower_holds", "TensorEngine.act_sqrt_backward_lower")]⟩,
   ⟨"act_sqrt_forward", .upper, [], [("TensorEngine.act_sqrt_forward_identity_holds", "TensorEngine.act_sqrt_forward_identity"), ("TensorEngine.act_sqrt_forward_scaling_holds", "TensorEngine.act_sqrt_forward_scaling")]⟩,
   ⟨"act_sqrt_lipschitz", .upper, [], [("TensorEngine.act_sqrt_lipschitz_identity_holds", "TensorEngine.act_sqrt_lipschitz_identity"), ("TensorEngine.act_sqrt_lipschitz_scaling_holds", "TensorEngine.act_sqrt_lipschitz_scaling")]⟩,
   ⟨"adam_actions", .upper, ["independence across positions and weak correlation in a trained network"], [("TensorEngine.adam_actions_identity_holds", "TensorEngine.adam_actions_identity")]⟩,

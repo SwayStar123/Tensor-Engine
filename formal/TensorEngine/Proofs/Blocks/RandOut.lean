@@ -539,7 +539,7 @@ theorem rg_out_limit (H : (Fin S → Fin dh → ℝ) → ℝ) (hH : Continuous H
         exact tendsto_pi_nhds.1 hlim (a.2, b.2)
       · simp only [hab, if_false]
         exact tendsto_const_nhds
-    have hcvp := CvP.comp_within (κ := Fin S × Fin S)
+    have hcvp := Rate.CvI.comp_pi_within Rate.rateClosed_probRate (κ := Fin S × Fin S)
       (X := fun pq m (W : DIdx (rgSpec S d dh τ xh hdh) m → ℝ) => gramO W pq.1 pq.2)
       (a := fun pq => Ko S d dh τ xh hdh pq.1 pq.2) (fun pq => gramO_cvp pq.1 pq.2)
       (s := {v | (Matrix.of fun p q => v (p, q)).PosSemidef}) (fun m W => gramO_posSemidef W) _ hF

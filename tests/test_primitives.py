@@ -81,6 +81,11 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
             if name == "predict":
                 rms, rho = _prediction(op)
                 assert math.isfinite(rms) and math.isfinite(rho)
+            elif name == "carried":
+                assert primitive.carried(op) == op.inputs
+            elif name == "init_parity":
+                odd = {"source": -1}
+                assert primitive.init_parity(op, [odd], None) == (odd if primitive.odd_slots(op) else {"source": 0})
             elif name == "forward_zero":
                 assert isinstance(primitive.forward_zero(op, z, pz), bool)
             elif name == "backward_zero":

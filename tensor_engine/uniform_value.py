@@ -14,7 +14,7 @@ DTYPES = ("float64", "float32", "bfloat16", "float16")
 
 @dataclass(frozen=True)
 class Uniform:
-    exact: Fraction
+    exact: Fraction | None              # None: not derived exactly (e.g. an irrational image of an activation)
     executed: tuple[float, ...]         # per `DTYPES`
 
     @property
@@ -26,7 +26,7 @@ class Uniform:
         yield self.exact, DTYPES[0]
         yield from zip(self.executed, DTYPES)
 
-    def through(self, fn: Callable, exact: Fraction) -> Uniform | None:
+    def through(self, fn: Callable, exact: Fraction | None) -> Uniform | None:
         """``fn`` (an op's executed function of a 0-dim tensor) run in each dtype, with ``exact`` its exact value; None
         where an executed value is not finite."""
         import torch

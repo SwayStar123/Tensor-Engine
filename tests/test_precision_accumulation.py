@@ -161,6 +161,7 @@ SETUPS = {"block": (prenorm_attention_block, BASE, {}),
           "stack": (stack, {"in": 16, "d_model": 32, "out": 8}, {"stream": 4}),
           "copies": (copies, {"in": 16, "d": 16, "copies": 32, "out": 8}, {}),
           "lookup": (lookup, {"vocab": 4, "ctx": 256, "d": 128, "out": 64}, {}),
+          "row moment": (PRIMITIVES["moment_ratio"].conformance_case().graph, {"in": 16, "d": 32, "out": 8}, {}),
           "reductions": (reductions, {"in": 16, "width": 32, "one": 1, "out": 8}, {}),
           "pooled": (pooled, {"in": 16, "in_z": 16, "d": 16, "block": 8, "out": 8}, {}),
           "grouped": (grouped, {"in": 16, "d_model": 32, "heads": 4, "head_dim": 8, "merged": 32, "out": 8}, {}),
@@ -481,7 +482,21 @@ def _route_normaliser(model, rec):
     return terms, model.factor(op) * (weights[..., None] * chosen).sum(2), rec["routed"]
 
 
+def _absolute_moment(model, rec):
+    x = rec["lift"]
+    return x.abs(), x / x.abs().mean(-1, keepdim=True), rec["ratio"]
+
+
+def _absolute_pullback(model, rec):
+    x, y = rec["lift"], rec["ratio"]
+    terms = y * y.grad
+    pulled = (y.grad - x.sign() * terms.mean(-1, keepdim=True)) / x.abs().mean(-1, keepdim=True)
+    return terms, pulled, _contribution(y, x)
+
+
 CASES = {
+    ("moment_ratio", "mean"): ("row moment", "ratio", "width", _absolute_moment, ()),
+    ("moment_ratio", "mean gradient"): ("row moment", "ratio", "width", _absolute_pullback, ("ratio",)),
     ("linear", "forward"): ("block", "W_o", "width", _forward, ()),
     ("linear", "input gradient"): ("block", "W_o", "width", _input_gradient, ("W_o", "merge")),
     ("linear", "weight gradient"): ("block", "W_o", "batch", _parameter_gradient(
@@ -540,7 +555,8 @@ CASES = {
 # Declared gains that are trained readings (`TRAINED_GAIN_READING`), which init cannot show. Measured after training:
 # the linear forward's (`test_trained_readout_forward_gain`) and the residual depth's
 # (`test_trained_depth_gain_is_an_upper_bound`); the others are unvalidated.
-TRAINED_GAINS = {("contract", "contraction"), ("contract", "input 0 gradient"), ("contract", "input 1 gradient"),
+TRAINED_GAINS = {("moment_ratio", "mean gradient"),
+                 ("contract", "contraction"), ("contract", "input 0 gradient"), ("contract", "input 1 gradient"),
                  ("attend", "values"), ("attend", "input 1 gradient"), ("attend", "input 0 gradient"),
                  ("softmax", "denominator gradient"), ("norm", "radial gradient"), ("norm", "mean gradient"),
                  ("residual", "depth"), ("residual", "depth gradient"), ("expand", "copies gradient"),
@@ -557,6 +573,48 @@ def declared(setup: str, name: str, what: str) -> Accumulation:
 
 # label -> the offset of a slope off its exponent beyond the seed-set band, measured on held-out seed sets SETS ..
 # 2 SETS - 1 (`_gated(case, SETS)`): `tests/known_misses.py`
+def test_absolute_power_gain_charges_the_summand_dispersion():
+    """One n^(1/6) outlier leaves the sixth moment bounded, but not the eighth."""
+    from tensor_engine.assumptions import MOMENT_SUM_DISPERSION
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    m = t.red("mean", x.labels[2:], t.co("sq", t.co("sq", x)))
+    y = g.define(t.Defn(t.co("div", x, t.co("sqrt", t.co("sqrt", m)))), (h,), "ratio")
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    row, = (s for s in of(y.producer).accumulations(y.producer, derive(g)) if s.forward)
+    assert MOMENT_SUM_DISPERSION in row.assumes
+    values = torch.ones(4096, dtype=torch.float64)
+    values[0] = values.numel() ** (1/6)
+    assert values.pow(6).mean() < 2
+    assert values.pow(8).mean() > 2 * values.pow(4).mean().square()
+
+
+def test_row_moment_accumulations_on_repeated_entries():
+    """The executed sums on a repeated row attain the aligned reading, including the oblique VJP."""
+    g, d, base, _ = _setup("row moment")
+    op = g.tensors["ratio"].producer
+    sums = of(op).accumulations(op, d)
+    original = {}
+    for factor in (1, 2):
+        repeats = factor * base["d"] // 4
+        x = torch.tensor([[[1., -2., 1., -4.]]], dtype=torch.float64).repeat(1, 1, repeats).requires_grad_()
+        y = of(op).run(op, [x], None, None)
+        y.grad = torch.tensor([[[.5, 2., -1., -3.]]], dtype=x.dtype).repeat(1, 1, repeats)
+        for site in sums:
+            _, _, axis, read, _ = CASES[op.kind, site.what]
+            terms, computed, executed = read(None, {"lift": x, "ratio": y})
+            torch.testing.assert_close(computed, executed)
+            magnitude = terms.sum(-1).abs() / terms.square().mean(-1).sqrt()
+            if factor == 1:
+                original[site.what] = (terms.size(-1), magnitude)
+            n, gain = original[site.what]
+            assert n * site.length.value({axis: factor}) == terms.size(-1)
+            torch.testing.assert_close(magnitude, gain * site.gain.value({axis: factor}))
+
+
 def test_every_primitive_states_its_sums():
     """Every primitive states its sums: the ones not declared yet (a str: it raises), ``Sums.NONE`` (the base rule
     returns none), or ``Sums.DECLARED`` (its term's sums or its own `sum_rule`, with numerical conformance cases or
