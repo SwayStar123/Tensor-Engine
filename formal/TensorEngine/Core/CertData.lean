@@ -348,9 +348,10 @@ def visibleSweep (made : String → Bool) : List (String × Option String) → L
     let own := match g.term with
       | some (p, _) => if finiteOut p then none else some s!"{g.out}'s program may leave an entry non-finite"
       | none => some s!"{g.out} has no program"
-    { g with hidden := (root.map fun (x, why) => s!"its input {x} may hold a hidden key ({why})").orElse
-        fun _ => g.maskFault } ::
-      visibleSweep made ((g.out, (((root.map (·.2)).orElse fun _ => g.maskFault).orElse fun _ => own)) :: fin) gs
+    let shown := root.map fun (x, why) => s!"its input {x} may hold a hidden key ({why})"
+    let why := (root.map (·.2)).orElse fun _ => g.maskFault
+    { g with hidden := shown.orElse fun _ => g.maskFault } ::
+      visibleSweep made ((g.out, why.orElse fun _ => own) :: fin) gs
 
 /-- Every op's `hidden`: none where each input its program reads is finite and its row's own mask keeps a key, else
     why not (naming the first cause). A tensor is finite where no op makes it (a graph input, `finiteInputs`) or the
