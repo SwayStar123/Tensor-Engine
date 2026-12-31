@@ -122,9 +122,14 @@ def tokenReply (rows cols count seq : String) (axes : List String) : Bool :=
   | some a, some b, some t => t.accept ⟨a,b⟩
   | _, _, _ => false
 
-def tokens (g : GOp) : Option Tokens :=
-  tokenFamily (Protocol.str g.fields "tokenCount") (Protocol.str g.fields "tokenPowers")
-    ((Protocol.str g.fields "familyAxes").splitOn ",")
+/-- The family a use's token band covers: each axis a dim's size, the ray or its token count varies with. It holds the
+    ray's (`tokenReading_sound` needs no more); the rest only adds obligations. -/
+def familyAxes (c : Cert) (g : GOp) : List String :=
+  let monos := (Protocol.str g.fields "tokenPowers" :: c.dims.map (·.2)).filterMap (Protocol.parseMono · |>.toOption)
+  ((monos.flatten ++ c.weights).filter (·.2 != 0)).map (·.1) |>.eraseDups
+
+def tokens (c : Cert) (g : GOp) : Option Tokens :=
+  tokenFamily (Protocol.str g.fields "tokenCount") (Protocol.str g.fields "tokenPowers") (familyAxes c g)
 
 /-- Only the random matrix term of a backward edge. No patch scatter,
     grouped reduction, value map or in-place renormalisation. -/
@@ -151,7 +156,7 @@ def tokenEligible (c : Cert) (g : GOp) (pass : Pass) : Bool :=
      | [some (.map axes kept)] => !axes.isEmpty && !kept.isEmpty && kept.all Option.isNone
      | _ => false) &&
     (family g).any fun d => d.fans.grows c.weights && d.fans.matchesRay c g &&
-      (tokens g).any fun t => t.accept d && c.weights.axes.all t.axes.contains
+      (tokens c g).any fun t => t.accept d && c.weights.axes.all t.axes.contains
 
 def tokenClaim : String := "per_token_step0_backward"
 

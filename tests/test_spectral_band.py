@@ -253,7 +253,6 @@ def test_token_band_keeps_the_trained_signal_law():
     ("middle", " tokenCount=8192 ", " tokenCount=0 "),
     ("middle", " tokenCount=8192 ", " tokenCount=1" + "0" * 45 + " "),
     ("middle", " tokenPowers=1 ", " tokenPowers=width:30 "),
-    ("middle", " familyAxes=width ", " familyAxes=width,extra "),
     ("middle", " detached=0 ", " detached=1 "),
     ("middle", " ov=M:0:_ ", " ov=M:0:0 "),
     ("smooth", "%20p%20", "%20k%20"),
@@ -267,6 +266,21 @@ def test_an_unproved_token_band_keeps_the_independence_gate(out, old, new):
     key = "grad", "first"
     assert report.step_blockers[key] == ("decided premise", True)
     assert report.steps[key].startswith(
+        "uncertified: the backward row of middle to first: linear_backward_random rests on "
+        "random backward independence, decided by the engine")
+
+
+@pytest.mark.parametrize("edit", ["dim", "xw"])
+def test_the_token_band_reads_the_core_family_and_step(edit):
+    """`Spectral.familyAxes`: a dim varying with an axis neither fan grows with joins the family the band must cover;
+    `Optim.readsWeight`: without its optimizer witness, middle's step is not shown to read its weight only through its
+    decay. Either way the band is withdrawn and the independence gate stays."""
+    _, e = _tokens()
+    lines = e.text.splitlines()
+    edited = [*lines, "dim extra extra:1"] if edit == "dim" else [l for l in lines if not l.startswith("xw middle ")]
+    assert edited != lines
+    report = _check_edit(e, edited)
+    assert report.steps["grad", "first"].startswith(
         "uncertified: the backward row of middle to first: linear_backward_random rests on "
         "random backward independence, decided by the engine")
 

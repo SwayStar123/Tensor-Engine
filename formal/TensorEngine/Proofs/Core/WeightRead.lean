@@ -15,7 +15,7 @@ theorem readsWeight_sound {c : Cert} {g : GOp} {p : String} (hp : g.param = some
   cases ht : g.trainable <;> cases hu : unboundXf c p <;> cases hc : coupled c p <;> simp_all
 
 /-- Without decay added to the gradient, the step's direction and next state are its gradient's and state's alone. -/
-theorem step_weight_free (d : Desc) (k : Coefs) (t : Nat) (s : State) (g : Array Float)
+theorem step_weight_free (d : Structure.Desc) (k : Coefs) (t : Nat) (s : State) (g : Array Float)
     (h : k.l2 = false ∨ (k.wd != 0) = false) :
     ∀ x, step d k t s x g = (direction k t s g d).map fun (u, s') =>
       (map2 (fun x u => x - k.lr * u) (if k.wd != 0 then x.map (· * (1 - k.lr * k.wd)) else x) u, s') := by

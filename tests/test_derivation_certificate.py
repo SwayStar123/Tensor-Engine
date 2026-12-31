@@ -1089,6 +1089,19 @@ def test_an_op_line_cannot_send_lookup_input():
         certificate.check([certificate.rebound(e, lines)], certificate.DECIDED | certificate.TRUSTED)
 
 
+@needs_core
+@pytest.mark.parametrize("sent,refusal", [
+    (" mapped=0", "a sent mapped field"), (" weightRead=0", "a sent weightRead field"),
+    (" familyAxes=width", "a sent familyAxes field"), (" vmap=1", "a value map on a use without a parameter view")])
+def test_the_core_derives_maps_weight_reads_and_token_families(sent, refusal):
+    """`Core/Trust.lean`'s derived `mapped` (its uses' `vmap`), `weightRead` (`Optim.readsWeight`) and `familyAxes`
+    (`Spectral.familyAxes`): a parameter use sending one is refused, as is a value map on a use with no parameter view."""
+    e = plants._emitted()
+    lines = [line + sent if line.startswith("op ") and " out=W_in " in line else line for line in e.text.split("\n")]
+    with pytest.raises(core.CoreError, match=refusal):
+        certificate.check([certificate.rebound(e, lines)], certificate.DECIDED | certificate.TRUSTED)
+
+
 _NONCANCELLING = "change terms not anticorrelated"
 _UNREAD = r"call \d+: \S+'s reading is not shown attained"
 
@@ -1632,14 +1645,14 @@ def test_missing_post_transform_moments():
     ("replicate", "%20p%20", "%20k%20"),
     ("unflatten", "%20p%20", "%20k%20"),
     ("W_v", " ov=M:0:_ ", " ov=M:0:0 "),
-    ("embed", " mapped=0 ", " mapped=1 "),
-    ("embed", " mapped=0 ", " "),
+    ("embed", " vmap=0 ", " vmap=1 "),
     ("embed", " ball=0 ", " ball=1 "),
     ("embed", " pview=0 ", " pview=1 "),
 ])
 def test_unwitnessed_average(out, old, new):
     e = _heads_split_emitted(False)
-    lines = [line.replace(old, new, 1) if f" out={out} " in line else line for line in e.text.splitlines()]
+    viewed = (lambda line: line.replace(" pview=0 ", " pview=1 ", 1)) if old == " vmap=0 " else (lambda line: line)
+    lines = [viewed(line.replace(old, new, 1)) if f" out={out} " in line else line for line in e.text.splitlines()]
     assert lines != e.text.splitlines()
     assert "divisor rests on attained divisors at avg," in _head_gradient(certificate.rebound(e, lines))
 
@@ -2103,14 +2116,16 @@ def _zero_bias_emitted() -> certificate.Emitted:
 
 def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificate.Emitted:
     """The zero-bias residual's certificate without lines starting with ``drop``; ``fault`` plants a field of the bias op
-    (`law=gaussian`: drawn, not zero; `mapped=1`: read through a value map; `kind=linear`: no `add_forward` rule), after which the bias is no x + 0."""
+    (`law=gaussian`: drawn, not zero; `vmap=1`: read through a value map, on a viewed use; `kind=linear`: no
+    `add_forward` rule), after which the bias is no x + 0."""
     e = _zero_bias_emitted()
     lines = [line for line in e.text.split("\n") if not line.startswith(drop)]
     assert any(" law=zero " in line for line in lines if line.startswith("op ") and " kind=bias " in line)
     if fault is not None:
         key, value = fault.split("=")
-        def planted(line: str) -> str:     # a drawn law's stored law is a draw
+        def planted(line: str) -> str:     # a drawn law's stored law is a draw; a value map's use a view
             line = re.sub(rf" {key}=\S+", f" {fault}", line, count=1)
+            line = re.sub(r" pview=\S+", " pview=1", line, count=1) if key == "vmap" else line
             return re.sub(r" store=\S+", " store=normal", line, count=1) if key == "law" else line
         lines = [planted(line) if line.startswith("op ") and " kind=bias " in line else line for line in lines]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
@@ -2139,7 +2154,7 @@ def test_an_engine_zero_law_is_read_at_the_stored_law():
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "vmap=1", "kind=linear"])
 def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact
     inputs; with the bias declared drawn or value-mapped the core decides no pass and the sum has no exact scale. The
@@ -2157,7 +2172,7 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
+@pytest.mark.parametrize("fault", [None, "law=gaussian", "vmap=1", "kind=linear"])
 def test_a_divisor_is_read_attained_where_the_core_decides_its_scale(fault):
     """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
     (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading the sum as a divisor needs no stated

@@ -216,13 +216,13 @@ def _label_dims(lab):
     return found
 
 
-def _fan_fields(op: Op, graph, axes: str) -> dict[str, str]:
+def _fan_fields(op: Op, graph) -> dict[str, str]:
     """Bind storage dimensions before orientation, multiplication or projection onto a ray."""
     if op.param is None or not primitives.of(op).applies_matrix(op):
         return {}
     from .param_geometry import sequence_uses
     count = graph.base_uses.get(op.output.name, 0) * graph.step_batch
-    return {"tokenCount": str(count or 0), "tokenPowers": core.family_powers(sequence_uses(op)), "familyAxes": axes,
+    return {"tokenCount": str(count or 0), "tokenPowers": core.family_powers(sequence_uses(op)),
             "detached": str(int(bool(op.attrs.get("parameter_detached")))), "depthTied": str(int(op.param.depth_tied)),
             "fanRows": core.fan_side(op.param.out_dims), "fanCols": core.fan_side(op.param.in_dims)}
 
@@ -376,7 +376,6 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
     (`term_witness`), against which the core checks `vt` and `prog` (`Core/TermBind.lean`)."""
     lines = []
     graph, a = d.graph, d.assumptions
-    axes = ",".join(map(token, sorted(graph.scaling_axes | d.solve_axes))) or "-"
     rank = {id(op): k for k, op in enumerate(graph.canonical_ops())}
     maps = stream_maps(graph)
     gradients, live_uses = gradient_reach(graph)
@@ -400,7 +399,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                         live="1" if op.output.name in live_uses else "0")),
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
-                "law": _law(op, zero_params), **_fan_fields(op, graph, axes),
+                "law": _law(op, zero_params), **_fan_fields(op, graph),
                 **_storage_fields(op),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
                 "ord": str(rank[id(op)]),

@@ -29,7 +29,7 @@ structure Site (c : Cert) (j : ℕ) (g : GOp) (p : String) (d : Family) (t : Tok
   losses : (∃ o ∈ c.ops.map GOp.tokenOp, o.loss = true) ∧
     ∀ o ∈ c.ops.map GOp.tokenOp, Token.boundary o = true
   pointwise : ∀ o ∈ (c.ops.map GOp.tokenOp).drop j, Token.localOp o = true
-  shape : family g = some d ∧ tokens g = some t ∧ d.fans.matchesRay c g = true
+  shape : family g = some d ∧ tokens c g = some t ∧ d.fans.matchesRay c g = true
   growth : t.Valid d
   ray : (∀ x, (0 : ℝ) ≤ c.weights.get x) ∧ (∃ x ∈ t.axes, (0 : ℝ) < c.weights.get x)
 

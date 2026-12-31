@@ -62,7 +62,6 @@ def opKeys : List Entry :=
    trusted "grpn" (some "_") "_",                 -- NormGroup.room: no fixed entries
    trusted "grpu" (some "0") "0",                 -- NormGroup.room: nothing assumed
    trusted "ovs" (some "-") "-",                  -- the carries' sizes: no fixed average, pair volume or norm sizes
-   trusted "familyAxes" (some "-") "",            -- Spectral.Tokens.accept: axis `-` is no fan's, so `covers` fails
    -- what the loss zeroes beyond the term, read only where a gradient must be attained (GOp.attSends / attLive,
    -- AdamCompile's refusal): every gradient through the op zero, so nothing is attained through it
    trusted "ign" (some "1") "0", trusted "cut" (some "*") "-",
@@ -93,6 +92,7 @@ def opKeys : List Entry :=
    derived "vd",                                  -- its term labels' sizes, each its dim's (CertData.withSizes)
    derived "mapped",                              -- some use's `vmap` (CertData.mappedParams)
    derived "weightRead",                          -- the bound step's (Optim.readsWeight)
+   derived "familyAxes",                          -- the dims', ray's and token count's axes (Spectral.familyAxes)
    -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
    -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same
    checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",
