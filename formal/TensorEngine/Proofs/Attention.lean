@@ -265,6 +265,12 @@ theorem attend_backward_probs_identity_holds : attend_backward_probs_identity :=
   exact Gram.mean_noise_moment (fun c => g q c) (fun c => μ k c) (fun c ω => ξ k c ω) s
     hξ horth hmean hvar
 
+theorem attend_backward_probs_lower_holds : attend_backward_probs_lower := by
+  intro Ω _ _ Tq Tk d s g μ ξ q k hξ horth hmean hvar
+  rw [(attend_backward_probs_identity_holds Tq Tk d s g μ ξ q k hξ horth hmean hvar).1]
+  have hB : 0 ≤ (∑ c, g q c ^ 2) * s ^ 2 := mul_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (sq_nonneg s)
+  exact ⟨le_add_of_nonneg_left (sq_nonneg _), fun κ hκ => hκ.trans (le_add_of_nonneg_right hB)⟩
+
 /-! ### The round-1 (independent) statements, as corollaries of the uncorrelated ones -/
 
 theorem contract_backward_keys_independent {Ω : Type*} [MeasureSpace Ω]

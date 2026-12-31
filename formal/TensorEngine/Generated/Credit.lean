@@ -65,6 +65,7 @@ def credits : List Credit := [
   ⟨"add_forward", .exact, [], [("TensorEngine.add_forward_identity_holds", "TensorEngine.add_forward_identity"), ("TensorEngine.add_forward_scaling_holds", "TensorEngine.add_forward_scaling")]⟩,
   ⟨"aligned_update_action", .exact, [], [("TensorEngine.aligned_update_action_identity_holds", "TensorEngine.aligned_update_action_identity"), ("TensorEngine.aligned_update_action_scaling_holds", "TensorEngine.aligned_update_action_scaling")]⟩,
   ⟨"attend_backward_probs", .upper, [], [("TensorEngine.attend_backward_probs_identity_holds", "TensorEngine.attend_backward_probs_identity"), ("TensorEngine.attend_backward_probs_scaling_holds", "TensorEngine.attend_backward_probs_scaling")]⟩,
+  ⟨"attend_backward_probs", .lower, [], [("TensorEngine.attend_backward_probs_lower_holds", "TensorEngine.attend_backward_probs_lower")]⟩,
   ⟨"attend_backward_values", .upper, [], [("TensorEngine.attend_backward_values_identity_holds", "TensorEngine.attend_backward_values_identity"), ("TensorEngine.attend_backward_values_scaling_holds", "TensorEngine.attend_backward_values_scaling")]⟩,
   ⟨"attend_backward_values", .lower, [], [("TensorEngine.attend_backward_values_lower_holds", "TensorEngine.attend_backward_values_lower")]⟩,
   ⟨"attend_claims_real", .upper, ["gradient independence: the init weights independent of the changes reaching them (GIA)", "a zero witness history"], [("TensorEngine.attend_claims_real_identity_holds", "TensorEngine.attend_claims_real_identity")]⟩,

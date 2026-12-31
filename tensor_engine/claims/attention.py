@@ -578,7 +578,8 @@ ATTEND_BACKWARD_PROBS = Claim(
                "+ count), its 'init' case independent terms (a common part of relative size D^-1/2: "
                "+ count/2). The identity takes the output gradient g as fixed (deterministic): treating it as "
                "independent of the values' noise is the gradient-independence approximation, not part of this "
-               "identity."),
+               "identity. Below (`attend_backward_probs_lower`): the noise term is attained, and the mean term "
+               "wherever mu is aligned with g_q up to a constant kappa."),
     terms=((("grad", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),
@@ -601,6 +602,21 @@ ATTEND_BACKWARD_PROBS = Claim(
       + (N ^ ({c1_grad} * γ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
     rests=(COEFFICIENT_GRADIENT_INDEPENDENCE,),
+    lower=LowerCredit(
+        conditions=(),
+        lean=PROBABILITY + """
+  (Tq Tk d : ℕ) (s : ℝ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
+  (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),
+  ∀ (hr_memlp_two : ∀ c, MemLp (ξ k c) 2 volume)
+    (hp_coefficient_gradient_independence : ∀ c c', c ≠ c' → ∫ ω, ξ k c ω * ξ k c' ω = 0)
+    (hp_coefficient_gradient_independence : ∀ c, ∫ ω, ξ k c ω = 0)
+    (hp_coefficient_gradient_independence : ∀ c, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2),
+  (∑ c, g q c ^ 2) * s ^ 2 ≤ ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2 ∧
+    ∀ (κ : ℝ)
+      (hp_coefficient_gradient_independence : κ * ((∑ c, g q c ^ 2) * ∑ c, μ k c ^ 2) ≤ (∑ c, g q c * μ k c) ^ 2),
+      κ * ((∑ c, g q c ^ 2) * ∑ c, μ k c ^ 2) ≤ ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2
+""",
+    ),
 )
 
 CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
