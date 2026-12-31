@@ -731,11 +731,12 @@ def _budgeted(planted: bool) -> certificate.Report:
     return certificate.check([certificate.rebound(e, lines)], _trusting([e], ""))[0]
 
 
-def _termless(forged: bool) -> certificate.Report:
-    """mlp's certificate, W_in's term ``forged`` away with its gradient flow left at its absent spelling (no `sends`,
-    no `live`: no edge, no use), with each other trusted key the forgery's checks name read as sent."""
+def _termless(forged: bool, spelled: str = "") -> certificate.Report:
+    """mlp's certificate, W_in's term ``forged`` away (left out, or ``spelled`` `prog=-`) with its gradient flow left
+    at its absent spelling (no `sends`, no `live`: no edge, no use), with each other trusted key the forgery's checks
+    name read as sent."""
     e = _emitted()
-    forgery = certificate.rebound(e, [re.sub(r" prog=\S+", "", line) if " out=W_in " in line else line
+    forgery = certificate.rebound(e, [re.sub(r" prog=\S+", spelled, line) if " out=W_in " in line else line
                                       for line in e.text.split("\n")])
     assert forgery.text != e.text
     return certificate.check([forgery if forged else e], _trusting([forgery], "trusted sends"))[0]
@@ -1497,8 +1498,9 @@ PLANTS = {
         Plant(lambda: _budgeted(True), lambda: _budgeted(False), fired=_every("trusted budget"),
               silent=_certified(CLEAN), core=True),
         # a term-less op's gradient flow at its absent spelling (no edge, no use) is a claim too
-        Plant(lambda: _termless(True), lambda: _termless(False), fired=_every("trusted sends"),
-              silent=lambda r: not _names("trusted sends")(r), core=True),
+        *(Plant(lambda s=spelled: _termless(True, s), lambda s=spelled: _termless(False, s),
+                fired=_every("trusted sends"), silent=lambda r: not _names("trusted sends")(r), core=True)
+          for spelled in ("", " prog=-")),
         # a declared value is a stated premise of what it certifies
         Plant(lambda: _held_selection("1"), lambda: _held_selection("0"),
               fired=lambda r: "declared hs=1" in r.stated and _certified(CLEAN)(r),
