@@ -1895,7 +1895,7 @@ class Primitive:
         defn = term_for(self, op)
         if defn is None:
             return self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
-        return any(isinstance(t, term.Co) and t.fn in ("clamp", "rsqrt") for t in term.walk(defn.out))
+        return any(isinstance(t, term.Co) and t.fn in ("clamp", "rsqrt") for t in term.walk(defn.out, auxiliary=True))
 
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
         """Whether a zero input may leave a normaliser set by its epsilon (`onset.Onset.eps_dominated`). False rests on
