@@ -3,9 +3,9 @@
 
    Soundness statement. An op's valued term (`vt`) is bound when, at its witness: every label holds extent ≥ 2, a
    label on a dim the dim's one extent (distinct dims distinct extents) and a fixed label its literal; `Valued.eval`
-   (`Core/TermEval`, Float) equals the executed output and `Valued.vjp` at the witnessed cotangent equals each input's
+   (`Core/TermEval`, Float) equals the executed output and `Valued.vjp` at the fixed `cotangent` equals each input's
    and the parameter's witnessed gradient (one with no autograd path: exactly zero), each entry within
-   `tol · max(m, tiny)`, `m` the largest witnessed magnitude of that tensor; the output, cotangent, every gradient
+   `tol · max(m, tiny)`, `m` the largest witnessed magnitude of that tensor; the output, every gradient
    with a path and every input and parameter the term reads are nonzero and not constant; each factor leaf equals the
    op line's fused literal (`adUse`, `adFactor`). Its scalar program (`prog`, read as a valued term by `ofProgram`)
    is bound under the same comparison, its extents (checked as the term's) and context leaves those of the `vt` nodes
@@ -34,7 +34,6 @@ structure Witness where
   xs : List (Option (Array Float))    -- each input (none: no term node reads it)
   w : Option (Array Float)
   y : Array Float
-  dy : Array Float
   dxs : List (Array Float)
   dw : Option (Array Float)
   du : List Bool                      -- per input, then the parameter: no autograd path to it
@@ -91,7 +90,7 @@ def Witness.parse (fields : List String) : Except String Witness := do
          pe := ← (items (← get "pe")).mapM natOf,
          pm := ← (items (← get "pm")).mapM fun n => if n == "_" then pure none else some <$> natOf n,
          xs := ← (items (← get "x")).mapM optTensor, w := ← optTensor (← get "w"), y := ← tensor (← get "y"),
-         dy := ← tensor (← get "dy"), dxs := ← (items (← get "dx")).mapM tensor, dw := ← optTensor (← get "dw"),
+         dxs := ← (items (← get "dx")).mapM tensor, dw := ← optTensor (← get "dw"),
          du := ← (items (← get "du")).mapM fun b => match b with
            | "0" => pure false
            | "1" => pure true
@@ -108,6 +107,11 @@ def Witness.read (fields : List String) : Except String Witness :=
 def Witness.fits (w : Witness) (g : GOp) : Bool :=
   w.xs.length == g.encs.length && w.dxs.length == w.xs.length && w.w.isSome == g.param.isSome &&
     w.dw.isSome == g.param.isSome && w.du.length == w.xs.length + (if g.param.isSome then 1 else 0)
+
+/-- The witness cotangent over `n` root entries in label order: a fixed dyadic pattern in (-1, 1], exact in float64
+    (`term_witness.cotangent`). -/
+def cotangent (n : Nat) : Array Float :=
+  ((List.range n).map fun k => Float.ofNat ((k * 40503) % 65536 + 1) / 32768 - 1).toArray
 
 /-- Each entry of `got` within `tol · max(m, tiny)` of `want`'s (NaN never is). -/
 def close (got want : Array Float) : Bool :=
@@ -170,13 +174,13 @@ def mismatch (t : Valued) (w : Witness) (p : Point) : Option String := Id.run do
     | _, _ => p.leaf n
   if (t.inputNodes ++ t.suppliedNodes ++ t.drawNodes).any fun n => (data n).all (·.size != size n) then
     return some "a witnessed tensor not over its node's box"
-  if w.y.size != size t.term.root || w.dy.size != w.y.size then return some "a witnessed output not over its box"
+  if w.y.size != size t.term.root then return some "a witnessed output not over its box"
   if t.inputNodes.any fun n => match t.nd n with
       | .input i _ => w.xs.length ≤ i
       | _ => false then
     return some "an input node of no op input"
   let params := nodes.filter fun n => t.val n matches .param
-  if !anyNonzero w.y || !anyNonzero w.dy || (t.inputNodes ++ params).any (fun n => !(data n).any varies) then
+  if !anyNonzero w.y || (t.inputNodes ++ params).any (fun n => !(data n).any varies) then
     return some "a degenerate witness"
   let read := fun n xs => ((data n).getD #[]).getD (flat ext (t.labelsOf n) xs) 0
   let inputNode := fun i => t.inputNodes.find? fun n => match t.nd n with
@@ -187,7 +191,7 @@ def mismatch (t : Valued) (w : Witness) (p : Point) : Option String := Id.run do
   let load := t.lookup ext
   let vs := t.valuesWith env #[] store load
   if !close (vs.getD t.term.root #[]) w.y then return some "its output differs from its kernel's"
-  let cs := t.cotangentsWith env #[] store load (load t.term.root w.dy)
+  let cs := t.cotangentsWith env #[] store load (load t.term.root (cotangent w.y.size))
   let table := fun n => store n (load n (cs.getD n #[]))
   -- a source with an autograd path has a nonzero gradient; one without, exactly zero
   let gradient := fun (k : Nat) (got want : Array Float) =>

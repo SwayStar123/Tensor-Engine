@@ -38,7 +38,6 @@ class Witness:
     xs: tuple                   # each input (None: the term reads it nowhere)
     w: torch.Tensor | None
     y: torch.Tensor             # the output `GraphModel.execute` produced (a draw's op: the rerun's)
-    dy: torch.Tensor
     dxs: tuple
     dw: torch.Tensor | None
     unused: tuple[bool, ...]    # per input, then the parameter: autograd found no path to it (its gradient zero)
@@ -66,7 +65,7 @@ def line(i: int, w: Witness | str) -> str:
               "vl": ";".join(f"{n}:{_floats(t)}" for n, t in w.leaves) or "-",
               "pe": ";".join(map(str, w.prog_extents)) or "-",
               "pm": ";".join("_" if n is None else str(n) for n in w.prog_nodes) or "-",
-              "x": _tensors(w.xs), "w": "_" if w.w is None else _floats(w.w), "y": _floats(w.y), "dy": _floats(w.dy),
+              "x": _tensors(w.xs), "w": "_" if w.w is None else _floats(w.w), "y": _floats(w.y),
               "dx": _tensors(w.dxs), "dw": "_" if w.dw is None else _floats(w.dw),
               "du": ";".join(str(int(u)) for u in w.unused) or "-"}
     return f"wit {i} " + " ".join(f"{k}={v}" for k, v in fields.items())
@@ -134,11 +133,6 @@ def _witness(op, xs, w, out, ctx, seed: int) -> Witness | str:
     drawn = any(isinstance(t, term.Draw) for t in nodes)
     if not drawn and not torch.equal(y.detach(), out):
         return "its kernel rerun is not the output its execution produced"
-    dy = torch.randn(y.shape, dtype=torch.float64, generator=torch.Generator().manual_seed(seed))
-    sources = leaves + ([] if w is None else [w])
-    grads = torch.autograd.grad(y, sources, dy, allow_unused=True) if y.requires_grad else [None] * len(sources)
-    unused = tuple(g is None for g in grads)
-    grads = [torch.zeros_like(s) if g is None else g for s, g in zip(sources, grads)]
     torch.manual_seed(seed)     # the draws the kernel made, replayed
     interp = _Interpreter(op, [x.detach() for x in xs], None if w is None else w.detach(), ctx)
     try:
@@ -149,17 +143,33 @@ def _witness(op, xs, w, out, ctx, seed: int) -> Witness | str:
             interp.value(t)
     except (UnboundLayout, NotImplementedError) as e:
         return f"the interpreter cannot lay out its term: {e}"
+    root = _physical(defn.out.labels)
+    # the cotangent the core recomputes (`TermBind.cotangent`), over the root's labels, laid out as the kernel's output
+    at = _laid(_root(interp, defn, torch.arange(y.numel(), dtype=torch.float64).reshape(y.shape)), root).long()
+    dy = torch.empty(y.numel(), dtype=torch.float64)
+    dy[at] = cotangent(y.numel())
+    dy = dy.reshape(y.shape)
+    sources = leaves + ([] if w is None else [w])
+    grads = torch.autograd.grad(y, sources, dy, allow_unused=True) if y.requires_grad else [None] * len(sources)
+    unused = tuple(g is None for g in grads)
+    grads = [torch.zeros_like(s) if g is None else g for s, g in zip(sources, grads)]
     index = {id(t): n for n, t in enumerate(nodes)}
     context = tuple((n, _laid(interp.value(t), _physical(t.labels))) for n, t in enumerate(nodes)
                     if reads._value(t, lambda lab: 0) in ("f", "b") or isinstance(t, term.Draw))
     inputs = {t.index for t in nodes if isinstance(t, term.Input)}
-    root = _physical(defn.out.labels)
     return Witness(_extents(interp, nodes, valued(op)[1], True), context,
                    _extents(interp, prog_nodes, list(prog_ids), False), tuple(index.get(id(t)) for t in prog_nodes),
                    tuple(x.detach().reshape(-1) if k in inputs else None for k, x in enumerate(xs)),
                    None if w is None else w.detach().reshape(-1),
-                   _laid(_root(interp, defn, y.detach() if drawn else out), root), _laid(_root(interp, defn, dy), root),
+                   _laid(_root(interp, defn, y.detach() if drawn else out), root),
                    tuple(g.reshape(-1) for g in grads[:len(xs)]), None if w is None else grads[-1].reshape(-1), unused)
+
+
+def cotangent(n: int) -> torch.Tensor:
+    """The witness cotangent over ``n`` root entries in label order: a fixed dyadic pattern in (-1, 1], nonconstant,
+    exact in float64 (`TermBind.cotangent`)."""
+    k = torch.arange(n, dtype=torch.int64)
+    return ((k * 40503) % 65536 + 1).to(torch.float64) / 32768 - 1
 
 
 def _root(interp, defn, tensor):
