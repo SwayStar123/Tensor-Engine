@@ -23,11 +23,13 @@ LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thi
 # test_e.py starts a subprocess holding `HELD` GiB that lives as long as its worker: its retained memory. Counted in
 # the worker's live `tree_gib`, it changes the decisions (so does replaying it at 0 retained, the run ignoring
 # children); so do the budget (replayed without one) and the item counts (replayed with every unit as two tests). The
-# decisions hold for workers starting at 0.35 to 0.75 GiB and a child of 1.8 to 2.2; events are >= 0.6 s apart.
+# decisions hold for workers starting at 0.35 to 0.75 GiB and a child of 1.8 to 2.2; events are >= 0.6 s apart. Its
+# `RESTART_SECONDS` is `NEVER`: no worker is recycled.
 HELD = 2.0
-RESTART = 1.0       # the synthetic suite's `RESTART_SECONDS` (the replays decide alike from 0.5 to 6 s)
-SYNTHETIC = {"test_e.py": (3.6, 1, 2.3, HELD), "test_w.py": (1.2, 1, 4.0, 0.1), "test_x.py": (1.8, 2, 4.0, 0.1),
-             "test_y.py": (1.8, 1, 0.5, 0.1), "test_z.py": (3.6, 2, 6.0, 0.1)}
+SYNTHETIC = {"test_e.py": (4.2, 1, 2.3, HELD), "test_w.py": (2.4, 3, 4.0, 0.1), "test_x.py": (1.8, 2, 6.0, 0.1),
+             "test_y.py": (1.8, 1, 4.0, 0.1)}
+NEVER = 60.0        # a `RESTART_SECONDS` longer than any synthetic run
+RESTART = 1.0       # the synthetic suite's `RESTART_SECONDS` where a worker is to be recycled
 SYNTHETIC_CONFTEST = """
 import os
 from pathlib import Path
@@ -337,7 +339,7 @@ def by_worker(decisions):
     return sorted(sequences.values())
 
 
-def _real_run(tmp_path, times, memory, *options, units=SYNTHETIC, **env):
+def _real_run(tmp_path, times, memory, *options, units=SYNTHETIC, restart=NEVER, **env):
     """A synthetic suite under xdist on two workers at the 12.25 GiB budget: each worker's units in order."""
     for name, table in (("times.json", times), ("memory.json", memory)):
         (tmp_path / name).write_text(json.dumps(table))
@@ -353,7 +355,7 @@ def _real_run(tmp_path, times, memory, *options, units=SYNTHETIC, **env):
     (tmp_path / "verdicts.jsonl").unlink(missing_ok=True)
     env = os.environ | env | {"PYTHONPATH": str(ROOT), "SCHEDULE_TIMES": str(tmp_path / "times.json"),
                               "SCHEDULE_MEMORY": str(tmp_path / "memory.json"), "SCHEDULE_LOG": str(log),
-                              "SCHEDULE_RESTART": str(RESTART)}
+                              "SCHEDULE_RESTART": str(restart)}
     run = subprocess.run([sys.executable, "-m", "pytest", "-n", "2", "--dist", "loadfile", "--memory-budget", "12.25",
                           "-p", "no:cacheprovider", "-q", *options, str(suite)], cwd=suite, env=env,
                          capture_output=True, text=True, timeout=600)
@@ -370,7 +372,7 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
     leftover. Ignoring children (the planted fault) it decides otherwise."""
     times = {"seconds": {unit: [seconds, tests] for unit, (seconds, tests, _, _) in SYNTHETIC.items()}}
     memory = {"fresh": 0.5, "units": {unit: [increase, held] for unit, (_, _, increase, held) in SYNTHETIC.items()}}
-    _, replayed = projected_run(times, memory, 2, 12.25, restart=RESTART)
+    _, replayed = projected_run(times, memory, 2, 12.25, restart=NEVER)
     assert _real_run(tmp_path, times, memory, f"--verdicts={tmp_path / 'verdicts.jsonl'}", "--record-times",
                       "--record-only", "memory") == by_worker(replayed)
     recorded = read(tmp_path / "memory.json")["units"]
@@ -380,9 +382,9 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
     assert _real_run(tmp_path, times, memory, PLANT_CHILDLESS="1") != by_worker(replayed)
     childless = {**memory, "units": {**memory["units"], "test_e.py": [2.3, 0.0]}}
     two_items = {**times, "seconds": {unit: [seconds, 2] for unit, (seconds, _) in times["seconds"].items()}}
-    for other in (projected_run(times, memory, 2, float("inf"), restart=RESTART),
-                  projected_run(times, childless, 2, 12.25, restart=RESTART),
-                  projected_run(two_items, memory, 2, 12.25, restart=RESTART)):
+    for other in (projected_run(times, memory, 2, float("inf"), restart=NEVER),
+                  projected_run(times, childless, 2, 12.25, restart=NEVER),
+                  projected_run(two_items, memory, 2, 12.25, restart=NEVER)):
         assert by_worker(other[1]) != by_worker(replayed)
 
 
@@ -398,7 +400,7 @@ def test_a_refused_worker_holding_an_item_is_replaced_in_a_real_run(tmp_path):
     assert {unit: time for time, _, unit in decisions if unit}["test_h.py"] == 3.0
     replayed = by_worker(decisions)
     assert replayed == [["test_h.py"], ["test_l.py", "test_x.py"], ["test_y.py"]]
-    assert _real_run(tmp_path, times, memory, units=units) == replayed
+    assert _real_run(tmp_path, times, memory, units=units, restart=RESTART) == replayed
 
 
 @pytest.mark.parametrize("workers, suite", [(WORKERS, []), (WORKERS - 1, []), (WORKERS, ["tests/test_unrun.py"])],
