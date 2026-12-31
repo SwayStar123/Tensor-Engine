@@ -20,6 +20,22 @@ def linear_init_forward_identity_sides : Prop :=
     Pinned.read (∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2)
       = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2)
 
+/-- `linear_init_coherent_identity` with the quantity its reading is about marked. -/
+def linear_init_coherent_identity_sides : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (m n : ℕ) (k c s m4 : ℝ) (W : Fin m → Fin n → Ω → ℝ) (z : Fin n → Ω → ℝ) (i : Fin m),
+    ∀ (hr_memlp_four : ∀ j, MemLp (W i j) 4 volume),
+    ∀ (hr_memlp_two : ∀ j, MemLp (z j) 2 volume),
+    (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
+    (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
+    (∀ j j', j ≠ j' → ∫ ω, (W i j ω) ^ 2 * (W i j' ω) ^ 2 = s ^ 4) →
+    (∀ j, ∫ ω, (W i j ω) ^ 4 = m4) →
+    (∀ j, ∫ ω, z j ω = 0) →
+    ∀ (hp_own_row_readout : IndepFun (fun ω j => W i j ω) (fun ω j => z j ω) volume),
+    Pinned.read (∫ ω, Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i) = k * (c * ((n : ℝ) * s ^ 2)) ∧
+    ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i) ^ 2
+      = k ^ 2 * (c ^ 2 * ((n : ℝ) * m4 + (n : ℝ) * ((n : ℝ) - 1) * s ^ 4) + s ^ 2 * ∑ j, ∫ ω, (z j ω) ^ 2)
+
 /-- `linear_zero_init_grown_identity` with the quantity its reading is about marked. -/
 def linear_zero_init_grown_identity_sides : Prop :=
   (∀ (m n T : ℕ) (k : ℝ) (x : Fin n → ℝ) (i : Fin m),

@@ -97,7 +97,7 @@ LINEAR_INIT_COHERENT = Claim(
   (∀ j, ∫ ω, (W i j ω) ^ 4 = m4) →
   (∀ j, ∫ ω, z j ω = 0) →
   ∀ (hp_own_row_readout : IndepFun (fun ω j => W i j ω) (fun ω j => z j ω) volume),
-  ∫ ω, Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i = k * (c * ((n : ℝ) * s ^ 2)) ∧
+  ⟪∫ ω, Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i⟫ = k * (c * ((n : ℝ) * s ^ 2)) ∧
   ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i) ^ 2
     = k ^ 2 * (c ^ 2 * ((n : ℝ) * m4 + (n : ℝ) * ((n : ℝ) - 1) * s ^ 4) + s ^ 2 * ∑ j, ∫ ω, (z j ω) ^ 2)
 """,

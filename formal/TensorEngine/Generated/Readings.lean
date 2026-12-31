@@ -1037,7 +1037,6 @@ def upperClaims : List (String × Nat) := [
   ("l2_norm_output", 1),
   ("lerp_delta", 0),
   ("lerp_forward", 0),
-  ("linear_init_coherent", 1),
   ("linear_lookup_rows", 2),
   ("linear_zero_init_grown", 1),
   ("lipschitz_composition", 0),

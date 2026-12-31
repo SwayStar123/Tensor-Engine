@@ -57,6 +57,7 @@ KINDS = {
     'lerp_lower_identity': 'lower',
     'linear_backward_aligned_identity': 'exact',
     'linear_backward_random_identity': 'exact',
+    'linear_init_coherent_identity': 'exact',
     'linear_init_forward_identity': 'exact',
     'linear_lookup_identity': 'exact',
     'linear_zero_init_grown_identity': 'upper',
