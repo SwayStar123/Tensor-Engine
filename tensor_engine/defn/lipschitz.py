@@ -62,7 +62,7 @@ class _State:
     change: dict = field(default_factory=dict)          # source -> constant in norm (None: no rule in it)
     change_top: dict = field(default_factory=dict)      # source -> constant in max, where known
     fixed: _Fixed | None = None         # a fixed node's entries
-    own: bool = True                    # its max bound is not just its bound in norm converted (`OpBound.also` keeps it)
+    own: bool = True                    # its max bound is no mere conversion of its bound in norm (`OpBound.also`)
     alt: dict = field(default_factory=dict)             # norm -> (size, change) held directly, not converted
     refused: frozenset = frozenset()    # why it has no rule (its operands' refusal propagates)
 
@@ -129,14 +129,6 @@ def _placed(op, out) -> bool:
     return agrees(out.labels, op.output) and all(agrees(t.labels, op.inputs[t.index]) for t in inputs)
 
 
-def _plus(*ds: dict) -> dict:
-    out = {}
-    for d in ds:
-        for k, v in d.items():
-            out[k] = v if k not in out else out[k] + v
-    return out
-
-
 def _sum(a, b):
     return None if a is None or b is None else a + b
 
@@ -160,6 +152,14 @@ class _Walk:
         self.normalisers = len(sites(out))
         self.keys = {lab: self.xs[t.index].keys for t in term.walk(out) if isinstance(t, term.Input)
                      and self.xs[t.index].keys is not None for lab in t.labels if lab.sort == term.KEY}
+        for t in term.walk(out, bodies=False):    # a key a join or gather makes holds its parts' or picked keys
+            if isinstance(t, term.Move) and isinstance(t.ix, (term.Cat, term.Gat)) and t.ix.out is not None \
+                    and t.ix.out.sort == term.KEY:
+                parts = (t.ix.axes or (t.ix.out,) * len(t.args)) if isinstance(t.ix, term.Cat) else (t.ix.out,)
+                try:
+                    self.keys[t.ix.out] = sum((self.count((lab,)) for lab in parts), ZERO)
+                except _Unsized as e:
+                    self.keys[t.ix.out] = unbounded(f"{self.op.output.name}: its made key {e} has no count")
         self.keys |= {lab: key_count(self.op, self.ctx) for lab in out.labels if lab.sort == term.KEY
                       and lab not in self.keys}
         for node in term.walk(out, bodies=False):
@@ -180,19 +180,17 @@ class _Walk:
                        None if op.param is None else s.change.get(W, ZERO), keys, also)
 
     def no(self, reason: str) -> _State:
-        why = f"{self.op.kind} {self.op.output.name}: {reason}"
-        infinite = unbounded(why)
-        return _State(self.norm, infinite, infinite, {i: infinite for i in range(len(self.op.inputs))}
-                      | ({} if self.op.param is None else {W: infinite}), own=False, refused=frozenset({why}))
+        return self.blocked(frozenset({f"{self.op.kind} {self.op.output.name}: {reason}"}))
 
     def refused(self, nodes) -> _State | None:
         """The operands' refusals, propagated (None: none refuses)."""
         reasons = frozenset().union(*(self.states[id(a)].refused for a in nodes))
-        if not reasons:
-            return None
+        return self.blocked(reasons) if reasons else None
+
+    def blocked(self, reasons: frozenset) -> _State:
         infinite = Bound("unbounded", reasons=reasons)
-        return _State(self.norm, infinite, infinite, {i: infinite for i in range(len(self.op.inputs))}
-                      | ({} if self.op.param is None else {W: infinite}), own=False, refused=reasons)
+        return _State(self.norm, infinite, infinite, dict.fromkeys((*range(len(self.op.inputs)), *(
+            () if self.op.param is None else (W,))), infinite), own=False, refused=reasons)
 
     def count(self, labels) -> Bound:
         """The entries of ``labels`` at the context's shape, growing like their dims (`_Unsized`: not known)."""
@@ -229,10 +227,8 @@ class _Walk:
             return self.fixed(s.fixed, norm, node)
         c, c_top = self.convert(s.norm, norm, node), self.convert("max", norm, node)
         return replace(s, norm=norm, size=_least(_times(s.size, c), _times(s.top, c_top)),
-                       change={k: _least(_times(v, c), _times(s.change_top.get(k), c_top)) for k, v in s.change.items()})
-
-    def at(self, s: _State, node) -> _State:
-        return self.to(s, node, self.norm)
+                       change={k: _least(_times(v, c), _times(s.change_top.get(k), c_top))
+                               for k, v in s.change.items()})
 
     def ones(self, norm: str | None = None, node=None) -> Bound | None:
         """c with ||x||_norm <= c max |x| (in l1 counted on ``node``; none in keys_l1)."""
@@ -252,7 +248,8 @@ class _Walk:
             case term.Input(index=i):
                 x = self.xs[i]
                 own = x.norm in ("max", "l1", "keys_l1") or "max" in x.also     # max from these is no conversion
-                held = {n: (x.size_in(n), {i: convert(x.norm, n, x.numel, x.keys)}) for n in (self.norm, x.norm, *x.also)}
+                held = {n: (x.size_in(n), {i: convert(x.norm, n, x.numel, x.keys)})
+                        for n in (self.norm, x.norm, *x.also)}
                 size, change = held.pop(self.norm)
                 return _State(self.norm, size, x.size_in("max"), change, {i: UNIT_BOUND} if x.norm != "rms"
                               else {}, own=own, alt=held)
@@ -263,7 +260,7 @@ class _Walk:
                 return _State(self.norm, _times(self.ones(), top), top,
                               fixed=_Fixed(f, f, abs(f), self.ctx.factor_scale(self.op)))
             case term.Const(value=v):
-                return self.table(t.resolve(self.ctx), not callable(v))
+                return self.table(t.resolve(self.ctx), literal=not callable(v))
             case term.Pred(pred=(relation, *_)) if relation in ("<=", "<", "=", "and"):
                 return self.fixed(_Fixed(0.0, 1.0, 0.0, UNIT))     # an indicator
             case term.Buf():
@@ -271,7 +268,7 @@ class _Walk:
                     return self.no("no bound derived: its buffer is updated between steps")
                 if t.whole is None and t.recorded is not None:
                     return self.no("no bound derived: its buffer reads entries its value at these extents may not hold")
-                return self.table((t.whole or t.value)(self.ctx), False)
+                return self.table((t.whole or t.value)(self.ctx))
             case term.Draw():
                 sup = getattr(t.law, "sup", None)
                 if sup is None:
@@ -306,7 +303,7 @@ class _Walk:
         grows by their count and keys_l1 copied along a slot label (the term need not name the key) has no rule."""
         new = [lab for lab in outer if lab not in inner]
         copies = _features(new)
-        if x.fixed is not None or not new:
+        if not new:
             return x
         try:
             k = self.count(copies)
@@ -326,7 +323,8 @@ class _Walk:
             return size, {s: _times(v, k) for s, v in change.items()}
         size, change = one(x.norm, x.size, x.change)
         peak = _times(x.top, top)
-        return replace(x, size=size, change=change, top=peak if not fill or peak is None else largest(peak, const(fill)),
+        top = peak if not fill or peak is None else largest(peak, const(fill))
+        return replace(x, size=size, change=change, top=top,
                        change_top={s: v * top for s, v in x.change_top.items()},
                        alt={n: one(n, *held) for n, held in x.alt.items()})
 
@@ -368,7 +366,7 @@ class _Walk:
         n = extent(self.ctx, [lab.dim for lab in square.over]) / square.groups
         z = contractions.centred_source(square)
         source = z if z is not None else u
-        centred, z = z is not None, self.at(self.states[id(source)], source)
+        centred, z = z is not None, self.to(self.states[id(source)], source, self.norm)
         if centred and n.value == 1:
             return _State(self.norm, ZERO, ZERO, dict.fromkeys(z.change, ZERO), dict.fromkeys(z.change, ZERO))
         count = n.value
@@ -410,13 +408,13 @@ class _Walk:
             return "its term holds several normalisers, which would share its floor premise"
         return None
 
-    def table(self, value, literal: bool) -> _State:
+    def table(self, value, literal: bool = False, scale=None) -> _State:
         """Fixed entries: size-free only for a literal scalar (one computed from the context may grow with it)."""
         import torch
         v = torch.as_tensor(value, dtype=torch.float64)
         if not v.numel():
             return self.fixed(_Fixed(0.0, 0.0, 0.0, UNIT))
-        scale = UNIT if literal and v.numel() == 1 else f"{self.op.output.name}: computed or tabled entries"
+        scale = scale or (UNIT if literal and v.numel() == 1 else f"{self.op.output.name}: computed or tabled entries")
         return self.fixed(_Fixed(v.min().item(), v.max().item(), v.abs().min().item(), scale))
 
     def co(self, t, fn, args) -> _State:
@@ -431,7 +429,7 @@ class _Walk:
             a, b = xs
             change_top = {k: v for k, v in _plus(a.change_top, b.change_top).items()
                           if all(k in x.change_top or k not in x.change for x in xs)}
-            return _State(norm, _sum(a.size, b.size), _sum(a.top, b.top), _plus_none(a.change, b.change), change_top,
+            return _State(norm, _sum(a.size, b.size), _sum(a.top, b.top), _plus(a.change, b.change), change_top,
                           own=a.own or b.own)
         if fn == "mul" and len(xs) == 2 and len(moving) == 1:
             x, f = xs if xs[1].fixed is not None else xs[::-1]
@@ -558,7 +556,7 @@ class _Walk:
         return self.refused(args) or self.bilinear(t, *args)
 
     def apply(self, t, x, w) -> _State:
-        """W x per slot, W in its use's norm (`param_geometry.use_norm`): RMS -> RMS through each block (spectral, rows),
+        """W x per slot, W in its use's norm (`param_geometry.use_norm`): RMS -> RMS through each block (spectral, rows)
         or l1 -> RMS selecting columns of a one-hot input: |W x| <= |W| |x| and bilinear in (W, x)."""
         from ..param_geometry import use_norm
         kind = use_norm(self.op).kind
@@ -576,7 +574,7 @@ class _Walk:
         if s.size is None:
             return self.no(f"no bound derived: its operand has no bound in {read}")
         size = self.weight * s.size
-        change = _plus_none({k: _times(self.weight, v) for k, v in s.change.items()}, {W: s.size})
+        change = _plus({k: _times(self.weight, v) for k, v in s.change.items()}, {W: s.size})
         if kind == "rows" and s.top is not None:    # |w_r . x_r| <= sqrt(fan_in) |w_r| max |x|
             return _State("rms", size, self.weight * s.top, change, own=True)
         return _State("rms", size, _times(size, self.convert("rms", "max", t)), change, own=False)
@@ -606,33 +604,33 @@ class _Walk:
             return self.no("no bound derived: an operand has no bound in RMS")
         s = least(h ** 0.5, self.spread()) if heads and self.spread() is not None else h ** 0.5
         # each operand's slot (l2) and largest head (l2), from its RMS (and l1 and max where held)
-        whole = [least(k ** 0.5 * x.size, *self.held(x, node, "l1")) for k, x, node in zip(n, (sa, sb), (a, b))]
+        l1 = [self.to(x, node, "l1").size for x, node in zip((sa, sb), (a, b))]
+        whole = [_least(k ** 0.5 * x.size, y) for k, x, y in zip(n, (sa, sb), l1)]
         head = [least(w, s * (k / h) ** 0.5 * x.size, *((k / h) ** 0.5 * x.top,) * (x.top is not None))
                 for w, k, x in zip(whole, n, (sa, sb))]
         unit = [least(k ** 0.5, s * (k / h) ** 0.5) for k in n]        # a change's largest head per unit RMS
         r = (own[0] * own[1]) ** 0.5
         if all(lab in A & B for lab in _features(t.labels)):
             size = r * head[0] * head[1]
-            change = _plus_none({k: _times(v, r * unit[0] * head[1]) for k, v in sa.change.items()},
+            change = _plus({k: _times(v, r * unit[0] * head[1]) for k, v in sa.change.items()},
                                 {k: _times(v, r * unit[1] * head[0]) for k, v in sb.change.items()})
             return _State("max", size, size, change, own=True)
         r = r / n_out ** 0.5
         size = r * least(whole[0] * head[1], head[0] * whole[1])
-        change = _plus_none({k: _times(v, r * n[0] ** 0.5 * head[1]) for k, v in sa.change.items()},
+        change = _plus({k: _times(v, r * n[0] ** 0.5 * head[1]) for k, v in sa.change.items()},
                             {k: _times(v, r * n[1] ** 0.5 * head[0]) for k, v in sb.change.items()})
         # an entry: Hölder, one operand's l1 over the summed features times the other's largest entry
         tops = [x.top for x in (sa, sb)]
         width = self.count(lab for lab in summed if lab in A & B)
-        top = None if None in tops else least(width * own[0] * own[1] * tops[0] * tops[1],
-                                              *(own[1] * l1 * tops[1] for l1 in self.held(sa, a, "l1")),
-                                              *(own[0] * l1 * tops[0] for l1 in self.held(sb, b, "l1")))
+        top = None if None in tops else _least(width * own[0] * own[1] * tops[0] * tops[1],
+                                               _times(own[1] * tops[1], l1[0]), _times(own[0] * tops[0], l1[1]))
         return _State("rms", size, top, change, own=top is not None)
 
     def mixed(self, t, f, x, summed) -> _State:
         """sum_s T_os x_s over slots s, T fixed without features: per output slot every per-slot norm at most
         max_o sum_s |T_os| times the largest slot's (a literal table's mass is fixed); keys_l1 has no rule."""
-        if any(lab.sort == term.FEATURE for lab in summed):
-            return self.no("no bound derived: a fixed operand without features summed over features")
+        if any(lab.sort == term.FEATURE or lab not in f.labels for lab in summed):
+            return self.no("no bound derived: it sums over labels its fixed featureless operand lacks")
         try:
             v = node_value(f, f, self.op, [], None, self.ctx).double().abs()
         except ValueError as e:
@@ -663,18 +661,13 @@ class _Walk:
             return self.no("no bound derived: its weights have no bound in keys_l1")
         s = least(h ** 0.5, self.spread()) if self.spread() is not None else h ** 0.5
         values = least(s * sv.size, sv.top)
-        change = _plus_none({k: _times(c, values) for k, c in sp.change.items()},
+        change = _plus({k: _times(c, values) for k, c in sp.change.items()},
                             {k: _times(c, s * sp.size) for k, c in sv.change.items()})
         return _State("rms", sp.size * values, sp.size * sv.top, change, own=True)
 
     def spread(self) -> Bound | None:
         from ..primitives import of
         return spread(self.op) if of(self.op).spread_heads(self.op) else None
-
-    def held(self, s: _State, node, norm: str) -> list:
-        """``s``'s bound in ``norm``, if any."""
-        size = self.to(s, node, norm).size
-        return [] if size is None else [size]
 
     def reduce(self, t) -> _State:
         """A sum, mean or max over labels: over m features c m in every per-slot norm but l1's c (c = 1 / m for a mean;
@@ -729,10 +722,9 @@ class _Walk:
     def evaluated(self, t, scale) -> _State:
         """A fixed node's entries, evaluated at the context's shape."""
         try:
-            v = node_value(t, t, self.op, [], None, self.ctx).double()
+            return self.table(node_value(t, t, self.op, [], None, self.ctx), scale=scale)
         except ValueError as e:
             return self.no(f"no bound derived: its fixed {type(t).__name__} does not evaluate ({e})")
-        return self.fixed(_Fixed(v.min().item(), v.max().item(), v.abs().min().item(), scale))
 
     def move(self, t) -> _State:
         """An index map: per-slot norms kept where each output slot holds one input slot's entries (or a fill), a
@@ -785,7 +777,7 @@ class _Walk:
                 return self.no(f"no bound derived: its label {e} has no entry count")
         adds = norm in ("rms", "l1") if ix.out.sort == term.FEATURE else norm == "keys_l1" and ix.out.sort == term.KEY
         size = sum((s * x.size for s, x in zip(share, xs)), ZERO) if adds else largest(*(x.size for x in xs))
-        change = _plus_none(*({k: _times(v, s) for k, v in x.change.items()} for s, x in zip(share, xs)))
+        change = _plus(*({k: _times(v, s) for k, v in x.change.items()} for s, x in zip(share, xs)))
         return _State(norm, size, tops, change, change_top, own=all(x.own for x in xs))
 
     def window(self, t, ix, a, x) -> _State:
@@ -798,28 +790,30 @@ class _Walk:
                 gain = {"rms": (self.count((ix.axis,)) / self.count((ix.window,))) ** 0.5}
             elif ix.axis.sort == term.FEATURE or ix.window.sort == term.FEATURE:
                 return self.no("no bound derived: a window along a feature")
-            elif x.norm == "keys_l1" and term.KEY in (ix.axis.sort, ix.window.sort):
-                return self.no("no bound derived: a window along the keys its keys_l1 sums over")
-            else:
+            else:   # keys_l1 has no rule along the keys it sums over
                 taps = ix.tap is not None and ix.tap.sort == term.FEATURE
-                gain = {"l1": self.count((ix.tap,)) if taps else UNIT_BOUND}
+                gain = {"l1": self.count((ix.tap,)) if taps else UNIT_BOUND,
+                        "keys_l1": None if term.KEY in (ix.axis.sort, ix.window.sort) else UNIT_BOUND}
         except _Unsized as e:
             return self.no(f"no bound derived: its label {e} has no entry count")
         fill = abs(ix.fill) if ix.mode == "zeros" and math.isfinite(ix.fill) else 0.0
         return self.scale(x, gain, fill=fill, node=t)
 
     def gather(self, t, ix, x) -> _State:
-        """Fixed entries along one label: slots selected keep every per-slot norm; features selected keep max, grow l1
-        by the most times one is read and RMS by sqrt(that times n_in / n_out)."""
-        if ix.axis.sort != term.FEATURE:
-            return x
+        """Fixed entries along one label: an entry read m times (at most the ids' count where the label has none) grows
+        l1 by m, RMS by sqrt(m n_in / n_out) along a feature, and keys_l1 by m along slots; max and the other per-slot
+        norms are kept."""
         try:
-            n = self.count((ix.axis,))
+            n = int(self.count((ix.axis,)).value)
+            ids = range(n)[ix.ids] if isinstance(ix.ids, (slice, int)) else [i % n for i in ix.ids]
+            ids = [ids] if isinstance(ids, int) else list(ids)
+            mult = const(max(map(ids.count, ids)))
         except _Unsized as e:
-            return self.no(f"no bound derived: its label {e} has no entry count")
-        ids = range(int(n.value))[ix.ids] if isinstance(ix.ids, (slice, int)) else ix.ids
-        ids = [ids] if isinstance(ids, int) else list(ids)
-        mult = const(max(ids.count(i) for i in ids))
+            if ix.axis.sort == term.FEATURE:
+                return self.no(f"no bound derived: its label {e} has no entry count")
+            n, mult = None, const(1 if isinstance(ix.ids, (slice, int)) else len(ix.ids))
+        if ix.axis.sort != term.FEATURE:
+            return self.scale(x, {"keys_l1": mult})
         try:
             share = (mult * n / (UNIT_BOUND if ix.out is None else self.count((ix.out,)))) ** 0.5
         except _Unsized:
@@ -852,7 +846,7 @@ class _Walk:
         logits = [n for n in (x, sink) if n is not None]
         if refused := self.refused(logits):
             return refused
-        moved = _plus_none(*(self.to(self.states[id(n)], n, "max").change for n in logits))
+        moved = _plus(*(self.to(self.states[id(n)], n, "max").change for n in logits))
         half = {k: _times(v, const(0.5)) for k, v in moved.items()}
         if along.sort == term.KEY:
             return _State("keys_l1", UNIT_BOUND, UNIT_BOUND, moved, half)
@@ -894,7 +888,7 @@ def _times(a, b):
     return None if a is None or b is None else b if a is UNIT_BOUND else a * b
 
 
-def _plus_none(*ds: dict) -> dict:
+def _plus(*ds: dict) -> dict:
     out = {}
     for d in ds:
         out = {k: _sum(out.get(k, ZERO), d.get(k, ZERO)) for k in (*out, *(k for k in d if k not in out))}
@@ -912,7 +906,7 @@ def _outer(a: _State, b: _State) -> _State:
     factors' (||a b^T|| = ||a|| ||b||), and |ab - a'b'| <= |a - a'| |b| + |a'| |b - b'|."""
     def through(x, other):
         return {s: _times(v, other.size) for s, v in x.change.items()}
-    return _State(a.norm, _times(a.size, b.size), _times(a.top, b.top), _plus_none(through(a, b), through(b, a)),
+    return _State(a.norm, _times(a.size, b.size), _times(a.top, b.top), _plus(through(a, b), through(b, a)),
                   own=a.own and b.own)
 
 
@@ -931,4 +925,4 @@ def _product(a: _State, b: _State) -> _State:
     pairs = [(a.size, b.top)] * (a.size is not a.top or b.size is b.top) + [(a.top, b.size)] * (b.size is not b.top)
     sizes = [_times(p, q) for p, q in pairs if p is not None and q is not None]
     return _State(a.norm, least(*sizes) if sizes else None, _times(a.top, b.top),
-                  _plus_none(through(a, b), through(b, a)), change_top, own=a.own and b.own)
+                  _plus(through(a, b), through(b, a)), change_top, own=a.own and b.own)

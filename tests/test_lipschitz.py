@@ -661,6 +661,30 @@ def test_exactly_these_rules_are_unbounded():
     assert {name: reasons for name, reasons in found.items() if reasons} == UNBOUNDED
 
 
+def test_a_concat_along_keys_counts_every_parts_keys():
+    """A pairwise concat along its keys (keymask's scores) holds the parts' keys together: its key count, which converts
+    its max bound to keys_l1, is their sum."""
+    m = made("conformance:keymask")
+    op = next(op for op in m.model.graph.ops if op.output.name == "scores")
+    tensors = m.certificate.tensors
+    assert tensors["scores"].keys.value == sum(tensors[t.name].keys.value for t in op.inputs)
+
+
+def test_a_gather_repeating_keys_grows_keys_l1_and_keys_by_their_multiplicity():
+    """Ids (-5, 0, ..., 0) along a key of 5 read key 0 seven times: a keys_l1 bound of 1 becomes 7, its change too, and
+    the output holds 7 keys."""
+    from tensor_engine.defn import lipschitz as rule, term
+    m = made("conformance:keymask")
+    op = next(op for op in m.model.graph.ops if op.output.name == "probs")
+    key, picked = term.Label("k", term.KEY, extent=5), term.Label("k7", term.KEY, extent=7)
+    x = term.Input((term.B, term.P, key), 0)
+    walk = rule._Walk(op, [L.Measured("keys_l1", L.const(1.0), L.const(1.0), L.const(5.0))], None, m.model.ctx,
+                      "keys_l1")
+    bound = walk.bound(term.Move((term.B, term.P, picked), (x,), term.Gat(key, picked, (-5,) + (0,) * 6)))
+    assert bound.norm == "keys_l1" and bound.keys.value == 7
+    assert bound.size.value >= 7 and bound.inputs[0].value >= 7
+
+
 # Primitive Lipschitz bounds hold at random points and at the worst points a gradient ascent on the ratio finds
 # (`lipschitz_harness.check_bounds`), skipping only ops whose own rule is unbounded: every op of an mlp, attention, a
 # non-trailing layout and nGPT's renormalised residual (dense, lookup, convolution and sphere matrices); the
