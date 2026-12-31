@@ -8,9 +8,9 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 from __future__ import annotations
 
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW,
-                           CONTRACT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION_BEYOND_SAMPLE, VALUE_INDEPENDENCE,
-                           VALUES_GRADIENT_INDEPENDENCE)
-from .core import Bounds, Claim, F, LowerCredit, PROBABILITY, claim_exports
+                           CONTRACT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION_BEYOND_SAMPLE,
+                           UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
+from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 
 AREA = "Attention"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the
@@ -246,8 +246,7 @@ CONTRACT_BACKWARD_KEYS = Claim(
                "an over-estimate by T^((1-beta)/2); keys and values read from one input x of width D give "
                "da_q = factor W_k^T Cov_p(x) W_v g_q, whose T-independent mean adds T_eff / D to the mean "
                "square (T_eff = (1 - sum p^2)^2 / sum p^2), missed once T_eff > D. The training (aligned) "
-               "reading bounds all three. Below (`contract_backward_keys_lower`): the noise term is attained, and the "
-               "mean term wherever the mean is aligned with dS_q up to a constant kappa."),
+               "reading bounds all three."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),                  # the coherent term is a Cauchy-Schwarz bound: no constants
@@ -272,23 +271,6 @@ CONTRACT_BACKWARD_KEYS = Claim(
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
     over="count",
     rests=(CONTRACT_GRADIENT_INDEPENDENCE,),
-    lower=LowerCredit(
-        conditions=(CONTRACT_GRADIENT_INDEPENDENCE.name,),
-        lean=PROBABILITY + """
-  (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tk → Fin d → ℝ)
-  (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (c : Fin d),
-  ∀ (hr_memlp_two : ∀ k, MemLp (ξ k c) 2 volume)
-    (hp_gradient_independence : ∀ k k', k ≠ k' → ∫ ω, ξ k c ω * ξ k' c ω = 0)
-    (hp_gradient_independence : ∀ k, ∫ ω, ξ k c ω = 0)
-    (hp_gradient_independence : ∀ k, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2),
-  factor ^ 2 * ((∑ k, dS q k ^ 2) * s ^ 2)
-    ≤ ∫ ω, (Ops.contractBackA factor dS (fun k c' => μ k c' + ξ k c' ω) q c) ^ 2 ∧
-    ∀ (κ : ℝ)
-      (hp_gradient_independence : κ * ((∑ k, dS q k ^ 2) * ∑ k, μ k c ^ 2) ≤ (∑ k, dS q k * μ k c) ^ 2),
-      factor ^ 2 * (κ * ((∑ k, dS q k ^ 2) * ∑ k, μ k c ^ 2))
-        ≤ ∫ ω, (Ops.contractBackA factor dS (fun k c' => μ k c' + ξ k c' ω) q c) ^ 2
-""",
-    ),
 )
 
 CONTRACT_BACKWARD_QUERIES = Claim(
@@ -308,7 +290,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
                "approximation, not part of this identity. At init the reading assumes the output gradient at query "
                "q repeats with the query's content; independent across positions db adds incoherently (measured "
                "-0.45 vs -1/4 at beta = 1/2: over-estimate), repeating by token it matches (-0.235) "
-               "(docs/findings.md, round-2 rule findings; not a test). Below: as `contract_backward_keys_lower`."),
+               "(docs/findings.md, round-2 rule findings; not a test)."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),
@@ -333,23 +315,6 @@ CONTRACT_BACKWARD_QUERIES = Claim(
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
     over="count",
     rests=(CONTRACT_GRADIENT_INDEPENDENCE,),
-    lower=LowerCredit(
-        conditions=(CONTRACT_GRADIENT_INDEPENDENCE.name,),
-        lean=PROBABILITY + """
-  (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
-  (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
-  ∀ (hr_memlp_two : ∀ q, MemLp (ξ q c) 2 volume)
-    (hp_gradient_independence : ∀ q q', q ≠ q' → ∫ ω, ξ q c ω * ξ q' c ω = 0)
-    (hp_gradient_independence : ∀ q, ∫ ω, ξ q c ω = 0)
-    (hp_gradient_independence : ∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2),
-  factor ^ 2 * ((∑ q, dS q k ^ 2) * s ^ 2)
-    ≤ ∫ ω, (Ops.contractBackB factor dS (fun q c' => μ q c' + ξ q c' ω) k c) ^ 2 ∧
-    ∀ (κ : ℝ)
-      (hp_gradient_independence : κ * ((∑ q, dS q k ^ 2) * ∑ q, μ q c ^ 2) ≤ (∑ q, dS q k * μ q c) ^ 2),
-      factor ^ 2 * (κ * ((∑ q, dS q k ^ 2) * ∑ q, μ q c ^ 2))
-        ≤ ∫ ω, (Ops.contractBackB factor dS (fun q c' => μ q c' + ξ q c' ω) k c) ^ 2
-""",
-    ),
 )
 
 # ----- causal softmax ------------------------------------------------------------------------------------------
@@ -520,8 +485,7 @@ ATTEND_BACKWARD_VALUES = Claim(
                "T^-beta/2 (value_independence: an assumption). Causal count: T - k queries (see "
                "`contract_backward_queries`). The identity takes the weights p as fixed (deterministic): "
                "treating them as independent of the gradient's noise is the gradient-independence "
-               "approximation, not part of this identity. Below (`attend_backward_values_lower`): the noise term is "
-               "attained, and the mean term wherever mu is aligned with p_k up to a constant kappa."),
+               "approximation, not part of this identity."),
     terms=((("weight", F(1)), ("count", F(1)), ("mean", F(1))),
            (("weight", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),
@@ -544,23 +508,6 @@ ATTEND_BACKWARD_VALUES = Claim(
       + (N ^ ({c1_weight} * w + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
     rests=(VALUES_GRADIENT_INDEPENDENCE,),
-    lower=LowerCredit(
-        conditions=(),
-        lean=PROBABILITY + """
-  (Tq Tk d : ℕ) (s : ℝ) (p : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
-  (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
-  ∀ (hr_memlp_two : ∀ q, MemLp (ξ q c) 2 volume)
-    (hp_values_gradient_independence : ∀ q q', q ≠ q' → ∫ ω, ξ q c ω * ξ q' c ω = 0)
-    (hp_values_gradient_independence : ∀ q, ∫ ω, ξ q c ω = 0)
-    (hp_values_gradient_independence : ∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2),
-  (∑ q, p q k ^ 2) * s ^ 2
-    ≤ ∫ ω, (Ops.attendBackV p (fun q c' => μ q c' + ξ q c' ω) k c) ^ 2 ∧
-    ∀ (κ : ℝ)
-      (hp_values_gradient_independence : κ * ((∑ q, p q k ^ 2) * ∑ q, μ q c ^ 2) ≤ (∑ q, p q k * μ q c) ^ 2),
-      κ * ((∑ q, p q k ^ 2) * ∑ q, μ q c ^ 2)
-        ≤ ∫ ω, (Ops.attendBackV p (fun q c' => μ q c' + ξ q c' ω) k c) ^ 2
-""",
-    ),
 )
 
 ATTEND_BACKWARD_PROBS = Claim(
@@ -578,8 +525,7 @@ ATTEND_BACKWARD_PROBS = Claim(
                "+ count), its 'init' case independent terms (a common part of relative size D^-1/2: "
                "+ count/2). The identity takes the output gradient g as fixed (deterministic): treating it as "
                "independent of the values' noise is the gradient-independence approximation, not part of this "
-               "identity. Below (`attend_backward_probs_lower`): the noise term is attained, and the mean term "
-               "wherever mu is aligned with g_q up to a constant kappa."),
+               "identity."),
     terms=((("grad", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     counts=("count",),
@@ -602,26 +548,31 @@ ATTEND_BACKWARD_PROBS = Claim(
       + (N ^ ({c1_grad} * γ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
     rests=(COEFFICIENT_GRADIENT_INDEPENDENCE,),
-    lower=LowerCredit(
-        conditions=(),
-        lean=PROBABILITY + """
-  (Tq Tk d : ℕ) (s : ℝ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
+)
+
+ATTEND_BACKWARD_PROBS_NOISE = Claim(
+    name="attend_backward_probs_noise",
+    bounds=Bounds.LOWER,
+    used_by="positivity.ATTAINS (attend backward to the weights: its noise term, attained)",
+    statement=("`attend_backward_probs`' noise term from below: for values v_kc = mu_c + xi_c (row k) whose noise is "
+               "mean zero and pairwise uncorrelated over the summed dims c (`uncorrelated summed coordinates`) and a "
+               "fixed g, E[dp_qk^2] >= sum_c g_qc^2 E[xi_c^2], a nonnegative summand of the exact identity. "
+               "Exponent reading: `attend_backward_probs`' second term."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (Tq Tk d : ℕ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
   (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),
   ∀ (hr_memlp_two : ∀ c, MemLp (ξ k c) 2 volume)
-    (hp_coefficient_gradient_independence : ∀ c c', c ≠ c' → ∫ ω, ξ k c ω * ξ k c' ω = 0)
-    (hp_coefficient_gradient_independence : ∀ c, ∫ ω, ξ k c ω = 0)
-    (hp_coefficient_gradient_independence : ∀ c, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2),
-  (∑ c, g q c ^ 2) * s ^ 2 ≤ ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2 ∧
-    ∀ (κ : ℝ)
-      (hp_coefficient_gradient_independence : κ * ((∑ c, g q c ^ 2) * ∑ c, μ k c ^ 2) ≤ (∑ c, g q c * μ k c) ^ 2),
-      κ * ((∑ c, g q c ^ 2) * ∑ c, μ k c ^ 2) ≤ ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2
+    (hp_uncorrelated_summed_coordinates : ∀ c c', c ≠ c' → ∫ ω, ξ k c ω * ξ k c' ω = 0)
+    (hp_uncorrelated_summed_coordinates : ∀ c, ∫ ω, ξ k c ω = 0),
+  ∑ c, g q c ^ 2 * ∫ ω, (ξ k c ω) ^ 2 ≤ ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2
 """,
-    ),
+    conditional_on=(UNCORRELATED_SUMMED_COORDINATES.name,),
 )
 
 CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
           CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, SOFTMAX_UNIFORM_INIT, SOFTMAX_DERIVATIVE,
-          ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS)
+          ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_PROBS_NOISE)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check: the backward maps
 # are the adjoints of the forward ops' derivatives (and the softmax map its Jacobian-vector product)

@@ -112,7 +112,7 @@ def contract_self_diagonal_scaling : Prop :=
     N ^ κ * (N ^ t * (N ^ α * N ^ β))
       = N ^ ((1 : ℝ) * α + (1 : ℝ) * β + (1 : ℝ) * t + (1 : ℝ) * κ)
 
-/-- The gradient of a score contraction to the queries as executed (`Ops.contractBackA`, torch autograd of `torch_ops.contract`, proved to be the adjoint of contract's derivative: `contract_vjp`): da_qc = sum_k (dS_qk * factor) b_kc, a sum over the T keys. For keys b_kc = mu_k + xi_k (column c; xi_k pairwise uncorrelated over k, mean zero, second moment s^2 (the independent case: corollary `contract_backward_keys_independent`); mu_k a deterministic part) and a fixed score gradient dS: E[da_qc^2] = factor^2 ((sum_k dS_qk mu_k)^2 + (sum_k dS_qk^2) s^2), and (sum_k dS_qk mu_k)^2 <= (sum_k dS_qk^2)(sum_k mu_k^2) (Cauchy-Schwarz; equality iff mu is aligned with the row dS_q). Exponent reading (an upper bound, attained in the aligned case): T = N^count terms with dS entries N^grad and mu entries N^mean: max(grad + factor + count + mean, grad + factor + count/2 + noise). The rule's coherent ('training') case is mean = the keys' scale (aligned); at init it takes a common part of relative size T^-beta/2 (value_independence), an assumption outside this identity. The identity takes dS as fixed (deterministic): in a network dS is computed from a forward pass that used the keys, so treating it as independent of their noise is the gradient-independence approximation (as in `linear_backward_random`), not part of this identity. The init reading (mean = keys' scale - beta count/2) is an assumption on how dS correlates with the keys, outside this identity (tests/test_rule_findings.py): exact for repeated content (keys equal for repeated tokens); a part constant over all keys is annihilated (softmax rows sum to 0), an over-estimate by T^((1-beta)/2); keys and values read from one input x of width D give da_q = factor W_k^T Cov_p(x) W_v g_q, whose T-independent mean adds T_eff / D to the mean square (T_eff = (1 - sum p^2)^2 / sum p^2), missed once T_eff > D. The training (aligned) reading bounds all three. Below (`contract_backward_keys_lower`): the noise term is attained, and the mean term wherever the mean is aligned with dS_q up to a constant kappa.
+/-- The gradient of a score contraction to the queries as executed (`Ops.contractBackA`, torch autograd of `torch_ops.contract`, proved to be the adjoint of contract's derivative: `contract_vjp`): da_qc = sum_k (dS_qk * factor) b_kc, a sum over the T keys. For keys b_kc = mu_k + xi_k (column c; xi_k pairwise uncorrelated over k, mean zero, second moment s^2 (the independent case: corollary `contract_backward_keys_independent`); mu_k a deterministic part) and a fixed score gradient dS: E[da_qc^2] = factor^2 ((sum_k dS_qk mu_k)^2 + (sum_k dS_qk^2) s^2), and (sum_k dS_qk mu_k)^2 <= (sum_k dS_qk^2)(sum_k mu_k^2) (Cauchy-Schwarz; equality iff mu is aligned with the row dS_q). Exponent reading (an upper bound, attained in the aligned case): T = N^count terms with dS entries N^grad and mu entries N^mean: max(grad + factor + count + mean, grad + factor + count/2 + noise). The rule's coherent ('training') case is mean = the keys' scale (aligned); at init it takes a common part of relative size T^-beta/2 (value_independence), an assumption outside this identity. The identity takes dS as fixed (deterministic): in a network dS is computed from a forward pass that used the keys, so treating it as independent of their noise is the gradient-independence approximation (as in `linear_backward_random`), not part of this identity. The init reading (mean = keys' scale - beta count/2) is an assumption on how dS correlates with the keys, outside this identity (tests/test_rule_findings.py): exact for repeated content (keys equal for repeated tokens); a part constant over all keys is annihilated (softmax rows sum to 0), an over-estimate by T^((1-beta)/2); keys and values read from one input x of width D give da_q = factor W_k^T Cov_p(x) W_v g_q, whose T-independent mean adds T_eff / D to the mean square (T_eff = (1 - sum p^2)^2 / sum p^2), missed once T_eff > D. The training (aligned) reading bounds all three.
     Used by: rules.backward (contract: gradient to the first input, a sum over the keys).
     Read by (generated): primitives.contract.Contract.rule_set.backward. -/
 def contract_backward_keys_identity : Prop :=
@@ -135,23 +135,7 @@ def contract_backward_keys_scaling : Prop :=
       = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
         + (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ + ((1 : ℝ) / 2) * t + (1 : ℝ) * σ)) ^ 2
 
-/-- A lower bound of `contract_backward_keys_identity`'s change, on the premises gradient independence. -/
-def contract_backward_keys_lower : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tk → Fin d → ℝ)
-    (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (c : Fin d),
-    ∀ (hr_memlp_two : ∀ k, MemLp (ξ k c) 2 volume)
-      (hp_gradient_independence : ∀ k k', k ≠ k' → ∫ ω, ξ k c ω * ξ k' c ω = 0)
-      (hp_gradient_independence : ∀ k, ∫ ω, ξ k c ω = 0)
-      (hp_gradient_independence : ∀ k, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2),
-    factor ^ 2 * ((∑ k, dS q k ^ 2) * s ^ 2)
-      ≤ ∫ ω, (Ops.contractBackA factor dS (fun k c' => μ k c' + ξ k c' ω) q c) ^ 2 ∧
-      ∀ (κ : ℝ)
-        (hp_gradient_independence : κ * ((∑ k, dS q k ^ 2) * ∑ k, μ k c ^ 2) ≤ (∑ k, dS q k * μ k c) ^ 2),
-        factor ^ 2 * (κ * ((∑ k, dS q k ^ 2) * ∑ k, μ k c ^ 2))
-          ≤ ∫ ω, (Ops.contractBackA factor dS (fun k c' => μ k c' + ξ k c' ω) q c) ^ 2
-
-/-- The gradient of a score contraction to the keys as executed (`Ops.contractBackB`, torch autograd of `torch_ops.contract`; `contract_vjp`): db_kc = sum_q (dS_qk * factor) a_qc. For queries a_qc = mu_q + xi_q (xi_q pairwise uncorrelated over q, mean zero, second moment s^2; the independent case: corollary `contract_backward_queries_independent`) and a fixed dS: E[db_kc^2] = factor^2 ((sum_q dS_qk mu_q)^2 + (sum_q dS_qk^2) s^2), with (sum_q dS_qk mu_q)^2 <= (sum_q dS_qk^2)(sum_q mu_q^2). Exponent reading as `contract_backward_keys`, count = the queries that see key k (the op's ``queries``: a key mask's attending count, claims.KEYMASK_ATTENDING_COUNTS). Causal attention: key k has T - k queries with weights ~ 1/(q+1) at init, so the rule's count = T is right in exponent; the sums differ by log factors and early keys get larger gradients, which exponents do not see. dS is fixed: its independence of the queries' noise is the gradient-independence approximation, not part of this identity. At init the reading assumes the output gradient at query q repeats with the query's content; independent across positions db adds incoherently (measured -0.45 vs -1/4 at beta = 1/2: over-estimate), repeating by token it matches (-0.235) (docs/findings.md, round-2 rule findings; not a test). Below: as `contract_backward_keys_lower`.
+/-- The gradient of a score contraction to the keys as executed (`Ops.contractBackB`, torch autograd of `torch_ops.contract`; `contract_vjp`): db_kc = sum_q (dS_qk * factor) a_qc. For queries a_qc = mu_q + xi_q (xi_q pairwise uncorrelated over q, mean zero, second moment s^2; the independent case: corollary `contract_backward_queries_independent`) and a fixed dS: E[db_kc^2] = factor^2 ((sum_q dS_qk mu_q)^2 + (sum_q dS_qk^2) s^2), with (sum_q dS_qk mu_q)^2 <= (sum_q dS_qk^2)(sum_q mu_q^2). Exponent reading as `contract_backward_keys`, count = the queries that see key k (the op's ``queries``: a key mask's attending count, claims.KEYMASK_ATTENDING_COUNTS). Causal attention: key k has T - k queries with weights ~ 1/(q+1) at init, so the rule's count = T is right in exponent; the sums differ by log factors and early keys get larger gradients, which exponents do not see. dS is fixed: its independence of the queries' noise is the gradient-independence approximation, not part of this identity. At init the reading assumes the output gradient at query q repeats with the query's content; independent across positions db adds incoherently (measured -0.45 vs -1/4 at beta = 1/2: over-estimate), repeating by token it matches (-0.235) (docs/findings.md, round-2 rule findings; not a test).
     Used by: rules.backward (contract: gradient to the second input, a sum over the queries).
     Read by (generated): primitives.contract.Contract.rule_set.backward. -/
 def contract_backward_queries_identity : Prop :=
@@ -173,22 +157,6 @@ def contract_backward_queries_scaling : Prop :=
     (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)
       = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
         + (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ + ((1 : ℝ) / 2) * t + (1 : ℝ) * σ)) ^ 2
-
-/-- A lower bound of `contract_backward_queries_identity`'s change, on the premises gradient independence. -/
-def contract_backward_queries_lower : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
-    (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
-    ∀ (hr_memlp_two : ∀ q, MemLp (ξ q c) 2 volume)
-      (hp_gradient_independence : ∀ q q', q ≠ q' → ∫ ω, ξ q c ω * ξ q' c ω = 0)
-      (hp_gradient_independence : ∀ q, ∫ ω, ξ q c ω = 0)
-      (hp_gradient_independence : ∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2),
-    factor ^ 2 * ((∑ q, dS q k ^ 2) * s ^ 2)
-      ≤ ∫ ω, (Ops.contractBackB factor dS (fun q c' => μ q c' + ξ q c' ω) k c) ^ 2 ∧
-      ∀ (κ : ℝ)
-        (hp_gradient_independence : κ * ((∑ q, dS q k ^ 2) * ∑ q, μ q c ^ 2) ≤ (∑ q, dS q k * μ q c) ^ 2),
-        factor ^ 2 * (κ * ((∑ q, dS q k ^ 2) * ∑ q, μ q c ^ 2))
-          ≤ ∫ ω, (Ops.contractBackB factor dS (fun q c' => μ q c' + ξ q c' ω) k c) ^ 2
 
 /-- The causal softmax as executed (`Ops.causalSoftmaxRow`, max-shifted, masked keys k > q) at constant scores (zero-init queries or keys) gives row q exactly the uniform weights 1/(q+1) on its q+1 unmasked keys and 0 on the masked ones; for any scores every weight is in [0, 1] (and each row sums to 1: `Ops.causalSoftmaxRow_sum`). Exponent: -keys, reading K = q+1 = N^keys for a typical row (q ~ T/2, so K = Theta(T)). The rule uses this exponent for every input (only the input's boundedness is required); for non-uniform weights it is the weights' mean 1/K, while their RMS lies between 1/K and 1/sqrt(K) (a weight concentrated on O(1) keys). Spread attention: scores whose range on the unmasked keys is at most 2M (s_j - s_k <= 2M for all j, k <= q) give every unmasked weight in [e^{-2M}/K, e^{2M}/K], so the exponent -keys holds for every weight, two-sided with constants e^{+-2M}, when M is bounded independently of the scaling axes (the rule's assumption; see `softmax_derivative` for sharp attention).
     Used by: rules.forward (softmax).
@@ -264,7 +232,7 @@ def softmax_derivative_scaling : Prop :=
   ∀ (N t γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 / (N ^ t) ^ 2 = (N ^ ((1 : ℝ) * γ + (-1 : ℝ) * t)) ^ 2
 
-/-- The gradient of attention's weighted sum to the values as executed (`Ops.attendBackV`, autograd of `primitives.attend.attend`; `attend_vjp`): dv_kc = sum_q g_qc p_qk, a sum over the queries attending to key k. For output gradients g_qc = mu_q + xi_q (column c; xi_q pairwise uncorrelated over q (the independent case: corollary `attend_backward_values_independent`), mean zero, second moment s^2) and fixed weights p: E[dv_kc^2] = (sum_q p_qk mu_q)^2 + (sum_q p_qk^2) s^2, with (sum_q p_qk mu_q)^2 <= (sum_q p_qk^2)(sum_q mu_q^2) (Cauchy-Schwarz, equality iff aligned). Exponent reading (upper bound): T = N^count queries that see key k (the op's ``queries``), weights N^weight, mu entries N^mean: max(weight + count + mean, weight + count/2 + noise). The rule's 'training' case is the aligned one (mean = g's scale), its 'init' case a common part of relative size T^-beta/2 (value_independence: an assumption). Causal count: T - k queries (see `contract_backward_queries`). The identity takes the weights p as fixed (deterministic): treating them as independent of the gradient's noise is the gradient-independence approximation, not part of this identity. Below (`attend_backward_values_lower`): the noise term is attained, and the mean term wherever mu is aligned with p_k up to a constant kappa.
+/-- The gradient of attention's weighted sum to the values as executed (`Ops.attendBackV`, autograd of `primitives.attend.attend`; `attend_vjp`): dv_kc = sum_q g_qc p_qk, a sum over the queries attending to key k. For output gradients g_qc = mu_q + xi_q (column c; xi_q pairwise uncorrelated over q (the independent case: corollary `attend_backward_values_independent`), mean zero, second moment s^2) and fixed weights p: E[dv_kc^2] = (sum_q p_qk mu_q)^2 + (sum_q p_qk^2) s^2, with (sum_q p_qk mu_q)^2 <= (sum_q p_qk^2)(sum_q mu_q^2) (Cauchy-Schwarz, equality iff aligned). Exponent reading (upper bound): T = N^count queries that see key k (the op's ``queries``), weights N^weight, mu entries N^mean: max(weight + count + mean, weight + count/2 + noise). The rule's 'training' case is the aligned one (mean = g's scale), its 'init' case a common part of relative size T^-beta/2 (value_independence: an assumption). Causal count: T - k queries (see `contract_backward_queries`). The identity takes the weights p as fixed (deterministic): treating them as independent of the gradient's noise is the gradient-independence approximation, not part of this identity.
     Used by: rules.backward (attend: gradient to the values, a sum over the queries).
     Read by (generated): primitives.attend.Attend.rule_set.backward. -/
 def attend_backward_values_identity : Prop :=
@@ -286,23 +254,7 @@ def attend_backward_values_scaling : Prop :=
       = (N ^ ((1 : ℝ) * w + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
         + (N ^ ((1 : ℝ) * w + ((1 : ℝ) / 2) * t + (1 : ℝ) * σ)) ^ 2
 
-/-- A lower bound of `attend_backward_values_identity`'s change. -/
-def attend_backward_values_lower : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (Tq Tk d : ℕ) (s : ℝ) (p : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
-    (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
-    ∀ (hr_memlp_two : ∀ q, MemLp (ξ q c) 2 volume)
-      (hp_values_gradient_independence : ∀ q q', q ≠ q' → ∫ ω, ξ q c ω * ξ q' c ω = 0)
-      (hp_values_gradient_independence : ∀ q, ∫ ω, ξ q c ω = 0)
-      (hp_values_gradient_independence : ∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2),
-    (∑ q, p q k ^ 2) * s ^ 2
-      ≤ ∫ ω, (Ops.attendBackV p (fun q c' => μ q c' + ξ q c' ω) k c) ^ 2 ∧
-      ∀ (κ : ℝ)
-        (hp_values_gradient_independence : κ * ((∑ q, p q k ^ 2) * ∑ q, μ q c ^ 2) ≤ (∑ q, p q k * μ q c) ^ 2),
-        κ * ((∑ q, p q k ^ 2) * ∑ q, μ q c ^ 2)
-          ≤ ∫ ω, (Ops.attendBackV p (fun q c' => μ q c' + ξ q c' ω) k c) ^ 2
-
-/-- The gradient of attention's weighted sum to the weights as executed (`Ops.attendBackP`, autograd of `primitives.attend.attend`; `attend_vjp`): dp_qk = sum_c g_qc v_kc, a sum over the D value dims (per head). For values v_kc = mu_c + xi_c (row k; xi_c pairwise uncorrelated over c (the independent case: corollary `attend_backward_probs_independent`), mean zero, second moment s^2) and a fixed output gradient g: E[dp_qk^2] = (sum_c g_qc mu_c)^2 + (sum_c g_qc^2) s^2, with (sum_c g_qc mu_c)^2 <= (sum_c g_qc^2)(sum_c mu_c^2). Exponent reading (upper bound): D = N^count dims, g entries N^grad, mu entries N^mean: max(grad + count + mean, grad + count/2 + noise). The rule's 'training' case is the aligned one (mean = v's scale: + count), its 'init' case independent terms (a common part of relative size D^-1/2: + count/2). The identity takes the output gradient g as fixed (deterministic): treating it as independent of the values' noise is the gradient-independence approximation, not part of this identity. Below (`attend_backward_probs_lower`): the noise term is attained, and the mean term wherever mu is aligned with g_q up to a constant kappa.
+/-- The gradient of attention's weighted sum to the weights as executed (`Ops.attendBackP`, autograd of `primitives.attend.attend`; `attend_vjp`): dp_qk = sum_c g_qc v_kc, a sum over the D value dims (per head). For values v_kc = mu_c + xi_c (row k; xi_c pairwise uncorrelated over c (the independent case: corollary `attend_backward_probs_independent`), mean zero, second moment s^2) and a fixed output gradient g: E[dp_qk^2] = (sum_c g_qc mu_c)^2 + (sum_c g_qc^2) s^2, with (sum_c g_qc mu_c)^2 <= (sum_c g_qc^2)(sum_c mu_c^2). Exponent reading (upper bound): D = N^count dims, g entries N^grad, mu entries N^mean: max(grad + count + mean, grad + count/2 + noise). The rule's 'training' case is the aligned one (mean = v's scale: + count), its 'init' case independent terms (a common part of relative size D^-1/2: + count/2). The identity takes the output gradient g as fixed (deterministic): treating it as independent of the values' noise is the gradient-independence approximation, not part of this identity.
     Used by: rules.backward (attend: gradient to the weights, a sum over the value dims).
     Read by (generated): primitives.attend.Attend.rule_set.backward. -/
 def attend_backward_probs_identity : Prop :=
@@ -324,18 +276,15 @@ def attend_backward_probs_scaling : Prop :=
       = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * t + (1 : ℝ) * μ)) ^ 2
         + (N ^ ((1 : ℝ) * γ + ((1 : ℝ) / 2) * t + (1 : ℝ) * σ)) ^ 2
 
-/-- A lower bound of `attend_backward_probs_identity`'s change. -/
-def attend_backward_probs_lower : Prop :=
+/-- `attend_backward_probs`' noise term from below: for values v_kc = mu_c + xi_c (row k) whose noise is mean zero and pairwise uncorrelated over the summed dims c (`uncorrelated summed coordinates`) and a fixed g, E[dp_qk^2] >= sum_c g_qc^2 E[xi_c^2], a nonnegative summand of the exact identity. Exponent reading: `attend_backward_probs`' second term.
+    Used by: positivity.ATTAINS (attend backward to the weights: its noise term, attained). -/
+def attend_backward_probs_noise_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (Tq Tk d : ℕ) (s : ℝ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
+    (Tq Tk d : ℕ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
     (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),
     ∀ (hr_memlp_two : ∀ c, MemLp (ξ k c) 2 volume)
-      (hp_coefficient_gradient_independence : ∀ c c', c ≠ c' → ∫ ω, ξ k c ω * ξ k c' ω = 0)
-      (hp_coefficient_gradient_independence : ∀ c, ∫ ω, ξ k c ω = 0)
-      (hp_coefficient_gradient_independence : ∀ c, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2),
-    (∑ c, g q c ^ 2) * s ^ 2 ≤ ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2 ∧
-      ∀ (κ : ℝ)
-        (hp_coefficient_gradient_independence : κ * ((∑ c, g q c ^ 2) * ∑ c, μ k c ^ 2) ≤ (∑ c, g q c * μ k c) ^ 2),
-        κ * ((∑ c, g q c ^ 2) * ∑ c, μ k c ^ 2) ≤ ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2
+      (hp_uncorrelated_summed_coordinates : ∀ c c', c ≠ c' → ∫ ω, ξ k c ω * ξ k c' ω = 0)
+      (hp_uncorrelated_summed_coordinates : ∀ c, ∫ ω, ξ k c ω = 0),
+    ∑ c, g q c ^ 2 * ∫ ω, (ξ k c ω) ^ 2 ≤ ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2
 
 end TensorEngine

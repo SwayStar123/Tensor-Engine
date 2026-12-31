@@ -982,7 +982,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: aligned attention changes (activation_alignment); '
          + _TIES),
     ('attend', 'delta', 'mul_delta', 2, 'dx0+dx1+gain'): TIES_CONDITIONAL,
-    ('attend', 'backward', 'attend_backward_probs', 1, 'in0: g+x1'): 'exact',
+    ('attend', 'backward', 'attend_backward_probs', 1, 'in0: g+x1'):
+        'conditional: attend_backward_probs_noise given uncorrelated summed coordinates',
     ('attend', 'backward', 'attend_backward_values', 1, 'in1: g+x0'): 'exact',
     # ----- bias -----
     ('bias', 'forward', 'add_forward', 0, 'x0'): 'exact',

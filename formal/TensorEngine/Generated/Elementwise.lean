@@ -706,7 +706,7 @@ def broadcast_backward_sum_scaling : Prop :=
     (N ^ k) ^ 2 * (N ^ μ) ^ 2 + N ^ k * (N ^ σ) ^ 2
       = (N ^ ((1 : ℝ) * k + (1 : ℝ) * μ)) ^ 2 + (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * σ)) ^ 2
 
-/-- The gradient of a gain vector broadcast over K rows (`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) for incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment s_c^2 = E[xi_c^2], pairwise uncorrelated: E[xi_c xi_c'] = 0 for c != c'; independence implies this, `gain_param_gradient_identity_of_indep`, but is not needed) and fixed x: E[(sum_c x_c (m + xi_c))^2] = (sum_c x_c)^2 m^2 + sum_c x_c^2 s_c^2; for a common s_c = s, (sum_c x_c)^2 m^2 + (sum_c x_c^2) s^2 (`gain_param_gradient_identity_equal_moments`). The exponent reading takes the s_c at one scale N^noise; if they differ it is an upper bound with s^2 the largest s_c^2. With K = N^copies entries x_c of scale N^x that do not cancel in sum_c x_c (e.g. one sign, or a common part): exponent max(copies + x + mean, copies/2 + x + noise); for entries x_c of random sign (sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate. Below (`gain_param_gradient_lower`): the noise term is a nonnegative summand, attained.
+/-- The gradient of a gain vector broadcast over K rows (`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) for incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment s_c^2 = E[xi_c^2], pairwise uncorrelated: E[xi_c xi_c'] = 0 for c != c'; independence implies this, `gain_param_gradient_identity_of_indep`, but is not needed) and fixed x: E[(sum_c x_c (m + xi_c))^2] = (sum_c x_c)^2 m^2 + sum_c x_c^2 s_c^2; for a common s_c = s, (sum_c x_c)^2 m^2 + (sum_c x_c^2) s^2 (`gain_param_gradient_identity_equal_moments`). The exponent reading takes the s_c at one scale N^noise; if they differ it is an upper bound with s^2 the largest s_c^2. With K = N^copies entries x_c of scale N^x that do not cancel in sum_c x_c (e.g. one sign, or a common part): exponent max(copies + x + mean, copies/2 + x + noise); for entries x_c of random sign (sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate. Below (`gain_param_gradient_lower`, on `uncorrelated copy gradients`): the noise term is a nonnegative summand, attained.
     Used by: rules.param_activation (gain, lerp weight, normalized-residual step).
     Read by (generated): primitives.norm.Norm.rule_set.param_activation, primitives.gain.Gain.rule_set.param_activation, primitives.lerp.Lerp.rule_set.param_activation, primitives.residual.Residual.rule_set.param_activation. -/
 def gain_param_gradient_identity : Prop :=
@@ -725,7 +725,7 @@ def gain_param_gradient_scaling : Prop :=
       = (N ^ ((1 : ℝ) * k + (1 : ℝ) * ξ + (1 : ℝ) * μ)) ^ 2
         + (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * ξ + (1 : ℝ) * σ)) ^ 2
 
-/-- A lower bound of `gain_param_gradient_identity`'s change. -/
+/-- A lower bound of `gain_param_gradient_identity`'s change, on the premises uncorrelated copy gradients. -/
 def gain_param_gradient_lower : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ) (j : Fin n)
