@@ -2015,9 +2015,11 @@ def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[s
 def canonical_graph(model: nn.Module, inputs: tuple, *,
                     use_export: bool = False) -> tuple[fx.GraphModule, dict[str, Any]]:
     """The FX graph of ``model`` on ``inputs`` with every value-identical rewrite the trace applies, and its node
-    values (`_canonical`). The trace and the module measurements execute this one graph."""
+    values (`_canonical`, ``model``'s marker values in scope). The trace and the module measurements execute this one
+    graph."""
     gm = _symbolic_trace(model, inputs, use_export=use_export)
-    return gm, _canonical(gm, model, inputs)
+    with marker_scope(model):
+        return gm, _canonical(gm, model, inputs)
 
 
 def _canonical(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> dict[str, Any]:

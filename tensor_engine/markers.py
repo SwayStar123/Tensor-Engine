@@ -13,7 +13,7 @@ from torch.nn.utils import parametrize
 from .setup_runtime import applied
 
 _SCOPES = threading.local()     # per thread: (marker table or None for identity, graph task entered in), innermost last
-_LIVE = weakref.WeakKeyDictionary()     # set-up model -> its marker names
+_LIVE = weakref.WeakSet()       # set-up modules' scoped classes: alive while any module (a copy too) holds one
 
 
 def _tables() -> list:
@@ -78,7 +78,7 @@ def scope_markers(model, apply) -> None:
     values = dict(applied(model).markers)
     for module in before:
         _scoped(module).marker_values = values
-    _LIVE[model] = frozenset(values)
+        _LIVE.add(_scoped(module))
 
 
 def marker_value(name):
@@ -103,7 +103,7 @@ def marker_value(name):
         raise RuntimeError(f"multiplier {name!r} recomputed in a backward pass outside every module call (a "
                            "checkpointed plain function): its forward read its model's value, which the recompute "
                            "cannot see; checkpoint a module call instead")
-    if any(name in names for names in list(_LIVE.values())):
+    if any(name in cls.marker_values for cls in list(_LIVE)):
         raise RuntimeError(f"multiplier {name!r} runs outside every set-up model's forward while a set-up model "
                            "declares it: call it through the model, or wrap it in `marker_scope(model)` (a model no "
                            "setup moved: identity)")
@@ -116,7 +116,6 @@ def marker_scope(model):
     found = applied(model)
     with _scope(None if found is None else found.markers):
         yield
-
 
 
 def unscaled():

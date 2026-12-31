@@ -1,4 +1,5 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
+import gc
 import math
 import operator
 import weakref
@@ -2279,6 +2280,24 @@ def test_a_marker_reads_the_values_of_the_model_running_it(marked_stacks):
     for other, expected in ((shallow, (encoded, before)), (plain, unscaled)):
         teaching = Teaching(deep, other)
         assert all(torch.equal(a, b) for a, b in zip(teaching(*x)[1:], expected))
+    assert torch.equal(multiplier(x[0], "unmarked"), x[0])        # no set-up model declares it: identity
+
+
+def test_a_set_up_copy_and_a_graph_traced_from_a_set_up_model_keep_its_markers(marked_stacks):
+    """Review 2026-12-30: a copy of a set-up model (an EMA) still refuses a bypassing marker once its original is
+    collected, and the engine's runs of a graph traced from a set-up model (`canonical_graph`) read its values."""
+    setup, factor = marked_stacks
+    original, x = setup(2)
+    ema = deepcopy(original)
+    graph, values = canonical_graph(original, x)
+    marked = graph.graph.find_nodes(op="call_function", target=multiplier)
+    assert marked and all(torch.equal(values[n.name], values[n.args[0].name] * factor(2)) for n in marked)
+    del original
+    gc.collect()
+    with pytest.raises(RuntimeError, match="call it through the model"):
+        ema.encode(*x)
+
+
 
 
 def test_an_interrupted_forward_leaves_no_marker_scope(marked_stacks):

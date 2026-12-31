@@ -55,7 +55,6 @@ from typing import Callable, Collection, Iterator, Mapping, NamedTuple, Sequence
 
 import numpy as np
 import torch
-from torch.nn.utils import parametrize
 import torch.nn.functional as F
 from scipy import stats
 
