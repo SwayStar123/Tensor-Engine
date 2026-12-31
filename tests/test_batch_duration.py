@@ -14,6 +14,7 @@ from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            Graph, derive_for, parameterize)
 from tensor_engine import calculus, core, sde
+from tensor_engine.batch_conformance import BATCH_ALLOWANCE, batch_conformance
 from tensor_engine.symbolic_betas import Gaps
 from tensor_engine.contract import update_contract
 from tensor_engine.param_geometry import param_geometry
@@ -49,6 +50,7 @@ from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import ADAFACTOR, Clipped, PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
+from tensor_engine.validate import ERROR_RATE, POWER, fired, gate, n_tests
 from tests import bands
 from tests import references as ref
 from tests.summed_objective import objective_factor, reduce_batch, routed_graph
@@ -56,6 +58,20 @@ from tests.summed_objective import objective_factor, reduce_batch, routed_graph
 
 MATCHED = Fraction(-1, 2)       # the matched horizon's gamma_D for Adam and SGD
 WEAK = TrainingScale.noise_dominated(duration_exponent=MATCHED)    # A ~ D^-1/2, noise dominant: a = -D/2, b = -B/2
+BATCH_RUNS = {"sgd": (SGD, 3e-3), "adam": (ADAM, 1e-3)}       # optimizer, base lr
+BATCH_PARAMS = ("W_in", "W_out")
+
+
+def batch_run(name: str = "sgd", param: str | None = None, shift: Fraction = Fraction(0), graph=None,
+              training: TrainingScale = WEAK, **kwargs) -> list:
+    """`batch_conformance` of a small MLP, ``param``'s lr batch exponent moved by ``shift``."""
+    optimizer, lr = BATCH_RUNS[name]
+    d = derive_for(graph or mlp(depth=1, biases=False), optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, optimizer, training=training)
+    if param is not None:
+        rules[param] = replace(rules[param], lr=rules[param].lr + Mono.of(batch=shift))
+    kwargs = {"base": {"in": 32, "hidden": 32, "out": 8}, "base_lr": lr} | kwargs
+    return batch_conformance(d, rules, optimizer, training, base_eps=1e-8, base_betas=(0.9, 0.999), **kwargs)
 
 
 def ranged(A=Mono(), sigma=Mono(), duration_exponent=MATCHED, **kwargs):
@@ -2309,3 +2325,19 @@ def test_a_filtering_wrappers_step_scale_filter_applies_its_filter_to_the_inners
     if not isinstance(inner, Grafted):
         np.testing.assert_allclose(wrapper.step_scale_filter(betas)(lags), wrapper.momentum_filter(betas)(lags),
                                    rtol=1e-12)
+
+
+@pytest.mark.parametrize("name", BATCH_RUNS)
+def test_emitted_batch_factors_keep_the_run_iso_horizon(name):
+    """Each parameter moves as far at every batch over fixed data under the emitted factors, and any one lr's batch
+    exponent off by 1/2 either way fails its row, with power against what that run reads."""
+    checks = batch_run(name)
+    assert [(c.name, c.engine) for c in checks] == [(p, 0) for p in BATCH_PARAMS]
+    assert gate(checks, BATCH_ALLOWANCE) == ([], []), [str(c) for c in checks]
+    level = ERROR_RATE / n_tests(checks)
+    for param in BATCH_PARAMS:
+        for shift in (Fraction(1, 2), Fraction(-1, 2)):
+            wrong = batch_run(name, param, shift)
+            row = next(c for c in wrong if c.name == param)
+            assert fired(wrong, BATCH_ALLOWANCE) == [str(row)], (param, shift, [str(c) for c in wrong])
+            assert row.power(abs(row.error) - BATCH_ALLOWANCE, level) >= POWER, (param, shift, str(row))
