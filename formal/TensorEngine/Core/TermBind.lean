@@ -9,13 +9,14 @@
    with a path and every input and parameter the term reads are nonzero and not constant; each factor leaf equals the
    op line's fused literal (`adUse`, `adFactor`). Its scalar program (`prog`, read as a valued term by `ofProgram`)
    is bound under the same comparison, its extents (checked as the term's) and context leaves those of the `vt` nodes
-   it shares (`pm`; a data-free move or leaf is the `vt` node it shares), its input floors holding of the witnessed
-   inputs, and its key visibility, where it claims a row safe, by every witnessed input entry being finite. A mask
+   it shares (`pm`; a data-free move, checked within its instruction's class, or leaf is the `vt` node it shares),
+   its input floors holding of the witnessed inputs, and its key visibility asserting no more than (1, 1). A mask
    (in `vt` or `prog`) is −∞ in this Float evaluation only; `Num ℝ` and the proofs never see it.
    This is a finite differential at one point (class 2): not a proof that the term is the kernel. Free witness data
    the core does not tie: the values of buffer and table leaves and of draws (a term reading one is bound relative to
    those values), and `prog`'s labelling. `pm` is the emitter's node correspondence, trusted as witness data: the core
-   checks extents along it, but a wrong `pm` can give a program leaf another `vt` node's (free) leaf data. Residual:
+   checks extents, labels (one to one) and operands along it, and a wrong `pm` can only make the program evaluate
+   another `vt` node's data, which the comparison with the kernel then judges. Residual:
    the witnessed values are Python's torch run (trace faithfulness), compared in floats. `tol` = 10⁻¹²: float64
    round-off at these extents is ~10⁻¹⁶ of the scale (largest seen on llama-dense and the model zoo: 6·10⁻¹⁶). -/
 import TensorEngine.Core.CertData
@@ -213,8 +214,10 @@ def mismatch (t : Valued) (w : Witness) (p : Point) : Option String := Id.run do
   | none => if !params.isEmpty then return some "a parameter leaf with no witnessed parameter"
   return none
 
-/-- Which `Term` moves a program's data-free move instruction stands for (`defn/scalar.py`'s encoding): `copy` a
-    pick, slice, gather or roll; `patch` a broadcast or an unfilled window; `radix` a regrouping. -/
+/-- Which `Term` moves a data-free move instruction stands for. The core reads such an instruction only by its class,
+    operand and labels (`ScalarTerm.transfer`: `copy` and `radix` pass their operand's entries, `patch` its entries
+    or zeros), so the class is its whole semantics: `copy` a pick, slice, gather or roll; `radix` a regrouping;
+    `patch` a broadcast or a zero-padded window. -/
 def standsFor : Scalar.Op → Action → Bool
   | .copy, .pick _ | .copy, .slice .. | .copy, .gather .. | .copy, .roll .. => true
   | .patch, .copy | .patch, .affine .. => true
@@ -222,12 +225,14 @@ def standsFor : Scalar.Op → Action → Bool
   | _, _ => false
 
 def renameSize (f : Nat → Option Nat) : Size → Option Size
+  | .lit n => some (.lit n)
+  | .dim d => some (.dim d)
+  | .unknown => some .unknown
   | .axis l => (f l).map .axis
   | .round l q => (f l).map (.round · q)
   | .add a b => return .add (← renameSize f a) (← renameSize f b)
   | .mul a b => return .mul (← renameSize f a) (← renameSize f b)
   | .div a b => return .div (← renameSize f a) (← renameSize f b)
-  | s => some s
 
 def renameIx (f : Nat → Option Nat) : Ix → Option Ix
   | .coord l => (f l).map .coord
@@ -235,7 +240,7 @@ def renameIx (f : Nat → Option Nat) : Ix → Option Ix
   | .table data i => (renameIx f i).map (.table data)
   | .floor32 e q => (renameIx f e).map (.floor32 · q)
   | .bin op a b => return .bin op (← renameIx f a) (← renameIx f b)
-  | e => some e
+  | .lit n => some (.lit n)
 
 /-- A move's action with its labels renamed by `f` (none: one it cannot rename). -/
 def renameAction (f : Nat → Option Nat) : Action → Option Action
@@ -250,24 +255,22 @@ def renameAction (f : Nat → Option Nat) : Action → Option Action
   | .radix axes outs => return .radix (← axes.mapM f) (← outs.mapM f)
   | _ => none
 
-/-- The `vt` label each program label stands for, read off the nodes they share (`pm`) label by label; none where
-    two disagree. -/
+/-- The program label each `vt` label stands for, read off the nodes they share (`pm`) label by label: none where a
+    shared node's label counts differ or the pairing is not one to one. -/
 def labelMap (p : Scalar.Program) (t : Valued) (pm : List (Option Nat)) : Option (List (Nat × Nat)) :=
   pm.zipIdx.foldlM (fun acc (m, n) => match m with
     | none => some acc
     | some m =>
       let ps := p.labels.getD n []
       let vs := t.labelsOf m
-      if ps.length != vs.length then some acc
-      else (vs.zip ps).foldlM (fun acc (v, q) => match acc.lookup v with
-        | some q' => if q == q' then some acc else none
-        | none => some ((v, q) :: acc)) acc) []
+      if ps.length != vs.length then none
+      else (vs.zip ps).foldlM (fun acc (v, q) => match acc.lookup v, acc.find? (·.2 == q) with
+        | some q', _ => if q == q' then some acc else none
+        | none, some _ => none
+        | none, none => some ((v, q) :: acc)) acc) []
 
-/-- A scalar program as a valued term over `count` labels: each covered instruction the `Term` node it computes
-    (`ScalarTerm.Op`), its root its last node; a data-free move the `vt` move node it shares (`pm`), checked to be
-    of the instruction's class (`standsFor`) on the operand it shares, its labels renamed to the program's; a leaf
-    the shared `vt` predicate or constant where it is one, else its witnessed values; a mask a leaf the core
-    supplies at −∞ (`Point.hidden`); the instruction it does not cover otherwise. -/
+/-- A scalar program as a valued term over `count` labels, each instruction the `Term` node it computes; a data-free
+    move or leaf the `vt` node it shares (`pm`), renamed; a mask a leaf at −∞ (`Point.hidden`). -/
 def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option Nat)) : Except String Valued := do
   let label : Label := { sort := .feature, base := 0, scale := 0, extent := .lit 0 }
   let some shared := labelMap p t pm | throw "its program's labels are not its term's"
@@ -281,14 +284,14 @@ def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option
     | .const q => pure (.leaf ls, .lit q)
     | .epsilon => pure (.leaf ls, .lit (1 / 2 ^ 52))     -- float64's: the witness runs in float64
     | .mask => pure (.leaf ls, .buffer)
-    -- a table or predicate leaf: the `vt` node it shares where that computes it, else the leaf's witnessed values
+    -- a table or predicate leaf: the `vt` node it shares, which computes it or reads its witnessed values
     | .leaf .. => match (pm.getD i none).map fun m => (t.nd m, t.val m) with
-      | some (.pred vs _, .pred e) => match vs.mapM toProgram, renameIx toProgram e with
-        | some vs, some e =>
-          if vs == ls then pure (.pred ls .other, .pred e) else throw "not evaluable: a leaf not its term's"
-        | _, _ => throw "not evaluable: a leaf not its term's"
+      | some (.pred _ _, .pred e) => match renameIx toProgram e with
+        | some e => pure (.pred ls .other, .pred e)
+        | none => throw "not evaluable: a leaf whose labels do not rename"
       | some (.leaf _, .lit q) => pure (.leaf ls, .lit q)
-      | _ => pure (.leaf ls, .buffer)
+      | some (.leaf _, .buffer) | some (.leaf _, .factor) => pure (.leaf ls, .buffer)
+      | _ => throw "not evaluable: a leaf no shared vt node computes or supplies"
     | .draw => pure (.draw ls, .none)
     | .co fn => pure (.co ls fn nd.args, .none)
     | .sharedMul => pure (.co ls "mul" nd.args, .none)
@@ -304,12 +307,12 @@ def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option
       | "<=" => pure (.pred ls .other, .pred (.bin .le (.coord i) (.coord j)))
       | _ => throw s!"not evaluable: rel {op}"
     | op => match (pm.getD i none).map fun m => (m, t.nd m) with
-      | some (m, .move vs [(va, axes, act)]) =>
-        if !standsFor op act || pm.getD a none != some va || vs.mapM toProgram != some ls then
-          throw "not evaluable: a move not its term's"
+      | some (m, .move _ [(va, axes, act)]) =>
+        if !standsFor op act then throw "not evaluable: a move outside its instruction's class"
+        if pm.getD a none != some va then throw "not evaluable: a move on another operand"
         match axes.mapM toProgram, renameAction toProgram act with
         | some axes, some act => pure (.move ls [(a, axes, act)], t.val m)
-        | _, _ => throw "not evaluable: a move not its term's"
+        | _, _ => throw "not evaluable: a move whose labels do not rename"
       | _ => throw "not evaluable: an instruction with no value data"
   if nodes.isEmpty then throw "not evaluable: no node"
   pure ⟨⟨Array.replicate count label, (nodes.map (·.1)).toArray, nodes.length - 1, []⟩, (nodes.map (·.2)).toArray⟩
@@ -319,17 +322,18 @@ def within (r : Scalar.Range) (v : Float) : Bool :=
   (!r.sign.pos || v > 0) && (!r.sign.nn || v ≥ 0) && (!r.sign.np || v ≤ 0) &&
     r.bounds.all fun (a, b) => Float.ofInt a ≤ v && v ≤ Float.ofInt b
 
-/-- Why its program's floors or key visibility are not bound by the witness, none where they are. The visibility
-    (`masked`, `empty`) reaches the core only through a normalised row's safety (`ScalarKeys.rowSafe`:
-    `sink ∨ ¬masked ∨ ¬empty`), where (1, 1) asserts nothing; any other value claims each row shows a finite key,
-    which the witness binds where every input entry is finite. -/
+/-- Why its program's floors or key visibility are not bound, none where they are. The visibility (`masked`,
+    `empty`) reaches the core only as a normalised row's safety (`Scalar.rowSafe masked empty sink`, `analyze`):
+    bound where it asserts no more than (1, 1) would; otherwise it is a structural claim no witness binds. -/
 def unboundFacts (p : Scalar.Program) (masked empty : Bool) (w : Witness) : Option String :=
   if p.nodes.any fun nd => match nd.op with
       | .input k r => !((w.xs.getD k none).getD #[]).all (within r)
       | _ => false then some "an input floor the witnessed input breaks"
-  else if !(masked && empty) && (p.nodes.any fun nd => nd.op matches .red "max" ..) &&
-      w.xs.any (·.any fun x => x.any (!·.isFinite)) then some "a key visibility the witnessed input breaks"
-  else none
+  else match Scalar.normalized p.nodes.toArray p.labels with
+    | some (_, _, sink) =>
+      if Scalar.rowSafe masked empty sink == Scalar.rowSafe true true sink then none
+      else some "its key visibility is a claim the witness does not bind"
+    | none => none
 
 /-- Each op's witness by index (`wit` lines among the bound ones; `emit` puts them in a derivation's first solve), or
     why it has none. -/
@@ -364,7 +368,7 @@ def witnessed (g : GOp) (i : Nat) (ws : Array (Except String Witness)) : Except 
 /-- The `vt` context leaf of node `n`. -/
 def vtLeaf (w : Witness) (n : Nat) : Option (Array Float) := (w.vl.find? (·.1 == n)).map (·.2)
 
-/-- `t` with each mask a supplied leaf, which the core gives −∞ (`Point.hidden`): Float evaluation only. -/
+/-- `t` with each mask a leaf the core gives −∞ (`Point.hidden`). -/
 def unmasked (t : Valued) : Valued :=
   let hide := fun n => (t.nd n) matches .masked
   { term := { t.term with nodes := t.term.nodes.map fun nd => if nd matches .masked then .leaf [] else nd },
