@@ -57,11 +57,14 @@ partial def conjuncts (t : Expr) : List Expr :=
   if t.isAppOfArity ``And 2 then conjuncts t.appFn!.appArg! ++ conjuncts t.appArg! else [t]
 
 /-- Where `scan` is: the binders and assumptions it entered (`ctx`, which two bounds must share to pair), the variables
-    of the `∃`s among them (`witnesses`), and the proved conjuncts it assumed (`proved`). -/
+    of the `∃`s among them (`witnesses`), the proved conjuncts it assumed (`proved`), the variables a premise bounds by
+    a witness (`capped`) and those an order or equality premise bounds otherwise (`bounded`). -/
 structure Scope where
   ctx : Array Expr := #[]
   witnesses : Array Expr := #[]
   proved : Array Expr := #[]
+  capped : Array Expr := #[]
+  bounded : Array Expr := #[]
 
 /-- Whether `e` mentions one of `xs`. -/
 def mentions (xs : Array Expr) (e : Expr) : MetaM Bool := do
@@ -254,6 +257,12 @@ structure Found where
   exact : Bool := false
   ignored : Array String := #[]       -- marked conclusions that pin no side, and why
 
+/-- The two sides of an order or equality, both ways round. -/
+def sides (c : Expr) : Array (Expr × Expr) :=
+  match order? c with
+  | some (lo, hi, _) => #[(lo, hi), (hi, lo)]
+  | none => if c.isAppOfArity ``Eq 3 then #[(c.getArg! 1, c.getArg! 2), (c.getArg! 2, c.getArg! 1)] else #[]
+
 /-- The factors of a product or quotient (numerators, denominators). -/
 partial def factors (e : Expr) : Array Expr × Array Expr :=
   let e := e.consumeMData
@@ -267,25 +276,35 @@ partial def factors (e : Expr) : Array Expr × Array Expr :=
 
 /-- The factors of `b` that are not positive constants (numerators, denominators), for a bound on `q`: a constant is
     positive and mentions only `∃` variables and variables bound before every variable of `q` and of their types (the
-    parameters the bound's constants may depend on), and none of its `∃` variables is bound after a variable of `q`
-    that is not a function (a scale: such a witness may absorb it; a function is a configuration). -/
+    parameters the bound's constants may depend on), and none of its `∃` variables is bound after a variable of `q`, or
+    one an order or equality premise relates it to, that is not a function (a scale: such a witness may absorb it; a
+    function is a configuration). -/
 def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr) := do
-  let mut vars := #[]
-  let mut todo := #[← instantiateMVars q]
-  while h : todo.size > 0 do
-    let e := todo.back
-    todo := todo.pop
-    for x in s.ctx do
-      if e.containsFVar x.fvarId! && !vars.contains x then
-        vars := vars.push x
-        todo := todo.push (← instantiateMVars (← inferType x))
+  let mut premises := #[]
+  for d in ← getLCtx do
+    if !d.isImplementationDetail && (← isProp d.type) then premises := premises ++ conjuncts (← instantiateMVars d.type)
+  -- the variables of `q` and of their types (`aliases`: and those an order or equality premise relates them to)
+  let close (aliases : Bool) : MetaM (Array Expr) := do
+    let mut vars := #[]
+    let mut todo := #[← instantiateMVars q]
+    while h : todo.size > 0 do
+      let e := todo.back
+      todo := todo.pop
+      for x in s.ctx do
+        if e.containsFVar x.fvarId! && !vars.contains x && !s.witnesses.contains x then
+          vars := vars.push x
+          todo := todo.push (← instantiateMVars (← inferType x))
+          if aliases then
+            todo := todo ++ premises.flatMap fun c => (sides c).filterMap fun (a, b) => if a.consumeMData == x then b else none
+    return vars
+  let vars ← close false
   let first := (vars.filterMap s.ctx.idxOf?).foldl min s.ctx.size
   let parameters := s.witnesses ++ s.ctx.extract 0 first
   let constant (x : Expr) : MetaM Bool := do
     return !(← instantiateMVars x).hasAnyFVar (fun v => !parameters.contains (.fvar v)) && (← positive s chainDepth x)
   let (num, den) := factors b
   let index (x : Expr) := (s.ctx.idxOf? x).getD s.ctx.size
-  let scales ← vars.filterM fun v => do return !(← whnf (← inferType v)).isForall
+  let scales ← (← close true).filterM fun v => do return !(← whnf (← inferType v)).isForall
   let tied (x : Expr) : MetaM Bool := s.witnesses.anyM fun w => do
     return scales.any (index · < index w) && (← mentions #[w] x)
   let keep (x : Expr) : MetaM Bool := return !(← constant x) || (← tied x)
@@ -327,31 +346,47 @@ def Scope.enter (s : Scope) (x : Expr) (witness := false) : Scope :=
 def binder (p : Expr) (k : Expr → Expr → MetaM α) : MetaM α := do
   lambdaBoundedTelescope (← etaExpand p) 1 fun xs body => k xs[0]! body
 
-/-- Whether premise `t` only bounds a term of variables bound after an `∃` variable `w` by `w` itself: `w ≤ e` for `e`
-    free of `∃` variables (unbounded is then the statement's own claim: reviewed, not checked), or `v ≤ w` for a variable
-    `v` and a positive `w`; under an `ite` on a condition free of `∃` variables. -/
-partial def threshold (s : Scope) (t : Expr) : MetaM Bool := do
+/-- The variables premise `t` bounds by an `∃` variable `w` (`none`: it bounds something else), when no choice of `w`
+    leaves it unsatisfiable alone: `w ≤ e` for `e` free of `∃` variables in a type without maximum (whether `e` is
+    unbounded is the statement's own claim: reviewed, not checked), or `v ≤ w` for a variable `v` and a positive `w`;
+    under an `ite` on a condition free of `∃` variables. -/
+partial def threshold (s : Scope) (t : Expr) : MetaM (Option (Array Expr)) := do
   let t := t.consumeMData
   if t.isAppOfArity ``ite 5 then
-    return !(← mentions s.witnesses (t.getArg! 1)) && (← threshold s (t.getArg! 3)) && (← threshold s (t.getArg! 4))
-  let some (lo, hi, _) := order? t | return false
+    if ← mentions s.witnesses (t.getArg! 1) then return none
+    let (some a, some b) := (← threshold s (t.getArg! 3), ← threshold s (t.getArg! 4)) | return none
+    return some (a ++ b)
+  let some (lo, hi, _) := order? t | return none
   let (lo, hi) := (lo.consumeMData, hi.consumeMData)
   let witness (x : Expr) := s.witnesses.contains x
-  let some j := s.ctx.idxOf? lo | return false
-  if witness lo then return !(← mentions s.witnesses hi) && (← mentions (s.ctx.extract (j + 1) s.ctx.size) hi)
-  let some i := s.ctx.idxOf? hi | return false
-  return witness hi && i < j && (← positive s chainDepth hi)
+  let some j := s.ctx.idxOf? lo | return none
+  if witness lo then
+    let later ← (s.ctx.extract (j + 1) s.ctx.size).filterM (mentions #[·] hi)
+    let unbounded ← try pure (← synthInstance? (← mkAppOptM `NoMaxOrder #[← inferType hi, none])).isSome catch _ => pure false
+    return if !(← mentions s.witnesses hi) && !later.isEmpty && unbounded then some later else none
+  let some i := s.ctx.idxOf? hi | return none
+  return if witness hi && i < j && (← positive s chainDepth hi) then some #[lo] else none
+
+/-- The variables an order or equality premise `t` bounds, bar from below by zero. -/
+def bareBounds (s : Scope) (t : Expr) : Array Expr :=
+  (conjuncts t).foldl (init := #[]) fun acc c =>
+    let lower := (order? c).any fun (lo, _, _) => numeral? lo == some 0
+    acc ++ if lower then #[] else ((sides c).map (·.1.consumeMData)).filter s.ctx.contains
 
 /-- The marked conclusions of `e`, past its binders, hypotheses, `∃`s, lets (substituted) and `∀ᶠ _ in atTop`, and
     through `∧` (whose left conjunct is a hypothesis for the right one: both are proved) and side markers (`Serves`).
-    Nothing under a binder whose type mentions an `∃` variable counts, unless it is a `threshold`: the witness could
-    empty it. -/
+    Nothing under a binder whose type mentions an `∃` variable counts, unless it is a `threshold` on variables no other
+    order or equality premise bounds: the witness could empty it. -/
 partial def scan (e : Expr) (acc : Found) (s : Scope := {}) : MetaM Found := do
   match e.consumeMData.headBeta with
   | .forallE n t b bi => do
-    if (← mentions s.witnesses t) && !(← threshold s t) then
-      return { acc with ignored := acc.ignored.push s!"under {← ppExpr t}, which an ∃ variable can leave empty" }
-    withLocalDecl n bi t fun x => scan (b.instantiate1 x) acc (s.enter x)
+    let witnessed ← mentions s.witnesses t
+    let refuse := pure { acc with ignored := acc.ignored.push s!"under {← ppExpr t}, which an ∃ variable can leave empty" }
+    let some capped ← if witnessed then threshold s t else pure (some #[]) | refuse
+    let bare := if witnessed then #[] else bareBounds s t
+    if (capped ++ bare).any s.capped.contains || capped.any s.bounded.contains then return ← refuse
+    withLocalDecl n bi t fun x =>
+      scan (b.instantiate1 x) acc { s.enter x with capped := s.capped ++ capped, bounded := s.bounded ++ bare }
   | .letE _ _ v b _ => do scan (← Core.betaReduce (b.instantiate1 v)) acc s
   | e =>
     if e.isAppOfArity ``And 2 then
@@ -362,8 +397,10 @@ partial def scan (e : Expr) (acc : Found) (s : Scope := {}) : MetaM Found := do
       return ← scan e.appArg! acc s
     if e.isAppOfArity ``Exists 2 then
       return ← binder e.appArg! fun x body => do
-        scan body acc (if ← isProof x then { s with proved := s.proved.push x } else s.enter x true)
+        scan body acc (if ← isProof x then { s.enter x with proved := s.proved.push x } else s.enter x true)
     if e.isAppOfArity `Filter.Eventually 3 && e.appArg!.getAppFn.isConstOf `Filter.atTop then
+      if ← mentions s.witnesses e.appArg! then
+        return { acc with ignored := acc.ignored.push s!"eventually in {← ppExpr e.appArg!}, which an ∃ variable can empty" }
       return ← binder (e.getArg! 1) fun x body => scan body acc (s.enter x)
     let (a, b, equal) ← match order? e with
       | some (lo, hi, _) => pure (lo, hi, false)

@@ -200,6 +200,12 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
     "∃ c : ℝ, ∀ z : ℝ, 0 < c → Pinned.read (z ^ 2) = z * z": "none",  # planted: vacuous at c = -1
     "∃ S : Set ℝ, ∀ z ∈ S, Pinned.read (z ^ 2) = z * z": "none",       # planted: vacuous at S = ∅
     "∃ f : ℝ → ℝ, ∀ z w : ℝ, w = f z → w ≤ Pinned.read (z ^ 2) ∧ Pinned.read (z ^ 2) ≤ w": "none",  # planted: an alias
+    "∃ T : ℝ, 0 < T ∧ ∀ t : ℝ, 1 ≤ t → t ≤ T → Pinned.read (2 * t) = t": "none",  # planted: empty at T = 1 / 2
+    "∃ T : ℝ, ∀ t : ℝ, T ≤ t → t ≤ 1 → Pinned.read (2 * t) = t": "none",           # planted: empty at T = 2
+    "∃ T : WithTop ℝ, ∀ t : WithTop ℝ, T < t → Pinned.read (t + t) = t": "none",   # planted: empty at T = ⊤
+    "∃ (α : Type) (_ : Preorder α), Filter.Eventually (fun _ : α => Pinned.read (x ^ 2) = x * x) Filter.atTop":
+        "none",                                               # planted: vacuous on an empty α
+    "∀ n : ℝ, 0 < n → ∃ C : ℝ, 0 < C ∧ ∀ m : ℝ, m = n → Pinned.read (m ^ 2) = C": "upper",  # planted: an alias of n
 }
 
 
@@ -213,6 +219,7 @@ def test_the_side_check_reads_marked_shapes(tmp_path):
                 "def bad_identity_sides : Prop := ∀ x : ℝ, Pinned.read (x ^ 2) ≤ 2\n#print_sides\n")
     (tmp_path / "shapes.lean").write_text(
         "import Mathlib.Data.Real.Basic\nimport Mathlib.Algebra.BigOperators.Group.Finset.Defs\n"
+        "import Mathlib.Order.Filter.AtTopBot.Defs\n"
         "import TensorEngine.Proofs.Core.CreditCheck\nnamespace TensorEngine\n"
         + defs + "#print_sides\n" + mismatch + "end TensorEngine\n", encoding="utf-8")
     run = lean_file(tmp_path / "shapes.lean")
