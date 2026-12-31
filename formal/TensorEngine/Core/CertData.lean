@@ -1392,7 +1392,7 @@ def opFields (l : String) : Option Protocol.Fields :=
 
 /-- The parameters (by token) some use reads through a value-changing map (`vmap=1`; `Graph.fixed_inits`): every use
     reads them as held at a map's start (`GOp.mapped`, `Proofs/Core/MappedParams.lean`). -/
-def mappedParams (text : String) : List String :=
+@[irreducible] def mappedParams (text : String) : List String :=
   (text.splitOn "\n").filterMap fun l => (opFields l).bind fun f =>
     if Protocol.str f "vmap" "0" == "1" then some (Protocol.str f "pname" "_") else none
 
