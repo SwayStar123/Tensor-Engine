@@ -79,6 +79,7 @@ namespace TensorEngine
 #print axioms broadcast_backward_sum_scaling_holds
 #print axioms gain_param_gradient_identity_holds
 #print axioms gain_param_gradient_scaling_holds
+#print axioms gain_param_gradient_lower_holds
 #print axioms residual_forward_identity_holds
 #print axioms residual_forward_scaling_holds
 #print axioms residual_backward_identity_holds

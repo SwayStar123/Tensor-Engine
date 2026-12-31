@@ -1442,6 +1442,11 @@ theorem gain_param_gradient_identity_holds : gain_param_gradient_identity := by
   rw [Gram.expand_mean_noise (fun c => x c j) (fun _ => m) ξ hξ horth hmean, ← Finset.sum_mul]
   ring
 
+theorem gain_param_gradient_lower_holds : gain_param_gradient_lower := by
+  intro Ω _ _ K n m ξ x j hξ horth hmean
+  rw [gain_param_gradient_identity_holds K n m ξ x j hξ horth hmean]
+  exact le_add_of_nonneg_left (mul_nonneg (sq_nonneg _) (sq_nonneg m))
+
 /-- `gain_param_gradient_identity` for a common second moment s² (the round-2 statement). -/
 theorem gain_param_gradient_identity_equal_moments {Ω : Type*} [MeasureSpace Ω]
     [IsProbabilityMeasure (volume : Measure Ω)]

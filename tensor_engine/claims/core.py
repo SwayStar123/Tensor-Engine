@@ -712,8 +712,8 @@ class Claim:
             out += (f"\n/-- Consequence `{fact}` of `{self.name}_identity`, read by the rules. -/\n"
                     f"def {self.name}_{fact} : Prop :=\n{indent(self._fill(template))}\n")
         if self.lower is not None:
-            out += (f"\n/-- A lower bound of `{self.name}_identity`'s change, on the premises "
-                    f"{', '.join(self.lower.conditions)}. -/\n"
+            premises = f", on the premises {', '.join(self.lower.conditions)}" if self.lower.conditions else ""
+            out += (f"\n/-- A lower bound of `{self.name}_identity`'s change{premises}. -/\n"
                     f"def {self.name}_lower : Prop :=\n{indent(self._fill(self.lower.lean))}\n")
         return out
 

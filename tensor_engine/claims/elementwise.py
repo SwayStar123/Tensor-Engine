@@ -1222,7 +1222,8 @@ GAIN_PARAM_GRADIENT = Claim(
                "s^2 the largest s_c^2. With K = N^copies "
                "entries x_c of scale N^x that do not cancel in sum_c x_c (e.g. one sign, or a common part): "
                "exponent max(copies + x + mean, copies/2 + x + noise); for entries x_c of random sign "
-               "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate."),
+               "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate. Below "
+               "(`gain_param_gradient_lower`): the noise term is a nonnegative summand, attained."),
     terms=((("copies", F(1)), ("x", F(1)), ("mean", F(1))), (("copies", F(1, 2)), ("x", F(1)), ("noise", F(1)))),
     counts=("copies",),                 # (sum_c x_c)^2 <= K^2 x^2 only where x does not cancel
     terms_kind="bound",
@@ -1241,6 +1242,16 @@ GAIN_PARAM_GRADIENT = Claim(
       + (N ^ ({c1_copies} * k + {c1_x} * ξ + {c1_noise} * σ)) ^ 2
 """,
     rests=(UNCORRELATED_COPY_GRADIENTS,),
+    lower=LowerCredit(
+        conditions=(),
+        lean=PROBABILITY + """
+  (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ) (j : Fin n)
+  (hr_memlp_two : ∀ c, MemLp (ξ c) 2 volume)
+  (hp_uncorrelated_copy_gradients : ∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0)
+  (hp_uncorrelated_copy_gradients : ∀ c, ∫ ω, ξ c ω = 0),
+  ∑ c, x c j ^ 2 * ∫ ω, (ξ c ω) ^ 2 ≤ ∫ ω, (Ops.gainVjpW (fun c _ => m + ξ c ω) x j) ^ 2
+""",
+    ),
 )
 
 # ----- residual -------------------------------------------------------------------------------------------

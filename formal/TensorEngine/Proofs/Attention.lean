@@ -121,6 +121,13 @@ theorem contract_backward_keys_identity_holds : contract_backward_keys_identity 
     rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun k _ => by ring
   rw [h1, a, b]; ring
 
+theorem contract_backward_keys_lower_holds : contract_backward_keys_lower := by
+  intro Ω _ _ Tq Tk d factor s dS μ ξ q c hξ horth hmean hvar
+  rw [(contract_backward_keys_identity_holds Tq Tk d factor s dS μ ξ q c hξ horth hmean hvar).1]
+  have hB : 0 ≤ (∑ k, dS q k ^ 2) * s ^ 2 := mul_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (sq_nonneg s)
+  exact ⟨mul_le_mul_of_nonneg_left (le_add_of_nonneg_left (sq_nonneg _)) (sq_nonneg factor),
+    fun κ hκ => mul_le_mul_of_nonneg_left (hκ.trans (le_add_of_nonneg_right hB)) (sq_nonneg factor)⟩
+
 theorem contract_backward_queries_scaling_holds : contract_backward_queries_scaling := by
   intro N t γ κ μ σ hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, mul_add]
@@ -140,6 +147,13 @@ theorem contract_backward_queries_identity_holds : contract_backward_queries_ide
   have b : ∑ q, (factor * dS q k) ^ 2 = factor ^ 2 * ∑ q, dS q k ^ 2 := by
     rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun q _ => by ring
   rw [h1, a, b]; ring
+
+theorem contract_backward_queries_lower_holds : contract_backward_queries_lower := by
+  intro Ω _ _ Tq Tk d factor s dS μ ξ k c hξ horth hmean hvar
+  rw [(contract_backward_queries_identity_holds Tq Tk d factor s dS μ ξ k c hξ horth hmean hvar).1]
+  have hB : 0 ≤ (∑ q, dS q k ^ 2) * s ^ 2 := mul_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (sq_nonneg s)
+  exact ⟨mul_le_mul_of_nonneg_left (le_add_of_nonneg_left (sq_nonneg _)) (sq_nonneg factor),
+    fun κ hκ => mul_le_mul_of_nonneg_left (hκ.trans (le_add_of_nonneg_right hB)) (sq_nonneg factor)⟩
 
 theorem softmax_uniform_init_scaling_holds : softmax_uniform_init_scaling := by
   intro N t hN
@@ -231,6 +245,12 @@ theorem attend_backward_values_identity_holds : attend_backward_values_identity 
   simp_rw [e]
   exact Gram.mean_noise_moment (fun q => p q k) (fun q => μ q c) (fun q ω => ξ q c ω) s
     hξ horth hmean hvar
+
+theorem attend_backward_values_lower_holds : attend_backward_values_lower := by
+  intro Ω _ _ Tq Tk d s p μ ξ k c hξ horth hmean hvar
+  rw [(attend_backward_values_identity_holds Tq Tk d s p μ ξ k c hξ horth hmean hvar).1]
+  have hB : 0 ≤ (∑ q, p q k ^ 2) * s ^ 2 := mul_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (sq_nonneg s)
+  exact ⟨le_add_of_nonneg_left (sq_nonneg _), fun κ hκ => hκ.trans (le_add_of_nonneg_right hB)⟩
 
 theorem attend_backward_probs_scaling_holds : attend_backward_probs_scaling := by
   intro N t γ μ σ hN
