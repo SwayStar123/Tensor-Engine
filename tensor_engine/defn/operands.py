@@ -45,24 +45,22 @@ def _additive(t) -> bool:
 
 
 def _same_sum(statistic, other, inputs, stats) -> bool:
-    """``statistic`` reads its inputs only through one node whose sums ``other`` carries: ``other``, or what it is a
-    linear map of."""
+    """``statistic`` reads its inputs only through ``other``, or through what ``other`` is a one-operand linear map
+    of."""
     def over(t, node, memo) -> bool:
         if id(t) not in memo:
             memo[id(t)] = t is node or not _inputs(t, inputs) or not isinstance(t, Input) and all(
                 over(x, node, memo) for x in _read(t))
         return memo[id(t)]
 
-    carriers = {id(other): other}
-    stack = [other]
-    while stack:
-        t = stack.pop()
-        if _linear(t, inputs, stats):
-            for x in _read(t):
-                if id(x) not in carriers and _inputs(x, inputs) and not _statistic(x, stats):
-                    carriers[id(x)] = x
-                    stack.append(x)
-    return any(over(statistic, node, {}) for node in carriers.values())
+    while not over(statistic, other, {}):
+        if not _linear(other, inputs, stats):
+            return False
+        reads = [x for x in _read(other) if _inputs(x, inputs) and not _statistic(x, stats)]
+        if len(reads) != 1:      # several operands joined: none of them is the whole of ``other``
+            return False
+        other = reads[0]
+    return True
 
 
 def meetings(defn) -> tuple[tuple[tuple[int, int], ...], bool]:

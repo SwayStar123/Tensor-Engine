@@ -84,6 +84,23 @@ def test_a_statistic_of_anything_but_the_scaled_sum_is_a_product(out, pairs):
     assert meetings(t.Defn(out)) == (pairs, False)
 
 
+def test_a_statistic_of_one_joined_operand_is_not_one_of_the_whole():
+    part, whole = t.Label("part", t.KEY), t.Label("whole", t.KEY)
+    x, y = (t.Input((t.B, t.P, part), i) for i in (0, 1))
+
+    def cat(a, b):
+        return t.move((t.B, t.P, whole), t.Cat(whole, (part, part)), a, b)
+
+    def over_part(s):
+        return t.red("sum", (part,), s)
+
+    read = t.ein((t.B, t.P), cat(x, y), t.Param((whole,)))
+    summed = t.co("add", x, y)
+    for out in (t.co("mul", read, over_part(x)), t.co("div", read, over_part(y)),
+                t.red("sum", (whole,), t.co("mul", cat(summed, t.co("sub", x, y)), over_part(summed)))):
+        assert meetings(t.Defn(out)) == (((0, 1),), False)
+
+
 @pytest.mark.parametrize("scaled", [t.co("neg", t.co("add", X, Y)), t.co("mul", t.co("add", X, Y), t.Param(()))])
 def test_a_statistic_of_the_sum_a_linear_map_carries_keeps_it_a_sum(scaled):
     s = scaled.operands[0]
