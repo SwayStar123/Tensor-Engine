@@ -1,4 +1,5 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
+import gc
 import math
 import operator
 import weakref
@@ -13,17 +14,22 @@ import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
+from torch.nn.utils import parametrize
+from torch.utils.checkpoint import checkpoint
 
 from tensor_engine.parameterization import factor_branches
 from tests import bands
 from tests.cached import copied
-from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine import validate
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.setup_runtime import FactorHook
+from tensor_engine.markers import _tables, marker_scope
+from tensor_engine.setup_runtime import Scale, applied
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
-from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, canonical_graph, multiplier, stack_stream, trace
+from tensor_engine.frontend import (Traced, _Builder, _Recorder, _symbolic_trace, canonical_graph, multiplier, stack_stream,
+                                    trace)
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            UNBIASED, VALUE_SHARED, linear, matmul, reverse_subtract, sdpa, subtract,
                                            usable_roles)
@@ -31,25 +37,26 @@ from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.onset import init_reading
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
-                                    _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
-                                    _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
-                                    executed_extents, expected_quantities, fired, measured, module_conformance, off,
-                                    powered_seeds)
+from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, UserModule, _HeldObjective,
+                                    _auxiliary, _change, _checks, _corresponds, _cotangent, _ModuleRecorder,
+                                    _module_measure, _node_layout, _node_positions, _rms, _structural_zeros,
+                                    _visible_rows, executed_extents, expected_quantities, fired, measured,
+                                    module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
-from tensor_engine.primitives.keymask import keymask, objective
+from tensor_engine.primitives.keymask import keymask
+from tensor_engine.frontend import objective
 
 
 
 # Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
-# The ReluStack's depth sweep, calibrated on held-out seeds (first_seed=1000): the derived rules' largest |error| is
-# 0.09 and the damped row's margin 0.19; an L^-1/2 init's stream slope is 0.35 +- 0.02 (0.12 at L <= 16, which 0.4
-# passed): 0.2 is the least allowance the damped row's margin is powered at, below the fault's 0.35 - its margin
-DEPTH_RATIOS, DEPTH_SIZES = (8, 32, 128), 0.2
+# The ReluStack's depth sweep (`validate.STACK_RATIOS`, 8-128 blocks), calibrated on held-out seeds (first_seed=1000):
+# the derived rules' largest |error| is 0.09; an L^-1/2 init's stream slope is 0.35 +- 0.02 (0.05 at 2-8 blocks)
+DEPTH_SIZES = 0.12
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule; DEPTH_SIZES: the sweep).
 MODULE_SEEDS = powered_seeds(9)     # the subtracting MLP's damped mid.weight at 8
+DEPTH_SEEDS = powered_seeds(20)     # the ReluStack's damped proj.weight at 8-128 blocks
 # Growing features read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
 # classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
 READOUT = Objective("value", "sum", "mean", "mean")
@@ -687,14 +694,12 @@ def test_a_trace_baking_in_a_parameter_value_is_not_carried(name):
 
 
 class Direct(nn.Module):
-    """Two maps, the first with a setup hook, a weight fetched directly (`F.linear`), a gain read in training mode only
-    and an unused parameter."""
+    """Two maps, a weight fetched directly (`F.linear`), a gain read in training mode only and an unused parameter."""
 
     def __init__(self):
         super().__init__()
         self.a, self.b = nn.Linear(16, 16, bias=False), nn.Linear(16, 16, bias=False)
         self.w, self.unused, self.boost = nn.Parameter(torch.randn(16, 16)), nn.Parameter(torch.zeros(4)), 1.0
-        self.a.register_forward_hook(FactorHook(1.0))
 
     def forward(self, x):
         h = F.linear(self.b(self.a(x)), self.w)
@@ -710,18 +715,18 @@ def _restride(model):
 
 
 def _hook(model):
-    next(iter(model.a._forward_hooks.values())).value = 2.0
+    parametrize.register_parametrization(model.a, "weight", Scale(2.0, 0))
 
 
 DIRECT_EDITS = {"tie": _tie, "requires_grad": lambda model: model.w.requires_grad_(False), "stride": _restride,
-                "training trace": lambda model: setattr(model, "boost", 2.0), "setup hook": _hook,
+                "training trace": lambda model: setattr(model, "boost", 2.0), "setup multiplier": _hook,
                 "none": lambda model: None}
 
 
 @pytest.mark.parametrize("edit", [*DIRECT_EDITS, "carrier layout"])
 def test_a_build_shared_laid_out_set_up_or_trained_otherwise_is_not_carried(edit):
     """Planted: seed 1 edited after seed 0 set the carrier up (two modules' weights tied, a directly fetched weight's
-    grad flag or strides, a literal of the training trace, a setup hook's factor on a called module), or the carrier's
+    grad flag or strides, a literal of the training trace, a setup multiplier of a called module), or the carrier's
     unused parameter reshaped since, traces and runs its own graphs; clean: an unedited seed is carried. Either way
     each seed's graphs run as its fresh traces."""
     carrier = _stub(Direct, (torch.randn(3, 16),))
@@ -2023,7 +2028,8 @@ def test_coord_check_cli_smoke(monkeypatch, capsys):
     assert "PASS: all " in output
 
 
-def test_user_module_conformance_sets_and_restores_marker_factors():
+def test_user_module_conformance_executes_marker_factors_and_leaves_none_in_scope():
+    """A marker's factor runs in each measured build's own forward (a wrong one fires); none stays in scope after."""
     class MarkedMLP(BiaslessMLP):
         def forward(self, x):
             return multiplier(super().forward(x), "branch")
@@ -2031,25 +2037,10 @@ def test_user_module_conformance_sets_and_restores_marker_factors():
     traced = trace(MarkedMLP, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive_for(traced.graph, ADAM)
     changed = replace(derivation, factors={"branch": Mono.of(width=1)})
-    _MULTIPLIERS["branch"] = 17
     checks = module_conformance(MarkedMLP, EXAMPLE, traced, changed,
                                 parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
     assert fired(checks["width"], MODULE_SIZES)
-    assert _MULTIPLIERS["branch"] == 17
-    _MULTIPLIERS.clear()
-
-
-def test_set_multipliers_ignores_axes_used_only_by_free_module_factors():
-    class MarkedMLP(BiaslessMLP):
-        def forward(self, x):
-            return multiplier(super().forward(x), "mark")
-
-    traced = trace(MarkedMLP, EXAMPLE, (16, 32), {"x": "BF"})
-    _MULTIPLIERS.clear()
-    traced.set_multipliers({"mark": Mono.of(width=1), "unrelated_free": Mono.of(batch=1)}, {"width": 32},
-                           factor_branches(derive(traced.graph)))
-    assert _MULTIPLIERS["mark"] == 2.0
-    _MULTIPLIERS.clear()
+    assert not _tables()
 
 
 def test_user_module_conformance_detects_wrong_width_update_exponent(mlp_case):
@@ -2189,15 +2180,19 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
                    objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    run = partial(module_conformance, ReluStack, example, traced, derivation, ratios=DEPTH_RATIOS, seeds=MODULE_SEEDS)
+    run = partial(module_conformance, ReluStack, example, traced, derivation, ratios={"depth": validate.STACK_RATIOS},
+                  seeds=DEPTH_SEEDS)
     checks = run(rules, ADAM)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], DEPTH_SIZES) == []
+    # every gated row fails 1/2 in its exponent at POWER with the bias DEPTH_SIZES admits opposing it
+    gated = [c for c in checks["depth"] if isinstance(c, validate.Check) and c.undetermined is None]
+    assert {str(c) for c in gated if c.power_against(validate.SHIFT, DEPTH_SIZES, checks.level) < validate.POWER} == set()
     # an extra L^-1 per branch moves the stream's delta exponent by 1
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-1))
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     assert any(f.startswith("delta ") for f in fired(run(wrong, ADAM)["depth"], DEPTH_SIZES))
-    # an L^-1/2 init lets each relu write's positive mean add coherently: the stream itself grows
+    # an L^-1/2 init lets each relu write's positive mean add coherently: the stream itself grows (seen past 8 blocks)
     sqrt_init = {name: replace(rule, init_std=rule.init_std + Mono.of(depth=Fraction(1, 2)))
                  if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     assert any(f.startswith("forward blocks.stream") for f in fired(run(sqrt_init, ADAM)["depth"], DEPTH_SIZES))
@@ -2219,7 +2214,8 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     assert (factor + proj.init_std, factor + proj.lr) == (plain["blocks.0.proj.weight"].init_std,
                                                           plain["blocks.0.proj.weight"].lr)
     with pytest.raises(ValueError, match="missing scaling axis 'depth'"):
-        traced.set_multipliers(derivation.factors, {"width": 8}, factor_branches(derivation))
+        traced.apply_multipliers(marked(width=8, depth=1), rules, {"width": 8}, derivation.factors,
+                                 branches=factor_branches(derivation))
     checks = module_conformance(marked, example, traced, derivation, rules, ADAM, ratios=(4, 8, 16),
                                 seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
@@ -2227,6 +2223,160 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     unscaled = replace(derivation, factors={"branch": Mono.of(**{a: factor.get(a) for a in factor.axes - {"depth"}})})
     wrong = module_conformance(marked, example, traced, unscaled, rules, ADAM, ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert fired(wrong["depth"], MODULE_SIZES)
+
+class EncodingStack(ReluStack):
+    def encode(stack, x):
+        """A marker outside every module call, in a method whose receiver is not named ``self``."""
+        return multiplier(stack.blocks[0](x), "branch")
+
+
+class Teaching(nn.Module):
+    """Runs ``other`` (outside its module tree) in its forward, in ``other``'s own scope."""
+
+    def __init__(self, inner, other):
+        super().__init__()
+        self.inner, self.other = inner, [other]
+
+    def forward(self, x):
+        with marker_scope(self.other[0]):
+            return self.inner(x), self.other[0].encode(x), self.other[0](x)
+
+
+@pytest.fixture(scope="module")
+def marked_stacks():
+    """``setup(depth)``: a set-up width-16 marked `ReluStack` (`EncodingStack`), with the traced and derived."""
+    example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
+    marked = partial(EncodingStack, block=MarkedReluBlock)
+    traced = trace(marked, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM, init_independent_of=("depth",))
+    rules, branches = parameterize(d, ADAM), factor_branches(d)
+
+    def setup(depth):
+        scale = {"width": 16, "depth": depth}
+        model = marked(width=16, depth=depth)
+        traced.apply_multipliers(model, rules, scale, factors=d.factors, branches=branches)
+        traced.init_(model, rules, scale)
+        return model, example(model)
+    return setup, lambda depth: d.factors["branch"].value(traced.ratios({"width": 16, "depth": depth}))
+
+
+def test_a_marker_reads_the_values_of_the_model_running_it(marked_stacks):
+    """Audit 2026-12-30 #1: marker values lived in one process-global table, so setting a depth-8 model up moved a
+    set-up depth-2 model's forward to the depth-8 factor. A marker reads the innermost scope's table: a set-up
+    model's call or direct `forward` call, or `marker_scope` (also inside another set-up model's forward; a model no
+    setup moved: identity). Outside every scope a marker a live set-up model declares is refused (review 2026-12-30):
+    another method, a closure."""
+    setup, factor = marked_stacks
+    shallow, x = setup(2)
+    before = shallow(*x)
+    deep, _ = setup(8)
+    assert torch.equal(shallow(*x), before) and torch.equal(shallow.forward(*x), before)
+    assert factor(2) != factor(8) and applied(shallow).markers == {"branch": factor(2)}
+    for bypass in (lambda: shallow.encode(*x), lambda: multiplier(shallow.blocks[0](*x), "branch")):
+        with pytest.raises(RuntimeError, match="call it through the model, or wrap it in `marker_scope"):
+            bypass()
+    encoded = shallow.blocks[0](*x) * factor(2)
+    with marker_scope(shallow):
+        assert torch.equal(shallow.encode(*x), encoded)
+    plain = EncodingStack(16, 2, block=MarkedReluBlock)
+    plain.load_state_dict(shallow.state_dict(), strict=False)
+    with marker_scope(plain):
+        unscaled = plain.blocks[0](*x), plain(*x)
+    for other, expected in ((shallow, (encoded, before)), (plain, unscaled)):
+        teaching = Teaching(deep, other)
+        assert all(torch.equal(a, b) for a, b in zip(teaching(*x)[1:], expected))
+    assert torch.equal(multiplier(x[0], "unmarked"), x[0])        # no set-up model declares it: identity
+
+
+def test_marker_scope_reads_the_set_up_model_a_part_or_a_wrapper_belongs_to(marked_stacks):
+    """`marker_scope` of a submodule or a wrapper of a set-up model ran its markers at identity: it reads that model's
+    values; modules of set-up models whose values differ, or a set-up model beside a plain one, are refused."""
+    setup, factor = marked_stacks
+    shallow, x = setup(2)
+    deep, _ = setup(8)
+    hidden = shallow.blocks[0](*x)
+    for part in (shallow.blocks[0], nn.Sequential(shallow), nn.ModuleList([shallow, deepcopy(shallow)])):
+        with marker_scope(part):
+            assert torch.equal(multiplier(hidden, "branch"), hidden * factor(2))
+    with pytest.raises(ValueError, match="set-up models with different marker values"):
+        with marker_scope(nn.ModuleList([shallow, deep])):
+            pass
+    user = type("Head", (nn.Linear,), {"__module__": __name__})
+    for plain in (user(16, 16), nn.utils.parametrizations.weight_norm(user(16, 16))):
+        with pytest.raises(ValueError, match="of no set-up model"):
+            with marker_scope(nn.ModuleList([shallow, plain])):
+                pass
+
+
+def test_a_set_up_copy_and_a_graph_traced_from_a_set_up_model_keep_its_markers(marked_stacks):
+    """Review 2026-12-30: a copy of a set-up model (an EMA) still refuses a bypassing marker once its original is
+    collected, and the engine's runs of a graph traced from a set-up model (`canonical_graph`) read its values."""
+    setup, factor = marked_stacks
+    original, x = setup(2)
+    ema = deepcopy(original)
+    graph, values = canonical_graph(original, x)
+    marked = graph.graph.find_nodes(op="call_function", target=multiplier)
+    assert marked and all(torch.equal(values[n.name], values[n.args[0].name] * factor(2)) for n in marked)
+    del original
+    gc.collect()
+    with pytest.raises(RuntimeError, match="call it through the model"):
+        ema.encode(*x)
+
+
+
+
+def test_an_engine_run_outside_every_scope_reads_markers_as_the_forward_does(marked_stacks):
+    """An engine interpreter run with no scope held pushed the identity: a marker a live set-up model declares ran
+    unscaled instead of being refused."""
+    setup, _ = marked_stacks
+    model, x = setup(2)
+    graph = canonical_graph(model, x)[0]
+    with pytest.raises(RuntimeError, match="call it through the model"):
+        _Recorder(graph).run(*x)
+
+
+def test_an_interrupted_forward_leaves_no_marker_scope(marked_stacks):
+    """Review 2026-12-30: torch's always-called hooks skip a KeyboardInterrupt, so a scope it left stayed in force (the
+    scoped forwards' tables are what every marker reads)."""
+    setup, _ = marked_stacks
+    model, x = setup(2)
+    handle = model.blocks[0].register_forward_hook(lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        model(*x)
+    handle.remove()
+    assert not _tables()
+
+
+def test_a_backward_recompute_reads_markers_only_in_the_module_calls_it_re_enters(marked_stacks):
+    """Review 2026-12-30: a checkpointed module call's recompute reads its model's values (the uncheckpointed
+    gradients); a plain function's is refused, also where the backward runs inside another set-up model's call."""
+    setup, _ = marked_stacks
+    model, x = setup(2)
+    other, _ = setup(8)
+    grads = []
+    for run in (model, partial(checkpoint, model, use_reentrant=False)):
+        model.zero_grad()
+        run(*x).sum().backward()
+        grads.append([p.grad.clone() for p in model.parameters()])
+    assert all(torch.equal(a, b) for a, b in zip(*grads))
+    with marker_scope(model):
+        out = checkpoint(lambda h: multiplier(h, "branch").sin(), model.blocks[0](*x), use_reentrant=False)
+    with marker_scope(other), pytest.raises(RuntimeError, match="recomputed in a backward pass"):
+        out.sum().backward()
+
+
+def test_compiled_models_execute_their_own_marker_values(marked_stacks):
+    """Review 2026-12-30: compiled whole, two differently scaled set-up models run their own markers (none baked
+    across models), also after the engine's Dynamo export registered `multiplier` as a graph node (`_marker_node`)."""
+    setup, _ = marked_stacks
+    (shallow, x), deep = setup(2), setup(8)[0]
+    exported = _symbolic_trace(shallow, x, use_export=True)
+    assert exported.graph.find_nodes(op="call_function", target=multiplier)
+    expected = shallow(*x), deep(*x)
+    compiled = [torch.compile(model, backend="aot_eager", fullgraph=True) for model in (shallow, deep)]
+    assert all(torch.equal(model(*x), out) for model, out in zip(compiled * 2, expected * 2))
+
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     traced, derivation, rules = mlp_case
@@ -2751,3 +2901,58 @@ def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns(
     recorder.run(*inputs).sum().backward()
     grads = {name: recorder.values[name].grad.unique().tolist() for name in ("up", "same", "drop")}
     assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}
+
+
+class InPlaceReluMLP(BiaslessMLP):
+    """``up``'s output passes through an in-place ReLU."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.act = nn.ReLU(inplace=True)
+
+    def forward(self, x):
+        return self.down(self.act(self.up(x) * 10))
+
+
+def _as_built(build, example, layout, **options):
+    """`UserModule` of ``build`` on ``example``."""
+    traced = trace(build, example, (16, 32), layout, **options)
+    d = derive_for(traced.graph, ADAM)
+    return UserModule(build, example, traced, d, parameterize(d, ADAM))
+
+
+def test_an_in_place_activation_keeps_the_recorded_pre_activation():
+    """Module conformance reads an activation's input as the module computed it, not as an in-place activation left it
+    (its forward and gradient rows could not fail); a rerun leaves it too."""
+    module = _as_built(InPlaceReluMLP, EXAMPLE, {"x": "BF"})
+    d = module.derivation
+    (op,) = [op for op in d.graph.ops if op.kind == "act"]
+    ((x,), _, _), = module.executions([op], 0)[op]
+    assert x.min() < 0
+    down, = [o for o in d.graph.ops if o.param is not None and o.param.name == "down.weight"]
+    found = module.gradients([op, down], ["down.weight"], 0)
+    (use,), (read,) = found.uses[op], found.uses[down]
+    before = use.inputs[0].clone(), read.inputs[0].clone()
+    torch.testing.assert_close(use.run(list(use.inputs)), read.inputs[0])
+    assert torch.equal(use.inputs[0], before[0]) and torch.equal(read.inputs[0], before[1])
+    assert (before[0] < 0).any()
+
+
+class UntiedLM(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.emb, self.head = nn.Embedding(32, width), nn.Linear(width, 32, bias=False)
+
+    def forward(self, idx):
+        return self.head(self.emb(idx))
+
+
+def test_an_untied_embeddings_use_contributes_its_gradient():
+    """`GradientPass.contribution` of a lookup, whose only input is ids, is its weight's gradient."""
+    example = lambda model: (torch.randint(0, 32, (2, 8)),)  # noqa: E731
+    module = _as_built(UntiedLM, example, {"idx": "BT"}, objective=CROSS_ENTROPY)
+    (op,) = [op for op in module.derivation.graph.ops if op.param is not None and op.param.name == "emb.weight"]
+    found = module.gradients([op], ["emb.weight"], 0)
+    (use,) = found.uses[op]
+    (contributed,) = found.contribution("emb.weight", use)
+    torch.testing.assert_close(contributed, found.stored["emb.weight"][0][1].grad)

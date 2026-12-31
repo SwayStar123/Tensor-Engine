@@ -112,7 +112,7 @@ lemma readOff_back (n : ℕ) (θ : Ent c n → ℝ) : readOff c T n (back c T n 
     hence measurable, and `readOff` pushes the array law forward to `law c`. -/
 theorem cvP_of_toConst {Φ : (n : ℕ) → (Idx ((tfF c).net.nMat T) n → ℝ) → ℝ} (hΦ : ∀ n, Measurable (Φ n))
     {F : (n : ℕ) → (Ent c n → ℝ) → ℝ} (hF : ∀ n Ws, F n (readOff c T n Ws) = Φ n Ws) {a : ℝ}
-    (h : InProb.ToConst Φ a) : CvP (law c) F a := by
+    (h : CvP (matsLaw _) Φ a) : CvP (law c) F a := by
   have hFb : ∀ n θ, F n θ = Φ n (back c T n θ) := fun n θ => by rw [← hF, readOff_back]
   have hm : ∀ n, Measurable (F n) := fun n => by
     rw [show F n = Φ n ∘ back c T n from funext (hFb n)]

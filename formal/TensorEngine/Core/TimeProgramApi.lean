@@ -1,14 +1,15 @@
 /- time.dominant <demand> <noise> <axis> answers whether orders tie, then the dominance result.
-   time.clip <bounded?> <rms?> checks whether a cap may bind.
-   time.schedule <demand> <noise> <delta> <batch> <tokens> <exposure> <unit?> <memory> <clock pair> <base gaps?>
+   time.clip <bounded?> <rms?> checks whether a cap may bind on the graph's axes.
+   time.schedule <demand> <noise> <delta> <batch> <tokens> <unit?> <memory> <clock pair> <base gaps?>
      <momentum filter?> <step filter?> <step bounds: count, then (numerator, denominator) filters>
      <separateDamping> <secondCorrected> <zeroEps>
      <corrected> <executable> <sized> <positiveEps>
      <uncorrected> <grade?> <damping grades> <dominant?> <stationary> <meanResponse?> <covariance?>
      <centred> <monotone?> <entryBall?> <gaussian?> <window?> <change> <relative> <boundedClip?>
-     <duration?> <parameter?> <zeroInit?> <centring> <entrywise> <exposure constant> <rho3 and eps_bias?> <S3 S2?>
-   Demand: mean monomial, optional rational ratio, list of (name, low, high). All data sizes and gradient
-   monomials already shifted. The unit is included in A and sigma where known. Clocks and filters as in TimeFilterApi.
+     <duration?> <parameter?> <zeroInit?> <centring> <entrywise> <rho3 and eps_bias?> <S3 S2?>
+   Demand: mean monomial, optional rational ratio, list of (name, low, high), the exposure constant. All data sizes
+   and gradient monomials already shifted. The unit is included in A and sigma where known. Clocks and filters as in
+   TimeFilterApi.
    Lists start with their length, flags are 0/1, ? allows _, grades are pairs of rationals. Answers: steps and clocks,
    response source, results for lr, gain, eps, wd, per-step decay, coupled L2, RMS and diffusion, then premises
    in order. A result is 'ok' and a monomial, the refusal with its data, or _ for absent eps or L2. -/
@@ -26,7 +27,7 @@ def demand : Parser Demand := do
   let mean ← mono
   let ratio ← optional rat
   let ranges ← repeatP (do return (← ScaleCodec.name, ← pair)) (← nat)
-  return { mean, ratio, ranges }
+  return { mean, ratio, ranges, constant := ← rat, exposure := ← mono }
 
 def memory : Parser Memory := do
   match ← token with
@@ -50,13 +51,12 @@ def input : Parser Input := do
   let delta ← mono
   let batch ← mono
   let tokens ← mono
-  let exposure ← mono
   let unit ← optional mono
   let m ← memory
   let clocks : Clocks := { first := ← TimeFilterApi.clock, second := ← TimeFilterApi.clock, base := ← optional pair }
   if !valid m clocks then throw "memory_clocks: clock contradicts memory class"
   return {
-    toDemand := d, noise, delta, batch, tokens, exposure, unit, clocks
+    toDemand := d, noise, delta, batch, tokens, unit, clocks
     momentum := ← optional TimeFilterApi.filter, step := ← optional TimeFilterApi.filter
     bounds := ← repeatP (do return (← TimeFilterApi.filter, ← TimeFilterApi.filter)) (← nat)
     separateDamping := ← flag, secondCorrected := ← flag, zeroEps := ← flag
@@ -68,7 +68,7 @@ def input : Parser Input := do
     gaussian := ← optional flag, window := ← optional flag, change := ← flag
     relative := ← flag, boundedClip := ← optional flag, duration := ← optional rat
     parameter := ← optional mono, zeroInit := ← optional flag, centring := ← flag, entrywise := ← flag
-    constant := ← rat, skew := ← optional pair, sums := ← optional pair }
+    skew := ← optional pair, sums := ← optional pair }
 
 /-- The derived representation of a nullary constructor is its qualified name. -/
 def tag {α : Type} [Repr α] (x : α) : String := (reprStr x).splitOn "." |>.getLast?.getD ""
@@ -113,7 +113,7 @@ def answer (i : Input) : String :=
 def run : Parser String := do
   let reply ← match ← token with
     | "time.schedule" => answer <$> input
-    | "time.clip" => do return toString (clipBinds (← optional flag) (← optional mono))
+    | "time.clip" => do return toString (clipBinds (·.le []) (← optional flag) (← optional mono))
     | "time.dominant" => do
       let d ← demand
       let noise := Forms.moment_candidate (← mono) (← mono)

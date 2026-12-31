@@ -18,16 +18,20 @@ from fractions import Fraction
 from functools import cache
 from itertools import combinations
 
+from ..assumptions import Stated
 from ..claims import ROUND_NEAREST_STALL, STOCHASTIC_ROUNDING_VARIANCE
+from ..compounding import vanishes
 from ..exponents import Scale, is_mono
 from ..findings import Finding, nearest_params
-from ..formats import FP32, Format
-from ..parameterization import Gauge, MultiplierFree
+from ..formats import FP32, FP64, Format
+from ..grades import Formed
+from ..parameterization import Gauge, MultiplierFree, parameterize
+from ..primitives import of
 from ..primitives.base import UndeclaredSums
 from ..sde import Undetermined
 from .accumulation import Rounding, op_errors
 from .quantity import Open
-from .range import ZERO_INIT, Kind, Regime, at_regime, stored_tensors
+from .range import ZERO_INIT, Kind, Regime, at_regime, no_reading, stored_tensors, unread
 from .rounding import rounding_noise
 from .stagnation import DOMINANT_PART, STEP_SCALE, fixes, ratio
 
@@ -35,6 +39,10 @@ UNCHECKED = "precision unchecked"
 WEIGHT_KINDS = (Kind.WEIGHT, Kind.EFFECTIVE_WEIGHT, Kind.UPDATE)     # an update is applied in the weights' format
 MAX_AXIS_BINADES = 63  # log2 of the largest int64 index: no axis grows further
 PIECEWISE = "no sizes: a crossing size needs one power law, and the scale is piecewise"
+AUTOCAST_CAST = Stated(
+    "autocast casts contraction weights", "A matrix product or convolution reads its weight, and the bias fused into "
+    "its kernel (`nn.Linear`), cast to the tensors' format (torch autocast); an index, elementwise or norm read keeps "
+    "the stored format.")
 
 
 @dataclass(frozen=True)
@@ -42,17 +50,20 @@ class Precision:
     """The number formats a run uses, for `lint`'s precision checks (exponents only; crossing sizes need base values in
     the analyses' own calls)."""
     weights: Format                         # stored weights and their updates
-    tensors: Format                         # stored activations, backward tensors, gradients
+    tensors: Format                         # activations, backward tensors, gradients and contractions' weight reads
     accumulator: Format | None = None       # the sums', rounding to nearest; None: not checked (kernels: mostly fp32)
     rounding: Rounding = Rounding.NEAREST   # of the weight update
     gauge: Gauge = MultiplierFree()         # the multiplier placement the stored tensors follow
-    moments: Format | None = None           # Adam's v; None: ``tensors``
+    state: Format | None = None             # optimizer state, where eps is added; None: ``weights`` (torch's)
+    eps: float | None = None                # the optimizer's eps at the base sizes; None: not checked
 
     def __post_init__(self):
         object.__setattr__(self, "rounding", Rounding(self.rounding))
-        for name in ("weights", "tensors", "accumulator", "moments"):
+        if self.eps is not None and not 0 <= self.eps < math.inf:
+            raise ValueError(f"eps {self.eps} is not finite and >= 0")
+        for name in ("weights", "tensors", "accumulator", "state"):
             value = getattr(self, name)
-            if not isinstance(value, Format) and not (value is None and name in ("accumulator", "moments")):
+            if not isinstance(value, Format) and not (value is None and name in ("accumulator", "state")):
                 raise TypeError(f"{name}: {value!r} is not a `Format`; lint checks per-tensor formats (MX: "
                                 "`precision.range.block_fractions`)")
 
@@ -61,6 +72,7 @@ def precision_findings(d, optimizer, training, precision: Precision) -> list[Fin
     """The precision findings of the derivation ``d`` under ``optimizer`` and ``training`` (None: no batch, tokens)."""
     upstream = cache(lambda tensor: nearest_params(d.graph, tensor))
     items = _range(d, optimizer, training, precision, upstream)
+    items += _eps(d, optimizer, training, precision)
     stochastic = precision.rounding == Rounding.STOCHASTIC
     if not stochastic:
         items += _stagnation(d, optimizer, training, precision.weights)
@@ -178,6 +190,8 @@ def _rounding(d, optimizer, training, fmt: Format) -> list[tuple]:
 def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple]:
     tensors, _ = stored_tensors(d, optimizer, precision.gauge, training)
     stored = {t.key: t for t in tensors}
+    cast = cache(lambda: {op.param.name for op in d.graph.ops if op.param is not None
+                          and (op.param.kernel_bias or of(op).casts_param(op))})
     items, rows = [], {}
     for t in tensors:
         params = (t.param,) if t.param else upstream(t.name)
@@ -192,26 +206,26 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             items.append(_unchecked(what, params, t.range_law,
                                     "derive the whole-tensor entry and support law before choosing scales"))
             continue
-        if t.kind is Kind.EFFECTIVE_WEIGHT and stored[Kind.WEIGHT, t.name, t.regime].rms == t.rms:
-            continue     # a unit multiplier: the stored weight itself
         entries = t.rms * t.power
         if not any(_rays(entries).values()):
             continue
-        if t.kind in WEIGHT_KINDS:
-            fmt = precision.weights
-        elif t.kind is Kind.SECOND_MOMENT:
-            fmt = precision.moments or precision.tensors
-        else:
-            fmt = precision.tensors
-        rows.setdefault((t.kind, fmt, entries, t.assumes, t.name, t.param, params), set()).add(t.regime)
+        label = f"stored {t.kind.value}"
+        reads = [(label, precision.weights if t.kind in WEIGHT_KINDS else precision.tensors, t.assumes)]
+        if t.kind is Kind.EFFECTIVE_WEIGHT:     # what the forward reads
+            if stored[Kind.WEIGHT, t.name, t.regime].rms == t.rms:
+                reads = []      # a unit multiplier: the stored weight itself
+            if precision.weights not in (precision.tensors, FP64) and t.param in cast():     # fp64 is never cast
+                reads.append(("autocast weight copy", precision.tensors, (*t.assumes, AUTOCAST_CAST)))
+        for label, fmt, assumes in reads:
+            rows.setdefault((label, fmt, entries, assumes, t.name, t.param, params), set()).add(t.regime)
     groups = {}     # one finding per (kind, format, entries) and the regimes each tensor has them in
-    for (kind, fmt, entries, assumes, name, param, params), regimes in rows.items():
-        owners, unowned, read = groups.setdefault((kind, fmt, entries, frozenset(regimes)), (set(), set(), {}))
+    for (label, fmt, entries, assumes, name, param, params), regimes in rows.items():
+        owners, unowned, read = groups.setdefault((label, fmt, entries, frozenset(regimes)), (set(), set(), {}))
         owners.update(params)
         read.update(dict.fromkeys(assumes))     # the members' premises, each once: a finding rests on all of them
         if param is None:
             unowned.add(name)
-    for (kind, fmt, entries, regimes), (params, unowned, read) in groups.items():
+    for (label, fmt, entries, regimes), (params, unowned, read) in groups.items():
         assumes = tuple(read)
         width = _binades(fmt)
         reach = {ray: width / abs(p) for ray, p in _rays(entries).items()
@@ -228,7 +242,7 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
             bound += " (piecewise: with unequal piece constants these powers hold only past the kink)"
         when = ", ".join(r.value for r in Regime if r in regimes)
         sizes = _sizes("`precision.range.crossings` with base RMS values", entries)
-        items.append(("range", tuple(sorted(params)), f"stored {kind.value} entries ({when}) drift: a scale fixed at "
+        items.append(("range", tuple(sorted(params)), f"{label} entries ({when}) drift: a scale fixed at "
                       f"the base holds them in {fmt.name} over at most {width:.1f} binades (between the normal "
                       "boundary and overflow)"
                       + (f"; tensors of no parameter: {', '.join(sorted(unowned))}" if unowned else ""),
@@ -239,21 +253,82 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
     return items + _loss_scale(tensors, precision.tensors, upstream)
 
 
+def _eps(d, optimizer, training, precision: Precision) -> list[tuple]:
+    """eps against the format its sum is formed in (`compounding.vanishes`): a zero denominator plus an eps of at most
+    half the smallest subnormal is zero."""
+    state = precision.state or precision.weights
+    damped = {}
+    for name, r in d.params.items():
+        if r.mu is not None:
+            quantities = optimizer.transform_for(r.param, r.geometry).damped_quantities
+            if quantities:     # each at least fp32 where declared so (`grades.Formed`)
+                damped[name] = [FP32 if formed is Formed.FLOAT32 and state.significand_bits < FP32.significand_bits
+                                else state for _, formed in quantities]
+    if not damped:
+        return []
+    if precision.eps is None:
+        narrow = tuple(sorted(n for n, fmts in damped.items()
+                              if any(f.min_normal > FP32.min_normal for f in fmts)))
+        return [(UNCHECKED, narrow, f"eps: no base eps given, so its sum in the {state.name} state is not checked",
+                 "not checked", "pass `Precision(eps=...)`, the optimizer's eps at the base sizes",
+                ())] if narrow else []
+    rules = parameterize(d, optimizer, precision.gauge, training)
+    items = []
+    for name, fmts in damped.items():
+        rule = rules.get(name)
+        if rule is None:
+            continue
+        for fmt in dict.fromkeys(fmts):
+            tiny = fmt.min_subnormal
+            floor = f"half the smallest subnormal of {fmt.name} (2^{math.log2(tiny) - 1:.0f})"
+            if vanishes(precision.eps, tiny):
+                items.append(("range", (name,), f"eps = {precision.eps:g} at the base is at most {floor}: a zero "
+                              "denominator stays zero (0 / 0)", "already at the base sizes",
+                              "a wider optimizer state format or a larger eps", ()))
+                continue
+            if rule.refused:
+                items.append(_unchecked("eps", (name,), Undetermined(rule.refused[0])))
+                continue
+            if rule.eps is None:
+                continue
+            if isinstance(rule.eps, Undetermined):
+                items.append(_unchecked("eps", (name,), rule.eps))
+                continue
+            margin = math.log2(precision.eps) - math.log2(tiny) + 1
+            reach = {ray: margin / -p for ray, p in _rays(rule.eps).items()
+                     if p < 0 and margin / -p <= MAX_AXIS_BINADES}
+            if reach:
+                bound = ", ".join(f"2^{size:.1f} along {_label(ray)}" for ray, size in reach.items())
+                if not is_mono(rule.eps):
+                    bound += " (piecewise: past the kink)"
+                items.append(("range", (name,), f"eps = {precision.eps:g} shrinks to {floor}, where a zero "
+                              "denominator stays zero (0 / 0)", f"eps like {rule.eps}: vanishes within a size ratio of "
+                              f"{bound}", "a wider optimizer state format or a larger eps", tuple(rule.assumes)))
+    return items
+
+
 def _loss_scale(tensors, fmt: Format, upstream) -> list[tuple]:
     """One loss scale shared by every group: its window closes along an axis the loss-scaled tensors of one regime
     (`at_regime`) spread along."""
     width = _binades(fmt)
     items = []
     for regime in Regime:
-        rows = [t for t in at_regime(tensors, regime) if t.loss_scaled]
+        rows = [t for t in at_regime(tensors, regime) if t.loss_scaled and t.rms != ZERO_INIT]
         refused = {t.param for t in rows if t.range_law is not None or isinstance(t.rms, Undetermined)}
         scaled = [t for t in rows if t.param not in refused]
-        if regime is Regime.TRAINED or any(t.regime is regime for t in scaled):     # else: the trained rows again
-            items += _shared_scale(scaled, regime, fmt, width, upstream, refused)
+        # else the trained rows again
+        if regime is Regime.TRAINED or any(t.regime is regime and t.loss_scaled for t in tensors):
+            missing = unread(tensors, regime)
+            items += _shared_scale(scaled, regime, fmt, width, upstream, refused, missing)
+            if missing:
+                params = sorted(set().union(*({t.param} if t.param else set(upstream(t.name)) for t in missing)))
+                items.append((UNCHECKED, tuple(params), f"loss scale ({regime.value}): {no_reading(regime)}",
+                              "not checked", "read the window at the training scale", ()))
     return items
 
 
-def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream, refused=()) -> list[tuple]:
+def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream, refused=(), missing=()
+                  ) -> list[tuple]:
     items = []
     alone = sorted(set().union(*(t.rms.axes for t in scaled)))
     joint = sorted({ray for t in scaled for ray in _rays(t.rms) if len(ray) > 1}, key=lambda ray: (len(ray), ray))
@@ -295,6 +370,8 @@ def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream, r
         if refused:
             labels = sorted(g if g is not None else "tensors of no parameter" for g in refused)
             fix += f"; {', '.join(labels)} unchecked (entry law not derived)"
+        if missing:
+            fix += f"; backward tensors not checked ({regime.value}: no reading)"
         unowned = sorted({t.name for t in members if t.param is None})
         assumes = tuple(dict.fromkeys(a for t in members for a in t.assumes))
         scope = "checked groups" if refused else "every group"

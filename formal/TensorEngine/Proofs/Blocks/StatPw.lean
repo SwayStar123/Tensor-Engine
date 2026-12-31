@@ -86,8 +86,8 @@ theorem block_master_stat_pw (P : BlockPW S) (K N : ℕ)
     (Fh : PExpr (N + K * D)) (hF : Fh.WF) (μs : Fin N → ℝ)
     (hFk : Fh.NoKinkAtom (stdPi (K * (D * D))) (fun ξ => joint μs (blockZ S K ξ)))
     (Mm : ∀ m, (Fin m → Fin K → Fin D → ℝ) → Fin N → ℝ) (hMm : ∀ m, Measurable (Mm m))
-    (hμ : ∀ i, BCvP S (fun m W => Mm m (bvars S m W K) i) (μs i)) :
-    BCvP S (fun m W => (∑ j, Fh.eval (joint (Mm m (bvars S m W K)) (bvars S m W K j))) / m)
+    (hμ : ∀ i, CvP (denseLaw S) (fun m W => Mm m (bvars S m W K) i) (μs i)) :
+    CvP (denseLaw S) (fun m W => (∑ j, Fh.eval (joint (Mm m (bvars S m W K)) (bvars S m W K j))) / m)
       (∫ ξ, Fh.eval (joint μs (blockZ S K ξ)) ∂(stdPi (K * (D * D)))) := by
   have hφ := pwf_eE P
   have hψ := pwf_eEψ P
@@ -151,15 +151,11 @@ theorem block_master_stat_pw (P : BlockPW S) (K N : ℕ)
       intro i
       refine (hμ i δ hδ).congr fun m => ?_
       exact dense_rows_law hX (fun G => Mm m G i) ((measurable_pi_apply i).comp (hMm m)) (μs i) δ
-    have hu' := (h1.add (tendsto_finset_sum (Finset.univ : Finset (Fin N)) fun i _ => h2 i))
-    rw [Finset.sum_const_zero, add_zero] at hu'
-    refine tendsto_of_le_zero hu' fun m => ?_
-    refine (measure_mono ?_).trans ((measure_union_le _ _).trans (add_le_add le_rfl (measure_iUnion_fintype_le _ _)))
-    intro E hE
-    simp only [Set.mem_setOf_eq] at hE
-    simp only [Set.mem_union, Set.mem_setOf_eq, Set.mem_iUnion]
+    refine Rate.rateClosed_probRate.subset (fun m E hE => ?_)
+      (Rate.rateClosed_probRate.union h1 (Rate.rateClosed_probRate.biUnion Finset.univ fun i _ => h2 i))
     by_contra hcon
-    push Not at hcon
+    simp only [Set.mem_setOf_eq, Set.mem_union, Set.mem_iUnion, Finset.mem_univ, exists_const, not_or, not_exists,
+      not_le] at hE hcon
     obtain ⟨hc1, hc2⟩ := hcon
     have : ‖θn m E - θs‖ < δ := by
       rw [Prod.norm_def, max_lt_iff]

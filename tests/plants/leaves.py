@@ -4,7 +4,7 @@ from fractions import Fraction
 from unittest.mock import patch
 
 from tensor_engine import DerivationError, Graph, Mono
-from tensor_engine.defn import bounds, memo, rules, term as t
+from tensor_engine.defn import bounds, closed, memo, rules, term as t
 from tensor_engine.primitives import of
 from tests.plants import Plant, guards
 
@@ -82,6 +82,10 @@ def _divisor(value, certify):
 
 
 PLANTS = {
+    "tensor_engine.defn.closed:exact": (
+        Plant(lambda: closed.exact(Fraction(1, 3)), lambda: closed.exact(Fraction(2))),
+        Plant(lambda: closed.exact(Fraction(10**5)), lambda: closed.exact(Fraction(2))),  # beyond float16
+        Plant(lambda: closed.exact(Fraction(2**2000)), lambda: closed.exact(Fraction(2)))),
     "tensor_engine.defn.program:Reading.bind.<locals>.apply": guards(_bind, (False,), [(True,)], DerivationError),
     "tensor_engine.defn.rules:_binary": guards(
         _product, (lambda x: x, t.Input((), 1)),

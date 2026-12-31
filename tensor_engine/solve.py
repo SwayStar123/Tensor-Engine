@@ -80,6 +80,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .defn.contractions import contracts_joined_axis
+from .defn.reads import rests_on_terms
 from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
 from .primitives.route import (coherence_bands, coherence_crossovers, refresh_routed_support, selection_crossovers,
                                support_stated)
@@ -98,9 +99,9 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           PROPAGATION_START,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
-                          SMOOTH_ZDOT_INPUT, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT,
+                          SMOOTH_ZDOT_INPUT, TERM_READ_FIELDS, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT,
                           UNREACHED_PARAMETER, USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION,
-                          ZDOT_OWN_TERM, ZERO_PRODUCTS, Beta,
+                          ZDOT_OWN_TERM, ZERO_GRADIENT_FULL_STEP, ZERO_PRODUCTS, ZERO_SLICES_TRACKED, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
@@ -4618,6 +4619,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     by_param = {name: optimizer.assumptions_for(p, geometry[name])
                 + ((EXACT_CANCELLATION,) if name in cancels and not optimizer.gradient_linear(p, geometry[name]) else ())
                 + ((ZERO_PRODUCTS,) if updates[name] is not None and updates[name] > 1 else ())
+                + ((ZERO_GRADIENT_FULL_STEP,) if optimizer.steps_at_zero_gradient(p, geometry[name]) else ())
                 for name, p in graph.params.items() if p.trainable}
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
@@ -6311,9 +6313,9 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
-    """`_fill_derived` in one provenance scope (outside a derive: the graph's declared zero set), so its reads share one
-    `init_provenance` per graph."""
-    with _scoped({}):
+    """Share structural terms and provenance across all assumption reads, even outside a derive
+    (the graph's declared zero set)."""
+    with _scoped({}), structural.scope():
         return _fill_derived(graph, assumptions)
 
 
@@ -9648,7 +9650,20 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(BLOCKS_FIT)
     if index_maps.rests_on_counts(graph, _branched(graph)):
         stated.append(EXTENTS_AT_LEAST_ONE)
+    if rests_on_terms(graph):
+        stated.append(TERM_READ_FIELDS)
+    if unset := _eps_unset(graph):
+        stated.append(replace(ZERO_SLICES_TRACKED, at=unset))
     return tuple(dict.fromkeys(stated))
+
+
+def _eps_unset(graph: Graph) -> tuple[str, ...]:
+    """`onset.eps_unset` at the enclosing derive's zero set."""
+    from .onset import eps_unset            # cycle: onset imports solve
+    from .provenance import memoized_state
+    state = memoized_state()
+    init = {} if state is None else state["init"]
+    return eps_unset(graph, [name for name, value in init.items() if value == "zero" and name in graph.params])
 
 
 def _growing_updates(graph: Graph) -> list[Op]:
@@ -9811,12 +9826,12 @@ def _intersected(found: list[dict[str, Interval]]) -> dict[str, Interval]:
     return out
 
 
-def _meets(eps: float | None, order: Fraction, up: bool) -> float | None:  # boundary: float — a crossover ratio
+def _meets(eps: float | Fraction | None, order: Fraction, up: bool) -> float | None:  # boundary: float — a crossover ratio
     """The ratio r with r^order = eps (eps over the moment's base value; None: unknown), rounded up or toward 0
     (`certified.bound`: past the float range a branch end the largest float, an onset inf); an eps of 0 is met at no
     positive ratio (inf for a falling moment, 0 for a growing one). A non-finite one (a base value whose square
     underflows) places none: None."""
-    if eps is None or not math.isfinite(eps):  # boundary: float — an underflowed moment's ratio
+    if eps is None or not isinstance(eps, Fraction) and not math.isfinite(eps):  # boundary: float — an underflowed ratio
         return None
     if eps == 0:
         return math.inf if order < 0 else 0.0  # boundary: float — a saturated crossover ratio

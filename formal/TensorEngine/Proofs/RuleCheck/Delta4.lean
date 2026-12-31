@@ -82,7 +82,7 @@ set_option maxHeartbeats 8000000 in
 theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false) (ctx : Ctx)
     (k d ds : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
     (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)
-    (ods : List Exp) (hsg : sumGains d how one = pure ods)
+    (ods : List Exp) (hsg : sumGains d how = pure ods)
     (x y : Exp) (xr : List Exp) (dx dy : Option Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (delta op (x :: y :: xr) (dx :: dy :: dr) none ctx).run s = .ok (ts, s'))
     (qz qs qb kk D : ℝ → ℝ) (hs : OptScale A r qs dx) (hb : OptScale A r qb dy) (hkk : Upper A r kk k)

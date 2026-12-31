@@ -18,35 +18,6 @@ namespace TensorEngine.Blocks
 open Programs
 open Limits (PseudoLipschitz)
 
-/-! ### Continuous mapping in probability for finitely many variables -/
-
-/-- Continuous mapping within a set: if the vector X n ω stays in s and tends to a coordinatewise in probability, and F
-    is continuous within s at a, then F(X) tends to F(a) in probability. -/
-lemma CvP.comp_within {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {κ : Type*} [Fintype κ]
-    {X : κ → ∀ n, Ω n → ℝ} {a : κ → ℝ} (h : ∀ k, CvP μ (X k) (a k)) {s : Set (κ → ℝ)}
-    (hs : ∀ n ω, (fun k => X k n ω) ∈ s) (F : (κ → ℝ) → ℝ) (hF : ContinuousWithinAt F s a) :
-    CvP μ (fun n ω => F (fun k => X k n ω)) (F a) := by
-  intro ε hε
-  obtain ⟨δ, hδ, hball⟩ := Metric.continuousWithinAt_iff.mp hF ε hε
-  have hsub : ∀ n, {ω : Ω n | ε ≤ |F (fun k => X k n ω) - F a|} ⊆ ⋃ k, {ω | δ ≤ |X k n ω - a k|} := by
-    intro n ω hω
-    by_contra hc
-    simp only [Set.mem_iUnion, Set.mem_setOf_eq, not_exists, not_le] at hc
-    have hd : dist (fun k => X k n ω) a < δ := by
-      rw [dist_pi_lt_iff hδ]
-      intro k
-      rw [Real.dist_eq]
-      exact hc k
-    have := hball (hs n ω) hd
-    rw [Real.dist_eq] at this
-    exact absurd hω (not_le.mpr this)
-  have hsum : Tendsto (fun n => ∑ k, μ n {ω | δ ≤ |X k n ω - a k|}) atTop (𝓝 0) := by
-    have := tendsto_finset_sum (Finset.univ : Finset κ) fun k _ => h k δ hδ
-    simpa using this
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hsum
-    (Eventually.of_forall fun n => zero_le) (Eventually.of_forall fun n => ?_)
-  exact (measure_mono (hsub n)).trans (measure_iUnion_fintype_le _ _)
-
 /-- Continuity within a set from sequences. -/
 lemma continuousWithinAt_of_seq {κ : Type*} [Fintype κ] {F : (κ → ℝ) → ℝ} {s : Set (κ → ℝ)} {a : κ → ℝ}
     (h : ∀ x : ℕ → κ → ℝ, (∀ n, x n ∈ s) → Tendsto x atTop (𝓝 a) → Tendsto (fun n => F (x n)) atTop (𝓝 (F a))) :

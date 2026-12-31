@@ -191,7 +191,7 @@ def scores (t : Diagram) (axis z values : Nat) : Bool := Id.run do
   let .move qs [(p,[],.copy)] := t.nd query | return false
   let .move ps [(w,[],.copy)] := t.nd p | return false
   let over := (t.labelsOf values).drop 3
-  return l == axis && v == values && (labelOf t.term batch).sort == .batch &&
+  return l == axis && v == values && over == features t values && (labelOf t.term batch).sort == .batch &&
     (labelOf t.term pos).sort == .position && ks == [batch,pos,axis] ++ over &&
     ks == t.labelsOf values && qs == batch :: ps && ps == pos :: features t values &&
     t.bc query == some (batch, .axis batch) && t.bc p == some (pos, .axis pos) &&
@@ -218,9 +218,14 @@ def sources (t : Diagram) (axis values : Nat) : Option (Nat × List Nat) :=
     if l == axis && i != s then some (s,[i]) else none
   | _ => none
 
-/-- External evidence: the requested graph edge leads to this start, and equal
-    identifiers denote the same tensor. Only its repeated key may be removed too. -/
-def history (t start : Diagram) (requested : Nat) (args origins : List Nat) : Option (List Nat) := do
+/-- Only appends keep the start's input as the first entry: only then is its repeated key removed. -/
+def repeated (chain : List String) (args extras : List Nat) (key : Nat) : List Nat :=
+  if chain.all (· == "append") then extras.filter (fun j => args[j]? == some key) else []
+
+/-- External evidence: the requested graph edge leads to this start through updates
+    whose `reply` modes are `chain`, and equal identifiers denote the same tensor. -/
+def history (t start : Diagram) (requested : Nat) (args origins : List Nat) (chain : List String) :
+    Option (List Nat) := do
   let .ein ls [weights,values] ← some (t.nd t.term.root) | none
   let [axis] ← some (t.summed ls [weights,values]) | none
   let z ← logits t axis weights
@@ -230,13 +235,17 @@ def history (t start : Diagram) (requested : Nat) (args origins : List Nat) : Op
   if (labelOf t.term axis).sort == .entries && scores t axis z values &&
       ls == (t.labelsOf values).erase axis && requested == s &&
       args.length == 1 + extras.length && (s :: extras).all (· < args.length) then
-    some (s :: extras.filter (fun j => args[j]? == some key))
+    some (s :: repeated chain args extras key)
   else none
 
 def direction : Protocol.Parser String := do
   let t ← Diagram.parse
   let start ← Diagram.parse
-  let some removed := history t start (← Protocol.nat) (← ReadsApi.nats) (← ReadsApi.nats) | return "_"
+  let requested ← Protocol.nat
+  let args ← ReadsApi.nats
+  let origins ← ReadsApi.nats
+  let chain ← Protocol.repeatP Protocol.token (← Protocol.nat)
+  let some removed := history t start requested args origins chain | return "_"
   return list removed
 
 end TensorEngine.Core.Fold

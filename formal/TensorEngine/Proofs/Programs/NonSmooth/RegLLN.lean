@@ -42,7 +42,7 @@ theorem lln_param_reg_of_rows {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
     CvP μ (fun n E => (∑ i, F (θ n E) (R n E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi K)) := by
   have hbase := hR hF.memLp
   obtain ⟨_, C, p, D, _, _, hDm, hDb, hD, hlim⟩ := hF
-  exact Rate.lln_envelope Rate.rateClosed_probRate (μ := μ) hD
+  exact Rate.lln_envelope Rate.rateClosed_probRate (μ := μ) (Filter.Eventually.of_forall hD)
     (tendsto_integral_stdPi_of_growth hDm hDb hlim) R θ hbase
     (fun j => hR (memLp_two_of_bound (hDm j) (hDb j))) hθ
 

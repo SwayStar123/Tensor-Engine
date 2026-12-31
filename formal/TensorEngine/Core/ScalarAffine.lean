@@ -1,6 +1,9 @@
 /- Whether the scalar projection's output is affine in the op's inputs at a fixed parameter (`Primitive.affine`), and
    whether its input Jacobian then reads no labelled constant (a table, buffer or index predicate), only the parameter
-   and unlabelled constants (`Primitive.parameter_jacobian`). -/
+   and unlabelled constants (`Primitive.parameter_jacobian`). `additive` (`defn.operands.meetings`' sum): the output
+   is affine, or a product (through folds, and divisions by fixed nodes) of an affine node `N` once, nodes fixed in
+   the inputs and one radial of `N`: the root of a reduction of `sq(N)` over feature axes plus a fixed addend. That
+   such a reduction concentrates is the engine's stated reading, not proved here. -/
 import TensorEngine.Core.ScalarTerm
 
 namespace TensorEngine.Core.Scalar
@@ -86,5 +89,61 @@ def Degree.reply (d : Degree) : Bool × Bool := (d != .other, d.lin)
 /-- `scalar.affine`: whether the output is affine, and whether its linear part reads no labelled constant. -/
 def affinity (p : Program) : Bool × Bool :=
   (((degrees p.labels p.nodes).back?).getD .other).reply
+
+/-- `q` is an unmasked sum, or a nonempty mean, of `sq(N)` over feature axes, not one entry per group. -/
+def squares (ns : List Node) (q m : Nat) : Bool :=
+  match (ns.getD q default).op, (ns.getD q default).args with
+  | .red how axes feature single _ nonempty, [s] =>
+      (how == "sum" || how == "mean" && nonempty) && !axes.isEmpty && feature && !single &&
+      match (ns.getD s default).op, (ns.getD s default).args with
+      | .co "sq", [m'] => m' == m
+      | _, _ => false
+  | _, _ => false
+
+/-- `s` is `squares` of `N`, or an add of one and a node fixed in the inputs (`st`: `degrees`). -/
+def statistic (st : Array Degree) (ns : List Node) (s m : Nat) : Bool :=
+  let fixed := fun k => (st[k]?.getD .other).isFixed
+  squares ns s m || match (ns.getD s default).op, (ns.getD s default).args with
+    | .co "add", [a, b] => fixed a && squares ns b m || fixed b && squares ns a m
+    | _, _ => false
+
+/-- `n` is `rsqrt` of a statistic of `N` (a factor), or `clamp(sqrt(.))` of one (`inv`: a divisor). -/
+def radial (st : Array Degree) (ns : List Node) (inv : Bool) (n m : Nat) : Bool :=
+  match inv, (ns.getD n default).op, (ns.getD n default).args with
+  | false, .co "rsqrt", [s] => statistic st ns s m
+  | true, .clamp _, [r] => match (ns.getD r default).op, (ns.getD r default).args with
+    | .co "sqrt", [s] => statistic st ns s m
+    | _, _ => false
+  | _, _, _ => false
+
+/-- How often `n`, a product of factors (or a fold of one), has `N` and a radial of `N` as factors (none: another
+    factor is not fixed in the inputs). -/
+def counts (st : Array Degree) (ns : List Node) (m : Nat) : Nat → Nat → Option (Nat × Nat)
+  | 0, _ => none
+  | fuel + 1, n =>
+    if n == m then some (1, 0)
+    else if (st[n]?.getD .other).isFixed then some (0, 0)
+    else if radial st ns false n m then some (0, 1)
+    else match (ns.getD n default).op, (ns.getD n default).args with
+      | .co "mul", [a, b] | .sharedMul, [a, b] => do
+        let (c, d) ← counts st ns m fuel a
+        let (c', d') ← counts st ns m fuel b
+        pure (c + c', d + d')
+      | .fold, [a, _] => counts st ns m fuel a      -- a linear image of its step
+      | .co "div", [a, b] => do
+        let (c, d) ← counts st ns m fuel a
+        if (st[b]?.getD .other).isFixed then pure (c, d)
+        else if radial st ns true b m then pure (c, d + 1)
+        else none
+      | _, _ => none
+
+/-- `scalar.additive`: the output is affine, or an affine `N` once times nodes fixed in the inputs times one radial of
+    `N`. -/
+def additive (p : Program) : Bool :=
+  let st := degrees p.labels p.nodes
+  let root := p.nodes.length - 1
+  (affinity p).1 || (List.range root).any fun m =>
+    (st[m]?.getD .other) != .other && !(st[m]?.getD .other).isFixed &&
+      counts st p.nodes m (root + 1) root == some (1, 1)
 
 end TensorEngine.Core.Scalar

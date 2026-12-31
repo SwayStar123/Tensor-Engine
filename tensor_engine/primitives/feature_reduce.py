@@ -7,25 +7,24 @@ from typing import Literal, get_args
 
 from .. import provenance, rules
 from ..assumptions import Stated
-from ..errors import UnlinkedAxes
+from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import term
 from ..defn.bounds import CountRatio
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, extent
+from ..lipschitz import OpBound, extent, factor
 from ..rulelang import Var, linear_reduction
 from ..tp.claim_bridge import sum_power
 from ..index_maps import position_wise
 from .base import (NORMALISED, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, feature_sum_axis,
-                   independent_along, passes, rescaled, restricted, scaled_tail)
-from .base import PhysicalSumAxis
+                   independent_along, passes, restricted, scaled_tail)
 
 
 ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
-    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)")
+    "bound, not derived; `defn.parity` checks its init sum's source sharing)")
 
 
 INIT_MEAN_READING = Stated(
@@ -50,7 +49,7 @@ class FeatureReduce(Primitive):
     equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
     builders = ("feature_reduce",)
     assumes = (ALIGNED_CHANGES,)
-    # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
+    # `defn.parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
     rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
 
     def own_stated(self, op, assumptions=None):
@@ -62,15 +61,6 @@ class FeatureReduce(Primitive):
         if (layout := x.physical_layout) is None:
             return {}
         return {i: feature_sum_axis(0, layout, x.dims, i, d) for i, d in enumerate(layout) if isinstance(d, Dim)}
-
-    def axis_links(self, op):
-        slots = self._layout_slots(op)
-        if not slots or any(isinstance(slot, PhysicalSumAxis) for slot in slots.values()):
-            raise UnlinkedAxes(f"{op.output.name}: feature reduction has no unique logical slots for its layout")
-        reduced = op.attrs["reduce_axes"]
-        kept = ([(i, axis) for i, axis in enumerate(slots) if axis not in reduced] if op.attrs["keepdim"]
-                else list(enumerate(axis for axis in slots if axis not in reduced)))
-        return [[("out", i), slots[axis]] for i, axis in kept] + list(self.reduction_links(op))
 
     sums = Sums.DECLARED
 
@@ -102,6 +92,9 @@ class FeatureReduce(Primitive):
                 f"{name}: feature reduction axes {reduced} select physical dimensions {selected}, "
                 f"not declared feature dimensions {over} of {x.name}"
             )
+        slots = (i for i, dim in enumerate(layout) if isinstance(dim, Dim))
+        if any(i in x.pending_rows and axis in reduced for i, axis in enumerate(slots)):
+            raise DerivationError(f"{name}: need a certified pull for a reduction across a simplex axis")
         retained = tuple(dim for index, dim in enumerate(layout)
                          if isinstance(dim, Dim) and index not in reduced)
         if keepdim:
@@ -140,12 +133,6 @@ class FeatureReduce(Primitive):
             return kept
         return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # a sum or a mean
-
-    def carried(self, op):
-        return ()
-
     def dependence(self, op):
         slots = self._layout_slots(op)
         axes = [slots.get(a) for a in op.attrs["reduce_axes"]]
@@ -155,30 +142,12 @@ class FeatureReduce(Primitive):
     def invariance(self, op, out, copies):
         return [passes(out)]
 
-    def init_parity(self, op, xs, sweep):
-        # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
-        # it (`provenance.correlated`): read one source entry at several coordinates, or a mean not derived zero
-        # (`provenance.feature_mean`); independent odd entries are a CLT sum
-        x = op.inputs[0]
-        reduced = tuple(a for a, d in zip(op.attrs["reduce_axes"], op.attrs["over"]) if provenance.grows((d,)))
-        if reduced:
-            slots = self._layout_slots(op)
-            if any(not isinstance(slots.get(a), tuple) for a in reduced):
-                return provenance.own_mixed(xs[0])  # no positional evidence to decide this sum (UNDECIDED_SUMS)
-            axes = tuple(slots[a][2] for a in reduced)
-            repeated = provenance.repeated_axes(sweep.out.lineage[x.name], x, axes)
-            parity = provenance.summed_parity(xs[0], sweep.out)
-            along = tuple(provenance.correlated(x, parity, shared, sweep.out) for shared in repeated)
-            provenance.record_sum(op, sweep.out, tuple(x.dims[k] for k in axes), along, repeated,
-                                  provenance.feature_mean(x, sweep.out))
-            return provenance.own_mixed(xs[0])
-        return xs[0]
-
     def lipschitz(self, op, xs, weight, ctx):
-        # |c sum_j x_j| <= c sqrt(m) ||x||_2 over the m reduced features (Cauchy-Schwarz; c = 1 / m for a mean), so
-        # ms(y) <= c^2 m ms(x) n_in / n_out; an entry is at most c m max |x|
+        # |c sum_j x_j| <= |c| sqrt(m) ||x||_2 over the m reduced features (Cauchy-Schwarz; c the fused factor, times
+        # the declared count over the executed one for a mean, as `defn` executes it), so ms(y) <= c^2 m ms(x) n_in /
+        # n_out; an entry is at most |c| m max |x|
         x, m = xs[0], extent(ctx, op.attrs["over"])
-        c = 1 / m if op.attrs["operation"] == "mean" else 1.0
+        c = factor(ctx, op) * (CountRatio(op.attrs["over"])(ctx) if op.attrs["operation"] == "mean" else 1.0)
         k = c * (m * extent(ctx, op.inputs[0].dims) / extent(ctx, op.output.dims)) ** 0.5
         return OpBound(("rms",), (k,), k * x.size_in("rms"), also={"max": c * m * x.size_in("max")})
 

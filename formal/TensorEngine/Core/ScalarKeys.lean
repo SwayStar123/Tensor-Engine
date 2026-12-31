@@ -1,6 +1,6 @@
 /- Pair projection. Counts remain references to the term's symbolic labels and
    extents. A guaranteed key requires a witness in the actual coordinate space. -/
-import TensorEngine.Core.ScalarJet
+import TensorEngine.Core.ScalarTerm
 import TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Scalar
@@ -406,12 +406,26 @@ structure Summary where
   value : Fact
   entries : Bool
 
+/-- The row weight a normalised program or a weighted sum ends in: an einsum's first operand, else the last node. -/
+def weightOf (ns : Array Node) : Nat :=
+  match ns.back? with
+  | some ⟨.ein, [i, _]⟩ => i
+  | _ => ns.size - 1
+
+/-- A row weight and its scores, if the program ends in a normalised row or a weighted sum of one. -/
+def rowSkip (ns : Array Node) (ls : Array (List Nat)) : Option (Nat × Nat) :=
+  (normalizedRow ns ls (weightOf ns)).map fun r => (weightOf ns, r.1)
+
+/-- Safe: every node passes its own guard (`divisorsSafe`), a row weight's computation by its row. Dominated: some
+    node anywhere is set by its epsilon. -/
 def analyze (p : Program) (env : Env) (masked empty : Bool) : Summary :=
   let ns := p.nodes.toArray
+  let st := facts env p.nodes
+  let dominated := anyDominated st
   if let some (_, _, sink) := normalized ns p.labels then
-    ⟨rowFact sink masked empty, false⟩
+    let row := rowFact sink masked empty
+    ⟨{ row with safe := row.safe && divisorsSafe env st p.nodes (rowSkip ns p.labels), dominated }, false⟩
   else
-    let st := facts env p.nodes
     let root := st.back?.getD top
     let result := match ns.back? with
       | some ⟨.ein, [weights, data]⟩ =>
@@ -419,11 +433,12 @@ def analyze (p : Program) (env : Env) (masked empty : Bool) : Summary :=
         | some (scores, _, _) =>
           let logits := atNode st scores
           let values := atNode st data
-          let ok := logits.safe && logits.range.finite && values.safe && values.range.finite
+          let ok := logits.safe && logits.range.finite && values.safe && values.range.finite &&
+            divisorsSafe env st p.nodes (some (weights, scores))
           { root with safe := ok, range := unknown }
-        | none => root
-      | _ => root
-    ⟨result, keeps p.arity p.labels p.nodes⟩
+        | none => { root with safe := root.safe && divisorsSafe env st p.nodes none }
+      | _ => { root with safe := root.safe && divisorsSafe env st p.nodes none }
+    ⟨{ result with dominated }, keeps p.arity p.labels p.nodes⟩
 
 /-- The same label can survive a layout step, or a new column label
     can read its position in one or more old keys. -/

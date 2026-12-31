@@ -250,12 +250,11 @@ def test_a_tied_build_of_a_passed_state_is_not_served_by_it():
 # op constants are cheap (a GPT's attention quadrature takes 12 minutes and registers the same parametrizations)
 @pytest.mark.parametrize("name, gauge", [(n, MultiplierFree()) for n in ("mlp", "free", "marker", "tied")]
                          + [(n, UnitInit()) for n in ("mlp", "tied")], ids=lambda v: getattr(v, "name", v))
-def test_init_and_apply_multipliers_leave_the_forward_state_as_it_was(name, gauge, isolated_markers):
+def test_init_and_apply_multipliers_leave_the_forward_state_as_it_was(name, gauge):
     d = derived_case(name)
     rules = parameterize(d, ADAM, gauge=gauge)
     scale = CASES[name][3]
     traced, model = traced_case(name), CASES[name][0](scale)
-    traced.set_multipliers(d.factors, scale, factor_branches(d))
     before = frontend._forward_state(model)
     traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d),
                              **({"derivation": d, "seq_len": SEQ[name]} if gauge.unit else {}))

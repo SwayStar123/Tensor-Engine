@@ -8,7 +8,8 @@ import torch
 from tests.beta_domains import domain_betas
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import derive_for, parameterize
-from tensor_engine.calculus import SGD, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms
+from tensor_engine.calculus import (SGD, SHAMPOO, Chain, Elementwise, Grafted, Identity,
+                                  Kronecker, Orthogonal, executed_transforms)
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -62,6 +63,46 @@ def test_resumed_run_is_the_uninterrupted_run():
 
     for k, p in whole.params.items():
         assert torch.equal(p, resumed.params[k]), k
+
+
+def _shampoo(w, optimizer=SHAMPOO):
+    return EngineOptimizer([{"optimizer": optimizer, "transform": optimizer.transform, "betas": (0.9, 0.99),
+                             "params": [w], "lr": 1e-2, "eps": 1e-8, "out_ndim": 1}])
+
+
+def test_a_half_precision_parameter_resumes_its_working_precision_state():
+    """Audit 2026-12-30 optimizer #2: torch's load cast Shampoo's float32 preconditioners to the bfloat16 parameter's
+    dtype, and the resumed step failed. Each state keeps its dtype, so the resumed step is the uninterrupted one."""
+    torch.manual_seed(0)
+    w = torch.nn.Parameter(torch.randn(4, 3, dtype=torch.bfloat16))
+    grads = [torch.randn_like(w) for _ in range(2)]
+    first = _shampoo(w)
+    w.grad = grads[0]
+    first.step()
+    resumed, start = _shampoo(w), w.detach().clone()
+    resumed.load_state_dict(first.state_dict())
+    assert {k: v.dtype for k, v in resumed.state[w].items() if torch.is_tensor(v)} == {
+        k: v.dtype for k, v in first.state[w].items() if torch.is_tensor(v)}
+    for opt in (first, resumed):
+        with torch.no_grad():
+            w.copy_(start)
+        w.grad = grads[1]
+        opt.step()
+        if opt is first:
+            whole = w.detach().clone()
+    assert torch.equal(w.detach(), whole)
+
+
+def test_a_saved_state_resumes_only_its_own_transform():
+    """Audit 2026-12-30 optimizer #3: hand-built groups carry no contract, so an Adam group resumed Shampoo's state.
+    The saved group names its transform, and another is refused."""
+    w = torch.nn.Parameter(torch.randn(4, 3))
+    saved = _shampoo(w)
+    w.grad = torch.randn_like(w)
+    saved.step()
+    _shampoo(w).load_state_dict(saved.state_dict())
+    with pytest.raises(ValueError, match="the saved state is of transform Kronecker"):
+        _shampoo(w, ADAM).load_state_dict(saved.state_dict())
 
 
 def test_weight_decay_shrinks_a_free_parameter_by_one_minus_lr_wd():

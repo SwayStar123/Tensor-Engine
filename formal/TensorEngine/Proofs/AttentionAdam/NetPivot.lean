@@ -51,23 +51,23 @@ variable {T : ℕ}
 lemma Y1_form (hc : Reg c) (hφ : JointPL ((net c).idealPhi ((net c).Ostar T))) (p₀ : Fin S) {u : ℕ}
     (hu : (net c).slot (.Y p₀) 1 ≤ u) (huK : u ≤ (net c).K T) :
     ∃ (B : Fin S → Fin S → ℝ) (μ : Fin S → ℝ) (g : (Fin u → ℝ) → ℝ), ∀ q, (net c).slot (.Y q) 1 ≤ u → ∀ ξ,
-      (net c).pInp T u ((net c).slot (.Y q) 1) ξ =
-        ∑ s, B q s * (net c).pInp T u ((net c).slot (.Y s) 0) ξ - c.adam.η * (μ q * g ξ) := by
-  set M := (net c).pMom T u
+      ((net c).limP T).pInp u ((net c).slot (.Y q) 1) ξ =
+        ∑ s, B q s * ((net c).limP T).pInp u ((net c).slot (.Y s) 0) ξ - c.adam.η * (μ q * g ξ) := by
+  set M := ((net c).limP T).pMom u
   obtain ⟨γ, hγ⟩ := exists_inv_comb (fun q r => causalSoftmaxRow q (fun k => M ((net c).slot (.s q k) 0)) r)
     (fun q r h => causalSoftmaxRow_masked q _ r h) fun q => (softmax_diag_pos q _).ne'
   refine ⟨fun q s => ∑ r, causalSoftmaxRow q (fun k => M ((net c).slot (.s q k) 1)) r * γ r s,
     fun q => ∑ r, causalSoftmaxRow q (fun k => M ((net c).slot (.s q k) 1)) r * lam c (kap c M) r,
-    fun ξ => gStep c T (kap c M) ((net c).pRow T u ξ ((net c).slot .bO 0)), fun q hq ξ => ?_⟩
+    fun ξ => gStep c T (kap c M) (((net c).limP T).pRow u ξ ((net c).slot .bO 0)), fun q hq ξ => ?_⟩
   have h0 : ∀ s, (net c).slot (.Y s) 0 ≤ u := fun s =>
     (Net.slot_lt_slot_step (net := net c) one_pos (Tg.Y p₀) (Tg.Y s)).le.trans hu
-  have ha : ∀ s, (net c).pInp T u ((net c).slot (.Y s) 0) ξ =
-      ∑ t, causalSoftmaxRow s (fun k => M ((net c).slot (.s s k) 0)) t * (net c).pRow T u ξ ((net c).slot (.v t) 0) :=
+  have ha : ∀ s, ((net c).limP T).pInp u ((net c).slot (.Y s) 0) ξ =
+      ∑ t, causalSoftmaxRow s (fun k => M ((net c).slot (.s s k) 0)) t * ((net c).limP T).pRow u ξ ((net c).slot (.v t) 0) :=
     fun s => inp_Y0 ξ s (h0 s)
   rw [inp_Y1 ξ hc hφ q hq huK]
-  have hV : ∀ r, (net c).pRow T u ξ ((net c).slot (.v r) 0) =
-      ∑ s, γ r s * (net c).pInp T u ((net c).slot (.Y s) 0) ξ := fun r =>
-    (hγ (fun r => (net c).pRow T u ξ ((net c).slot (.v r) 0)) r).trans (sum_congr rfl fun s _ => by rw [ha s])
+  have hV : ∀ r, ((net c).limP T).pRow u ξ ((net c).slot (.v r) 0) =
+      ∑ s, γ r s * ((net c).limP T).pInp u ((net c).slot (.Y s) 0) ξ := fun r =>
+    (hγ (fun r => ((net c).limP T).pRow u ξ ((net c).slot (.v r) 0)) r).trans (sum_congr rfl fun s _ => by rw [ha s])
   simp only [mul_sub, sum_sub_distrib]
   congr 1
   · simp only [hV]
@@ -77,7 +77,7 @@ lemma Y1_form (hc : Reg c) (hφ : JointPL ((net c).idealPhi ((net c).Ostar T))) 
 
 /-- **The earlier of two step-1 W_O pivots, or the later, vanishes.** -/
 lemma pair_aux (hc : Reg c) (hT : 1 ≤ T) {p p' : Fin S} (hlt : (net c).slot (.Y p) 1 < (net c).slot (.Y p') 1) :
-    ¬ ((net c).piv T ((net c).slot (.Y p) 1) ∧ (net c).piv T ((net c).slot (.Y p') 1)) := by
+    ¬ (((net c).limP T).piv ((net c).slot (.Y p) 1) ∧ ((net c).limP T).piv ((net c).slot (.Y p') 1)) := by
   rintro ⟨hp, hp'⟩
   have hφ := Net.jointPL_idealPhi (net_reg hc) (Net.outerPL_star T (net_reg hc).pw)
   set u := (net c).slot (.Y p') 1
@@ -85,20 +85,20 @@ lemma pair_aux (hc : Reg c) (hT : 1 ≤ T) {p p' : Fin S} (hlt : (net c).slot (.
   have h0 : ∀ q r, (net c).slot (.Y q) 0 < (net c).slot (.Y r) 1 := fun q r =>
     Net.slot_lt_slot_step (net := net c) one_pos (Tg.Y r) (Tg.Y q)
   by_cases hμ : c.adam.η * μ p = 0
-  · refine Net.not_piv_of_comb hφ hlt.le (fun q => (net c).slot (.Y q) 0) (fun q => h0 q p)
+  · refine ParamControlled.Spec.not_piv_of_comb _ hφ hlt.le (fun q => (net c).slot (.Y q) 0) (fun q => h0 q p)
       (fun q => cls_Y T q p 0 1) (B p) (fun ξ => ?_) hp
     rw [hB p hlt.le ξ, ← mul_assoc, hμ, zero_mul, sub_zero]
   · have hμp : μ p ≠ 0 := right_ne_zero_of_mul hμ
     obtain ⟨ν, hν⟩ : ∃ ν, ν * μ p = μ p' := ⟨μ p' / μ p, div_mul_cancel₀ _ hμp⟩
-    refine Net.not_piv_of_comb hφ le_rfl (Fin.cons ((net c).slot (.Y p) 1) fun q => (net c).slot (.Y q) 0)
+    refine ParamControlled.Spec.not_piv_of_comb _ hφ le_rfl (Fin.cons ((net c).slot (.Y p) 1) fun q => (net c).slot (.Y q) 0)
       (fun i => Fin.cases hlt (fun q => h0 q p') i)
       (fun i => Fin.cases (cls_Y T p p' 1 1) (fun q => cls_Y T q p' 0 1) i)
       (Fin.cons ν fun q => B p' q - ν * B p q) (fun ξ => ?_) hp'
     rw [Fin.sum_univ_succ]
     simp only [Fin.cons_zero, Fin.cons_succ, sub_mul, sum_sub_distrib]
     rw [hB p' le_rfl ξ, hB p hlt.le ξ]
-    have e : ∑ q, ν * B p q * (net c).pInp T u ((net c).slot (.Y q) 0) ξ =
-        ν * ∑ q, B p q * (net c).pInp T u ((net c).slot (.Y q) 0) ξ := by
+    have e : ∑ q, ν * B p q * ((net c).limP T).pInp u ((net c).slot (.Y q) 0) ξ =
+        ν * ∑ q, B p q * ((net c).limP T).pInp u ((net c).slot (.Y q) 0) ξ := by
       rw [mul_sum]
       exact sum_congr rfl fun _ _ => by ring
     rw [e]
@@ -109,7 +109,7 @@ end Pivot
 /-- **With two or more positions, two step-1 forward pivots of W_O never both survive**, for every configuration
     (`Reg` only): the limit inputs A_1p, A_1p' are not both outside the span of the earlier inputs of their class. -/
 theorem step1_pivot_vanishes (c : Cfg S d) (T : ℕ) (hT : 1 ≤ T) (hc : Reg c) (p p' : Fin S) (hpp : p ≠ p') :
-    ¬ ((net c).piv T ((net c).slot (.Y p) 1) ∧ (net c).piv T ((net c).slot (.Y p') 1)) := by
+    ¬ (((net c).limP T).piv ((net c).slot (.Y p) 1) ∧ ((net c).limP T).piv ((net c).slot (.Y p') 1)) := by
   rcases lt_trichotomy ((net c).slot (.Y p) 1) ((net c).slot (.Y p') 1) with h | h | h
   · exact pair_aux hc hT h
   · exact absurd (slot_Y_inj h) hpp

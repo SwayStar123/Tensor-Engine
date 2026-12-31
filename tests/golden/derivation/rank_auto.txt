@@ -19,8 +19,9 @@ head+  out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 param  shape    multiplier  init std  lr        eps   wd        1-beta1  1-beta2
 -----  -------  ----------  --------  --------  ----  --------  -------  -------
 W_in+  d x in   1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
-W+     d x d    1           n^(-1/2)  1         1     1         1        1
+W+^    d x d    1           n^(-1/2)  1         1     1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
+^ W: eps undetermined below crossover at width an underived ratio: rank reading limit (read fan-in x uses per step (batch x positions, summed over its uses), past step one) branch of W
 + unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto dense R=256 (fixed) / muon
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
@@ -45,8 +46,10 @@ head+  out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 param  shape    multiplier  init std  lr        eps   wd        1-beta1  1-beta2
 -----  -------  ----------  --------  --------  ----  --------  -------  -------
 W_in+  d x in   1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
-W+     d x d    1           n^(-1/2)  1         1     1         1        1
+W+^    d x d    1           n^(-1/2)  1         1     1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
+^ W: eps undetermined below crossover at width ~4x: rank reading limit (read fan-in x uses per step (batch x positions, summed over its uses), step one) branch of W, which the base build lies off: transfers to no other build
+^ W: eps undetermined below crossover at width an underived ratio: rank reading limit (read fan-in x uses per step (batch x positions, summed over its uses), past step one) branch of W
 + unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto dense R=8 (width^2) / muon
   read W_in: rank=full base=8 limits={'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
@@ -72,8 +75,10 @@ head+  out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 param  shape    multiplier  init std  lr        eps   wd        1-beta1  1-beta2
 -----  -------  ----------  --------  --------  ----  --------  -------  -------
 W_in+  d x in   1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
-W+     d x d    1           n^(-1/2)  1         n^-1  1         1        1
+W+^    d x d    1           n^(-1/2)  1         n^-1  1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
+^ W: eps undetermined below crossover at width ~8x: rank reading limit (uses per step (batch x positions, summed over its uses) x read fan-in, step one) branch of W, which the base build lies off: transfers to no other build
+^ W: eps undetermined below crossover at width an underived ratio: rank reading limit (uses per step (batch x positions, summed over its uses) x read fan-in, past step one) branch of W
 + unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto dense R=8 (seq) / muon
   read W_in: rank=full base=8 limits={'seq': 'fan_in', 'width': 'fan_in'} derived=1 mu=1 stated=['rank reading', 'lag lift']
@@ -101,8 +106,11 @@ head+  out x d  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 param  shape    multiplier  init std  lr        eps                wd        1-beta1  1-beta2
 -----  -------  ----------  --------  --------  -----------------  --------  -------  -------
 W_in+  d x in   1           1         n^(1/2)   n^-1               n^(-1/2)  1        1
-W+     d x d    1           n^(-1/2)  1         max(seq^-1, n^-1)  1         1        1
+W+^    d x d    1           n^(-1/2)  1         max(seq^-1, n^-1)  1         1        1
 head+  out x d  1           n^-1      n^(-1/2)  n                  n^(1/2)   1        1
+^ W: eps undetermined below crossover at seq ~8x: rank reading limit (uses per step (batch x positions, summed over its uses) x read fan-in, step one) branch of W, which the base build lies off: transfers to no other build
+^ W: eps undetermined below crossover at seq an underived ratio: rank reading limit (uses per step (batch x positions, summed over its uses) x read fan-in, past step one) branch of W
+^ W: eps undetermined below crossover at width an underived ratio: rank reading limit (read fan-in x uses per step (batch x positions, summed over its uses), past step one) branch of W
 + unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto vocab16 R=1024 (batch) / muon
   read W_in: rank=fixed base=16 limits={'batch': 'input_set', 'width': 'input_set'} derived=1 mu=1 stated=['rank reading', 'lag lift']
@@ -129,8 +137,10 @@ head+  out x d    1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 param  shape      multiplier  init std  lr        eps   wd        1-beta1  1-beta2
 -----  ---------  ----------  --------  --------  ----  --------  -------  -------
 W_in+  d x vocab  1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
-W+     d x d      1           n^(-1/2)  1         1     1         1        1
+W+^    d x d      1           n^(-1/2)  1         1     1         1        1
 head+  out x d    1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
+^ W: eps undetermined below crossover at batch an underived ratio: rank reading limit (uses per step (batch x positions, summed over its uses) x distinct inputs per step (summed over its uses), past step one) branch of W
+^ W: eps undetermined below crossover at width an underived ratio: rank reading limit (read fan-in x distinct inputs per step (summed over its uses), past step one) branch of W
 + unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
 === rank auto vocab256 R=1024 (batch) / muon
   read W_in: rank=fixed base=64 limits={'batch': 'fan_out', 'width': 'input_set'} derived=1 mu=1 stated=['rank reading', 'lag lift']
@@ -160,6 +170,9 @@ head+  out x d    1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 param  shape      multiplier  init std  lr        eps   wd        1-beta1  1-beta2
 -----  ---------  ----------  --------  --------  ----  --------  -------  -------
 W_in+  d x vocab  1           1         n^(1/2)   n^-1  n^(-1/2)  1        1
-W+     d x d      1           n^(-1/2)  1         1     1         1        1
+W+^    d x d      1           n^(-1/2)  1         1     1         1        1
 head+  out x d    1           n^-1      n^(-1/2)  n     n^(1/2)   1        1
+^ W: eps undetermined below crossover at batch an underived ratio: rank reading limit (uses per step (batch x positions, summed over its uses) x read fan-in, past step one) branch of W
+^ W: eps undetermined below crossover at width ~4x: rank reading limit (read fan-in x distinct inputs per step (summed over its uses), step one) branch of W, which the base build lies off: transfers to no other build
+^ W: eps undetermined below crossover at width an underived ratio: rank reading limit (read fan-in x distinct inputs per step (summed over its uses), past step one) branch of W
 + unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)

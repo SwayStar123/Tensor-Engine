@@ -136,15 +136,15 @@ variable [Fintype Vec] [Fintype Mat] {net}
 def AvgLimit (net : Net Tag Mat Vec) (T : ℕ) (Of : net.OuterFns) : Prop :=
   ∀ {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ), (∀ d, (sel d).1.Reg net.Bdd ∧ (sel d).2 ≤ T) →
     ∀ {f : (Fin D → ℝ) → ℝ} {L : ℝ}, PseudoLipschitz f L 1 →
-      InProb.ToConst (M := net.nMat T)
+      CvP (matsLaw (net.nMat T))
         (fun n Ws =>
           (∑ i, f fun d => net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
         (∫ ξ, f (fun d => net.reR (net.uStar T Of ξ) (net.zStar T Of ξ) (sel d).2 (sel d).1) ∂(stdPi (net.K T)))
 
-lemma eq_zero_of_toConst {M : ℕ} {X : InProb.RV M} {c : ℝ} (hc : InProb.ToConst X c) (h : ∀ n Ws, X n Ws = 0) :
+lemma eq_zero_of_toConst {M : ℕ} {X : InProb.RV M} {c : ℝ} (hc : CvP (matsLaw _) X c) (h : ∀ n Ws, X n Ws = 0) :
     c = 0 :=
-  le_antisymm (InProb.le_of_toConst hc (InProb.toConst_const 0) fun n Ws => (h n Ws).le)
-    (InProb.le_of_toConst (InProb.toConst_const 0) hc fun n Ws => (h n Ws).ge)
+  le_antisymm (CvP.le hc (CvP.const 0) fun n Ws => (h n Ws).le)
+    (CvP.le (CvP.const 0) hc fun n Ws => (h n Ws).ge)
 
 lemma pl_sq_sub : ∃ L, PseudoLipschitz (fun x : Fin 2 → ℝ => (x 0 - x 1) ^ 2) L 1 := by
   have h : PseudoLipschitz (fun x : Fin 2 → ℝ => x 0 - x 1) 2 0 := fun x y => by

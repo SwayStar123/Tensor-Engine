@@ -44,7 +44,7 @@ theorem gaussian_matrix_clt {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     refine Blocks.continuousWithinAt_of_seq fun x hx hlim => ?_
     exact Blocks.gaussInt_tendsto H H.continuous hB hx hK
       (fun a b => tendsto_pi_nhds.1 hlim (a, b))
-  have hc := Blocks.CvP.comp_within (κ := β × β)
+  have hc := Rate.CvI.comp_pi_within Rate.rateClosed_probRate (κ := β × β)
     (X := fun ab n ω => (A n ω * (A n ω).transpose) ab.1 ab.2)
     (a := fun ab => K ab.1 ab.2) (fun ab => hgram ab.1 ab.2)
     (s := {v | (Matrix.of fun a b => v (a, b)).PosSemidef})

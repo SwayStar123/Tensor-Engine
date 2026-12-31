@@ -170,8 +170,11 @@ class _Interpreter:
             return _Value(_slope(xs[0], *t.attr), out)
         if t.fn == "equal":
             return _Value((xs[0] == xs[1]).to(self.ctx.dtype), out)
+        if t.fn == "mask_mul":
+            return _Value(torch.where(xs[1] == 0, 0., xs[0] * xs[1]), out)
         if t.fn == "share":
-            win = xs[0] > xs[1] if t.attr == "max" else xs[0] < xs[1]
+            # Torch passes the full cotangent to both unordered operands.
+            win = ~(xs[0] <= xs[1]) if t.attr == "max" else ~(xs[0] >= xs[1])
             return _Value(win.to(xs[0]) + 0.5 * (xs[0] == xs[1]).to(xs[0]), out)
         if t.fn == "where":
             return _Value(torch.where(xs[0].bool(), xs[1], xs[2]), out)
@@ -438,7 +441,11 @@ def _grouping(t: Red, x: _Value):
 def _unrolled(t: Rec, args: list, extent) -> tuple[dict, int, list]:
     """A recurrence's position axis in each argument, its step count and its state's axes (with their extents)."""
     axes = {id(a): _axis(v, next(lab for lab in a.labels if lab.sort == POSITION)) for a, v in zip(t.args, args)}
-    return axes, args[0].tensor.shape[axes[id(t.args[0])]], [(lab, extent(lab, args)) for lab in t.state.labels]
+    steps = args[0].tensor.shape[axes[id(t.args[0])]]
+    if not steps:
+        from ..errors import DerivationError
+        raise DerivationError("Rec requires a nonempty position axis to stack its outputs")
+    return axes, steps, [(lab, extent(lab, args)) for lab in t.state.labels]
 
 
 def _slots(t: Rec, args: list, axes: dict, i: int) -> dict:

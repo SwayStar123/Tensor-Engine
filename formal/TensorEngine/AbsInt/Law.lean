@@ -3,7 +3,6 @@
    certificate's law facts and upper constant. -/
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.AbsInt.Net
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.Gaussian
 
 namespace TensorEngine.AbsInt

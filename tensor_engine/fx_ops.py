@@ -10,13 +10,14 @@ from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_leaves, tree_map
 
 from .activations import traced_functions, traced_methods
+from .markers import user_class
 
 ACTIVATION_FUNCTIONS = traced_functions()
 ACTIVATION_METHODS = traced_methods()
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
 SUBTRACTIONS = {"sub", "subtract", "rsub"}
 ARITHMETIC = {"add", "mul", "truediv", "div", *SUBTRACTIONS}
-IDENTITY_METHODS = {"contiguous", "float", "to", "type", "type_as", "clone"}
+IDENTITY_METHODS = {"contiguous", "float", "double", "half", "bfloat16", "to", "type", "type_as", "clone"}
 SHAPE_READS = {"size", "dim", "numel", "sym_size", "sym_size.int"}       # metadata reads: no values flow through
 METADATA_ATTRIBUTES = {"shape", "dtype", "device", "ndim", "layout"}
 # augmented assignment (``v += 1``), as Dynamo export and the frontend's tracer record it (`fx_rewrites.AugmentedProxy`)
@@ -224,7 +225,7 @@ def extent_term(node, axis: int, record):
             return None
         return _scalar_extent(sizes[axis], record)
     module = node.graph.owning_module.get_submodule(node.target) if node.op == "call_module" else None
-    if type(module) is torch.nn.Linear:
+    if module is not None and user_class(module) is torch.nn.Linear:
         linear, rows = True, module.out_features
     elif key == "linear" and isinstance(weight := node_argument(node, "weight", 1), fx.Node) \
             and record[weight.name].dim() == 2:
@@ -254,7 +255,7 @@ def extent_term(node, axis: int, record):
 def returns_input(module) -> bool:
     """Whether ``module`` returns its input unchanged: nn.Identity, or a dropout that drops nothing."""
     idle = isinstance(module, torch.nn.Dropout) and (module.p == 0 or not module.training)
-    return type(module) is torch.nn.Identity or idle
+    return user_class(module) is torch.nn.Identity or idle
 
 
 def identity_root(node):

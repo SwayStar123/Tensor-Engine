@@ -74,11 +74,11 @@ def _ranged(optimizer):
 
 def _clocked(rule_change: dict | None = None, **change):
     """Groups of W_h1 whose rule carries the moving-beta step bound decided at betas (0.9, 0.85) and eps 1e-8 (its
-    clocks 1 - beta = batch / tokens)."""
+    clocks 1 - beta = batch / tokens), rendered at twice the tokens per batch (gaps halved)."""
     graph, rule = _ranged(HORIZON)
     bound = {"decided": (clock_bound_record((0.9, 0.85)),)}
     rule = replace(rule, **(bound | (rule_change or {})))
-    call = {"ratios": {"width": 2, "batch": 2, "tokens": 1}, "base_eps": 1e-8, "base_betas": (0.9, 0.85),
+    call = {"ratios": {"width": 2, "batch": 1, "tokens": 2}, "base_eps": 1e-8, "base_betas": (0.9, 0.85),
             "optimizer": HORIZON, "graph": graph} | change
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule}, call.pop("ratios"), 0.1,
                         **call)
@@ -103,6 +103,12 @@ GROUP_FAULTS = {
     "filter at another base": ({"decided": (filter_record((0.5, 0.9)),)}, {}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
     "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 20, "tokens": 1}}, DerivationError),
+    # 2x the batch at the same tokens: gaps 0.2 and 0.3, past the base's, where `adam_clock_bound` (d) is silent
+    # (at 5x, the audit's case, `step_bound` (e) refuses too)
+    "the bound's gaps past the base's": ({}, {"ratios": {"width": 2, "batch": 2, "tokens": 1}}, DerivationError),
+    # gaps 1: rendered beta2 = 0, outside the Gaussian response claims' window beta2 > 0
+    "the Gaussian window missed": ({"decided": ()}, {"base_betas": (0.5, 0.5),
+                                                     "ratios": {"width": 2, "batch": 2, "tokens": 1}}, DerivationError),
 }
 
 
@@ -196,7 +202,8 @@ LOAD_FAULTS = (
     lambda data, p: data.update(schema_version=-1),
     lambda data, p: data.update(ray_limits=[LIMIT]),
     lambda data, p: data["factors"].update({"plant": {"expression": {"kind": "mono", "exponents": {}},
-        "premises": [p["premises"][0] | {"name": "excluded rule directions", "irreducible": None}]}}),
+        "premises": [p["premises"][0] | {"name": "excluded rule directions", "irreducible": None}],
+        "past_crossover": []}}),
     lambda data, p: p.update(unit="no"),
     lambda data, p: p["entries"].pop("lr"),
     lambda data, p: p["premises"][0].update(statement="other"),
@@ -226,7 +233,7 @@ LOAD_FAULTS = (
     lambda data, p: data.update(derivation_decided={}),
     lambda data, p: data.update(diagnostics="unlisted"),
     lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
-                                                           "premises": []}}),
+                                                           "premises": [], "past_crossover": []}}),
     lambda data, p: data.update(base_gains={"fc1": 1.0}),
 )
 

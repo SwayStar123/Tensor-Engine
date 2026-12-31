@@ -195,7 +195,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         { a with acrossOverlaps :=
             a.acrossOverlaps.filter (·.1 != op.outputName) ++ d.overlap.toList.map (op.outputName, ·) })
     | Option.none => (op, a)
-  let ctx := { ctx with assumptions := a }
+  -- the moment law the core shows here (`Cert.moment`) picks the forward of a sum or product (`defn.rules._moment_read`)
+  let ctx := { ctx with assumptions := a, moment := (c.moment call.op).getD "" }
   let own := { own with averaged := c.averagePremised g a }
   let xs ← (Protocol.list f "xs").mapError .other
   let p ← (Protocol.params f).mapError .other

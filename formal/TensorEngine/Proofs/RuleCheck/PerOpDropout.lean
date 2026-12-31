@@ -193,10 +193,10 @@ theorem delta_dropout_noise_other_sound (op : OpInfo) (hk : op.kind = "dropout")
     returns the max of the claim's two terms for the one input (one list entry per input, as `linear`). -/
 theorem backward_dropout_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "dropout") (xs : List Exp)
     (g ρ : Exp) (p : Option ParamScales) (a : Assumptions) (s : Effects) (out : List (Option Exp)) (s' : Effects)
-    (h : (backward op xs g p (some ρ) a).run s = .ok (out, s')) (qgx qg rq : ℝ → ℝ) (hg : Upper A r qg g)
+    (h : (ruleBackward op xs g p (some ρ) a).run s = .ok (out, s')) (qgx qg rq : ℝ → ℝ) (hg : Upper A r qg g)
     (hrq : Upper A r rq ρ) (h0 : Nonneg qg ∧ Nonneg rq) (hid : ∀ N : ℝ, 1 ≤ N → qgx N = (1 + rq N) * qg N) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
-  simp [backward, hk, need, maxOf] at h
+  simp [ruleBackward, hk, need, maxOf] at h
   cases hm : (DROPOUT_FORWARD.exponent [("x", g), ("ratio", ρ)]).run s with
   | error e => rw [hm] at h; cases h
   | ok v =>

@@ -67,6 +67,7 @@ from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp,
 from tests.models_coverage import self_masked_attention
 from tests.test_soundness import _nonpositive as nonpositive_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
+from tensor_engine.primitives.moment_ratio import conformance_graph as moment_graph
 
 F = Fraction
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -379,6 +380,7 @@ def _floor_bound_norm(kind: str, gain: bool = True) -> Graph:
     return g
 
 
+GRAPHS.append(partial(moment_graph, eps=2.))  # the floor branch has different symbolic roles
 GRAPHS += [partial(_floor_bound_norm, kind, gain) for kind in ("rms", "l2", "layer") for gain in (True, False)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights

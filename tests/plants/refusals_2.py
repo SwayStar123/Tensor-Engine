@@ -23,15 +23,16 @@ from tensor_engine.claims.schedules import _filter_dc_gain
 from tensor_engine.counts import CountAnalysis, raw_scale
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
-from tensor_engine.formats import BF16
+from tensor_engine.formats import BF16, FP16
 from tensor_engine.graph import DENSE
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
+from tensor_engine.parameterization import MultiplierFree
+from tensor_engine.precision.lint import Precision
 from tensor_engine.precision.quantity import Quantity
 from tensor_engine.precision.rounding import RoundingNoise, neighbours
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.frontend import Axis, _Builder, trace
-from tensor_engine.primitives.depth_read import DepthRead, depth_read
-from tensor_engine.primitives.depth_stack import depth_stack
+from tensor_engine.primitives.depth_read import DepthRead
 from tensor_engine.primitives.residual import Residual
 from tensor_engine.primitives.sink_softmax import SinkSoftmax, sink_softmax
 from tensor_engine.primitives.spatial_pool import SpatialPool, _max_pool_winners
@@ -42,7 +43,7 @@ from tests.plants import Plant, calls, guards
 from tests.step_constants_cases import predict
 from tests.first_step_graphs import SINK_BASE, sink_attention
 from tests.test_frontend_reach import _Grid
-from tests.test_frontend_refusals import TOKENS, _scores, _trace as _block_trace
+from tests.test_frontend_refusals import _scores, _trace as _block_trace
 from tests.test_fused_slices import bottlenecked_halves
 
 
@@ -119,45 +120,6 @@ def _eps_statistic(step):
     return Residual().eps_statistic(normalized, xs, step, SimpleNamespace(factor=lambda op: 0.5))
 
 
-class _Sinked(nn.Module):
-    """Two-head attention through `sink_softmax` (``how``: "sink"); a feature axis last, a buffer as the sink, or a sink
-    of another shape."""
-    def __init__(self, width, how="sink"):
-        super().__init__()
-        self.width, self.how = width, how
-        self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
-        self.sink = nn.Parameter(torch.zeros((2, 1) if how == "reshaped" else (2,)))
-        self.register_buffer("fixed", torch.zeros(2))
-
-    def forward(self, x):
-        heads = lambda y: y.view(2, 5, 2, self.width // 2).transpose(1, 2)  # noqa: E731
-        scores = heads(self.q(x)) @ heads(self.k(x)).transpose(-2, -1)
-        if self.how == "features":
-            return sink_softmax(heads(self.v(x)), self.sink)
-        sink = self.fixed if self.how == "buffer" else self.sink.view(2) if self.how == "reshaped" else self.sink
-        return (sink_softmax(scores, sink, causal=True) @ heads(self.v(x))).transpose(1, 2).flatten(2)
-
-
-class _DepthRead(nn.Module):
-    """A depth stack of the input read once by query ``q`` (``how``: "read"), by a buffer, or twice by ``q``."""
-    def __init__(self, width, how="read"):
-        super().__init__()
-        self.width, self.how = width, how
-        self.inp, self.head = nn.Linear(width, width), nn.Linear(width, 3)
-        self.q = nn.Parameter(torch.zeros(width))
-        self.register_buffer("fixed", torch.zeros(width))
-
-    def forward(self, x):
-        stack = depth_stack(self.inp(x))
-        y = depth_read(stack, self.fixed if self.how == "buffer" else self.q)
-        return self.head(y + depth_read(stack, self.q) if self.how == "twice" else y)
-
-
-def _traced(module, how):
-    """``module`` traced on `TOKENS`."""
-    return trace(lambda width: module(width, how), TOKENS, (8, 16), {"x": "BTF"}, check=False)
-
-
 # ----- relative steps -------------------------------------------------------------------------------------------------
 
 @cache
@@ -185,6 +147,12 @@ def _raw(count):
 def _rounding(step):
     return RoundingNoise("W", BF16, Quantity(Mono(), 1.0), step, Quantity(Mono(), 1e-4), Mono(), Mono(),
                          ()).variance({})
+
+
+def _accumulated_noise(memory):
+    noise = RoundingNoise("W", BF16, Quantity(Mono(), 1.0), Quantity(Mono(), 1e-3), Quantity(Mono(), 1e-4), Mono(),
+                          memory, ())
+    return noise.accumulated({}, lambda _: 1.0, 1.0, points=4)
 
 
 @cache
@@ -724,12 +692,9 @@ PLANTS = {
         lambda: _sink("dense", "tokens"), _sink, raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.sink_softmax:SinkSoftmax.sink_softmax": Plant(
         lambda: _sink_graph(mask="sliding"), _sink_graph, raises=ValueError),
-    "tensor_engine.primitives.sink_softmax:SinkSoftmax.trace": tuple(
-        Plant(lambda how=how: _traced(_Sinked, how), lambda: _traced(_Sinked, "sink"), raises=FrontendError)
-        for how in ("features", "buffer", "reshaped")),
-    "tensor_engine.primitives.depth_read:DepthRead.trace": tuple(
-        Plant(lambda how=how: _traced(_DepthRead, how), lambda: _traced(_DepthRead, "read"), raises=FrontendError)
-        for how in ("buffer", "twice")),
+    "tensor_engine.primitives.sink_softmax:sink_softmax": Plant(
+        lambda: sink_softmax(torch.zeros(1, 1, 2, 2), torch.zeros(1), "sliding"),
+        lambda: sink_softmax(torch.zeros(1, 1, 2, 2), torch.zeros(1), "causal"), raises=ValueError),
     "tensor_engine.primitives.spatial_pool:SpatialPool.spatial_pool": tuple(
         Plant(lambda shape=shape: _pool(shape), lambda: _pool(("batch", _pool_graph()[2], 2, 2)), raises=error)
         for shape, error in (((("batch", _pool_graph()[2], _pool_graph()[2], 2)), DerivationError),
@@ -763,6 +728,11 @@ PLANTS = {
     "tensor_engine.precision.rounding:RoundingNoise.variance": Plant(
         lambda: _rounding(Undetermined("step RMS: open")), lambda: _rounding(Quantity(Mono(), 1e-3)),
         raises=DerivationError),
+    "tensor_engine.precision.rounding:RoundingNoise.accumulated": Plant(
+        lambda: _accumulated_noise(Undetermined("clock: open")), lambda: _accumulated_noise(Mono()),
+        raises=DerivationError),
+    "tensor_engine.precision.lint:Precision.__post_init__": guards(Precision, (BF16, FP16), [
+        (BF16, "fp16"), (BF16, FP16, None, "nearest", MultiplierFree(), None, -1.0)], (TypeError, ValueError)),
     "tensor_engine.precision.rounding:neighbours": Plant(
         lambda: neighbours(BF16, Fraction(2) * BF16.max), lambda: neighbours(BF16, Fraction(3, 7)), raises=ValueError),
     "tensor_engine.claims.schedules:_filter_dc_gain": Plant(

@@ -230,43 +230,6 @@ lemma expTest_pl (d : ℕ) (hd : 0 < d) : ∃ (L : ℝ) (p : ℕ), PseudoLipschi
   convert this using 2
   rfl
 
-/-- Limits in probability are unique: if the events {|X_m − c| ≥ ε} have probability → 0 for c = c₁ and c = c₂
-    (probability measures μ_m), then c₁ = c₂. -/
-lemma prob_limit_unique {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] (μ : ∀ m, Measure (Ω m))
-    [∀ m, IsProbabilityMeasure (μ m)] (X : ∀ m, Ω m → ℝ) {c₁ c₂ : ℝ}
-    (h₁ : ∀ ε > 0, Tendsto (fun m => μ m {ω | ε ≤ |X m ω - c₁|}) atTop (𝓝 0))
-    (h₂ : ∀ ε > 0, Tendsto (fun m => μ m {ω | ε ≤ |X m ω - c₂|}) atTop (𝓝 0)) : c₁ = c₂ := by
-  by_contra hne
-  have hpos : 0 < |c₁ - c₂| / 2 := by
-    have : 0 < |c₁ - c₂| := abs_pos.2 (sub_ne_zero.2 hne)
-    positivity
-  set ε := |c₁ - c₂| / 2 with hε
-  have hlt : ∀ᶠ m in atTop, μ m {ω | ε ≤ |X m ω - c₁|} < 1 / 2 :=
-    (h₁ ε hpos).eventually (gt_mem_nhds (by norm_num))
-  have hlt' : ∀ᶠ m in atTop, μ m {ω | ε ≤ |X m ω - c₂|} < 1 / 2 :=
-    (h₂ ε hpos).eventually (gt_mem_nhds (by norm_num))
-  obtain ⟨m, hm1, hm2⟩ := (hlt.and hlt').exists
-  have hcover : (Set.univ : Set (Ω m)) ⊆ {ω | ε ≤ |X m ω - c₁|} ∪ {ω | ε ≤ |X m ω - c₂|} := by
-    intro ω _
-    by_contra hω
-    simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_le] at hω
-    have : |c₁ - c₂| < 2 * ε := by
-      calc |c₁ - c₂| = |(X m ω - c₂) - (X m ω - c₁)| := by ring_nf
-        _ ≤ |X m ω - c₂| + |X m ω - c₁| := abs_sub _ _
-        _ < ε + ε := add_lt_add hω.2 hω.1
-        _ = 2 * ε := by ring
-    rw [hε] at this
-    linarith
-  have h1 : (1 : ENNReal) ≤ μ m {ω | ε ≤ |X m ω - c₁|} + μ m {ω | ε ≤ |X m ω - c₂|} := by
-    calc (1 : ENNReal) = μ m Set.univ := (measure_univ).symm
-      _ ≤ μ m ({ω | ε ≤ |X m ω - c₁|} ∪ {ω | ε ≤ |X m ω - c₂|}) := measure_mono hcover
-      _ ≤ _ := measure_union_le _ _
-  have h2 : μ m {ω | ε ≤ |X m ω - c₁|} + μ m {ω | ε ≤ |X m ω - c₂|} < 1 / 2 + 1 / 2 :=
-    ENNReal.add_lt_add hm1 hm2
-  have h3 : (1 / 2 + 1 / 2 : ENNReal) = 1 := ENNReal.add_halves 1
-  rw [h3] at h2
-  exact absurd h1 (not_le.2 h2)
-
 theorem denseLaw_prob {D : ℕ} (S : Spec D) (m : ℕ) : IsProbabilityMeasure (denseLaw S m) := by
   unfold denseLaw
   infer_instance
@@ -339,8 +302,8 @@ theorem exp_avg_tendsto (d : ℕ) (hd : 0 < d) (ε : ℝ) (hε : 0 < ε) :
     prediction, a fresh matrix for the transposed use, is 0). -/
 theorem exp_blockLimit (d : ℕ) (hd : 0 < d) : blockLimit (expSpec d hd) 2 (expTest d hd) = d := by
   haveI : ∀ m, IsProbabilityMeasure (denseLaw (expSpec d hd) m) := fun m => denseLaw_prob _ m
-  refine prob_limit_unique (fun m => denseLaw (expSpec d hd) m)
-    (fun m Wd => (∑ j, expTest d hd (bvars (expSpec d hd) m Wd 2 j)) / m) ?_ (exp_avg_tendsto d hd)
+  refine Programs.CvP.unique (μ := (fun m => denseLaw (expSpec d hd) m))
+    (X := fun m Wd => (∑ j, expTest d hd (bvars (expSpec d hd) m Wd 2 j)) / m) ?_ (exp_avg_tendsto d hd)
   intro ε hε
   exact block_master_free (expSpec d hd) (expSpec_blockPL d hd) (expSpec_momentFree d hd) 2 (expTest d hd)
     (expTest_pl d hd) ε hε

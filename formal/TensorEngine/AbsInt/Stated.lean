@@ -18,6 +18,7 @@ def statedTable : List (String × List String) :=
    ("keymask", ["selection fixed over a step", "balanced exposure"]),
    ("lerp", ["product change moments", "multiplier scale bounds", "independent drawn action"]),
    ("mix", ["product change moments"]),
+   ("moment_ratio", ["nonzero norm rows", "homogeneous row moments"]),
    ("mul", ["product change moments"]),
    ("norm", ["bounded radial share"]),
    ("pointwise", ["scalar chart law"]),

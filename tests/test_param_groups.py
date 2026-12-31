@@ -245,6 +245,34 @@ def test_extra_leading_size_one_stored_dims_are_not_rows():
     assert g["out_ndim"] == 2 and p.shape[:g["out_ndim"]].numel() == 8          # rows: the 8 positions
 
 
+@pytest.mark.parametrize("channels", [1, 2])
+def test_a_conv_weight_with_one_output_channel_runs_as_one_row(channels):
+    """Audit 2026-12-30 #2: a Conv2d stores its engine (out, in, kernel) weight in four dims, and with one output
+    channel the leading size 1 was read as an extra stored dim, so Muon orthogonalised an (in, kh kw) matrix. The rows
+    are the stored dims holding the out dim's entries at the built sizes: one row of in kh kw, as with two channels."""
+    import torch
+    from torch import nn
+
+    from tensor_engine.objectives import MSE
+
+    class Net(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.c1, self.out = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, channels, 3, padding=1)
+
+        def forward(self, x):
+            return self.out(torch.relu(self.c1(x)))
+
+    t = trace(Net, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"}, objective=MSE)
+    rules = parameterize(derive_for(t.graph, MUON), MUON)
+    model = Net(32)
+    t.apply_multipliers(model, rules, {"width": 32})
+    groups = {g["name"]: g for g in t.param_groups(model, rules, {"width": 32}, 1e-3, 1e-8, optimizer=MUON,
+                                                   base_betas=(0.9, 0.99), reference={"width": 8})}
+    g = groups["out.weight"]
+    assert EngineOptimizer._members(g, g["params"][0]) == (1, channels)
+
+
 def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
     """``base_weight_decay`` x the rule's `Rule.weight_decay` per group (0 without it); a sphere's rule has none,
     so EngineOptimizer (which refuses decay on a sphere) takes the groups."""

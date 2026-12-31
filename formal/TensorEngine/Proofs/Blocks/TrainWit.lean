@@ -366,8 +366,8 @@ theorem twit_blockLimit (f : (Fin (4 * S + 1) → Fin dh → ℝ) → ℝ)
     (hf : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (blockFlat f) L p) :
     blockLimit (trainWit S dh hdh) (4 * S + 1) f = ∫ ξ, blockFlat f ξ ∂(stdPi ((4 * S + 1) * dh)) := by
   haveI : ∀ m, IsProbabilityMeasure (denseLaw (trainWit S dh hdh) m) := fun m => denseLaw_prob _ m
-  refine prob_limit_unique (fun m => denseLaw (trainWit S dh hdh) m)
-    (fun m W => (∑ j, f (bvars (trainWit S dh hdh) m W (4 * S + 1) j)) / m) ?_
+  refine Programs.CvP.unique (μ := (fun m => denseLaw (trainWit S dh hdh) m))
+    (X := fun m W => (∑ j, f (bvars (trainWit S dh hdh) m W (4 * S + 1) j)) / m) ?_
     (fun ε hε => twit_cvp S dh hdh hS hSd f hf ε hε)
   intro ε hε
   exact block_master_free (trainWit S dh hdh) (trainWit_blockPL S dh hdh) (trainWit_momentFree S dh hdh) (4 * S + 1) f hf ε hε
@@ -488,10 +488,6 @@ def twMom1 (S dh : ℕ) (hdh : 0 < dh) (T : ℕ) (τ η : ℝ) (ys : Fin S → �
 def twLimit (S dh : ℕ) (hdh : 0 < dh) (hS : 0 < S) (T : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) : ℝ :=
   blockLimit (trainWit S dh hdh) (4 * S + 1) (fun r => twStat hdh hS T τ η ys (joint (twMom1 S dh hdh T τ η ys) r))
 
-lemma bcvp_const {Sp : Spec dh} (c : ℝ) : BCvP Sp (fun _ _ => c) c := by
-  intro ε hε
-  simpa [abs_zero, not_le.2 hε] using tendsto_const_nhds
-
 variable (hSd : S ≤ dh)
 
 include hSd in
@@ -503,12 +499,12 @@ include hSd in
 theorem twit_step_positive (hη : η ≠ 0)
     (hℓ : twMom1 S dh hdh T τ η ys (idxF (⟨0, Nat.succ_pos T⟩ : Fin (T + 1)) ⟨S - 1, by omega⟩) ≠ ys ⟨S - 1, by omega⟩) :
     0 < twLimit S dh hdh hS T τ η ys ∧
-    BCvP (trainWit S dh hdh) (fun m W => (∑ j, twStat hdh hS T τ η ys
+    CvP (denseLaw (trainWit S dh hdh)) (fun m W => (∑ j, twStat hdh hS T τ η ys
         (joint (momSeq (trainWit S dh hdh) (4 * S + 1) (momN S T) (trPsi S dh T τ η ys)
           (fun m W => trMom0 S T (twGram S)) 1 m W) (bvars (trainWit S dh hdh) m W (4 * S + 1) j))) / m)
       (twLimit S dh hdh hS T τ η ys) := by
-  have hG : ∀ p p', BCvP (trainWit S dh hdh) (fun (m : ℕ) (W : DIdx (trainWit S dh hdh) m → ℝ) => twGram S p p') (twGram S p p') :=
-    fun p p' => bcvp_const _
+  have hG : ∀ p p', CvP (denseLaw (trainWit S dh hdh)) (fun (m : ℕ) (W : DIdx (trainWit S dh hdh) m → ℝ) => twGram S p p') (twGram S p p') :=
+    fun p p' => CvP.const _
   refine ⟨?_, train_stat (trainWit S dh hdh) (trainWit_blockPL S dh hdh) (trainWit_momentFree S dh hdh)
     (fun m W => twGram S) (twGram S) hG (plx_twStat hdh hS T τ η ys) 1⟩
   have hpl := pl_fix_moments (plx_twStat hdh hS T τ η ys) (K := 4 * S + 1) (D := dh) (twMom1 S dh hdh T τ η ys)

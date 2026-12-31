@@ -112,6 +112,7 @@ private theorem side_sound {ops : List Op} {cs : List Carry} {px py : List Strin
   · exact ⟨(fresh_facts h).2.1, fresh_independent h⟩
 
 theorem decide_sound {ops : List Op} {cs : List Carry} {j : Nat} (h : (decide ops cs)[j]? = some true) :
+    wellFormed (ops.map (·.node)) cs = true ∧
     ∃ o x y, ops[j]? = some o ∧ o.node.ins = [x, y] ∧ ¬FromZero (ops.map (·.node)) cs x ∧
       ¬FromZero (ops.map (·.node)) cs y ∧
       ∀ m ∈ ops, ∀ p, m.node.param = some p → m.unknown = true →
@@ -124,12 +125,12 @@ theorem decide_sound {ops : List Op} {cs : List Carry} {j : Nat} (h : (decide op
   obtain ⟨o, ho, hd⟩ := hj
   rcases hins : o.node.ins with _ | ⟨x, _ | ⟨y, _ | ⟨z, rest⟩⟩⟩ <;> rw [hins] at hd <;> try (cases hd; done)
   simp only [Bool.and_eq_true] at hd
-  obtain ⟨⟨⟨-, -⟩, hg⟩, hm⟩ := hd
+  obtain ⟨⟨⟨⟨hv, -⟩, -⟩, hg⟩, hm⟩ := hd
   split at hm
   · rename_i px py hpx hpy
     simp only [analyse, Option.any_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hg
     obtain ⟨ts, hz, hxy⟩ := hg
-    refine ⟨o, x, y, ho, hins, fun hf => ?_, fun hf => ?_, fun m hm' p hp hu => ?_⟩
+    refine ⟨hv, o, x, y, ho, hins, fun hf => ?_, fun hf => ?_, fun m hm' p hp hu => ?_⟩
     · exact absurd (zero_mem hz hf) (by simpa [List.contains_iff_mem] using hxy.1)
     · exact absurd (zero_mem hz hf) (by simpa [List.contains_iff_mem] using hxy.2)
     · have hall := Bool.and_eq_true_iff.mp (List.all_eq_true.mp hm m hm')

@@ -7,11 +7,10 @@ from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
-from ..physical_layout import PhysicalLayout, expanded
+from ..physical_layout import PhysicalLayout
 from ..index_maps import IndexMap, Map, keys_of
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import Primitive, Sums, passes
 from .dependence import Gather
-from .reshape import _linked
 from .spatial_pool import _pair, covers
 
 
@@ -31,14 +30,6 @@ class Unfold(Gather, Primitive):
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
-    def carried(self, op):
-        return op.inputs                    # its channel coordinates, regrouped with the taps
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})
-
-    def own_gains(self, op):
-        return own_first(MOVES_COORDINATES)
 
     @staticmethod
     def unfold(graph, x, dims, name, config):
@@ -55,23 +46,10 @@ class Unfold(Gather, Primitive):
         spatial = config["kind"] == "spatial" and layout is not None and len(layout) == 4
         return IndexMap((Map(("window", spatial and covers(config, layout[2:])), keys_of(op), moves=True),), None)
 
-    def axis_links(self, op):
-        """Kept feature coordinates, including the channel factor of merged channel/tap storage."""
-        config = op.attrs["unfold"]
-        before, after = op.inputs[0].physical_layout, self.output_layout(op)
-        _require_layouts(op, before, after)
-        if config["kind"] == "tensor":
-            kept = [p for p in range(len(before)) if p != config["dimension"] % len(before)]
-            return _linked(op, tuple(before), tuple(after), [(p, p) for p in kept])
-        return _linked(op, expanded(before), expanded(after), [(0, 0), (1, 1)])
-
-    def dependence(self, op):
-        # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
-        return Dependence()
-
     def invariance(self, op, out, copies):
         return [passes(out)]
 
+    # not the term's rule: reads its windows mixed where the term's moves keep the input's parity
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 

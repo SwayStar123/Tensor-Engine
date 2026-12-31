@@ -255,6 +255,8 @@ class Param(Editable):
     init_law: str | None = None
     init_constant: float | None = None      # its entries' value under a traced "const" init (`Primitive.init`)
     tied: bool = False              # read by more than one op, or depth-tied
+    # a bias its module adds inside its contraction's kernel (`nn.Linear`, F.linear), which autocast casts with it
+    kernel_bias: bool = False
     depth_tied: bool = False        # shared by every layer of its stream's block (`Graph.tie_depth`)
     # the use its entries are drawn at (`base_std`): its first as built, kept through a reorder, a pruning (`reaching`,
     # possibly then an op outside the graph) and a rebuild; read without the graph (`Linear.base_value`)
@@ -328,6 +330,7 @@ class Tensor(Editable):
     ids: IdMap | None = None            # a lookup input's computed ids, enumerated; None: token ids or not enumerated
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
     placement: tuple | None = field(default=None, init=False, repr=False)  # axis links only, never extents
+    pending_rows: frozenset[int] = field(default=frozenset(), init=False, repr=False)  # physical feature slots
 
     @property
     def physical_layout(self):
@@ -549,11 +552,18 @@ class Graph:
 
         Input indices address ``inputs``; a Param declares a fresh weight, Fac uses ``factor``. Shared subterms
         are shared. The result is ``name``, intermediate outputs are ``name_0``, ``name_1``, ... in operand order.
+        Certified row rewrites preserve values and VJPs in real arithmetic, not source rounding or range effects.
         """
+        from .assumptions import CLOSED_ARITHMETIC
+        from .defn.closed import fold_closed
         from .defn.rules import read
         from .defn.program import require
         require(definition.executes_as is None, definition.out, "a correspondence proof for an external kernel")
-        return read(definition.out).bind(self, inputs, name, factor)
+        folded = fold_closed(definition.out)
+        y = read(folded).bind(self, inputs, name, factor)
+        if folded is not definition.out and CLOSED_ARITHMETIC not in self.stated:
+            self.stated.append(CLOSED_ARITHMETIC)
+        return y
 
     def downstream_tensors(self, tensors) -> list[Tensor]:
         """``tensors`` and every tensor computed from them, each once; a stream block's update also reaches its stream
@@ -709,6 +719,7 @@ class Graph:
         from .primitives import of
         from .primitives.base import read_by, term_for
         from .defn.fold import role
+        from .defn.row_slope import pending_rows
 
         reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
         if reductions:
@@ -728,6 +739,7 @@ class Graph:
         primitive = of(op)
         op.output.layout = primitive.output_layout(op)
         definition = term_for(primitive, op)
+        op.output.pending_rows = pending_rows(op, definition)
         op.stream_role, op.stream_input = role(definition)
         if op.stream_role != primitive.stream_role:
             raise AssertionError(f"{name}: declared stream role {primitive.stream_role} but term gives {op.stream_role}")

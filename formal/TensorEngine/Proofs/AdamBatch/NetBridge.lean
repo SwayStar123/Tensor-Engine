@@ -1,6 +1,5 @@
 /- The batch MLP of `AdamBatch` as an `AdamNet.Net` with the SAME slot layout (tags h2_b, o_b, d1_b = 3b, 3b + 1,
    3b + 2, h1 and δh2 are inlined as row expressions), and its vector parameters as the batch rows `hh` / `vv`. -/
-import TensorEngine.Proofs.AdamBatch.Congr
 import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.AdamNet.IdealProg
 import TensorEngine.Proofs.AdamNet.MatVal
@@ -33,7 +32,7 @@ def oT (b : Fin c.B) : Tg c := ⟨3 * b + 1, by omega⟩
 def d1T (b : Fin c.B) : Tg c := ⟨3 * b + 2, by omega⟩
 
 /-- h1_b = Σ_j x_bj U_j. -/
-def H1 (b : Fin c.B) : RE (Tg c) (Vc d) := .sum fun j => RE.smul (c.xs b j) (.vpar (colV j))
+def H1 (b : ℕ) : RE (Tg c) (Vc d) := .sum fun j => RE.smul (c.xs b j) (.vpar (colV j))
 
 /-- δh2_b = act'(h2_b) ℓ'_b(f_b) v. -/
 def DD (e : NonSmooth.PExpr 1) (b : Fin c.B) : RE (Tg c) (Vc d) :=
@@ -116,6 +115,14 @@ theorem net_wf : (net c e).WF := by
 
 /-- The events of a net row, by AdamBatch's event index (slot minus the d + 1 vector inits). -/
 def zs (d : ℕ) (z : ℕ → ℝ) : ℕ → ℝ := fun e => z (d + 1 + e)
+
+/-- A net row's events from AdamBatch's (0 on the vector inits). -/
+def liftZ (d : ℕ) (z : ℕ → ℝ) : ℕ → ℝ := fun i => if d + 1 ≤ i then z (i - (d + 1)) else 0
+
+lemma zs_liftZ (z : ℕ → ℝ) : zs d (liftZ d z) = z := funext fun x => by simp [zs, liftZ]
+
+lemma lab_lt {j : ℕ} (h : j < d + 1) : (net c e).lab j = none := by
+  simp [AdamNet.Net.lab, not_le.2 h]
 
 lemma slot_h2 (b : Fin c.B) (t : ℕ) : (net c e).slot (h2T c b) t = fI c.B d t b := by
   simp only [AdamNet.Net.slot, net, h2T, fI, Fintype.card_fin]
@@ -237,6 +244,19 @@ lemma vparR_col (he : ∀ x, e.eval ![x] = c.dact x) (u z : ℕ → ℝ) :
   rw [vOuterR_col u z r he]
   simp only [ih r hr]
 
+/-- The vector parameters at step t read the G-vars below `sI t` and the events below 3 t B. -/
+lemma vparR_congr_lt {u u' z z' : ℕ → ℝ} (hu : ∀ i < sI c.B d t, u i = u' i) (hz : ∀ x < 3 * (t * c.B), z x = z' x)
+    (v : Vc d) : (net c e).vparR u (liftZ d z) v t = (net c e).vparR u' (liftZ d z') v t := by
+  have h0 : (net c e).slot (h2T c ⟨0, c.Bpos⟩) t = sI c.B d t := by
+    rw [slot_h2]
+    simp [fI, sI]
+  refine AdamNet.Net.vparR_congr hu (fun i hi => ?_) (fun v => (AdamNet.Net.vslot_lt_slot v _ t).trans_eq h0) v t
+    fun b r hr => (AdamNet.Net.slot_lt_slot_step hr _ b).trans_eq h0
+  unfold liftZ
+  split_ifs
+  · exact hz _ (by unfold sI at hi; omega)
+  · rfl
+
 /-! ### The ideal inputs and moments are AdamBatch's -/
 
 /-- The label of slot d + 1 + x: instruction x mod 3B at step x / 3B. -/
@@ -279,8 +299,7 @@ include he
 lemma phiR_eq (j : ℕ) : (net c e).phiR u z j = phiRow c j u (zs d z) := by
   by_cases hj : j < d + 1
   · have hd : ¬ d < j := by omega
-    have : (net c e).lab j = none := by simp [AdamNet.Net.lab, hd]
-    simp [AdamNet.Net.phiR, this, phiRow, hd]
+    simp [AdamNet.Net.phiR, lab_lt hj, phiRow, hd]
   obtain ⟨x, rfl⟩ : ∃ x, j = d + 1 + x := ⟨j - (d + 1), by omega⟩
   have h3 : x % 3 = 0 ∨ x % 3 = 1 ∨ x % 3 = 2 := by omega
   simp only [AdamNet.Net.phiR, lab_eq, phiRow, Nat.add_sub_cancel_left, le_add_iff_nonneg_right, zero_le, true_and,
@@ -298,8 +317,7 @@ omit he in
 lemma psiR_eq (j : ℕ) : (net c e).psiR u z j = psiRow c j u (zs d z) := by
   by_cases hj : j < d + 1
   · have hd : ¬ d < j := by omega
-    have : (net c e).lab j = none := by simp [AdamNet.Net.lab, hd]
-    simp [AdamNet.Net.psiR, this, psiRow, hd]
+    simp [AdamNet.Net.psiR, lab_lt hj, psiRow, hd]
   obtain ⟨x, rfl⟩ : ∃ x, j = d + 1 + x := ⟨j - (d + 1), by omega⟩
   have h3 : x % 3 = 0 ∨ x % 3 = 1 ∨ x % 3 = 2 := by omega
   simp only [AdamNet.Net.psiR, lab_eq, psiRow, Nat.add_sub_cancel_left, le_add_iff_nonneg_right, zero_le, true_and,
@@ -364,12 +382,8 @@ lemma evIdeal_eq (Fs Gs : OuterFns c.B) (m : ℕ → ℝ) (x : ℕ) :
     rw [lbl_t, lbl_b]
 
 lemma idealZ_ab (Fs Gs : OuterFns c.B) (u m : ℕ → ℝ) (x : ℕ) :
-    (net c e).idealZ (ofPair Fs Gs) u m (d + 1 + x) = idealZ c Fs Gs u m x := by
-  induction x using Nat.strong_induction_on with
-  | _ x ih =>
-  rw [AdamNet.Net.idealZ_eq, evIdeal_eq u _ he, idealZ_eq]
-  refine evIdeal_congr Fs Gs _ _ _ _ _ _ x (fun _ _ => rfl) (fun _ _ => rfl) fun e' he' => ?_
-  exact ih e' he'
+    (net c e).idealZ (ofPair Fs Gs) u m (d + 1 + x) = idealZ c Fs Gs u m x :=
+  AdamNet.Net.idealZ_shift (fun _ => lab_lt) (fun u m z x => evIdeal_eq u z he Fs Gs m x) (idealZ_unfold c Fs Gs) u m x
 
 lemma idealPhi_ab (Fs Gs : OuterFns c.B) (k : ℕ) :
     (net c e).idealPhi (ofPair Fs Gs) k = idealPhi c Fs Gs k := by
@@ -676,3 +690,75 @@ theorem noAtom_ab (T : ℕ) (Fs Gs : OuterFns c.B) (hk : KinkFree c T e Fs Gs) :
     · exact fun p => ⟨trivial, trivial⟩
 
 end TensorEngine.Programs.AdamBatch.AsNet
+
+/-! ### Causality of the batch ideal program: the net's (act' = `fnE act' (var 0)`) -/
+
+namespace TensorEngine.Programs.AdamBatch
+
+open AsNet GenX
+
+variable {d : ℕ} {c : Cfg d} (Fs Gs : OuterFns c.B)
+
+lemma idealZ_eq (u m : ℕ → ℝ) (e : ℕ) : idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (idealZ c Fs Gs u m) e :=
+  AdamNet.Net.idealZ_eq_of_shift (net := net c (NonSmooth.fnE c.dact (.var 0))) (fun _ => lab_lt)
+    (fun u m z x => evIdeal_eq u z (fun _ => rfl) Fs Gs m x) (idealZ_unfold c Fs Gs) u m e
+
+/-- Event e of an ideal row reads the row below d + 1 + e and the moments up to d + 1 + e only. -/
+lemma idealZ_congr (u u' m m' : ℕ → ℝ) :
+    ∀ e, (∀ b < d + 1 + e, u b = u' b) → (∀ b < d + 1 + e + 1, m b = m' b) →
+      idealZ c Fs Gs u m e = idealZ c Fs Gs u' m' e := fun e hu hm =>
+  AdamNet.Net.idealZ_congr_of_shift (net := net c (NonSmooth.fnE c.dact (.var 0))) (fun _ => lab_lt)
+    (fun u m z x => evIdeal_eq u z (fun _ => rfl) Fs Gs m x) (idealZ_unfold c Fs Gs) e hu fun i hi => hm i (by omega)
+
+variable {Fs Gs} in
+/-- The output event of slot (t, b) is the stored moment f_(t,b). -/
+lemma idealZ_eO (u m : ℕ → ℝ) {t b : ℕ} (hb : b < c.B) :
+    idealZ c Fs Gs u m (eO c.B t b) = m (oI c.B d t b) := by
+  rw [idealZ_eq]
+  unfold evIdeal
+  rw [ite_eq_right (by unfold eO; omega), ite_eq_left (by unfold eO; omega),
+    show eO c.B t b / 3 = t * c.B + b by unfold eO; omega, tOf_slot hb, bOf_slot hb]
+
+/-- Input k of a row reads the row below k and the events e with d + 1 + e < k only. -/
+lemma phiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i)
+    (hz : ∀ e, e + (d + 1) < k → z e = z' e) : phiRow c k u z = phiRow c k u' z' := by
+  rw [← zs_liftZ (d := d) z, ← zs_liftZ (d := d) z', ← phiR_eq (e := NonSmooth.fnE c.dact (.var 0)) _ _
+    (fun _ => rfl), ← phiR_eq (e := NonSmooth.fnE c.dact (.var 0)) _ _ (fun _ => rfl)]
+  refine AdamNet.Net.phiR_congr net_wf hu fun i hi => ?_
+  unfold liftZ
+  split_ifs
+  · exact hz _ (by omega)
+  · rfl
+
+/-- The moment summand k of a row reads the row below k and the events e with d + 1 + e < k only. -/
+lemma psiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i)
+    (hz : ∀ e, e + (d + 1) < k → z e = z' e) : psiRow c k u z = psiRow c k u' z' := by
+  rw [← zs_liftZ (d := d) z, ← zs_liftZ (d := d) z', ← psiR_eq (e := NonSmooth.fnE c.dact (.var 0)),
+    ← psiR_eq (e := NonSmooth.fnE c.dact (.var 0))]
+  refine AdamNet.Net.psiR_congr net_wf hu fun i hi => ?_
+  unfold liftZ
+  split_ifs
+  · exact hz _ (by omega)
+  · rfl
+
+/-- The first layer at step t reads the G-vars below `sI t` and the events below 3 t B only. -/
+lemma hh_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < sI c.B d t, u i = u' i) (hz : ∀ e < 3 * (t * c.B), z e = z' e)
+    (j : Fin d) : hh c u z t j = hh c u' z' t j := by
+  rw [← zs_liftZ (d := d) z, ← zs_liftZ (d := d) z',
+    ← vparR_col (e := NonSmooth.fnE c.dact (.var 0)) (fun _ => rfl) u _ t,
+    ← vparR_col (e := NonSmooth.fnE c.dact (.var 0)) (fun _ => rfl) u' _ t]
+  exact vparR_congr_lt t hu hz _
+
+lemma h1_congr (u u' z z' : ℕ → ℝ) (t b : ℕ) (hu : ∀ i < sI c.B d t, u i = u' i)
+    (hz : ∀ e < 3 * (t * c.B), z e = z' e) : h1 c u z t b = h1 c u' z' t b := by
+  unfold h1 h1of
+  exact sum_congr rfl fun j _ => by rw [hh_congr u u' z z' t hu hz j]
+
+/-- The readout at step t reads the G-vars below `sI t` and the events below 3 t B only. -/
+lemma vv_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < sI c.B d t, u i = u' i)
+    (hz : ∀ e < 3 * (t * c.B), z e = z' e) : vv c u z t = vv c u' z' t := by
+  rw [← zs_liftZ (d := d) z, ← zs_liftZ (d := d) z', ← vparR_rd (e := NonSmooth.fnE c.dact (.var 0)),
+    ← vparR_rd (e := NonSmooth.fnE c.dact (.var 0))]
+  exact vparR_congr_lt t hu hz _
+
+end TensorEngine.Programs.AdamBatch

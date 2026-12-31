@@ -1,15 +1,18 @@
-/- Pivots of an AdamNet's limit program at their own stage, and the collapse of a use whose input repeats an earlier
-   one.
+/- Pivots of a limit program at their own stage, and the collapse of a use whose input repeats an earlier one.
 
    GenX (any NETSOR⊤+ program): the limit G-var row Z_k = Σ_j L_kj ξ_j + Σ_(t, opposite class) E[ξ_t x̃^k] dir_t
    (`zG_row`; no coordinate at or after k correlates with x̃^k, `cxU_ge`). If the input of j is γ times the input of
    i, the Cholesky rows satisfy L_j = γ L_i (the Gram matrix of L² functions, `cholRec_gram_sum`), so Z_j = γ Z_i
    (`zG_prop`).
-   AdamNet (`Net.piv`): the pivot of slot u at stage u; the limit input of a slot at a later stage is the net's input
-   on that stage's row (`inpM_stage`); a use of a frozen row expression repeats at every step (`pRow_repeat`). -/
+   `ParamControlled.Spec` (a layout: matrix map, orientations, scalars, input / output functions, length): the
+   Cholesky rows of its limit and the zero pivot of an input in the span of earlier ones (`Spec.not_piv_of_comb`).
+   Every Adam family's ideal program, under any pair of outer functions, is one layout.
+   AdamNet (`Net.limP`, any outer functions): the limit input of a slot at a later stage is the net's input on that
+   stage's row (`inpM_stage`); a use of a frozen row expression repeats at every step (`pRow_repeat`). -/
 import TensorEngine.Proofs.AdamNet.Parity
 import TensorEngine.Proofs.AdamNet.Support
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
+import TensorEngine.Proofs.Programs.Resampling.SpecPiv
 import TensorEngine.Proofs.Programs.General.X.MlpTExec
 
 open MeasureTheory Finset
@@ -158,6 +161,85 @@ lemma integral_plx_pos {N : ℕ} {F : (Fin N → ℝ) → ℝ} (hF : Plx F) (hnn
   exact integral_pos_of_integrable_nonneg_nonzero hpl.continuous (by simpa using integrable_mul_plx hF (plx_const 1))
     hnn hne
 
+/-! ### The Cholesky rows of a layout's limit -/
+
+namespace ParamControlled
+
+variable {M : ℕ} (p : Spec M)
+
+/-- The Cholesky factor of the limit Gram matrix of the inputs at the top stage. -/
+abbrev Spec.pL (a j : ℕ) : ℝ := cholRec (cls p.mat p.tr) (gramG p.mat p.tr p.σ p.φ p.K (p.star p.K)) a j
+
+/-- The covariance of the Gaussian coordinate t with the limit input of slot k at the top stage. -/
+abbrev Spec.pCov (k t : ℕ) : ℝ := cxU p.mat p.tr p.σ p.φ p.ψ p.K p.K k t
+
+/-- The Gram-Schmidt direction of slot t of the limit row at the top stage. -/
+abbrev Spec.pDir (ξ : Fin p.K → ℝ) (t : ℕ) : ℝ := sg (stG p.mat p.tr p.σ p.φ p.K (p.star p.K) ξ) 1 t
+
+/-- **The limit G-var row**: Z_k = Σ_j L_kj ξ_j + Σ_(t, opposite class) E[ξ_t x̃^k] dir_t. -/
+lemma Spec.pRow_chol (hφ : JointPL p.φ) {k : ℕ} (hk : k < p.K) (ξ : Fin p.K → ℝ) :
+    p.pRow p.K ξ k = ∑ j : Fin p.K, p.pL k j * ξ j +
+      ∑ t : Fin p.K, if cls p.mat p.tr t = oppClass p.mat p.tr k then p.pCov k t * p.pDir ξ t else 0 := by
+  simp only [Spec.pRow, Spec.row, eg, hk, ↓reduceDIte]
+  exact zG_row p.mat p.tr p.σ p.ψ hφ le_rfl hk ξ
+
+/-- The Cholesky pivot at the top stage is the stored slope. -/
+lemma Spec.pL_diag (hφ : JointPL p.φ) {a : ℕ} (ha : a < p.K) : p.pL a a = pg (p.star p.K) 0 a a :=
+  (pg_star_chol _ _ _ _ hφ ha le_rfl).symm
+
+/-- The stored inverse slope of a slot: 1/L when a later slot uses its matrix, else 0. -/
+lemma Spec.pg_lam (hφ : JointPL p.φ) {s : ℕ} (hs : s < p.K) :
+    pg (p.star p.K) 3 s s = if usedLater p.mat p.K s then (p.pL s s)⁻¹ else 0 := by
+  rw [p.pL_diag hφ hs]
+  exact pg_star_lam _ _ _ _ _ hφ hs
+
+/-- **The Cholesky identity at the top stage**: Σ_j L_aj L_bj = Γ_ab within a class, the earlier pivot nonzero. -/
+lemma Spec.pL_inner {a b : ℕ} (ha : a < p.K) (hb : b < p.K) (hcl : cls p.mat p.tr a = cls p.mat p.tr b)
+    (hp : p.pL (min a b) (min a b) ≠ 0) :
+    ∑ j : Fin p.K, p.pL a j * p.pL b j = gramG p.mat p.tr p.σ p.φ p.K (p.star p.K) a b :=
+  cholRec_inner_gram _ _ _ _ ha hb hcl hp
+
+/-- The Gaussian coordinates at or after k do not enter the covariance term of a row with no opposite-class use
+    below k. -/
+lemma Spec.pRow_chol_none (hφ : JointPL p.φ) {k : ℕ} (hk : k < p.K)
+    (hno : ∀ t < k, cls p.mat p.tr t ≠ oppClass p.mat p.tr k) (ξ : Fin p.K → ℝ) :
+    p.pRow p.K ξ k = ∑ j : Fin p.K, p.pL k j * ξ j := by
+  rw [p.pRow_chol hφ hk, add_eq_left]
+  refine sum_eq_zero fun t _ => ?_
+  split_ifs with h
+  · by_cases htk : (t : ℕ) < k
+    · exact absurd h (hno t htk)
+    · rw [Spec.pCov, cxU_ge _ _ _ _ hφ hk (not_lt.1 htk) t.isLt, zero_mul]
+  · rfl
+
+/-- **A row with exactly one opposite-class use s below it**: its Onsager term is the covariance with s times
+    dir_s. -/
+lemma Spec.pRow_chol_one (hφ : JointPL p.φ) {k s : ℕ} (hk : k < p.K) (hsk : s < k)
+    (hs : cls p.mat p.tr s = oppClass p.mat p.tr k)
+    (hone : ∀ t < k, cls p.mat p.tr t = oppClass p.mat p.tr k → t = s) (ξ : Fin p.K → ℝ) :
+    p.pRow p.K ξ k = ∑ j : Fin p.K, p.pL k j * ξ j + p.pCov k s * p.pDir ξ s := by
+  rw [p.pRow_chol hφ hk]
+  congr 1
+  rw [sum_eq_single (⟨s, hsk.trans hk⟩ : Fin p.K) (fun t _ ht => ?_) (by simp)]
+  · simp only [hs, ↓reduceIte]
+  · split_ifs with h
+    · by_cases htk : (t : ℕ) < k
+      · exact absurd (Fin.ext (hone t htk h)) ht
+      · rw [Spec.pCov, cxU_ge _ _ _ _ hφ hk (not_lt.1 htk) t.isLt, zero_mul]
+    · rfl
+
+/-- **A slot whose limit input, at its own or a later stage u, is a fixed combination of the inputs of earlier slots of
+    its class has a zero pivot at its own stage.** -/
+lemma Spec.not_piv_of_comb (hφ : JointPL p.φ) {s u m : ℕ} (hsu : s ≤ u) (F : Fin m → ℕ) (hF : ∀ i, F i < s)
+    (hcl : ∀ i, cls p.mat p.tr (F i) = cls p.mat p.tr s) (γ : Fin m → ℝ)
+    (h : ∀ ξ : Fin u → ℝ, p.pInp u s ξ = ∑ i, γ i * p.pInp u (F i) ξ) : ¬ p.piv s := by
+  have h0 := pivot_zero_of_comb p.mat p.tr p.σ hφ (p.star u) F hF hcl γ h
+  rcases hsu.eq_or_lt with rfl | hlt
+  · exact fun hp => hp h0
+  · exact fun hp => hp ((chol_stage _ _ _ _ hφ hlt).symm.trans h0)
+
+end ParamControlled
+
 end TensorEngine.Programs.GenX
 
 namespace TensorEngine.Programs.AdamNet
@@ -168,112 +250,22 @@ variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] (net : N
 
 namespace Net
 
-/-- The limit parameters of the ideal program of the constructed outer functions at stage u. -/
-abbrev pTh (u : ℕ) : GenX.ParG u :=
-  GenX.thetaStarG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.idealPsi (net.Ostar T))
-    (net.K T) u
+/-- The layout of the net's ideal program under the outer functions Of (by default the constructed ones). -/
+abbrev limP (Of : net.OuterFns := net.Ostar T) : ParamControlled.Spec (net.nMat T) :=
+  ⟨net.pMat T, net.pTr, fun _ => 1, net.idealPhi Of, net.idealPsi Of, net.K T⟩
 
-/-- The limit G-var row at stage u, by index. -/
-abbrev pRow (u : ℕ) (ξ : Fin u → ℝ) : ℕ → ℝ :=
-  eg (GenX.zG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u) ξ)
-
-/-- The stored limit moments at stage u, by index. -/
-abbrev pMom (u : ℕ) : ℕ → ℝ := eg fun b : Fin u => GenX.pg (net.pTh T u) 4 b b
-
-/-- **The limit pivot of slot u at its own stage**: the Cholesky pivot of its limit input within its class (matrix and
-    orientation) among the inputs of the earlier slots, nonzero iff the input is not in their L² span. -/
-def piv (u : ℕ) : Prop :=
-  cholRec (cls (net.pMat T) net.pTr)
-    (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u)) u u ≠ 0
-
-/-- The limit input of slot s at stage u on the stage's Gaussian row. -/
-abbrev pInp (u s : ℕ) (ξ : Fin u → ℝ) : ℝ :=
-  GenX.inpM (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.pTh T u) u s
-    (GenX.zG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u) ξ)
-
-/-- The Cholesky factor of the limit Gram matrix of the inputs at the top stage. -/
-abbrev pL (a j : ℕ) : ℝ :=
-  cholRec (cls (net.pMat T) net.pTr) (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T))
-    (net.K T) (net.pTh T (net.K T))) a j
-
-/-- The covariance of the Gaussian coordinate t with the limit input of slot k at the top stage. -/
-abbrev pCov (k t : ℕ) : ℝ :=
-  GenX.cxU (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.idealPsi (net.Ostar T)) (net.K T)
-    (net.K T) k t
-
-/-- The Gram-Schmidt direction of slot t of the limit row at the top stage. -/
-abbrev pDir (ξ : Fin (net.K T) → ℝ) (t : ℕ) : ℝ :=
-  sg (GenX.stG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.K T) (net.pTh T (net.K T)) ξ) 1 t
-
-variable {net T}
+variable {net T} {Of : net.OuterFns}
 
 /-- The stored limit moments of the whole program are those of its top stage. -/
-lemma mStar_eq_pMom : net.mStar T (net.Ostar T) = net.pMom T (net.K T) := funext fun b => by
+lemma mStar_eq_pMom : net.mStar T Of = (net.limP T Of).pMom (net.K T) := funext fun b => by
   by_cases hb : b < net.K T
-  · simp only [mStar, pMom, thStar, eg, hb, ↓reduceDIte]
-  · simp [mStar, pMom, eg, hb, GenX.pg]
+  · simp only [mStar, ParamControlled.Spec.pMom, thStar, eg, hb, ↓reduceDIte]
+  · simp [mStar, ParamControlled.Spec.pMom, eg, hb, GenX.pg]
 
 lemma zStar_eq (ξ : Fin (net.K T) → ℝ) :
-    net.zStar T (net.Ostar T) ξ = net.idealZ (net.Ostar T) (net.pRow T (net.K T) ξ) (net.pMom T (net.K T)) := by
+    net.zStar T Of ξ = net.idealZ Of ((net.limP T Of).pRow (net.K T) ξ) ((net.limP T Of).pMom (net.K T)) := by
   rw [zStar, mStar_eq_pMom]
   rfl
-
-/-- **The limit G-var row**: Z_k = Σ_j L_kj ξ_j + Σ_(t, opposite class) E[ξ_t x̃^k] dir_t. -/
-lemma pRow_chol (hφ : JointPL (net.idealPhi (net.Ostar T))) {k : ℕ} (hk : k < net.K T) (ξ : Fin (net.K T) → ℝ) :
-    net.pRow T (net.K T) ξ k = ∑ j : Fin (net.K T), net.pL T k j * ξ j +
-      ∑ t : Fin (net.K T), if cls (net.pMat T) net.pTr t = oppClass (net.pMat T) net.pTr k then
-        net.pCov T k t * net.pDir T ξ t else 0 := by
-  simp only [pRow, eg, hk, ↓reduceDIte]
-  exact zG_row (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi (net.Ostar T)) hφ le_rfl hk ξ
-
-/-- The Cholesky pivot at the top stage is the stored slope. -/
-lemma pL_diag (hφ : JointPL (net.idealPhi (net.Ostar T))) {a : ℕ} (ha : a < net.K T) :
-    net.pL T a a = GenX.pg (net.thStar T (net.Ostar T)) 0 a a :=
-  (GenX.pg_star_chol _ _ _ _ hφ ha le_rfl).symm
-
-/-- The stored inverse slope of a slot: 1/L when a later slot uses its matrix, else 0. -/
-lemma pg_lam (hφ : JointPL (net.idealPhi (net.Ostar T))) {s : ℕ} (hs : s < net.K T) :
-    GenX.pg (net.thStar T (net.Ostar T)) 3 s s =
-      if usedLater (net.pMat T) (net.K T) s then (net.pL T s s)⁻¹ else 0 := by
-  rw [pL_diag hφ hs]
-  exact GenX.pg_star_lam _ _ _ _ _ hφ hs
-
-/-- **The Cholesky identity at the top stage**: Σ_j L_aj L_bj = Γ_ab within a class, the earlier pivot nonzero. -/
-lemma pL_inner {a b : ℕ} (ha : a < net.K T) (hb : b < net.K T)
-    (hcl : cls (net.pMat T) net.pTr a = cls (net.pMat T) net.pTr b) (hp : net.pL T (min a b) (min a b) ≠ 0) :
-    ∑ j : Fin (net.K T), net.pL T a j * net.pL T b j =
-      GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.K T) (net.pTh T (net.K T)) a b :=
-  GenX.cholRec_inner_gram _ _ _ _ ha hb hcl hp
-
-/-- The Gaussian coordinates at or after k do not enter the covariance term of a row with no opposite-class use
-    below k. -/
-lemma pRow_chol_none (hφ : JointPL (net.idealPhi (net.Ostar T))) {k : ℕ} (hk : k < net.K T)
-    (hno : ∀ t < k, cls (net.pMat T) net.pTr t ≠ oppClass (net.pMat T) net.pTr k) (ξ : Fin (net.K T) → ℝ) :
-    net.pRow T (net.K T) ξ k = ∑ j : Fin (net.K T), net.pL T k j * ξ j := by
-  rw [pRow_chol hφ hk, add_eq_left]
-  refine sum_eq_zero fun t _ => ?_
-  split_ifs with h
-  · by_cases htk : (t : ℕ) < k
-    · exact absurd h (hno t htk)
-    · rw [pCov, GenX.cxU_ge _ _ _ _ hφ hk (not_lt.1 htk) t.isLt, zero_mul]
-  · rfl
-
-/-- **A row with exactly one opposite-class use s below it**: its Onsager term is the covariance with s times
-    dir_s. -/
-lemma pRow_chol_one (hφ : JointPL (net.idealPhi (net.Ostar T))) {k s : ℕ} (hk : k < net.K T) (hsk : s < k)
-    (hs : cls (net.pMat T) net.pTr s = oppClass (net.pMat T) net.pTr k)
-    (hone : ∀ t < k, cls (net.pMat T) net.pTr t = oppClass (net.pMat T) net.pTr k → t = s)
-    (ξ : Fin (net.K T) → ℝ) :
-    net.pRow T (net.K T) ξ k = ∑ j : Fin (net.K T), net.pL T k j * ξ j + net.pCov T k s * net.pDir T ξ s := by
-  rw [pRow_chol hφ hk]
-  congr 1
-  rw [sum_eq_single (⟨s, hsk.trans hk⟩ : Fin (net.K T)) (fun t _ ht => ?_) (by simp)]
-  · simp only [hs, ↓reduceIte]
-  · split_ifs with h
-    · by_cases htk : (t : ℕ) < k
-      · exact absurd (Fin.ext (hone t htk h)) ht
-      · rw [pCov, GenX.cxU_ge _ _ _ _ hφ hk (not_lt.1 htk) t.isLt, zero_mul]
-    · rfl
 
 /-- A slot of matrix k is a use of k, forward or transposed according to its orientation. -/
 lemma use_of_mat {s : ℕ} {k : Mat} (hm : net.pMat T s = net.matIdx T k) :
@@ -287,43 +279,33 @@ lemma use_of_mat {s : ℕ} {k : Mat} (hm : net.pMat T s = net.matIdx T k) :
 
 /-- The limit input of a slot at a later stage is the net's input on the stage's row. -/
 lemma inpM_stage (hwf : net.WF) {u s : ℕ} (hs : s ≤ u) (ξ : Fin u → ℝ) :
-    GenX.inpM (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.pTh T u) u s
-        (GenX.zG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u) ξ)
-      = net.phiR (net.pRow T u ξ) (net.idealZ (net.Ostar T) (net.pRow T u ξ) (net.pMom T u)) s := by
-  unfold GenX.inpM
+    (net.limP T Of).pInp u s ξ
+      = net.phiR ((net.limP T Of).pRow u ξ) (net.idealZ Of ((net.limP T Of).pRow u ξ) ((net.limP T Of).pMom u)) s := by
+  unfold ParamControlled.Spec.pInp GenX.inpM
   rw [dif_pos hs, one_mul]
   refine phiR_congr hwf (fun i hi => eg_castLE hs _ hi) fun i hi => idealZ_congr i (fun i' hi' => ?_) fun i' hi' => ?_
   · exact eg_castLE hs _ (hi'.trans hi)
   · have hi'' : i' < s := lt_of_le_of_lt hi' hi
     simp only [eg, hi'', hi''.trans_le hs, ↓reduceDIte]
 
-/-- **A slot whose limit input, at its own or a later stage u, is a fixed combination of the inputs of earlier slots of
-    its class has a zero pivot at its own stage.** -/
-lemma not_piv_of_comb (hφ : JointPL (net.idealPhi (net.Ostar T))) {s u m : ℕ} (hsu : s ≤ u) (F : Fin m → ℕ)
-    (hF : ∀ i, F i < s) (hcl : ∀ i, cls (net.pMat T) net.pTr (F i) = cls (net.pMat T) net.pTr s) (γ : Fin m → ℝ)
-    (h : ∀ ξ : Fin u → ℝ, net.pInp T u s ξ = ∑ i, γ i * net.pInp T u (F i) ξ) : ¬ net.piv T s := by
-  have h0 := GenX.pivot_zero_of_comb (net.pMat T) net.pTr (fun _ => 1) hφ (net.pTh T u) F hF hcl γ h
-  rcases hsu.eq_or_lt with rfl | hlt
-  · exact fun hp => hp h0
-  · exact fun hp => hp ((GenX.chol_stage _ _ _ _ hφ hlt).symm.trans h0)
-
 /-- **A use of a frozen row expression repeats at every step**: the use of a at step t of an expression that is the
     same at steps t and 0 has the limit G-var of its step-0 use (zero pivot, same input). -/
-lemma pRow_repeat (hwf : net.WF) (hφ : JointPL (net.idealPhi (net.Ostar T))) {a : Tag} {k : Mat} {e : RE Tag Vec}
+lemma pRow_repeat (hwf : net.WF) (hφ : JointPL (net.idealPhi Of)) {a : Tag} {k : Mat} {e : RE Tag Vec}
     (ha : net.ins a = .fwd k e) {t u : ℕ} (hfr : ∀ u z, net.reR u z t e = net.reR u z 0 e)
     (hu : net.slot a t < u) (huK : u ≤ net.K T) (ξ : Fin u → ℝ) :
-    net.pRow T u ξ (net.slot a t) = net.pRow T u ξ (net.slot a 0) := by
+    (net.limP T Of).pRow u ξ (net.slot a t) = (net.limP T Of).pRow u ξ (net.slot a 0) := by
   rcases Nat.eq_zero_or_pos t with rfl | ht
   · rfl
   have hi : net.slot a 0 < u := lt_of_le_of_lt (by unfold slot; omega) hu
   have hcl : cls (net.pMat T) net.pTr (net.slot a 0) = cls (net.pMat T) net.pTr (net.slot a t) :=
     (cls_eq_iff _ _).2 ⟨by rw [pMat_fwd T ha, pMat_fwd T ha], by rw [pTr_fwd ha, pTr_fwd ha]⟩
-  have hz := zG_prop (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi (net.Ostar T)) hφ huK hi hu hcl 1 (fun ξ => by
+  have hz := zG_prop (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi Of) hφ huK hi hu hcl 1 (fun ξ => by
+    show (net.limP T Of).pInp u _ ξ = 1 * (net.limP T Of).pInp u _ ξ
     rw [inpM_stage hwf hu.le, inpM_stage hwf hi.le, one_mul]
     simp only [phiR, lab_slot, ha]
     exact hfr _ _) ξ
   simp only [eg, hu, hi, ↓reduceDIte]
-  rw [hz, one_mul]
+  exact hz.trans (one_mul _)
 
 /-- The row of a forward use is its G-var minus lr times its event. -/
 lemma reR_row_fwd (u z : ℕ → ℝ) (t : ℕ) {b : Tag} {k : Mat} {e : RE Tag Vec} (h : net.ins b = .fwd k e) :

@@ -17,6 +17,7 @@ from tensor_engine.exponents import is_mono
 from tensor_engine.frontend import _engine_outputs, _isolated, _load_check_parameters, _record, _stack_layer, \
     _symbolic_trace
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches
+from tensor_engine.markers import marker_scope
 from tensor_engine.setup_runtime import parameters, unique
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_bridge import param_groups as bridge_groups
@@ -24,7 +25,6 @@ from tensor_engine.torch_model import param_groups as engine_groups
 from tests.test_batch_duration import ranged
 from tests.setup_cases import CASES, MHC, SEQ, HeldBlock, derived_case, traced_case
 
-pytestmark = pytest.mark.usefixtures("isolated_markers")
 BETAS, LR, EPS = (0.9, 0.99), 1e-2, 1e-8
 GAUGES = {"mup": MultiplierFree(), "unit": UnitInit()}
 # (case, gauge) every setup consumer refuses alike: unit scaling's op constants have no rule for the mHC streams'
@@ -78,7 +78,6 @@ def _traced_leg(name, optimizer, gauge, decay, stock, order=("apply", "init", "g
              "groups": lambda: traced.param_groups(model, rules, scale, LR, EPS, optimizer if descriptor else None,
                                                    decay, base_betas=BETAS, reference=traced.bases, stock=stock,
                                                    base_steps=base_steps)}
-    traced.set_multipliers(d.factors, scale, factor_branches(d))
     torch.manual_seed(0)
     done = {step: steps[step]() for step in order}
     with pytest.raises(ValueError, match="apply multipliers only once"):
@@ -102,7 +101,6 @@ def _generated_leg(name, optimizer, gauge, decay, order=("apply", "init", "group
     plant(runtime)
     steps = {"init": lambda: runtime["init_"](model), "apply": lambda: runtime["apply_multipliers"](model),
              "groups": lambda: runtime["param_groups"](model)}
-    runtime["set_multipliers"]()
     torch.manual_seed(0)
     done = {step: steps[step]() for step in order}
     with pytest.raises(ValueError, match="apply multipliers only once"):
@@ -119,7 +117,8 @@ def _graph_model_leg(name, optimizer, gauge, decay, model, inputs, edit=None, ba
     members = traced.checked[model][1]      # the target's blocks, in the order setup's check verified
     _load_check_parameters(traced, model, engine, members)
     gm = _symbolic_trace(_isolated(model), inputs)
-    recorded = _record(gm, inputs)
+    with marker_scope(model):
+        recorded = _record(gm, inputs)
     groups = engine_groups(engine, LR, EPS, optimizer, decay, base_betas=BETAS, base_steps=base_steps)
     run = EngineOptimizer(groups)
     names = {}
@@ -191,7 +190,6 @@ def _initialised(name, optimizer, gauge):
     scale = CASES[name][3]
     model, inputs = _model(name)
     torch.manual_seed(0)
-    traced.set_multipliers(d.factors, scale, factor_branches(d))
     traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d), **unit)
     traced.init_(model, rules, scale)
     return model, inputs

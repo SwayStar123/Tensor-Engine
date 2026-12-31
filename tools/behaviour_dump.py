@@ -52,7 +52,7 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 REPLICA_GOLDENS = (("deepseek_v41", "adam"), ("deepseek_v41", "muon"), ("deepseek_v41", "dual"),
                    ("deepseek_v41_headwise", "deepseek_v41"),
                    ("kimi_k3", "adam"), ("kimi_k3", "muon"), ("kimi_k3", "dual"), ("kimi_k3", "hyperp"),
-                   ("kimi_k3", "moonlight"))
+                   ("kimi_k3", "block_unit_rms"))
 
 
 def derivation_shards() -> dict:
@@ -103,9 +103,16 @@ def _replica_dump(model: str, optimizer: str) -> str:
                    axes=replica.trace_axes, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, opt)
     rules = [parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS]
-    exposures = [f"  exposure {name}: scale={rule.exposure.scale} constant={rule.exposure.constant}"
+    exposures = [f"  exposure {name}: {_exposure_text(rule.exposure)}"
                  for name, rule in rules[0].items() if rule.exposure != Exposure()]
     return "\n".join([format_derivation_case(f"{model} / {optimizer} / default", d, rules), *exposures]) + "\n"
+
+
+def _exposure_text(exposure) -> str:
+    from tensor_engine.sde import Undetermined
+    if isinstance(exposure, Undetermined):
+        return f"undetermined ({exposure.reason})"
+    return f"scale={exposure.scale} constant={exposure.constant}"
 
 
 def _calculus_dump() -> str:
@@ -342,6 +349,7 @@ RULE_RECORD = {
     "role": (lambda role: {"key": list(role.role_key), "gates": list(role.gates)}, _role),
     **{f: (_mono_json, _mono) for f in RULE_FIELDS},
     "ray_limits": (_limits_json, _limits),
+    "step_limits": (_limits_json, _limits),
     "refused": (list, tuple),
     "decided": (lambda found: [{"name": d.name, "outcome": d.outcome.value, "reason": d.reason, "ray": d.ray}
                                for d in found], _decided),

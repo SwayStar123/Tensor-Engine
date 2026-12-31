@@ -205,8 +205,8 @@ theorem netLaw_tendsto_unused {M : ℕ} (hM : 3 < M) {P : (n : ℕ) → Measure 
     (hP : ReadsNet hM P μ)
     (G : ∀ n, (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ) → ℝ) (hG : ∀ n, Measurable (G n))
     (hinv : ∀ n θ z, G n (replaceSecond θ.1 z, θ.2) = G n θ) {L : ℝ}
-    (h : InProb.ToConst (M := M) (fun n Ws => G n ((fun i => ![gaussianColumn Ws (blkI hM 1) i, 0]),
-      blk Ws (blkI hM 0), gaussianColumn Ws (blkI hM 2))) L P) :
+    (h : CvP P (fun n Ws => G n ((fun i => ![gaussianColumn Ws (blkI hM 1) i, 0]),
+      blk Ws (blkI hM 0), gaussianColumn Ws (blkI hM 2))) L) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawMu μ 2 n {θ | ε ≤ |G n θ - L|}) atTop (𝓝 0) := by
   have hB : ∀ n Ws, G n (blockNetworkD Ws (blkI hM 0) (blkI hM 2) ![blkI hM 1, blkI hM 3]) =
       G n ((fun i => ![gaussianColumn Ws (blkI hM 1) i, 0]), blk Ws (blkI hM 0), gaussianColumn Ws (blkI hM 2)) := by
@@ -227,8 +227,8 @@ theorem netLaw_tendsto_cols {M : ℕ} (hM : 3 < M) {P : (n : ℕ) → Measure (I
     (hinv : ∀ n θ z, G n (replaceSecond θ.1 z, θ.2) = G n θ) (g : ∀ n, (Idx M n → ℝ) → Fin n → ℕ → ℝ)
     (hg0 : ∀ n Ws, (fun i => g n Ws i 0) = gaussianColumn Ws (blkI hM 1))
     (hg1 : ∀ n Ws, (fun i => g n Ws i 1) = gaussianColumn Ws (blkI hM 2)) {L : ℝ}
-    (h : InProb.ToConst (M := M) (fun n Ws => G n ((fun i => ![g n Ws i 0, 0]), blk Ws (blkI hM 0),
-      fun i => g n Ws i 1)) L P) :
+    (h : CvP P (fun n Ws => G n ((fun i => ![g n Ws i 0, 0]), blk Ws (blkI hM 0),
+      fun i => g n Ws i 1)) L) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawMu μ 2 n {θ | ε ≤ |G n θ - L|}) atTop (𝓝 0) := by
   refine netLaw_tendsto_unused hM hP G hG hinv ?_
   have e : ∀ n (Ws : Idx M n → ℝ), ((fun i => ![g n Ws i 0, 0]), blk Ws (blkI hM 0), fun i => g n Ws i 1) =
@@ -245,8 +245,8 @@ theorem netLaw_tendsto_avg_cols {M D : ℕ} (hM : 3 < M) {P : (n : ℕ) → Meas
     {f : (Fin D → ℝ) → ℝ} (hf : Continuous f) (g : ∀ n, (Idx M n → ℝ) → Fin n → ℕ → ℝ)
     (hg0 : ∀ n Ws, (fun i => g n Ws i 0) = gaussianColumn Ws (blkI hM 1))
     (hg1 : ∀ n Ws, (fun i => g n Ws i 1) = gaussianColumn Ws (blkI hM 2)) {L : ℝ}
-    (h : InProb.ToConst (M := M) (fun n Ws => (∑ i, f fun d => Q n ((fun i => ![g n Ws i 0, 0]),
-      blk Ws (blkI hM 0), fun i => g n Ws i 1) d i) / n) L P) :
+    (h : CvP P (fun n Ws => (∑ i, f fun d => Q n ((fun i => ![g n Ws i 0, 0]),
+      blk Ws (blkI hM 0), fun i => g n Ws i 1) d i) / n) L) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawMu μ 2 n {θ | ε ≤ |(∑ i, f fun d => Q n θ d i) / n - L|}) atTop
       (𝓝 0) :=
   netLaw_tendsto_cols hM hP (fun n θ => (∑ i, f fun d => Q n θ d i) / n)
@@ -276,7 +276,7 @@ lemma matsLaw_map_reindex (hι : Function.Injective ι) (n : ℕ) :
     has the big one's limit in probability. -/
 theorem toConst_reindex (hι : Function.Injective ι) {X₁ : InProb.RV M₁} {X₂ : InProb.RV M₂} {L : ℝ}
     (hX : ∀ n (Ws : Idx M₂ n → ℝ), X₁ n (fun x => Ws (ι x.1, x.2.1, x.2.2)) = X₂ n Ws)
-    (hX₂ : ∀ n, Measurable (X₂ n)) (h : InProb.ToConst X₂ L) : InProb.ToConst X₁ L := by
+    (hX₂ : ∀ n, Measurable (X₂ n)) (h : CvP (matsLaw _) X₂ L) : CvP (matsLaw _) X₁ L := by
   classical
   -- extend by 0 outside the image of ι
   let ext (n : ℕ) (Ws : Idx M₁ n → ℝ) : Idx M₂ n → ℝ :=

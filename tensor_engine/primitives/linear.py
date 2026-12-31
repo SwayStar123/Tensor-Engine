@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from functools import reduce
 
 import numpy as np
 
-from .. import lineage, measurable, provenance, rulelang, rules
+from .. import measurable, rulelang
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_CLT_CONSTANT, TRAINED_GAIN_READING)
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -21,13 +20,13 @@ from ..defn.matrix import (
     DELTA, DENSE_POSITIONS as DENSE_POSITIONS, FAN_IN, FAN_OUT, FORWARD, GAINS as GAINS, OWN_GAINS as OWN_GAINS,
     PARAM_ACTIVATION, POSITIONS as POSITIONS, PREFIX as PREFIX, PROPAGATION_FAN_OUT as PROPAGATION_FAN_OUT,
     READS_M as READS_M, SPLIT_DELTA as SPLIT_DELTA, _USED_FAN_IN as _USED_FAN_IN)
-from .base import (MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Dependence,
-                   Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   gradient_formed, linked_slots, normalised_over, param_along, passes, rescaled,
-                   sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
+from .base import (MAPS, POSITION, SUBGAUSSIAN, Accumulation, Primitive, Sums, Tail, UnsupportedFirstStepError,
+                   declared_positions, derived_factor, gradient_formed, linked_slots, normalised_over, param_along,
+                   passes, sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
 from .base import forward_accumulation
 from .route import support_stated
-from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
+from ..errors import (DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes,
+                      UnsupportedMeasurementError)
 
 
 def read_fans(op) -> tuple:
@@ -134,6 +133,9 @@ class MatrixUse(Primitive):
 
     own_stated = matrix.stated
 
+    def casts_param(self, op):
+        return not is_lookup_input(op.inputs[0])     # a lookup of ids is an index read (`nn.Embedding`)
+
     def defn(self, op):
         """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
         position's window; a routed member's group label counts its selected members."""
@@ -207,16 +209,6 @@ class MatrixUse(Primitive):
         return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if summed else None
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
-
-    def carried(self, op):
-        return ()                           # a new coordinate space
-
-    def dependence(self, op):
-        # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
-        return Dependence()
-
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
     def invariance(self, op, out, copies):
         # W (x + c) = W x + W c: a position-wide shift stays one, except where a convolution's zero padding drops taps
@@ -224,70 +216,6 @@ class MatrixUse(Primitive):
         padding = (op.attrs.get("spatial") or {}).get("padding", "valid")
         pads = padding != "valid" and (padding == "same" or any(amount > 0 for amount in padding))
         return [passes(out, () if pads else {POSITION})] + [passes(out)] * (op.param is not None)
-
-    # ----- parities ------------------------------------------------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        p, x = op.param, xs[0]
-        src = provenance.source(p.name)
-        if p.name in sweep.out.zero:
-            return {}
-        transpose = bool(op.attrs.get("transpose"))
-        after = (p.name, not transpose) in sweep.hist          # x passed through the other side
-        key = (p.name, transpose)
-        sweep.fed.setdefault(key, []).append(op.inputs[0])     # every use: `lineage` reads what fed the other side
-        sweep.hist = sweep.hist | {key}
-        if provenance.kind_of(p) == "nn":
-            # Flipping a source flips W x with x (exact). In the limit Z-hat^{Wx} is a leaf of W's Gaussian family,
-            # whose law depends on its inputs only through deterministic Gram entries: the own-values flip (key~)
-            # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
-            y = provenance.par_mul(provenance.without_own(x), src)
-            if after:                                          # the Z-dot term, a combination of the vectors fed
-                other = sweep.fed[(p.name, not transpose)]     # to the other side
-                sweep.out.zdot[op.output.name] = tuple(dict.fromkeys(t.name for t in other))
-                fed = reduce(provenance.par_merge, (sweep.out.parity[t.name] for t in other))
-                leaf = provenance.par_mul(provenance.without_own(fed), src)
-                y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
-                # its mean (W^T W h ∋ f s^2 h) is a coherent sum over the summed side, beside the CLT rest: it leads
-                # where the summed side outgrows the other (fan ratios growing along different axes)
-                self._contraction(op, src, x, sweep)
-            return y
-        if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
-            self._contraction(op, src, x, sweep)
-            # its input's parity kept (a sum keeps its terms', `own_mixed`); W's flip, exact but read mixed: parities
-            # see a shared mean, not the diagonal W W^T leaves, so a later read through W^T must not see W odd
-            y = provenance.own_mixed(provenance.par_mul(x, provenance.par_generic(src)))
-        else:
-            y = provenance.par_mul(x, src)                     # columns times fixed-size inputs
-        if not after:
-            return y
-        # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
-        # through a fixed-size sum whose sign the parities do not follow: mixed
-        return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
-
-    def _contraction(self, op, src, x, sweep):
-        """Records the sum over the growing summed side, coherent along a summed axis where the input is not odd in the
-        weight and the sources each term reads apart along it (`lineage.bounded_along`), the rest (and pretrained
-        sources, which have no sign symmetry) conditioned on: x = W h has the mean f s^2 h, x = (W h)(V h) a CLT sum
-        over V's rows."""
-        t = op.inputs[0]
-        read = sweep.out.lineage[t.name]
-        x = provenance.without_sources(x, sweep.out.pretrained - {op.param.name})
-        grown, coherent, odd = [], [], set()
-        for k in (end[2] for link in rules.summed_links(op) for end in link if end[0] == "in"):
-            if not provenance.grows((t.dims[k],)):
-                continue
-            kept = {op.param.name} | lineage.bounded_along(read, k)
-            names = provenance.odd_sources(src, {key: v for key, v in x.items()
-                                                 if key.removesuffix(provenance.OWN) in kept})
-            grown.append(t.dims[k])
-            coherent += [t.dims[k]] * (not names)
-            odd.update(name.removesuffix(provenance.OWN) for name in names)
-        if not grown:
-            return
-        reason = "; ".join([f"input odd under {', '.join(sorted(odd))} apart"] * bool(odd)
-                           + [f"input shares source {op.param.name}"] * bool(coherent))
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, tuple(grown), tuple(coherent),
-                                                             tuple(coherent), reason))
 
     def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the
@@ -550,6 +478,10 @@ def _product(op, model, x, layer: int, name: str, factor):
     axes = model.act_axes(op.output)
     w = model.param(op, layer)
     if model.is_grown(w):
+        kernel = op.attrs.get("kernel")
+        if kernel is not None and ("spatial" in op.attrs or model.layout.vsize(kernel) > 1):
+            raise LimitRefusal(f"{op.output.name}: a convolution by a weight whose two sides grow: its Gaussian matrix "
+                               "acts on shifted windows of the input, which is not modelled")
         return model.grown(w, x, transpose, op.output.dims, axes, name, op.attrs.get("batched"))
     if model.is_lookup(x):
         return model.lookup(op, w, x, transpose, axes, name)

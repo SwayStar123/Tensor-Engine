@@ -37,6 +37,11 @@ theorem entry_orth_of_indep_centred {X Y : Ω → ℝ} (h : IndepFun X Y) (hX : 
     (hc : ∫ ω, X ω = 0) : ∫ ω, X ω * Y ω = 0 := by
   rw [entry_indep h hX.aestronglyMeasurable hY.aestronglyMeasurable, hc, zero_mul]
 
+/-- Independent mean-zero terms are pairwise orthogonal (the `Orth` entry of an `iIndepFun` family). -/
+theorem orth_of_iIndepFun (B : ι → Ω → ℝ) (hB : ∀ j, MemLp (B j) 2) (hind : iIndepFun B)
+    (hmean : ∀ j, ∫ ω, B j ω = 0) : ∀ i j, i ≠ j → ∫ ω, B i ω * B j ω = 0 := fun i j h =>
+  entry_orth_of_indep_centred (hind.indepFun h) (hB i) (hB j) (hmean i)
+
 /-- Vector independence makes the pair products independent: (W_j)_j ⟂ (x_j)_j gives W_j W_j' ⟂ x_j x_j'. -/
 theorem indepFun_pair {W x : ι → Ω → ℝ} (h : IndepFun (fun ω j => W j ω) (fun ω j => x j ω)) (j j' : ι) :
     IndepFun (fun ω => W j ω * W j' ω) (fun ω => x j ω * x j' ω) :=
@@ -65,19 +70,27 @@ theorem pairInt_vec_indep (W x : ι → Ω → ℝ) (h : IndepFun (fun ω j => W
 
 section Expansion
 
+/-- Bilinear expansion: E[(Σ_l a_l X_l)(Σ_m b_m Y_m)] = Σ_lm a_l b_m E X_l Y_m, over any measure. -/
+theorem integral_sum_mul_sum {Ω' : Type*} [MeasurableSpace Ω'] {μ : Measure Ω'} {κ : Type*} [Fintype ι]
+    [Fintype κ] (a : ι → ℝ) (b : κ → ℝ) (X : ι → Ω' → ℝ) (Y : κ → Ω' → ℝ)
+    (h : ∀ l m, Integrable (fun ω => X l ω * Y m ω) μ) :
+    ∫ ω, (∑ l, a l * X l ω) * (∑ m, b m * Y m ω) ∂μ = ∑ l, ∑ m, a l * b m * ∫ ω, X l ω * Y m ω ∂μ := by
+  have e : ∀ ω, (∑ l, a l * X l ω) * (∑ m, b m * Y m ω) = ∑ l, ∑ m, a l * b m * (X l ω * Y m ω) := fun ω => by
+    rw [Finset.sum_mul_sum]
+    exact sum_congr rfl fun l _ => sum_congr rfl fun m _ => by ring
+  simp only [e]
+  rw [integral_finsetSum _ fun l _ => integrable_finsetSum _ fun m _ => (h l m).const_mul _]
+  refine sum_congr rfl fun l _ => ?_
+  rw [integral_finsetSum _ fun m _ => (h l m).const_mul _]
+  exact sum_congr rfl fun m _ => integral_const_mul _ _
+
 variable [Fintype ι]
 
 /-- E(Σ_i c_i Y_i)² = Σ_ij c_i c_j G_ij with G_ij = E Y_i Y_j. -/
 theorem expand (Y : ι → Ω → ℝ) (c : ι → ℝ) (hY : PairInt Y) :
     ∫ ω, (∑ i, c i * Y i ω) ^ 2 = ∑ i, ∑ j, c i * c j * ∫ ω, Y i ω * Y j ω := by
-  have hpt : ∀ ω, (∑ i, c i * Y i ω) ^ 2 = ∑ i, ∑ j, c i * c j * (Y i ω * Y j ω) := fun ω => by
-    rw [sq, Finset.sum_mul_sum]
-    exact sum_congr rfl fun i _ => sum_congr rfl fun j _ => by ring
-  simp_rw [hpt]
-  rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hY i j).const_mul _]
-  refine sum_congr rfl fun i _ => ?_
-  rw [integral_finsetSum _ fun j _ => (hY i j).const_mul _]
-  exact sum_congr rfl fun j _ => integral_const_mul _ _
+  simp_rw [sq]
+  exact integral_sum_mul_sum c c Y Y hY
 
 /-- The unit-coefficient case: E(Σ_i Y_i)² = Σ_ij E Y_i Y_j. -/
 theorem expand_sum (Y : ι → Ω → ℝ) (hY : PairInt Y) :
@@ -93,6 +106,32 @@ theorem expand_orth (Y : ι → Ω → ℝ) (c : ι → ℝ) (hY : PairInt Y)
   refine sum_congr rfl fun i _ => ?_
   rw [Finset.sum_eq_single i (fun j _ hj => by rw [hO i j (Ne.symm hj), mul_zero]) (by simp)]
   simp_rw [sq]
+
+/-- E[(Σ_j W_j x_j)²] = s² Σ_j x_j² for fixed x and orthogonal W_j of common second moment s². -/
+theorem second_moment_orth (s : ℝ) (W : ι → Ω → ℝ) (x : ι → ℝ) (hL2 : ∀ j, MemLp (W j) 2)
+    (horth : ∀ i j, i ≠ j → ∫ ω, W i ω * W j ω = 0) (hvar : ∀ j, ∫ ω, (W j ω) ^ 2 = s ^ 2) :
+    ∫ ω, (∑ j, W j ω * x j) ^ 2 = s ^ 2 * ∑ j, x j ^ 2 := by
+  have e : ∀ ω, ∑ j, W j ω * x j = ∑ j, x j * W j ω := fun ω => sum_congr rfl fun j _ => mul_comm _ _
+  simp_rw [e]
+  rw [expand_orth W x (pairInt_of_memLp hL2) horth, Finset.mul_sum]
+  exact sum_congr rfl fun j _ => by rw [hvar j]; ring
+
+/-- Equicorrelated terms (common diagonal m, common off-diagonal r): E(Σ_i Y_i)² = n m + n (n - 1) r. -/
+theorem expand_equicorr [DecidableEq ι] (Y : ι → Ω → ℝ) (hY : PairInt Y) (m r : ℝ)
+    (hd : ∀ i, ∫ ω, Y i ω * Y i ω = m) (ho : ∀ i j, i ≠ j → ∫ ω, Y i ω * Y j ω = r) :
+    ∫ ω, (∑ i, Y i ω) ^ 2 = (Fintype.card ι : ℝ) * m + (Fintype.card ι : ℝ) * ((Fintype.card ι : ℝ) - 1) * r := by
+  rw [expand_sum Y hY]
+  have h : ∀ i, ∑ j, ∫ ω, Y i ω * Y j ω = r * Fintype.card ι + (m - r) := fun i => by
+    have hc : ∀ j, ∫ ω, Y i ω * Y j ω = r + (if i = j then m - r else 0) := fun j => by
+      by_cases hij : i = j
+      · subst hij
+        simp only [↓reduceIte, hd]
+        ring
+      · simp only [hij, ↓reduceIte, ho i j hij, add_zero]
+    simp only [hc, sum_add_distrib, sum_const, card_univ, nsmul_eq_mul, sum_ite_eq, mem_univ, ↓reduceIte]
+    ring
+  simp only [h, sum_const, card_univ, nsmul_eq_mul]
+  ring
 
 /-- Nonnegative cross moments and coefficients: the sum dominates each diagonal term and their total. -/
 theorem expand_ge_diag (Y : ι → Ω → ℝ) (c : ι → ℝ) (hY : PairInt Y) (hc : ∀ i, 0 ≤ c i)
@@ -116,19 +155,35 @@ theorem expand_ge_diag (Y : ι → Ω → ℝ) (c : ι → ℝ) (hY : PairInt Y)
       (fun i _ => sum_nonneg fun j _ => hG i j) (mem_univ i))⟩
 
 /-- Rows against an independent vector (random linear map at init, backward product, independent update):
-    orthogonal W_j of common second moment s², the vector (W_j)_j independent of (x_j)_j. -/
+    pairwise orthogonal W_j, the vector (W_j)_j independent of (x_j)_j. -/
+theorem expand_rows_var (W x : ι → Ω → ℝ) (k : ℝ)
+    (h : IndepFun (fun ω j => W j ω) (fun ω j => x j ω)) (hW : ∀ j, MemLp (W j) 2) (hx : ∀ j, MemLp (x j) 2)
+    (hO : ∀ j j', j ≠ j' → ∫ ω, W j ω * W j' ω = 0) :
+    ∫ ω, (∑ j, k * (W j ω * x j ω)) ^ 2 = k ^ 2 * ∑ j, (∫ ω, (W j ω) ^ 2) * ∫ ω, (x j ω) ^ 2 := by
+  have hdiag : ∀ j, ∫ ω, (W j ω * x j ω) ^ 2 = (∫ ω, (W j ω) ^ 2) * ∫ ω, (x j ω) ^ 2 := fun j => by
+    simpa only [sq] using entry_vec_indep W x h hW hx j j
+  rw [expand_orth (fun j ω => W j ω * x j ω) (fun _ => k) (pairInt_vec_indep W x h hW hx) (fun j j' hjj' => by
+    rw [entry_vec_indep W x h hW hx, hO j j' hjj', zero_mul])]
+  simp_rw [hdiag]
+  rw [Finset.mul_sum]
+
+/-- `expand_rows_var` with a common row second moment s². -/
 theorem expand_rows (W x : ι → Ω → ℝ) (k s : ℝ)
     (h : IndepFun (fun ω j => W j ω) (fun ω j => x j ω)) (hW : ∀ j, MemLp (W j) 2) (hx : ∀ j, MemLp (x j) 2)
     (hO : ∀ j j', j ≠ j' → ∫ ω, W j ω * W j' ω = 0) (hv : ∀ j, ∫ ω, (W j ω) ^ 2 = s ^ 2) :
     ∫ ω, (∑ j, k * (W j ω * x j ω)) ^ 2 = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2) := by
-  have hdiag : ∀ j, ∫ ω, (W j ω * x j ω) ^ 2 = s ^ 2 * ∫ ω, (x j ω) ^ 2 := fun j => by
-    have := entry_vec_indep W x h hW hx j j
-    simp only [sq] at this ⊢
-    rw [this]; simp only [← sq, hv]
-  rw [expand_orth (fun j ω => W j ω * x j ω) (fun _ => k) (pairInt_vec_indep W x h hW hx) (fun j j' hjj' => by
-    rw [entry_vec_indep W x h hW hx, hO j j' hjj', zero_mul])]
-  simp_rw [hdiag]
-  rw [← Finset.mul_sum, ← Finset.mul_sum]
+  rw [expand_rows_var W x k h hW hx hO]
+  simp only [hv, Finset.mul_sum]
+
+/-- A random input A against an independent vector B of orthogonal entries: E(Σ_j A_j B_j)² = Σ_j E A_j² E B_j². -/
+theorem expand_indep_orth (A B : ι → Ω → ℝ) (hA : ∀ j, MemLp (A j) 2) (hB : ∀ j, MemLp (B j) 2)
+    (h : IndepFun (fun ω j => A j ω) (fun ω j => B j ω)) (hO : ∀ j j', j ≠ j' → ∫ ω, B j ω * B j' ω = 0) :
+    ∫ ω, (∑ j, A j ω * B j ω) ^ 2 = ∑ j, (∫ ω, (A j ω) ^ 2) * ∫ ω, (B j ω) ^ 2 := by
+  have e : ∀ ω, ∑ j, A j ω * B j ω = ∑ j, 1 * (B j ω * A j ω) := fun ω =>
+    sum_congr rfl fun j _ => by ring
+  simp_rw [e]
+  rw [expand_rows_var B A 1 h.symm hB hA hO, one_pow, one_mul]
+  exact sum_congr rfl fun j _ => mul_comm _ _
 
 section Constant
 

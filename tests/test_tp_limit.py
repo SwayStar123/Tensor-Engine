@@ -339,7 +339,8 @@ def test_damped_muon_explicit_step_is_orthogonalise_at_true_scale(growing):
     model = SimpleNamespace(
         graph=SimpleNamespace(params={"weight": SimpleNamespace(out_dims=("o",), in_dims=("i",), group_dims=())}),
         layout=SimpleNamespace(vsize=size.get, grows=lambda dim: dim == ("o" if growing == "out" else "i"),
-                               space=lambda dims: (None, float(size[dims[0]]), None)))
+                               space=lambda dims: (None, float(size[dims[0]]), None)),
+        stored_order=lambda p: (0, 1))
     step = ORTHOGONAL.explicit_step(model, "weight", None, Series.of(mat, e), 1, hyper, ORTHOGONAL.new_state())
 
     errors = []
@@ -386,7 +387,8 @@ def test_exact_polar_explicit_step_is_polar_at_true_scale(growing):
     model = SimpleNamespace(
         graph=SimpleNamespace(params={"weight": SimpleNamespace(out_dims=("o",), in_dims=("i",), group_dims=())}),
         layout=SimpleNamespace(vsize=size.get, grows=lambda dim: dim == ("o" if growing == "out" else "i"),
-                               space=lambda dims: (None, float(size[dims[0]]), None)))
+                               space=lambda dims: (None, float(size[dims[0]]), None)),
+        stored_order=lambda p: (0, 1))
     hyper = _damped_hyper(eps, Orthogonaliser.EXACT_POLAR)
     step = ORTHOGONAL.explicit_step(model, "weight", None, Series.of(mat, e), 1, hyper, ORTHOGONAL.new_state())
     for r in (1000, 8000):

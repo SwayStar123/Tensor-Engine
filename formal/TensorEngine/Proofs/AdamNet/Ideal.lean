@@ -107,6 +107,46 @@ lemma idealZ_eq (u m : ℕ → ℝ) (j : ℕ) : net.idealZ Of u m j = net.evIdea
   rw [idealZ_unfold]
   exact evIdeal_congr j (fun _ _ => rfl) rfl fun e he => by simp only [he, ↓reduceIte]
 
+lemma idealZ_none {j : ℕ} (h : net.lab j = none) (u m : ℕ → ℝ) : net.idealZ Of u m j = 0 := by
+  rw [idealZ_eq]
+  unfold evIdeal
+  simp only [h]
+
+/-! A program whose events Z are the net's shifted by ω (no instruction below ω, the event map Ev of slot ω + x the
+    net's) has the net's events (`idealZ_shift`), hence the net's unfolding and causality. -/
+
+section Shift
+
+variable {ω : ℕ} (hlab : ∀ i < ω, net.lab i = none) {Ev : (ℕ → ℝ) → (ℕ → ℝ) → (ℕ → ℝ) → ℕ → ℝ}
+  (hEv : ∀ u m z x, net.evIdeal Of u m z (ω + x) = Ev u m (fun y => z (ω + y)) x)
+  {Z : (ℕ → ℝ) → (ℕ → ℝ) → ℕ → ℝ} (hZ : ∀ u m x, Z u m x = Ev u m (fun y => if y < x then Z u m y else 0) x)
+include hlab hEv hZ
+
+theorem idealZ_shift (u m : ℕ → ℝ) (x : ℕ) : net.idealZ Of u m (ω + x) = Z u m x := by
+  induction x using Nat.strong_induction_on with
+  | _ x ih =>
+  set z : ℕ → ℝ := fun i => if ω ≤ i ∧ i - ω < x then Z u m (i - ω) else 0 with hzdef
+  have hz : (fun y => z (ω + y)) = fun y => if y < x then Z u m y else 0 := funext fun y => by simp [hzdef]
+  rw [hZ, ← hz, ← hEv, idealZ_eq]
+  refine evIdeal_congr _ (fun _ _ => rfl) rfl fun i hi => ?_
+  by_cases h : ω ≤ i
+  · obtain ⟨y, rfl⟩ := Nat.exists_eq_add_of_le h
+    have hy : y < x := by omega
+    simp only [hzdef, h, Nat.add_sub_cancel_left, hy, and_self, ↓reduceIte, ih y hy]
+  · simp only [hzdef, h, false_and, ↓reduceIte, idealZ_none (hlab i (by omega))]
+
+theorem idealZ_eq_of_shift (u m : ℕ → ℝ) (x : ℕ) : Z u m x = Ev u m (Z u m) x := by
+  have h := idealZ_shift hlab hEv hZ u m
+  rw [← h, idealZ_eq, hEv]
+  exact congrArg (Ev u m · x) (funext h)
+
+theorem idealZ_congr_of_shift {u u' m m' : ℕ → ℝ} (x : ℕ) (hu : ∀ i < ω + x, u i = u' i)
+    (hm : ∀ i ≤ ω + x, m i = m' i) : Z u m x = Z u' m' x := by
+  rw [← idealZ_shift hlab hEv hZ, ← idealZ_shift hlab hEv hZ]
+  exact idealZ_congr _ hu hm
+
+end Shift
+
 end Congr
 
 /-! ### The ideal program is valid when the outer functions are Lipschitz -/

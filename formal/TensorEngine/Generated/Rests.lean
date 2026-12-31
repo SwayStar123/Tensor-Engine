@@ -169,7 +169,30 @@ def rests : List (String × String) := [
   ("weighted_sum_coherent", "coherent averages"),
   ("weighted_sum_orthogonal", "orthogonal mixed terms"),
   ("weighted_sum_orthogonal", "stream-gradient independence"),
-  ("init_coherent=#averaged", "coherent averages")
+  ("init_coherent=#averaged", "coherent averages"),
+  ("stated activation alignment", "activation alignment"),
+  ("stated backward alignment", "backward alignment"),
+  ("stated coefficient-gradient independence", "coefficient-gradient independence"),
+  ("stated declared P_eff", "declared P_eff"),
+  ("stated homogeneous row moments", "homogeneous row moments"),
+  ("stated init sum separation", "init sum separation"),
+  ("stated near-orthogonal depth keys", "near-orthogonal depth keys"),
+  ("stated nonzero norm rows", "nonzero norm rows"),
+  ("stated orthogonal mixed terms", "orthogonal mixed terms"),
+  ("stated per-block grown action", "per-block grown action"),
+  ("stated polar router rows", "polar router rows"),
+  ("stated routed sign coherence", "routed sign coherence"),
+  ("stated scan gradient independence", "scan gradient independence"),
+  ("stated stream-gradient independence", "stream-gradient independence"),
+  ("stated sum term moments", "sum term moments"),
+  ("stated tap independence", "tap independence"),
+  ("stated tested-use noncancellation", "tested-use noncancellation"),
+  ("stated trained gain reading", "trained gain reading"),
+  ("stated trained memory alignment", "trained memory alignment"),
+  ("stated uncorrelated copy gradients", "uncorrelated copy gradients"),
+  ("stated uncorrelated summed coordinates", "uncorrelated summed coordinates"),
+  ("stated update-input alignment", "update-input alignment"),
+  ("stated values-gradient independence", "values-gradient independence")
 ]
 
 def restsByKind : List (String × String × String) := [
@@ -261,6 +284,13 @@ def readingsAt : List (String × String) := [
   ("non_lazy", "non-lazy tensor"),
   ("nondegenerate", "nondegenerate read")
 ]
+
+def sumTermMoments : String := "sum term moments"
+
+/-- `rules.tested_use_stated`'s premises: an aligned update's, a sign update's, a routed member's. -/
+def testedUseAligned : List String := ["update-input alignment"]
+def testedUseSign : List String := ["tested-use noncancellation", "declared P_eff"]
+def testedUseRouted : List String := ["routed sign coherence"]
 
 /-- (kind, direction, claim, premise) and the count whose growth needs that premise. -/
 def gradientCounts : List ((String × String × String × String) × Rules.Expr) := [

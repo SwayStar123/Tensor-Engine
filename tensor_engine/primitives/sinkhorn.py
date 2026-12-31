@@ -5,7 +5,7 @@ import math
 from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
-from .. import provenance, rulelang
+from .. import rulelang
 from ..capture import Law
 from ..assumptions import BOUNDED_LOGITS, Stated
 from ..claims import SINKHORN_COLUMN_SENSITIVITY
@@ -16,7 +16,7 @@ from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
 from ..defn import alternating, term
 from ..defn.surface import Surface
-from .base import Dependence, Primitive
+from .base import Primitive
 
 ROWS = Var("rows_size")
 
@@ -110,14 +110,6 @@ class Sinkhorn(Primitive):
         backward=(claim("SINKHORN_STEP_DERIVATIVE", v=G, size=ROWS),))
     claims = rule_set.claims() + ("SINKHORN_COLUMN_SENSITIVITY",)     # the copy rule reads its fact
 
-    def carried(self, op):
-        return ()                           # weights over streams, not the logits' coordinates
-
-    def dependence(self, op):
-        return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

@@ -138,7 +138,7 @@ def test_sink_softmax_forward_and_backward(lean):
                                   (3, 2, 300.0, 0.0)]:
         s = randn(g, 1, heads, T, T, scale=scale).requires_grad_()
         b = (randn(g, heads) + sink).requires_grad_()
-        P = sink_softmax(s, b, causal=True)
+        P = sink_softmax(s, b, "causal")
         dP = randn(g, *P.shape)
         dS, db = _grads(P, (s, b), dP)
         for h in range(heads):

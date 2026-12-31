@@ -51,7 +51,7 @@ def spread_bounded(t, axis, graph):
         stream = graph.stream_of(t)
         steps = [update(t.producer) for t in copies.stream_updates(graph).get(stream.name, ())]
         wire = _list(f"share {id(s.axis)}" if s and s.spread_axis is not None else "whole 0" for s in steps)
-        if core.ask(f"init.moment spread 0 {id(axis)} {wire}") != "1":
+        if core.ask(f"init.moment spread {id(axis)} {wire}") != "1":
             return False
         t = initial(stream.producer)
 

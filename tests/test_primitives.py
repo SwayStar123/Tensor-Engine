@@ -17,8 +17,7 @@ from tensor_engine.rulelang import DIRECTIONS
 from tensor_engine.model_zoo import models as M
 from tests.models_pretrained import pretrained_mlp
 
-REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity",
-            "predict")
+REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "predict")
 
 
 @pytest.fixture(scope="module")
@@ -81,6 +80,11 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
             if name == "predict":
                 rms, rho = _prediction(op)
                 assert math.isfinite(rms) and math.isfinite(rho)
+            elif name == "carried":
+                assert primitive.carried(op) == op.inputs
+            elif name == "init_parity":
+                odd = {"source": -1}
+                assert primitive.init_parity(op, [odd], None) == (odd if primitive.odd_slots(op) else {"source": 0})
             elif name == "forward_zero":
                 assert isinstance(primitive.forward_zero(op, z, pz), bool)
             elif name == "backward_zero":
@@ -89,6 +93,8 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
                 assert isinstance(weight, bool) if op.param else weight is None
             elif name == "changes":
                 assert isinstance(primitive.changes(op, z, z, z, False, pz), bool)
+            elif name == "carried":
+                assert all(any(x is i for i in op.inputs) for x in primitive.carried(op))
             else:
                 assert name == "run", f"{kind} does not define {name}"
     assert primitive.stream_role in (None, "start", "update")
