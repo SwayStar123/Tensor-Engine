@@ -83,13 +83,15 @@ structure GOp where
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   seed : Option Exp := none               -- a loss input's backward seed per entry (`objectives.seed`; trusted)
-  sends : List Bool                       -- per input, it sends a gradient there: `GOp.decideLive` (set by `parse`)
+  sends : List Bool                       -- per input, it may send a gradient there: `GOp.decideLive` (set by `parse`)
   csum : Bool                             -- a bounded copy sum cuts its inputs' gradients (`solve.copy_cut_sites`)
   osum : Bool                             -- a bounded copy sum cuts its parameter's own gradient (likewise)
-  live : Bool                             -- it passes its parameter a gradient: `GOp.decideLive` (set by `parse`)
-  ignored : Bool                          -- the loss ignores its output (`onset.loss_ignored`; trusted)
+  live : Bool                             -- it may pass its parameter a gradient: `GOp.decideLive` (set by `parse`)
+  ignored : Bool                          -- the loss ignores its output (`onset.loss_ignored`; trusted, attainment only)
   cut : List (Option Nat)                 -- slots (none: the parameter's) whose gradient is zero beyond its term: flat,
-                                          -- detached or the loss invariant to it (`onset.gradient_cuts`; trusted)
+                                          -- detached or the loss invariant to it (`onset.gradient_cuts`; likewise)
+  attSends : List Bool := []              -- `sends` less what `ignored` and `cut` zero: what attainment reads
+  attLive : Bool := false                 -- `live` likewise
   trainable : Bool := true                -- its parameter is updated (`Parameter.trainable`; a frozen one has no `mu`)
   rank : Nat := 0                         -- its place in the lex order's op order (`Graph.canonical_ops`; trusted
                                           -- within one depth: `Cert.ranked` checks it against the core's depths)
@@ -399,20 +401,25 @@ def GOp.liveSlots (g : GOp) : Option (List Bool × Bool) :=
     let slots := Scalar.liveSlots p (p.arity + (g.param.map fun _ => 1).getD 0) masked empty
     (slots.take p.arity, g.param.isSome && slots.getD p.arity false)
 
-/-- Whether a loss gradient reaches its output, given the ops after it (`later`, decided): it is a loss input or a later
-    op sends one to it, and the loss does not ignore it (`ignored`). -/
-def GOp.reached (g : GOp) (later : List GOp) : Bool :=
-  !g.ignored && (g.loss || later.any fun u => (u.ins.zip u.sends).any fun (t, s) => s && t == g.out)
+/-- Whether a loss gradient may reach its output through the edges `edges` picks of the ops after it (`later`,
+    decided): it is a loss input or a later op's edge to it is set. -/
+def GOp.reached (g : GOp) (later : List GOp) (edges : GOp → List Bool) : Bool :=
+  g.loss || later.any fun u => (u.ins.zip (edges u)).any fun (t, s) => s && t == g.out
 
-/-- Its `sends` and `live` given the ops after it (`onset.gradient_reach`): where its output is `reached`, the slots its
-    term's tangent reads (`liveSlots`) and no `cut` names. Without a term: the sent fields. -/
+/-- Its `sends` and `live` given the ops after it (`onset.gradient_reach`): where its output may be `reached`, the slots
+    its term's tangent reads (`liveSlots`; its parameter's not where the module detaches it, a graph attribute). Python's
+    `ignored` and `cut` are read only by attainment (`attSends`, `attLive`: also zero what they name, reached through
+    attainment's edges), so neither moves a bound. Without a term: the sent fields for both. -/
 def GOp.decideLive (g : GOp) (later : List GOp) : GOp :=
   match g.liveSlots with
-  | none => g
+  | none => { g with attSends := g.sends, attLive := g.live }
   | some (ins, own) =>
-    let r := g.reached later
-    { g with sends := ins.mapIdx fun i b => r && b && !g.cut.contains (some i),
-             live := r && own && !g.cut.contains none }
+    let own := own && !Protocol.bool g.fields "detached"
+    let r := g.reached later (·.sends)
+    let a := !g.ignored && g.reached later (·.attSends)
+    { g with sends := ins.map (r && ·), live := r && own,
+             attSends := ins.mapIdx fun i b => a && b && !g.cut.contains (some i),
+             attLive := a && own && !g.cut.contains none }
 
 /-- Every op's `sends` and `live` (`GOp.decideLive`), from the loss backwards (`decideLives_spec`). -/
 def decideLives (ops : List GOp) : List GOp := ops.foldr (fun g later => g.decideLive later :: later) []
@@ -1208,8 +1215,11 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
     | "_" => pure Option.none
     | "free" => pure (some Option.none)
     | m => do pure (some (some (← Protocol.parseMono m)))
-  let cut ← oddSlots (Protocol.str f "cut" "-")
   let arity := (← names (Protocol.str f "in" "-")).length
+  -- `*`: every slot (`Trust`'s safe value: attainment reads no gradient through the op)
+  let cut ← match Protocol.str f "cut" "-" with
+    | "*" => pure ((List.range arity).map some ++ if Protocol.str f "pname" "_" == "_" then [] else [none])
+    | s => oddSlots s
   if cut.any fun s => s.elim (Protocol.str f "pname" "_" == "_") (arity ≤ ·) then
     throw "a cut slot the op does not have"
   let param := Protocol.str f "pname" "_" != "_"

@@ -191,7 +191,7 @@ structure Scope (c : Cert) : Prop where
   /-- Every certified coefficient is an init scale or an update size (alpha is a gauge direction). -/
   targets : ∀ st ∈ c.lp.steps, ∃ q, c.vars[st.target]? = some ("sigma", q) ∨ c.vars[st.target]? = some ("mu", q)
   /-- Every parameter's op passes it a gradient (a parameter off the loss's path never moves). -/
-  live : ∀ g ∈ c.ops, g.param.isSome → g.live = true
+  live : ∀ g ∈ c.ops, g.param.isSome → g.attLive = true
   /-- Plain SGD, a descent step, for every trained parameter (the optimizer calculus's semantics for the other
       descriptors). -/
   plain : ∀ g ∈ c.ops, ∀ q, g.param = some q → c.xfOf q = some .plain

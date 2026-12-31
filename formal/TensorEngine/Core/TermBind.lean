@@ -409,9 +409,27 @@ def progBinding (c : Cert) : List (Nat × Option String) :=
       | .error e => some e
       | .ok q => (factorFault g t (vtLeaf w)).orElse fun _ => mismatch q w ⟨w.pe, leaf, hidden⟩)
 
-/-- The `term-bind` request's reply: a line per bound projection, `vt|prog <op> ok` or its reason. -/
+/-- What a witness binds of an op: its output, inputs, kind and the term and program it checks. -/
+def bindKey (g : GOp) : String × List String × String × Option String × String :=
+  (g.out, g.ins, Rules.Protocol.str g.fields "kind" "", g.prog, Rules.Protocol.str g.fields "vt" "-")
+
+/-- `c` reading `first`'s witnesses where it has none of its own and the same ops as far as a witness binds them
+    (`bindKey`; the solves of one derivation differ in their axis's sizes only): a derivation's witnesses are emitted
+    once, in its first solve. -/
+def sharing (c : Cert) (first : Option Cert) : Cert :=
+  let wits := fun (d : Cert) => d.graph.filter (·.startsWith "wit ")
+  match first with
+  | some d => if wits c == [] && c.ops.map bindKey == d.ops.map bindKey then { c with graph := c.graph ++ wits d }
+    else c
+  | none => c
+
+/-- The `term-bind` request's reply for its last solve (solves separated as in `Chain.answer`, the first's witnesses
+    shared: `sharing`): a line per bound projection, `vt|prog <op> ok` or its reason. -/
 def answer (text : String) : Except String String := do
-  let c ← Cert.parse text
+  let blocks := text.splitOn "\nsolve\n"
+  let c ← Cert.parse (blocks.getLastD "")
+  let first ← if blocks.length > 1 then some <$> Cert.parse (blocks.headD "") else pure none
+  let c := sharing c first
   let line := fun (key : String) ((i, r) : Nat × Option String) => s!"{key} {i} {r.getD "ok"}"
   pure ("\n".intercalate ((vtBinding c).map (line "vt") ++ (progBinding c).map (line "prog")))
 

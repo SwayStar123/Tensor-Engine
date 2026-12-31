@@ -67,10 +67,13 @@ def opKeys : List Entry :=
    trusted "mapped" (some "1") "0",
    trusted "ovs" (some "-") "-",                  -- the carries' sizes: no fixed average, pair volume or norm sizes
    trusted "familyAxes" (some "-") "",            -- Spectral.Tokens.accept: axis `-` is no fan's, so `covers` fails
+   -- what the loss zeroes beyond the term, read only where a gradient must be attained (GOp.attSends / attLive,
+   -- AdamCompile's refusal): every gradient through the op zero, so nothing is attained through it
+   trusted "ign" (some "1") "0", trusted "cut" (some "*") "-",
    -- structural or two-sided (attainment and the gradient's maximum want opposite values): no safe value
-   -- (`sends`, `live`, `ign`, `cut` also where read at their absent spelling: `ops`)
-   trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0", trusted "ign" none "0",
-   trusted "cut" none "-", trusted "member_values" none "0", trusted "coherent_members" none "0",
+   -- (`sends`, `live` also where read at their absent spelling: `ops`)
+   trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0", trusted "member_values" none "0",
+   trusted "coherent_members" none "0",
    -- a route's support (`refresh_routed_support`'s analysis of the selections a member carries)
    trusted "support" none "_",
    trusted "joint_law" none "0", trusted "chart_mode" none "", trusted "chart_value" none "",
@@ -240,8 +243,8 @@ def fixedPositions (f : Protocol.Fields) : Bool :=
     `zero` (refused otherwise), a `zero` off a zero store the engine's, read at the stored law's where substituted; its
     `sends` one per input; a parameter use's `positions` the core's (`fixedPositions`) where the wire's is absent or
     agrees, held otherwise (and on an op without a parameter that sends one); and a two-sided key held where read at
-    its absent spelling (`sends`, `live` of a term-less op with inputs or a parameter, `ign`, `cut` of a term the
-    reading takes; a routed use's support, whose absence picks the unrouted rule). -/
+    its absent spelling (`sends`, `live` of a term-less op with inputs or a parameter; a routed use's support, whose
+    absence picks the unrouted rule). -/
 def ops (r : Reading) (scope : String) (wire f : Protocol.Fields) : Except String (Protocol.Fields × Notes) := do
   let entry := fun k => (find opKeys k).getD (graph k)
   let law := Protocol.str f "law" "-"
@@ -254,10 +257,8 @@ def ops (r : Reading) (scope : String) (wire f : Protocol.Fields) : Except Strin
   let sends := Protocol.str wire "sends" "-"
   if sends != "-" && (sends.splitOn ";").length != arity then throw s!"sends of {arity} inputs: {sends}"
   let termless := Protocol.str wire "prog" "-" == "-"
-  -- a substituted term reads no `ign`, `cut`: `unterm` sends to every input and parameter, and refuses each
-  let termRead := !termless && r.takes scope (entry "prog")
   let param := Protocol.str wire "pname" "_" != "_"
-  let read := [("sends", termless && arity > 0), ("live", termless && param), ("ign", termRead), ("cut", termRead),
+  let read := [("sends", termless && arity > 0), ("live", termless && param),
     ("support", Protocol.str wire "support_over" "_" != "_")]
   let sent := Protocol.str wire "positions" "_"
   let derived := param && fixedPositions f && (sent == "_" || (Protocol.parseMono sent).toOption == some [])

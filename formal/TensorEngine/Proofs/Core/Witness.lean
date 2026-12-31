@@ -29,7 +29,7 @@ theorem targets_sound {c : Cert} (h : targets c = true) :
     exact ⟨q, Or.inr hq⟩
   · exact absurd this (by simp)
 
-theorem live_sound {c : Cert} (h : live c = true) : ∀ g ∈ c.ops, g.param.isSome → g.live = true := by
+theorem live_sound {c : Cert} (h : live c = true) : ∀ g ∈ c.ops, g.param.isSome → g.attLive = true := by
   intro g hg hs
   have := List.all_eq_true.mp h g hg
   cases hp : g.param with

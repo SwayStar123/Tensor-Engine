@@ -56,8 +56,6 @@ private lemma port_origin {c : Cert.Cert} {ss : Scales} {rs : List Replay}
   · obtain ⟨⟨op,j'⟩,hj,h⟩ := List.mem_flatMap.mp h
     have hg : c.ops[j']? = some op := (List.mem_zipIdx_iff_getElem? (x := (op,j'))).mp hj
     dsimp only at h
-    split at h
-    · contradiction
     obtain ⟨i,_,hi⟩ := List.mem_filterMap.mp h
     split at hi
     · next send =>

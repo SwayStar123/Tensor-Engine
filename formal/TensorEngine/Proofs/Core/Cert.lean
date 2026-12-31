@@ -5,9 +5,10 @@
    the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
    `0 ≤ 0` or a listed row whose justification checked (`rowError` none). The rebuild is the checker's own, from the
    bound lines and the rule model, not proved equal to the engine's LP, and `Imposed` is relative to the bound operands:
-   the op lines' `reads`, `budget`, `unit`, `zero` (sent only for an op without a term; else `decideZeros_spec`),
-   `sends` and `live` (likewise; else `decideLives_spec`: a `true`, the only value consumers read, is a may-reach
-   trusted as reach, the jet's live slots plus a complete `ign` and `cut`; the core proves only dead slots, so a
+   the derived reads (`withReads`, `logitsOf_sound`), the op lines' `budget`, `unit`, `zero` (sent only for an op
+   without a term; else `decideZeros_spec`),
+   `sends` and `live` (likewise; else `decideLives_spec`: a `true`, the only value the bounds read, is a may-reach, the
+   jet's live slots; attainment reads them less Python's `ign` and `cut`, trusted; the core proves only dead slots, so a
    cancellation the jet does not see, e.g. a one-slot softmax or `x - copy(x)` without a `cut`, gives `true` on an
    identically zero gradient), `sums` (`[[]]` without a term; else `decideSums_spec`, `Scalar.summedSlots_spec`:
    proved only of the classification code, not against the term's value; trusted: the label sorts and their placement
@@ -930,20 +931,22 @@ theorem decideZeros_spec (ops : List GOp) :
     decideZeros ops = zeroSweep ops ((decideZeros ops).map zeroKey) ∨ decideZeros ops = zeroFallback ops :=
   zeroFix_spec ops _ _
 
-/-- A decided `sends` and `live`: with a term, each is its output `reached` from the ops after it and the slot read by
-    its term's tangent (`GOp.liveSlots`, whose dead slots have a zero tangent: `liveSlots_dead_input`,
-    `liveSlots_dead_param`), not `cut`; without one, the sent fields. A `true` is a may-reach, trusted as reach. -/
+/-- A decided `sends` and `live`: with a term, each is its output `reached` through the later ops' `sends` and the slot
+    read by its term's tangent (`GOp.liveSlots`, whose dead slots have a zero tangent: `liveSlots_dead_input`,
+    `liveSlots_dead_param`), its parameter's not where detached (a graph attribute); neither reads Python's `ignored` or
+    `cut`, which only attainment's `attSends` and `attLive` read. Without a term, the sent fields for both. A `true` is a
+    may-reach. -/
 theorem decideLive_spec (g : GOp) (later : List GOp) :
-    (g.liveSlots = none ∧ g.decideLive later = g) ∨
+    (g.liveSlots = none ∧ g.decideLive later = { g with attSends := g.sends, attLive := g.live }) ∨
       ∃ ins own, g.liveSlots = some (ins, own) ∧
-        g.decideLive later = { g with sends := ins.mapIdx fun i b => g.reached later && b && !g.cut.contains (some i),
-                                      live := g.reached later && own && !g.cut.contains none } := by
+        (g.decideLive later).sends = ins.map (g.reached later (·.sends) && ·) ∧
+        (g.decideLive later).live = (g.reached later (·.sends) && own && !Protocol.bool g.fields "detached") := by
   unfold GOp.decideLive
   split
   · rename_i e
     exact .inl ⟨e, rfl⟩
   · rename_i ins own e
-    exact .inr ⟨ins, own, e, rfl⟩
+    exact .inr ⟨ins, own, e, rfl, by simp [Bool.and_assoc]⟩
 
 /-- The step `GOp.liveSlots` reads: no slot assumed zero, none moved. -/
 def liveStep (g : GOp) (p : Scalar.Program) : Scalar.Step :=

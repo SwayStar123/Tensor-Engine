@@ -26,7 +26,7 @@ def targets (c : Cert) : Bool :=
     | _ => false
 
 /-- Every parameter's op passes it a gradient. -/
-def live (c : Cert) : Bool := c.ops.all fun g => g.param.isNone || g.live
+def live (c : Cert) : Bool := c.ops.all fun g => g.param.isNone || g.attLive
 
 def isPlain : Option Structure.Desc → Bool
   | some .plain => true
