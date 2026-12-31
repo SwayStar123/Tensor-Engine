@@ -18,7 +18,8 @@ from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
-from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undetermined, base_of
+from .assumptions import MOVING_BETA_STEP_BOUND
+from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, GAUSSIAN_RESPONSE, HYBRID_LIMIT, Undetermined, base_of
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
 from .primitives.route import Run
@@ -153,7 +154,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if invalid:
             index, beta = invalid[0]
             raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
-        transform = (executed.transform_for(graph.params[name], geometry[name]) if executed is not None
+        clocked = any(o.name == MOVING_BETA_STEP_BOUND.name for o in rule.decided)
+        if clocked and any(step is not None and step.exceeds(1 - Fraction(beta)) for beta, step in zip(own_betas, steps)):
+            raise DerivationError(f"{name}: its moving-beta step bound (`adam_clock_bound` (d)) holds while each gap "
+                                  f"1 - beta stays at most the base's, and rendered betas {betas} from base betas "
+                                  f"{own_betas} exceed it: take the base at the largest gaps rendered")
+        transform =(executed.transform_for(graph.params[name], geometry[name]) if executed is not None
                      else rule.update[0] if rule.update is not None
                      else next((t for t in STOCK_TRANSFORMS if t.stock == rule.stock
                                 and (rule.update_identity is None or t.name == rule.update_identity[0])), None))
@@ -162,6 +168,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 check_betas(transform, betas, name)
             except ValueError as refusal:
                 raise DerivationError(str(refusal)) from refusal
+        if any(s.name == GAUSSIAN_RESPONSE for s in rule.assumes):
+            scope = None if transform is None else transform.response_scope
+            if scope is None or not scope.window_holds(betas):
+                raise DerivationError(f"{name}: its rule uses the Gaussian response claims, uniform over the window "
+                                      f"only when {scope.window if scope else 'its window holds'}, and rendered "
+                                      f"betas {betas} do not show it")
         if stock:
             group["stock"] = _stock(name, rule, own_decay, optimizer,
                                     *((graph.params[name], geometry[name]) if optimizer is not None else (None, None)))

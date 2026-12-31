@@ -5,7 +5,7 @@
    fixed readings leave grown, history and update closed (`staircase_collapse`); with the rule evaluator in the loop
    the class is checked on the undamped run's own readings (`staircase_feedback`). This bounds
    the engine's model only: H3 (static onsets sound), H4 (Adam β₂ ≥ β₁² or β₁ = 0) and H5 (ε ≤ λ|W| for stepping
-   parameters) are about real training and stay stated by the engine. Covers claims 1, 2 and 4 of Thm A, not 3 (eps
+   parameters, `ZERO_GRADIENT_FULL_STEP`) are about real training and stay stated by the engine. Covers claims 1, 2 and 4 of Thm A, not 3 (eps
    attained at the smallest reading). `Witness` shows the class is not empty. -/
 import TensorEngine.Proofs.Core.TimeRound
 

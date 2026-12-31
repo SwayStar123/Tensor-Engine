@@ -271,6 +271,7 @@ namespace TensorEngine.Core.Time
 #print axioms Program.schedule_trace
 #print axioms Program.clock_bound_spec
 #print axioms Program.certified_clock_bound
+#print axioms Program.clip_sound
 #print axioms Program.law_of_gaussian
 #print axioms Program.varies_depends
 #print axioms Program.follows_live

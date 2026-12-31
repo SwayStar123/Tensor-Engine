@@ -669,11 +669,15 @@ def _claim_names(claims) -> str:
     return ", ".join(claim.name for claim in claims)
 
 
+GAUSSIAN_RESPONSE = "iid Gaussian innovations, frozen parameter"
+
+
 def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope, betas, joint: str) -> Stated:
     """What the transform's response claims prove under iid Gaussian innovations at a frozen parameter, and what stays
     assumed (``joint``: the memory class's moving-parameter limit)."""
-    checked = "betas not given, so not checked" if betas is None else f"checked at betas {betas}"
-    return Stated("iid Gaussian innovations, frozen parameter",
+    checked = ("betas not given: `param_groups` checks it at the rendered betas" if betas is None
+               else f"checked at betas {betas}")
+    return Stated(GAUSSIAN_RESPONSE,
                   f"Proved in Lean for the executed step under iid Gaussian innovations: {scope.proved} "
                   f"({_claim_names(data.response_claims)}). Uniform over the window when {scope.window} "
                   f"({checked}): {scope.window_why}. {scope.gaps}{joint}")
@@ -758,11 +762,12 @@ def filter_record(betas) -> Decided:
 
 def clock_bound_record(betas: tuple[float, float]) -> Decided:
     """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` for a bias-corrected EMA over an EMA (claim `adam_clock_bound`
-    (d)), which `torch_bridge.param_groups` requires its rendered base betas to match and eps to be positive."""
+    (d)), which `torch_bridge.param_groups` requires its base betas to match, eps to be positive
+    and the rendered gaps at most the base's."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
                    f"{ADAM_CLOCK_BOUND.name} (d): the corrected EMA over an EMA on one clock from base betas "
                    f"{betas[0]}, {betas[1]} and eps > 0, bounded over every gradient history while the gaps stay at most "
-                   "the base's, in the base's ratio (renders below the base are covered by the box h <= h0 only)")
+                   "the base's, in the base's ratio (`param_groups` refuses a render past them)")
 
 
 def _symbolic(data, orders, betas):

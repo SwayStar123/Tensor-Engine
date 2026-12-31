@@ -363,8 +363,9 @@ def Reading.check (r : Reading) (i : Input) := gate i r.g r.v r.nonneg (derived 
 
 def Reading.transmitted (r : Reading) := Exp.smul r.g.1 r.gain
 
-def clipBinds (E : Exp) (bounded : Option Bool) (rms : Option Exp) : Bool :=
-  bounded == some false && !rms.any (ownLe E · [])
+/-- A gradient-sized step's cap may bind: its RMS is underived or `le` does not certify it at most one. -/
+def clipBinds (le : Exp → Bool) (bounded : Option Bool) (rms : Option Exp) : Bool :=
+  bounded == some false && !rms.any le
 
 def Input.epsReadsUnit (i : Input) := i.dominant != some true && i.damping.any readsGradient
 
@@ -412,7 +413,7 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
     whenP (i.atMean r.b r.g (some false) && lr.isOk) .covarianceBound ++
     whenP (i.atMean r.b r.g none && lr.isOk) .noiseResponse
   if let .ok l := lr then
-    if clipBinds i.exposure i.boundedClip (update.toOption.map (· - l)) then
+    if clipBinds (ownLe i.exposure · []) i.boundedClip (update.toOption.map (· - l)) then
       let cause := match update with
         | .error e => Reason.clipUnknown e
         | .ok u => .clip (u - l)

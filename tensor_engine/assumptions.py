@@ -1327,6 +1327,14 @@ ZERO_PRODUCTS = Stated(
     "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "
     "vanish in the state dtype.")
 
+# H5 of the onset recurrence (`Proofs/Core/TimeStep.lean`): the core reads a stepping parameter's zero-gradient step as mu.
+ZERO_GRADIENT_FULL_STEP = Stated(
+    "full step on a zero gradient",
+    "With L2 coupled into a normalised step, lambda W alone reaches the normaliser on an exactly zero gradient "
+    "(`Optimizer.steps_at_zero_gradient`); the onset recurrence reads that step as the full, attained update mu from "
+    "step 1, which holds only while eps <= lambda |W| at the init's scale in the executed step (an Adam step is "
+    "lr lambda W / (lambda |W| + eps)). Stated, not checked against the base eps, lambda or init.")
+
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
     "A gradient the loss's invariance makes zero in some block of a stream (`onset.block_null`) cancels only in exact "
