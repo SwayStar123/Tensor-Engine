@@ -17,7 +17,7 @@ from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
-from tests.plants import Plant
+from tests.plants import Plant, guards
 from tools.derivation_certificate import knocked_reports
 
 CLEAN = "mu[b_h1]"      # certified strictly
@@ -972,6 +972,9 @@ def _wire(fault=None):
 
 
 PLANTS = {
+    "tensor_engine.certificate:_axis": guards(certificate._axis, ("width",), [("",), ("a b",), ("a$b",)]),
+    "tensor_engine.certificate:_projection": Plant(
+        lambda: certificate._projection("b=2, a=1"), lambda: certificate._projection("a=1, b=2"), raises=ValueError),
     "tensor_engine.certificate:emit": Plant(_without_trainer_core, _emit_trainer, raises=core.CoreError, core=True),
     "tensor_engine.certificate:Trainer.wire": tuple(
         Plant(lambda f=f: _wire(f), _wire, raises=ValueError, core=True)
