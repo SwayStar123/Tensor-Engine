@@ -3500,3 +3500,34 @@ def test_the_zoo_binds_every_term_but_the_pinned_ones(model):
     found = {key: dict(Counter((graph.ops[i].kind, v) for i, v in verdicts.items() if v != "ok"))
              for key, verdicts in _bound_terms(model=model).items()}
     assert found == ZOO_UNBOUND[model]
+
+
+@needs_core
+@pytest.mark.parametrize("renders", [True, False], ids=["rendered", "unrendered"])
+def test_an_unrendered_optimizer_group_leaves_its_descriptor_unbound(renders):
+    """`certificate._witness_lines`: a parameter whose group `torch_bridge.param_groups` does not render gets a reason
+    line, `- no param group renders`, which the core reads as its descriptor unbound (`Optim.bindingOf`); a rendered
+    one is bound."""
+    def emit():
+        return certificate.emit(lambda: derive_for(M.mlp(), SGD), SGD)[1][0]
+    if renders:
+        emitted = emit()
+    else:
+        with mock.patch("tensor_engine.torch_bridge.param_groups", lambda *args, **kwargs: []):
+            emitted = emit()
+    report, = certificate.check([emitted], certificate.TRUSTED)
+    unrendered = "no optimizer witness (no param group renders)"
+    assert report.bindings and all((why == unrendered) != renders for why in report.bindings.values()), report.bindings
+
+
+@needs_core
+def test_a_route_reads_no_ranking_tensor_the_core_does_not_derive():
+    """`CertData.readsPast`: the core derives no ranking tensor (`rules.ranking_tensor` walks order-preserving maps,
+    which the core does not decide), so a route's calls, which read one past its inputs, find no operand there and its
+    rows are not rebuilt: every coefficient of a route graph is uncertified, even reading every Python analysis as sent.
+    A pin of a known gap, not a goal."""
+    _, emitted = certificate.emit(lambda: derive_for(GRAPHS["moe"](), ADAM), ADAM)
+    reports = certificate.check(emitted, certificate.DECIDED | certificate.TRUSTED)
+    verdicts = [v for r in reports for v in r.verdicts.values()]
+    assert verdicts and all(v.startswith("uncertified") for v in verdicts)
+    assert any("no recipe forward call for routed's regime reads" in v for v in verdicts), verdicts[:3]
