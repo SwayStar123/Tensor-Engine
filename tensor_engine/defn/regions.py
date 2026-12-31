@@ -21,7 +21,7 @@ from .reads import REGISTERED, _degree_kernel
 _ARITY = {
     **dict.fromkeys((*REGISTERED, *STEPS, "identity", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "reciprocal", "cos",
                     "abs", "exp", "log", "sin", "clamp", "slope", "zeros_like", "ones_like", "isfinite"), 1),
-    **dict.fromkeys(("add", "sub", "mul", "div", "pow", "max", "min", "winner", "equal", "share"), 2),
+    **dict.fromkeys(("add", "sub", "mul", "div", "pow", "max", "min", "winner", "equal", "share", "mask_mul"), 2),
     "where": 3,
 }
 
@@ -141,6 +141,16 @@ def cuts(out):
     return source, boundaries
 
 
+def chart_port(out):
+    """Retry a refused registry crossing only for a certified whole scalar on one port."""
+    nodes = term.walk(out)
+    if not all(isinstance(n, (term.Input, term.Co)) or number(n) is not None for n in nodes):
+        return None
+    if core.chart_profile(out, False, False) is None:
+        return None
+    return next((n for n in nodes if isinstance(n, term.Input) and n.labels == out.labels), None)
+
+
 def builder(out, base):
     """Execute the user's subgraph, not reassociated products from the proposal."""
     port = term.Input(base.labels, 0)
@@ -208,10 +218,85 @@ def _support(out, result, tangent, side, name):
                   + "; ".join(details))
 
 
+def _nonzero_transport(op):
+    """Only certified nonzero coordinate scales carry conditional full support."""
+    from ..primitives import of
+    from . import bounds, pointwise
+    from .memo import term_for
+    d = term_for(of(op), op)
+    if d is None or not pointwise.same_coordinates(d.out):
+        return False
+    if bounds.known_scale(op, d.out):
+        return True
+    line, _ = action(d.out)
+    return line is not None and bounds.fixed_scalar(line[0])
+
+
+def _carrier(x):
+    """A draw's effective zero flag belongs to this initialization only."""
+    from .. import provenance
+    from ..primitives import of
+    from ..primitives.base import PARAM, _upstream, sign_symmetric_draw
+    from .scalar import _list
+    from .writes import bits
+
+    known = provenance.once_in_scope("chart carrier", (), None, lambda: {None: "s"}, False)
+    fresh = _upstream(x, known)
+    if fresh:
+        # Compact just the previously certified parents this batch references.
+        prior = dict.fromkeys(t.producer for op in fresh for t in op.inputs if t.producer in known)
+        ids = {op: i for i, op in enumerate(prior)}
+        sites = []
+        for op in fresh:
+            linear = of(op).linear_inputs(op)
+            if (p := op.param) is not None:
+                flags = bits(sign_symmetric_draw(op), provenance.zero_at_init(p), op.value_mapped,
+                             p.tied or p.depth_tied, p.ball is not None, PARAM in linear)
+                sites.append(f"d {flags} " + _list(ids[t.producer] for t in op.inputs))
+            else:
+                edges = (f"{ids[t.producer]} {int(i in linear)}" for i, t in enumerate(op.inputs))
+                sites.append(f"t {int(_nonzero_transport(op))} {_list(edges)}")
+            ids[op] = len(ids)
+        prefix = _list(known[parent] for parent in prior)
+        reply = core.ask(f"chart.carrier {prefix} {_list(sites)}")
+        known.update(zip(fresh, reply, strict=True))
+    return known[x.producer] == "1"
+
+
+@lru_cache(maxsize=256)
+def _check_joins(sites):
+    return core.ask("chart.joins " + sites)
+
+
+def require_joint_support(graph):
+    """Send all edges, including zero and aliased ports. Only direct chart sites seed marks."""
+    from ..primitives import of
+    from . import scalar
+    from .memo import term_for
+    paths = scalar.chart_paths()
+    if not paths:
+        return
+    marked = [op for op in graph.ops if paths.get(op.output) and of(op).dead_entries(op)]
+    if not marked:
+        return
+    first = marked[0]
+    roots = set(marked)
+    slots = {op: i for i, op in enumerate(graph.ops, 1)}
+    sites = ["0 0"]  # external inputs
+    for op in graph.ops:
+        ports = scalar._list(slots[t.producer] if t.producer is not None else 0 for t in op.inputs)
+        sites.append(f"{int(op in roots)} {ports}")
+    require(core.available() and _check_joins(scalar._list(sites)) == "1",
+            term_for(of(first), first).out, "joint support at a join following a flat scalar chart")
+
+
 def _premises(out, x, name):
     from ..assumptions import bounded_data
     from ..primitives.act import BOUNDED_RANGE, SUBGAUSSIAN_LAW, regime_premise
     from ..primitives.base import bounded, data_premises, entry_tail, subgaussian
+    from . import bounds
+    if bounds.hazards(out)[0]:
+        require(_carrier(x), out, "a fresh linear image for support across a flat scalar chart")
     keys = _range_obligations(out)
     if not keys:
         return ()
@@ -276,12 +361,12 @@ def certificates(out, x):
     require(not is_lookup_input(x), out, "a dense input law rather than lookup ids")
     positive = entry_floor(x) in (POSITIVE, NONNEGATIVE)
     negative = entry_ceiling(x) == NONPOSITIVE
-    result, tangent, keys = _programs(out, positive, negative)
+    result, tangent, reverse, keys = _programs(out, positive, negative)
     for key in keys:
         leaf = REGISTERED[key]
         require(_original(key, leaf), out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
-    _profile(out, result, tangent, positive, negative)
+    _profile(out, result, tangent, reverse, positive, negative)
     _premises(out, x, x.name)
     return result, tangent, 1 if positive else -1 if negative else None
 
@@ -311,9 +396,9 @@ def _programs(out, positive, negative):
     reply = core.chart_profile(out, positive, negative)
     require(reply is not None, out,
             "a value and derivative in the verified scalar chart calculus with certified domain and within the term budget")
-    result, tangent = reply
+    result, tangent, reverse = reply
     nodes = term.walk(term.Ein((), (out, tangent)))
-    return result, tangent, frozenset(n.fn for n in nodes if isinstance(n, term.Co) and n.fn in REGISTERED)
+    return result, tangent, reverse, frozenset(n.fn for n in nodes if isinstance(n, term.Co) and n.fn in REGISTERED)
 
 
 def _executed_constants(out, tangent, atom=None):
@@ -356,7 +441,7 @@ def _executed_constants(out, tangent, atom=None):
 
 
 @lru_cache(maxsize=512)
-def _profile(out, result, tangent, positive, negative):
+def _profile(out, result, tangent, reverse, positive, negative):
     side = 1 if positive else -1 if negative else None
     _unit((out, tangent), side)
     for n in term.walk(out):
@@ -372,10 +457,17 @@ def _profile(out, result, tangent, positive, negative):
                 out, f"the same certified scalar profile at {dtype} precision")
         _unit((rounded, reply[1]), side, dtype)
         _unit((rounded, slope), side, dtype)
+    if reverse is not None:
+        # Factoring the slope need not preserve the size of reverse intermediates.
+        _unit((out, reverse), side)
+        for dtype, value, pull in _executed_constants(out, reverse):
+            if value is not out or pull is not reverse:
+                _unit((value, pull), side, dtype)
     if side is not None:
         # The signed unit law is a single atom. Its entire pullback is closed.
-        for dtype, value, slope in _executed_constants(out, tangent, side):
-            _unit((value, slope), side, dtype)
+        for tape in (tangent,) if reverse is None else (tangent, reverse):
+            for dtype, value, slope in _executed_constants(out, tape, side):
+                _unit((value, slope), side, dtype)
 
 
 class _Quadrature(gauss_quad.Program):
@@ -395,7 +487,7 @@ class _Quadrature(gauss_quad.Program):
             cost = max(-60, num - den + 1)
         elif op == "x":
             cost = 4  # expectations uses radii 12 and 16; the perturbation grid uses 12
-        elif op == "p":
+        elif op in ("p", "sign"):
             cost = 1
         elif op == "pi":
             cost = 2
@@ -460,7 +552,7 @@ def _moments(pair, side, perturb):
         window = b.sub(b.rat(1), b.scaled(Fraction(1, 65504**2), total))
         live = tuple(b.mul(s, window) for s in squares)
         return gauss_quad._request(tuple(b.instructions), live, 5, 0, 12., tuple(box))
-    return gauss_quad.expectations(b, squares, sizes=lambda _: (1, 1), tolerance=1e-3)
+    return gauss_quad.expectations(b, squares, sizes=lambda _: (1, 1), tolerance=1e-3, positive_only=True)
 
 
 def _unit(pair, side, dtype=None):
@@ -484,6 +576,13 @@ def _instruction(b, n, x, y=None):
         return getattr(b, fn)(x, y)
     if fn == "div":
         return b.mul(x, b.inv(y))
+    if fn in ("max", "min"):
+        offset = b.abs(b.sub(x, y))
+        return b.scaled(Fraction(1, 2), (b.add if fn == "max" else b.sub)(b.add(x, y), offset))
+    if fn == "mask_mul":
+        return b.mul(x, y)  # Chart.maskMul_eq over the reals
+    if fn == "share" and n.attr == "max":
+        return b.scaled(Fraction(1, 2), b.add(b.rat(1), b.sign(b.sub(x, y))))
     if fn == "reciprocal":
         return b.inv(x)
     if fn == "rsqrt":
@@ -502,6 +601,10 @@ def _instruction(b, n, x, y=None):
         for _ in range(q.denominator.bit_length() - 1):
             x = b.sqrt(x)
         return b.power(x, abs(q.numerator))
+    if fn == "slope" and n.attr is not None:
+        key, attr = n.attr
+        require(attr is None and key in REGISTERED, n, "a registered scalar slope program")
+        return b.derivative(gauss_quad._activation(key, b, x), x)
     if fn == "cos":
         return b.sin(b.add(x, b.scaled(Fraction(1, 2), b.pi())))
     require(y is None and fn in REGISTERED and core.chart_leaf(fn) != "_",
