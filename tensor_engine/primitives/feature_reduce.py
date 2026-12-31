@@ -18,7 +18,7 @@ from ..rulelang import Var, linear_reduction
 from ..tp.claim_bridge import sum_power
 from ..index_maps import position_wise
 from .base import (NORMALISED, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, feature_sum_axis,
-                   independent_along, passes, rescaled, restricted, scaled_tail)
+                   independent_along, passes, restricted, scaled_tail)
 from .base import PhysicalSumAxis
 
 
@@ -139,9 +139,6 @@ class FeatureReduce(Primitive):
         if bounded(kept) and op.factor is not None and op.factor.le(-total_size(over)):
             return kept
         return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # a sum or a mean
 
     def carried(self, op):
         return ()

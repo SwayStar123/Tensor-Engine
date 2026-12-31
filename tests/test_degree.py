@@ -9,6 +9,7 @@ from tensor_engine import Graph, core
 from tensor_engine.defn import reads, term as t
 from tensor_engine.defn.run import interpret
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import spanned
 
 CTX = SimpleNamespace(dtype=torch.float64)
 X = torch.tensor([[-2., 1., 3., -4.], [1., -3., 2., 5.]], dtype=CTX.dtype)
@@ -739,3 +740,38 @@ def test_global_character_alone_cannot_cancel_position_scales(monkeypatch):
     moved[:, 1] *= 3
     assert not torch.allclose(*(interpret(definition, op, [v], None, CTX) for v in (data, moved)))
     assert SCALE not in rule.invariance(op, frozenset(), [set()])[x.index]
+
+
+def test_joint_rays_scale_the_executed_value():
+    """`core.joint` against the interpreter: x + y^2 z (one tie: x's weight is 2 y's plus z's) and a fixed-condition
+    where with a zero branch, each ray scaling the value by its degree."""
+    g = Graph()
+    d = g.dim("channels", base_size=X.size(1))
+    parts = [g.input(name, d, encoding="dense") for name in ("x", "y", "z")]
+    op = g.concat(parts, (g.dim("joined", base_size=3 * X.size(1)),), "joined").producer
+    x, y, z = (t.Input((t.B, t.feature(d)), i) for i in range(3))
+    cases = ((t.co("add", x, t.co("mul", t.co("sq", y), z)), [X, Y, X + Y], 2),
+             (t.co("where", t.co("relu", y), x, t.Const((), 0)), [X, Y, Y], 2))
+    for out, xs, dimension in cases:
+        definition = t.Defn(out)
+        rays = core.joint(op, definition, [0, 1, 2])
+        assert len(rays) == dimension
+        base = interpret(definition, op, xs, None, CTX)
+        for weights, degree in rays:
+            for c in SCALES:
+                scaled = [c ** float(w) * v for w, v in zip(weights, xs)]
+                torch.testing.assert_close(interpret(definition, op, scaled, None, CTX), c ** float(degree) * base)
+
+
+def test_a_span_reads_as_free_tied_and_pinned_slots():
+    """`spanned`'s canonical ties, which `roles.keeps_stream` and the gauge sweep read: a sum's summands tied pairwise
+    to the first (it carries the degree), a weighted tie in primitive integers, a slot in no ray pinned."""
+    op = SimpleNamespace(inputs=(None,) * 4, param=None)
+    one, zero = Fraction(1), Fraction(0)
+    summed = spanned(op, [((one, one, one, zero, zero), one)])
+    assert summed.degrees == {0: 1, 1: 0, 2: 0} and summed.ties == ({3: 1}, {0: 1, 1: -1}, {0: 1, 2: -1})
+    weighted = spanned(op, [((one, zero, zero, zero, zero), one), ((zero, one, -2 * one, zero, zero), zero)])
+    assert weighted.ties == ({3: 1}, {1: 2, 2: 1}) and weighted.homogeneous == (0,)
+    rays = [((one, zero, one, zero, zero), one), ((one, zero, zero, one, zero), one), ((zero, one, one, zero, zero), one)]
+    bilinear = spanned(op, rays)
+    assert bilinear.degrees == {0: 1, 1: 1, 2: 0, 3: 0} and bilinear.ties == ({0: 1, 1: 1, 2: -1, 3: -1},)

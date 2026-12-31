@@ -8,7 +8,7 @@ from ..defn import pointwise, term
 from ..defn import rules as exponents
 from ..graph import Graph, Tensor
 from .base import (FEATURES, SHIFTS, Dependence, Primitive,
-                   Sums, equal, heavier, passes, rescaled, same_axes, scaled_tail)
+                   Sums, heavier, passes, same_axes, scaled_tail)
 
 
 class Add(Primitive):
@@ -47,9 +47,6 @@ class Add(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = exponents.edge("add", None).rule_set(kind)
     claims = rule_set.claims()
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))
 
     def carried(self, op):
         return op.inputs

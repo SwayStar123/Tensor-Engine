@@ -14,9 +14,9 @@ from ..graph import Count, Dim, Graph, Reduction, exact_count
 
 from .memo import dependent, fact, term_for
 from ..assumptions import (BATCH_COUPLED_STATISTICS, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
-                           LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS, NORM_EPS_NEGLIGIBLE)
+                           LAYER_NORM_UNCORRELATED, NONZERO_NORM_ROWS, NORM_EPS_NEGLIGIBLE, beside)
 from ..exponents import ONE
-from ..primitives.base import PARAM, Primitive, floor_bound, rescaled
+from ..primitives.base import Primitive, floor_bound, spanned
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
 from . import contractions, term
@@ -187,32 +187,27 @@ def rescaling(rule, op):
     # Exact characters only. The approximate input gauge comes from the
     # quadratic law with its own premise, never from a floor factorization.
     definition = term_for(rule, op)
-    # The emitted kernel explicitly withholds its input lineage for a
-    # collapsed statistic. Neither a zero denominator nor 0/0 grants a gauge.
-    if definition.executes_as is not None and not definition.origins:
-        return rescaled(op, {})
-    ds = verified.degrees(op, definition)
-    exact = {}
-    if ds is not None and isinstance(ds.parameter, Fraction):
-        exact[PARAM] = ds.parameter
-    if floor_bound(op):
-        return rescaled(op, exact)
-    if ds is not None:
-        exact.update((i, d) for i, d in enumerate(ds.inputs) if isinstance(d, Fraction))
+    bound = floor_bound(op)
+    allowed = [len(op.inputs)] * (op.param is not None) + ([] if bound else list(range(len(op.inputs))))
+    exact = spanned(op, verified.joint(op, definition, allowed))
+    if bound:
+        return exact
     # An approximate action needs the registered quadratic transfer,
     # not merely an origin, a floor flag or a pair of factorizations.
-    pending = set(definition.origins).difference(exact)
+    pending = set(definition.origins).difference(exact.degrees)
     if not pending or definition.executes_as is None:
-        return rescaled(op, exact)
+        return exact
     projection = bound_projection(op, divisor_term(rule, op).out)
     if projection is None or pending != {projection.source.index} or not rule.floored(op):
-        return rescaled(op, exact)
+        return exact
     # Under that premise the signal branch is the one read. For an
     # untracked floor (e.g. clamp) the quadratic law supplies the degree.
     i = projection.source.index
+    ds = verified.degrees(op, definition)
     slot = ds.inputs[i] if ds is not None else None
-    exact[i] = slot.signal.degree if isinstance(slot, verified.FloorDegree) else 0
-    return rescaled(op, exact, stated={i: (NORM_EPS_NEGLIGIBLE,)})
+    return replace(exact, degrees={**exact.degrees, i: slot.signal.degree if isinstance(slot, verified.FloorDegree)
+                                   else Fraction(0)},
+                   ties=tuple(t for t in exact.ties if t != {i: 1}), stated={i: beside((NORM_EPS_NEGLIGIBLE,))})
 
 
 @fact

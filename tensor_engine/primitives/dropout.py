@@ -28,7 +28,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, masked, probability
 from ..defn import pointwise, term
-from .base import Dependence, Primitive, Sums, rescaled
+from .base import Dependence, Primitive, Sums
 
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
@@ -87,9 +87,6 @@ class Dropout(Primitive):
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])             # fresh masks: a dictionary's mean stays, its finite support does not
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})  # m x / q
 
     def carried(self, op):
         return op.inputs

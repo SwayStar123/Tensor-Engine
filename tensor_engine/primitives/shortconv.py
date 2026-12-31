@@ -30,8 +30,7 @@ from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn.surface import Surface
 from ..index_maps import IndexMap, Map
-from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
-                   weight_gradient, weight_std, use_positions)
+from .base import (Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, weight_gradient, weight_std, use_positions)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -128,9 +127,6 @@ class ShortConv(Primitive):
     rule_set = rulelang.RuleSet("shortconv", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=X)         # dw[c, j] = g_t[c] x_{t-j}[c] per position
     claims = rule_set.claims()
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # a convolution: bilinear in x and the taps
 
     def carried(self, op):
         return op.inputs           # per channel

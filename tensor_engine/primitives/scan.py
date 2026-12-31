@@ -12,7 +12,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, 
 from ..index_maps import IndexMap, Map
 from ..defn import term
 from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
-                   own_first, passes, rescaled, restricted)
+                   own_first, passes, restricted)
 from ..errors import DerivationError, FirstStepRefused
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
@@ -96,9 +96,6 @@ class Scan(Primitive):
         if (over := op.attrs["over"]) is not None:       # each coordinate the ones before it along ``over``
             return IndexMap((Map(passes=True, features=(("prefix", over, over, Fraction(0), Fraction(1)),)),), 1)
         return IndexMap((Map("prefix") if op.attrs["axis"] == 1 else Map(keys="all"),), None)
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1} if op.attrs["fn"] == "sum" else {})       # a sum is linear, a product is not
 
     def carried(self, op):
         return op.inputs if op.attrs["over"] is None else ()

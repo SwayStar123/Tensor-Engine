@@ -9,7 +9,7 @@ from ..index_maps import position_map
 from ..defn import bounds, pointwise, term
 from .base import (KEYS, NONNEGATIVE, POSITION, POSITIVE,
                    Dependence, Primitive, Sums,
-                   loaded_table_tail, passes, rescaled)
+                   loaded_table_tail, passes)
 from .offset import _constant, fixed_table
 
 
@@ -71,9 +71,6 @@ class Scale(Primitive):
         return laws[0]
 
     entry_tail = loaded_table_tail
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # times (or over) fixed values
 
     def carried(self, op):
         return op.inputs

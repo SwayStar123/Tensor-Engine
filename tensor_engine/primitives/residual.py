@@ -18,9 +18,7 @@ from ..graph import Graph, Tensor
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
 from .base import (POSITION, Accumulation,
-                   Dependence, Primitive, Sums, backward_sum, derived_factor, equal,
-                   key_axis, passes, rescaled,
-                   stream_depth_sums, undeclared, use_positions, weight_gradient)
+                   Dependence, Primitive, Sums, backward_sum, derived_factor, key_axis, passes, stream_depth_sums, undeclared, use_positions, weight_gradient)
 from .base import forward_accumulation
 
 
@@ -159,10 +157,6 @@ class Residual(Primitive):
             return (0, 1)
         exponents = [scales[op.inputs[0].name], scales[op.inputs[1].name] + factor_scale(scales, op)]
         return leading_indices(exponents)
-
-    def rescaling(self, op):
-        # stream + factor * branch; a normalised one (nGPT) pinned
-        return rescaled(op, {} if _normalized(op) else {0: 1, 1: 0}, () if _normalized(op) else equal(0, 1))
 
     def carried(self, op):
         return op.inputs

@@ -20,7 +20,7 @@ from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, 
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from ..index_maps import IndexMap, Map
 from .base import (MAPS, MOVES_COORDINATES, SHIFTS, Dependence, Primitive, Sums, UnsupportedFirstStepError,
-                   attr_axes, equal, own_sum, laid_out_pairwise, passes, rescaled)
+                   attr_axes, own_sum, laid_out_pairwise, passes)
 from .dependence import FINITE, Gather, Known, copies, gather_constants
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -204,10 +204,6 @@ class Concat(Gather, Primitive):
 
     def capture_inputs(self, op, laws, scales):
         return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
-
-    def rescaling(self, op):
-        parts = range(len(op.inputs))
-        return rescaled(op, {i: int(i == 0) for i in parts}, equal(*parts))
 
     def carried(self, op):
         return op.inputs

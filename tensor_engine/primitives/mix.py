@@ -40,7 +40,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
 from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums,
-                   UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, rescaled, weights_logits)
+                   UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, weights_logits)
 from .base import coherent_sum
 
 
@@ -317,9 +317,6 @@ class Mix(Primitive):
                 [] if part is None else [rules.backward(op, xs, part, p, factor, a)[1]])
             cen[1][axis] = mono_max(terms) if terms else None
         return grads, cen
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # bilinear in the weights and the values, times a fixed factor
 
     def carried(self, op):
         return op.inputs[1:]                # the values' other coordinates

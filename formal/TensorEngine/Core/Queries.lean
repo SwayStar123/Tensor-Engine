@@ -67,6 +67,7 @@ def proved : List (String × List String) :=
    ("alternating", ["TensorEngine.Core.Alternating.check_sound"]),
    ("equivalent", ["TensorEngine.Core.Term.Canonical.equivalent_sound"]),
    ("ray", ["TensorEngine.Core.Degree.ray_sound"]),
+   ("degrees.joint", ["TensorEngine.Core.Degree.joint_exact", "TensorEngine.Core.Degree.joint_sound"]),
    ("degrees", ["TensorEngine.Core.Degree.exact_sound", "TensorEngine.Core.Degree.floor_sound",
                 "TensorEngine.Core.Degree.eval_agrees"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
@@ -205,8 +206,9 @@ def query (request : String) : Except String String :=
     | some "fold.history" => Fold.direction.run' tokens.tail
     | some "alternating" => Alternating.query.run' tokens.tail
     | some "equivalent" => Term.Canonical.query.run' tokens.tail
-    | some "degrees" => (Degree.run false).run' tokens.tail
-    | some "ray" => (Degree.run true).run' tokens.tail
+    | some "degrees" => (Degree.run .slots).run' tokens.tail
+    | some "ray" => (Degree.run .ray).run' tokens.tail
+    | some "degrees.joint" => (Degree.run .joint).run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail

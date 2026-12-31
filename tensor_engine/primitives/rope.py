@@ -14,7 +14,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
 from ..index_maps import IndexMap, Map
-from .base import first_order, MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled
+from .base import first_order, MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -115,9 +115,6 @@ class Rope(Primitive):
     rule_set = rulelang.RuleSet(
         "rope", forward=claim("ROPE_ROTATION", x=X), delta=present("ROPE_ROTATION", x=DX), backward=(G,))
     claims = rule_set.claims()
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})  # a rotation
 
     def carried(self, op):
         return op.inputs

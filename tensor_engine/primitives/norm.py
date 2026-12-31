@@ -21,7 +21,7 @@ from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, pointwise, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, POSITION, SCALE,
-                   Dependence, Primitive, Sums, Tail,
+                   Dependence, Primitive, Sums, Tail, rescaled,
                    UnsupportedFirstStepError, couples_slots, floor_bound, init_value, passes, refuse_unknown_gain, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
 
@@ -420,7 +420,8 @@ class Norm(Primitive):
         return core.ray(op, definition, x.index, keep)
 
     def rescaling(self, op):
-        return radial.rescaling(self, op)
+        # one centred entry: its kernel withholds the input's lineage, and neither 0/0 nor a zero divisor grants a gauge
+        return rescaled(op, {}) if _centred_single(op) else super().rescaling(op)
 
     def carried(self, op):
         return op.inputs

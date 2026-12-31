@@ -14,7 +14,7 @@ from ..defn import term
 from ..defn.bounds import NominalCount
 from ..lipschitz import OpBound, const, no_rule
 from ..index_maps import IndexMap, Map
-from .base import POSITION, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import POSITION, Dependence, Primitive, Sums, own_first, passes
 from ..rulelang import Attr, Need, linear_reduction
 from .feature_reduce import per_count
 from .offset import runtime_leaf
@@ -97,9 +97,6 @@ class PositionReduce(Primitive):
 
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
     rule_set = linear_reduction("position_reduce", SIZE, coherent=True)
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # a sum or a mean
 
     def carried(self, op):
         return op.inputs

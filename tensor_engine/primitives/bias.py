@@ -9,9 +9,9 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
-                   passes, rescaled, scaled_tail,
+from .base import (ALL, Sums, KEYS, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
+                   Primitive, Tail, heavier, pairwise_contractions, param_along,
+                   passes, scaled_tail,
                    sign_symmetric_draw)
 from ..defn.extents import crop_bounds
 
@@ -35,9 +35,6 @@ class AddedParameter(Primitive):
         return scaled_tail(op, tails[0] if op.param.zero_init else heavier(op, tails[0], b))
 
     rule_set, assumes, _ = exponents.arithmetic("bias", shifted_parameter, term.Input((), 0), term.Param(()))
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 0}, equal(0, PARAM))     # x + b
 
     def carried(self, op):
         return op.inputs

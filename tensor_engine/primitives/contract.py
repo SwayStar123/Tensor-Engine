@@ -18,7 +18,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr,
                         SumGains, Var, activation_gain, claim, present, trained_common)
 from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
-                   count_attrs, first_step_keys, grown_attr_axes, key_position_count, passes, rescaled)
+                   count_attrs, first_step_keys, grown_attr_axes, key_position_count, passes)
 from .base import coherent_sum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
@@ -130,9 +130,6 @@ class Contract(Primitive):
         if _coherent(op, assumptions):
             return super().own_stated(op, assumptions)
         return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)

@@ -4,8 +4,8 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (PARAM, POSITION, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, derived_scale_tail,
-                   param_along, passes, rescaled, sign_symmetric_draw)
+from .base import (POSITION, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, derived_scale_tail,
+                   param_along, passes, sign_symmetric_draw)
 
 
 def aligned(op, w):
@@ -77,9 +77,6 @@ class Gain(Primitive):
         if sign_symmetric_draw(op):
             return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
         return derived_scale_tail(tails[0])
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # x * w
 
 
     def carried(self, op):
