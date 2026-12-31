@@ -16,6 +16,7 @@ import json
 import math
 import os
 import statistics
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,7 +36,9 @@ WORKERS = 14                # the suite command's `-n` on its reference box, an 
 REFERENCE_CORES = 16
 MARGIN_GIB = 1.5            # `--memory-budget`'s Linux default: MemTotal less this
 SUITE_SECONDS = 3600.0      # the full suite's budget on the reference box
-RESTART_SECONDS = 167.0     # a worker's start and whole-suite collection, measured on the reference box at -n 14
+# what a replacement worker costs before its first test: the baseline full run of b7a039b1a at -n 14 on the reference
+# box took 167 s from session start to the workers' first tests (a lone `--collect-only` there, loaded: 246 s)
+RESTART_SECONDS = 167.0
 ITEM = "\t"                         # the replay's item ids: unit, ITEM, index
 # (flag, option destination) of the selections that run part of a file; the cache options exist only with the
 # cacheprovider plugin
@@ -125,21 +128,21 @@ def held(start, units, row):
 
 class Budgeted(LoadFileScheduling):
     """Hand out the units in `_order`, each when its worker's last item is pending and only while every worker's
-    projected peak fits ``budget`` (`held` from its live `tree_gib`: its latest unit start or end report; a worker
-    starting counts `fresh`; a unit beside no other worker always fits). A refused worker waits. One holding an item
-    (xdist runs one once the next one or a shutdown arrives) and refused still ``restart`` seconds on (what a
-    replacement takes to start: waiting longer costs more than restarting, ski rental) is recycled: shut down, it runs
-    the item admitted with its peak and frees its leftover, and a fresh worker replaces it, as xdist replaces a
-    crashed one. When every worker waits and none is shutting down (nothing would free memory), the holder holding the
-    most is recycled, else the fresh worker holding the most shut down. `READERS` wait for every `FIRST` unit to start,
-    except on the worker holding every unstarted one. ``clock``: the time decisions read."""
+    projected peak fits ``budget`` (`held` from its live `tree_gib`: its latest unit start or end report; a starting
+    replacement counts `fresh`; a unit beside no other worker always fits). A refused worker waits. One holding an item
+    (xdist runs one once the next one or a shutdown arrives) still refused ``restart`` seconds on, woken then whether
+    or not a test ends, is recycled: shut down, it runs the item admitted with its peak and frees its leftover, and a
+    fresh worker replaces it, as xdist replaces a crashed one (ski rental: waiting past what a restart costs costs more
+    than restarting). When every worker waits and none is starting or shutting down (no event would come), the holder
+    holding the most is recycled, else the fresh worker holding the most shut down. `READERS` wait for every `FIRST`
+    unit to start, except on the worker holding every unstarted one. ``clock``: the time decisions read."""
 
     def __init__(self, config, log=None, *, budget, times, memory, restart, clock=time.monotonic):
         super().__init__(config, log)
         self.budget, self.times, self.memory, self.restart, self.clock = budget, times, memory, restart, clock
         self.row, self.weights = rows(memory), None
         self.live, self.refused, self.started, self.recycled = {}, {}, set(), set()     # refused: since when
-        self.starting = 0       # replacements not yet added
+        self.starting = set()       # replacements not yet added
 
     def pytest_runtest_logreport(self, report):
         node = getattr(report, "node", None)
@@ -190,7 +193,7 @@ class Budgeted(LoadFileScheduling):
             return False
         self._plan()
         others = [self._load(other) for other in self.assigned_work if other is not node]
-        others += [self.memory["fresh"]] * self.starting
+        others += [self.memory["fresh"]] * len(self.starting)
         peak, base = self._held(node)
         room = self.budget - math.fsum(others)
         limit = math.inf if not others else room - base if peak <= room else -math.inf    # the largest increase
@@ -198,11 +201,14 @@ class Budgeted(LoadFileScheduling):
         scope = next((unit for unit in self.workqueue if self.row(unit)[0] <= limit
                       and not (elsewhere and unit in READERS)), None)
         if scope is None:
+            holds = self._pending_of(self.assigned_work[node])
+            if holds and node not in self.refused:
+                self._wake(self.restart)
             since = self.refused.setdefault(node, self.clock())
-            if self._pending_of(self.assigned_work[node]) and self.clock() - since >= self.restart:
+            if holds and self.clock() - since >= self.restart:
                 self._recycle(node)
-            elif self.refused.keys() >= set(self.assigned_work) and \
-                    not any(other.shutting_down for other in self.assigned_work):    # a removal frees memory
+            elif self.refused.keys() >= set(self.assigned_work) and not self.starting and \
+                    not any(other.shutting_down for other in self.assigned_work):
                 holders = [other for other in self.assigned_work if self._pending_of(self.assigned_work[other])]
                 most = max(holders or self.assigned_work, key=lambda other: self.live.get(other, self.memory["fresh"]))
                 if holders:
@@ -217,13 +223,25 @@ class Budgeted(LoadFileScheduling):
 
     def add_node(self, node):
         super().add_node(node)
-        self.starting = max(self.starting - 1, 0)     # a replacement joined
+        self.starting.discard(node)
+
+    def add_node_collection(self, node, collection, group_names=None):
+        """As xdist; a replacement whose collection differs is not registered, so it is shut down and charged no more
+        (unregistered, it would never be offered work, nor let the run count as stuck)."""
+        super().add_node_collection(node, collection)
+        if node not in self.registered_collections:
+            node.shutdown()
+            del self.assigned_work[node]
+            self._admit_waiting()
 
     def pytest_testnodedown(self, node, error):
-        """A recycled worker that ended cleanly is replaced while units are queued."""
+        """A recycled worker that ended cleanly is replaced while units are queued; a replacement that never joined
+        is charged no more."""
+        self.starting.discard(node)
         if node in self.recycled and error is None and self.workqueue:
-            self.starting += 1
-            self._replace(node)
+            replacement = self._replace(node)
+            if replacement is not None:
+                self.starting.add(replacement)
         self.recycled.discard(node)
 
     def _recycle(self, node):
@@ -231,7 +249,20 @@ class Budgeted(LoadFileScheduling):
         node.shutdown()
 
     def _replace(self, node):
-        self.config.pluginmanager.getplugin("dsession")._clone_node(node)
+        """A fresh worker in ``node``'s place, through xdist's restart of a crashed one; None once the session ends."""
+        dsession = self.config.pluginmanager.getplugin("dsession")
+        if dsession.shuttingdown or dsession.shouldstop:
+            return None
+        return dsession._clone_node(node)
+
+    def _wake(self, delay):
+        """Re-offer the waiting workers ``delay`` seconds on even if no test ends: an event on xdist's own queue, which
+        its loop dispatches to ``worker_<name>``."""
+        dsession = self.config.pluginmanager.getplugin("dsession")
+        dsession.worker_budget_wake = self._admit_waiting
+        timer = threading.Timer(delay, dsession.queue.put, (("budget_wake", {}),))
+        timer.daemon = True
+        timer.start()
 
     def _reschedule(self, node):
         if node not in self.registered_collections or node.shutting_down:  # A node may still be collecting.
@@ -292,32 +323,36 @@ class _Worker:
 
 
 class _Replayed(Budgeted):
-    def __init__(self, config, *, replace, **options):
+    def __init__(self, config, *, replace, wake, **options):
         super().__init__(config, **options)
-        self._replace = replace
+        self._replace, self._wake = replace, wake
 
     def _split_scope(self, nodeid):
         return nodeid.split(ITEM, 1)[0]
 
 
-def projected_run(times, memory, workers, budget, restart=RESTART_SECONDS):
+def projected_run(times, memory, workers, budget, restart=RESTART_SECONDS, join=None):
     """`Budgeted` on ``workers`` simulated workers: a unit's recorded items share its reference seconds, and a worker
     runs an item once the next one or its shutdown arrives (xdist's protocol); a worker's memory starts at ``fresh`` and
-    gains each unit's retained memory; a replacement joins ``restart`` seconds after its predecessor ends. Returns the
-    makespan and the decisions ``(time, worker, unit)``, ``unit`` None for a shutdown."""
+    gains each unit's retained memory; a replacement joins ``join`` (default ``restart``) seconds after its predecessor
+    ends. Returns the makespan and the decisions ``(time, worker, unit)``, ``unit`` None for a shutdown."""
     units = sorted(times["seconds"])
     items = [f"{unit}{ITEM}{index}" for unit in units for index in range(times["seconds"][unit][1])]
-    clock, decisions, events = [0.0], [], []    # events: (time, worker index, whether a replacement joins)
+    clock, decisions, events = [0.0], [], []    # events: (time, worker index, "end", "join" or "wake")
     config = SimpleNamespace(getvalue={"tx": [f"{workers}*popen"]}.get, option=SimpleNamespace(loadscopereorder=False),
                              stash=pytest.Stash())
     nodes = [_Worker(index, clock, decisions) for index in range(workers)]
 
     def replace(_):
         nodes.append(_Worker(len(nodes), clock, decisions))
-        heapq.heappush(events, (clock[0] + restart, nodes[-1].index, True))
+        heapq.heappush(events, (clock[0] + (restart if join is None else join), nodes[-1].index, "join"))
+        return nodes[-1]
 
-    scheduler = _Replayed(config, replace=replace, budget=budget, times=times, memory=memory, restart=restart,
-                          clock=lambda: clock[0])
+    def wake(delay):
+        heapq.heappush(events, (clock[0] + delay, -1, "wake"))
+
+    scheduler = _Replayed(config, replace=replace, wake=wake, budget=budget, times=times, memory=memory,
+                          restart=restart, clock=lambda: clock[0])
     for node in nodes:
         scheduler.add_node(node)
     for node in nodes:
@@ -337,7 +372,7 @@ def projected_run(times, memory, workers, budget, restart=RESTART_SECONDS):
                 decisions.append((clock[0], node.index, unit))
                 report(node, START_GIB, node.sent[ran[node]])
             busy.add(node)
-            heapq.heappush(events, (clock[0] + seconds[unit] / times["seconds"][unit][1], node.index, False))
+            heapq.heappush(events, (clock[0] + seconds[unit] / times["seconds"][unit][1], node.index, "end"))
             return True
         if node.shutting_down and node not in busy and ran[node] == len(node.sent) and node in scheduler.assigned_work:
             scheduler.pytest_testnodedown(node, None)
@@ -352,12 +387,17 @@ def projected_run(times, memory, workers, budget, restart=RESTART_SECONDS):
     scheduler.schedule()
     settle()
     while events:
-        clock[0], index, joins = heapq.heappop(events)
-        node = nodes[index]
-        if joins:
+        at, index, kind = heapq.heappop(events)
+        if kind == "wake" and not scheduler.workqueue:
+            continue
+        clock[0], node = at, nodes[index]
+        if kind == "join":
             scheduler.add_node(node)
             scheduler.add_node_collection(node, items)
             scheduler.schedule()
+        if kind != "end":
+            if kind == "wake":
+                scheduler._admit_waiting()
             settle()
             continue
         item = node.sent[ran[node]]
