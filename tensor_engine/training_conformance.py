@@ -52,8 +52,9 @@ def training_conformance(derivation: Derivation, rules: Mapping[str, Rule], opti
                          seed_offset: int = 0) -> list[Check]:
     """Each stepped parameter's displacement slope along ``axis`` ("batch" or "tokens", at its `POINTS` entry) against
     ``training``'s Delta exponent at its exposure (`sde.ISO_HORIZON`), and, under ``base_weight_decay``, the lost share
-    of each nonzero init off a manifold against a fixed decay horizon (`sde.ISO_HORIZON`); a dropped decay rule fails
-    its row. To be gated at that point's allowance.
+    of each nonzero init off a manifold against a fixed decay horizon (`sde.ISO_HORIZON`), where Delta does not move
+    along ``axis``; a dropped decay rule is never passed (failing, or unresolved where underpowered). To be gated at
+    that point's allowance.
 
     Args:
         rules: `parameterize(derivation, optimizer, training=training)`'s, as they are to be checked.
@@ -87,6 +88,9 @@ def training_conformance(derivation: Derivation, rules: Mapping[str, Rule], opti
     if base_weight_decay is not None:
         for name in schedules:
             r = derivation.params[name]
+            if schedules[name].exposure.seen(training.displacement).get(axis):
+                raise UnsupportedMeasurementError(f"{name}: Delta moves along {axis}, so its decay trades Delta "
+                                                  "against the init's size and has no fixed horizon to gate")
             if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
                 raise UnsupportedMeasurementError(f"{name}: a decay coupled into the gradient has no decay row")
             if optimizer.manifold_for(r.param, r.geometry) is None and r.sigma is not None:

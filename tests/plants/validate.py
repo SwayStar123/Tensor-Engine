@@ -376,7 +376,8 @@ PLANTS = {
         *(Plant(lambda fault=fault: _refused_run(**fault), _refused_run, raises=UnsupportedMeasurementError,
                 silent=bool)
           for fault in ({"training": replace(WEAK, token_noise=Mono.of(batch=1))},
-                        {"training": replace(WEAK, mean_noise_ratio=2.0)},     # its diffusion does not carry Delta
+                        {"training": replace(WEAK, mean_noise_ratio=2.0)},     # mean-dominated: drift moves it
+                        {"training": replace(WEAK, displacement=Mono.of(batch="-1/2"))},   # no fixed decay horizon
                         {"graph": _unlabelled()},
                         {"optimizer": Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True)}))),
     "tensor_engine.training_conformance:_step": (       # diverging: its steps leave the logits' unit scale
