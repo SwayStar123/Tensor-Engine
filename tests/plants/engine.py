@@ -57,6 +57,8 @@ from tests.test_eps_gated import conditioned
 from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
 from tests.test_frozen_reads import _final
 from tests.test_lineage import _weighted_read
+from tests.test_nondegeneracy import (_delayed_input, _draw_on_motion, _mixed_stream, _moved_action, _moved_sum,
+                                      _simultaneous_motion)
 from tests.test_provenance import _copy_bias_graph, _tanh_feature_sum, undecided_reductions
 from tests.test_rank_reading import FEW, _graph as _counted
 from tests.test_routing import _rebased
@@ -952,6 +954,16 @@ def _constant_stream(constant: bool = True) -> Graph:
     return g
 
 
+def _stepping_gain() -> Graph:
+    """With a stopped gradient, only a step independent of it can invalidate the gain's initial sign."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.zero(g.input("x", d, encoding="dense"), "zeros")
+    a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
+    g.loss(g.stop_gradient(g.mul(a, a, "product"), "out"))
+    return g
+
+
 def _moved_bias(moved: bool = True) -> Graph:
     """norm(Z x + b) over d, Z frozen at zero: b zero-init (``moved``), its step-1 gradient one value along d (the
     loss reads s and n only through their mean over d, and the norm passes none), so n stays an exact 0; or drawn."""
@@ -1072,6 +1084,15 @@ STRUCTURE = {
               raises=DerivationError, core=True)),
     "tensor_engine.onset:onset": (
         Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)), raises=DerivationError),
+        Plant(lambda: onset(_simultaneous_motion(True)), lambda: onset(_simultaneous_motion(False)),
+              raises=DerivationError),
+        Plant(lambda: onset(_delayed_input(True)), lambda: onset(_delayed_input(False)), raises=DerivationError),
+        Plant(lambda: onset(_draw_on_motion(True)), lambda: onset(_draw_on_motion(False)), raises=DerivationError),
+        Plant(lambda: onset(_mixed_stream(True)), lambda: onset(_mixed_stream(False)), raises=DerivationError),
+        Plant(lambda: onset(_moved_sum(True)), lambda: onset(_moved_sum(False)), raises=DerivationError),
+        Plant(lambda: onset(_moved_action(False)), lambda: onset(_moved_action(True)), raises=DerivationError),
+        Plant(lambda: onset(_stepping_gain(), stepping=("gain",)), lambda: onset(_stepping_gain()),
+              raises=DerivationError),
         Plant(lambda: onset(_moved_bias()), lambda: onset(_moved_bias(False)), raises=DerivationError)),
     "tensor_engine.onset:_values.<locals>.rule": (
         Plant(lambda: zero_at_init(_unevaluated()), lambda: zero_at_init(_unevaluated(False)), raises=DerivationError),

@@ -4,11 +4,12 @@
 A structural-zero analysis over the graph with one small rule per primitive (`Primitive.forward_zero`,
 `backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at step k is nonzero iff its
 gradient at theta_{k-1} is (every update transform has T(g) = 0 iff g = 0: the pairing claims; weight decay keeps 0 at
-0), except a nonzero parameter whose step moves it on a zero gradient (``stepping``: L2 coupled into a normalised
-step), which moves from step 1. A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
+0), except a nonzero parameter whose step moves it on a zero gradient (``stepping``: declared decay),
+which moves from step 1. A parameter whose gradient is zero at the fixed point has no gradient-driven rate
 (zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as a rate; so is a selection
 whose ranking is zero or copied along the ranked dim at init (every position ties). Generically: a sum
-of structurally nonzero terms is nonzero (analyticity makes exact cancellation non-generic).
+of structurally nonzero terms is nonzero. Readings involving moved constants are conditional
+on `Onset.stated`; without the core only possible liveness is reported.
 
 Floats: a zero that is a product with an exact zero is exact in IEEE arithmetic under any rounding or summation order
 while every value is finite and no eps vanishes in the state dtype (`compounding.vanishes`); a zero by cancellation
@@ -21,6 +22,7 @@ known one value (`_values`: a zero plus a constant); a function traced as a comp
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from enum import Enum, auto
 from fractions import Fraction
 import contextvars
 from types import SimpleNamespace
@@ -43,7 +45,7 @@ from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import (ALL, ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, couples_slots,
-                              default_start, gets_gradient, pairwise_contractions, parameter_law, passes,
+                              default_start, gets_gradient, pairwise_contractions, passes,
                               sign_symmetric_draw, signed, term_for, unknown_value)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
@@ -68,11 +70,50 @@ COPY_RELEASE = Stated(
     "and the other changes do not cancel it; the single-use witness alone does not prove that.")
 
 
+EARLY_DECAY = Stated(
+    "decay motion before a live gradient",
+    "Before the first live loss gradient, an undeclared decay is assumed absent. A declared nonzero decay "
+    "actually moves the stored parameter: a gradient is supplied, lr and decay survive conversion and their "
+    "action survives rounding, including rounding of the shrinkage factor to one.",
+)
+
+MOVED_VALUES = Stated(
+    "generic accumulated parameter changes",
+    "Where onset reads a moved parameter at known inputs, its accumulated change varies generically in at least "
+    "one entry and does not exactly cancel its initial value. At a sole use it can vary with its inputs held "
+    "fixed (no forced cancellation between their changes and its own). An entrywise draw keeps its axes of "
+    "generic variation after motion (no update collapses their support); a constant start supplies no such axes. "
+    "In an Einstein product against fixed, everywhere nonzero factors, the accumulated change is not confined "
+    "to the contraction's kernel: at least one output entry varies with it.",
+)
+
+JOINT_MOTION = Stated(
+    "joint support of moved paths",
+    "On forward, backward and finite-change paths reading a moved value, factors have overlapping support "
+    "and the surviving terms do not exactly cancel one another, including across uses, operands and steps. "
+    "In particular an action first leaving zero on mixed inputs has finite entries and at least one nonzero "
+    "entry. Positive outputs alone say nothing about cancellation of their changes.",
+)
+
+PERSISTENT_SUPPORT = Stated(
+    "persistent support of a moved value",
+    "A value already live at known inputs stays live when it moves and its operands cease to be known. On each backward "
+    "and finite-change path reading it, its support still overlaps the other factors and their contributions "
+    "do not exactly cancel. The earlier variation certificate alone gives neither guarantee.",
+)
+
+DRAW_ON_MOTION = Stated(
+    "conditional draw support on moved inputs",
+    "At a drawn parameter acting on moved operands, the current parameter retains generic variation conditional "
+    "on those operands: its action does not confine them to its kernel or cancel them by an additive tie. "
+    "The initial draw alone does not ensure this after training.",
+)
+
 TRANSIENT_PROPAGATION = Stated(
     "steady-state transient propagation",
     "Transient orders approximate each nonzero gradient path's propagation share by its steady-state share; "
-    "structural zeros are computed exactly. A tensor still zero at a step keeps the finite upper bound the steady "
-    "forward reads it at (exponents have no zero); a nonzero one reads each parameter still zero as its limit to "
+    "structural zeros are conditional on the stated support laws. A tensor still zero at a step keeps the finite "
+    "upper bound the steady forward reads it at (exponents have no zero); a nonzero one reads each parameter still zero as its limit to "
     "zero. A nonzero transient order is meant as an upper bound (the steady share is the alignment training builds, "
     "which a step may not have reached, e.g. a step-1 key-query change), not derived as one; the rules read only "
     "the fixed point.",
@@ -192,15 +233,15 @@ def _zero_flags(values: dict) -> dict[str, bool]:
 
 _UNDECIDED: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("undecided", default=None)
 POS, NONNEG, NONZERO, SOME, FINITE = "pos", "nonneg", "nonzero", "some", "finite"     # `_signs`' properties
-# a function of a parameter of unknown value (`_unknown_param`); one some entry of which varies with it (a draw's, or
-# the steps' of a moved one), so not identically zero for a generic value
-DEP, GEN = "dep", "gen"
+# Depends on a parameter of unknown value; varies in some entry with it; the current op's moved parameter leaf.
+DEP, GEN, MOVED = "dep", "gen", "moved"
 
 
 @dataclass(frozen=True)
 class _Unevaluated:
-    """`_values`: a constant at init (known inputs, no draw) the engine does not evaluate, with its certified signs."""
+    """`_values`: an output at known inputs the engine does not evaluate, with its certified signs."""
     signs: frozenset[str]
+    moved: bool = False     # depends on a conditional variation reading, not an unrestricted draw
 
 
 @structural.dependent
@@ -276,68 +317,159 @@ def _at_inputs(op, values, centred, zero):
     return result
 
 
-def _values(graph: Graph, pzero: dict[str, bool], centred=None) -> dict:
+class _History(Enum):
+    """What remains of an earlier known-input reading, never its initial sign."""
+    ZERO = auto()
+    LIVE = auto()
+    MOVING = auto()
+    UNKNOWN = auto()     # operands ceased to be known before the parameter moved
+
+
+# Already live, but its operands are no longer known. No forward sign; later uses need PERSISTENT_SUPPORT.
+_LOST = _Unevaluated(frozenset(), True)
+
+
+@structural.scope()
+def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (), step: int = 0,
+            stated: set[Stated] | None = None, carried: dict[str, _History] | None = None, centred=None) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
+    The parameter at this step is its init (``initial`` zero flags) plus all changes through the step (``moved``).
     A constant the engine does not evaluate reads as unknown (not identically zero) only where its term certifies it
     nonzero from the known values (`_signs`); elsewhere it refuses: it may be an exact zero read as nonzero.
     Inside `onset` refusals are collected and raised after its degeneracies; elsewhere a degeneracy at init found by
     `onset` is the more specific reason, if any."""
     if centred is None:
-        centred = _at_state(graph, pzero)[0]
+        centred = _at_state(graph, {p: z and p not in moved for p, z in initial.items()}, frozenset(moved))[0]
 
     def rule(op, values):
-        pz = pzero[op.param.name] if op.param else None
+        changed = op.param is not None and op.param.name in moved
+        initial_zero = initial[op.param.name] if op.param else None
+        pz = initial_zero and not changed
         known = [values[t.name] for t in op.inputs]
         if op in centred and known[centred[op]] is None:
             known[centred[op]] = ZERO_VALUE
         value = of(op).forward_value(op, [None if isinstance(v, _Unevaluated) else v for v in known], pz)
-        if (value is not None or not known or None in known or _draws(op)
-                or op not in centred and _generic(graph, op, pz)):
+        if changed and stated is not None and value is not None:
+            # A zero output need not cut the backward read of the moved parameter.
+            stated.update((MOVED_VALUES, JOINT_MOTION))
+        if value is not None or not known:
             return value
-        if SOME in (signs := _op_signs(op, known, pz)):
-            return _Unevaluated(signs)
+        action = _uses_motion(known)
+        mixed = None in known or _LOST in known or _draws(op)
+        if mixed and stated is not None and carried is not None and op.output.name in carried:
+            # First motion may coincide with losing the input certificate.
+            previous = carried[op.output.name]
+            if previous in (_History.ZERO, _History.UNKNOWN):
+                # Neither a known sign nor persistence. The entire mixed path is only a candidate.
+                if changed:
+                    stated.add(JOINT_MOTION)
+            elif changed or previous is _History.MOVING:
+                stated.update((PERSISTENT_SUPPORT, JOINT_MOTION))
+                return _LOST
+        if mixed and not action:
+            # Even without a uniform operand, a moved constant can meet itself on another path.
+            if changed and stated is not None and core.available() and (initial_zero or unknown_value(op) is None):
+                stated.add(JOINT_MOTION)
+            return None
+        if not mixed and changed:
+            if stated is None:      # changed_alone only needs proven zeros; unknown means it may change
+                return None
+            stated.update((MOVED_VALUES, JOINT_MOTION))
+        law = "joint support at mixed inputs" if mixed else "noncancelling variation at known inputs"
+        if not mixed and op not in centred and _generic(graph, op, initial_zero):
+            if not action:
+                return None
+            if not op.param.tied and stated is not None:
+                stated.add(DRAW_ON_MOTION)
+                return _Unevaluated(frozenset({SOME, DEP}), True)
+            law = "conditional support of a repeated draw on moved operands"
+            mixed = True
+        param = _param_signs(op, pz, changed)
+        if not mixed and SOME in (signs := _op_signs(op, known, param)):
+            return _Unevaluated(signs, action or changed)
         what = f"{op.kind} of {', '.join(t.name for t in op.inputs)}" + (
-            f" and {op.param.name}, of unknown value"
-            if _unknown_param(op, pz) else "")
-        if _collected(error := _unevaluated(op.output.name, what), graph, pzero):
-            return _Unevaluated(frozenset({SOME}))
+            f" and {op.param.name}, of unknown value" if DEP in param else "")
+        if _collected(error := _unevaluated(op.output.name, what, step, law), graph, initial):
+            return None if mixed else _Unevaluated(frozenset({SOME}))
         raise error
 
     def combine(x, previous, start, ops):
         residuals = [previous[r.output.name] for r in ops]
-        if x is None or None in residuals:
-            return None
-        if all(r == ZERO_VALUE for r in residuals):
-            return x if x == ZERO_VALUE else _Unevaluated(_leaf(x))
-        if _collected(error := _unevaluated(start.output.name, "a stream of known residual outputs"), graph, pzero):
+        if x is None or None in residuals or x is _LOST or _LOST in residuals:
+            if not _uses_motion([x, *residuals]):
+                return None
+            reason = "a stream mixing a moved value with unknown data"
+        elif all(r == ZERO_VALUE for r in residuals):
+            return x if x == ZERO_VALUE or isinstance(x, _Unevaluated) else _Unevaluated(_leaf(x))
+        else:
+            reason = "a stream of known residual outputs"
+        error = _unevaluated(start.output.name, reason, step, "noncancellation across stream writes")
+        if _collected(error, graph, initial):
             return _Unevaluated(frozenset({SOME}))
         raise error
     values = forward_sweep(graph, rule, lambda name: None, combine)
+    if carried is not None:
+        for op in graph.ops:
+            name = op.output.name
+            v = values[name]
+            if isinstance(v, _Unevaluated):
+                carried[name] = _History.MOVING if v.moved or carried.get(name) is _History.MOVING else _History.LIVE
+            elif v is ZERO_VALUE and op.param is not None and all(values[t.name] is not None for t in op.inputs):
+                carried[name] = _History.ZERO
+            elif name in carried:
+                carried[name] = _History.UNKNOWN
     return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
+
+
+def _uses_motion(values) -> bool:
+    """A moved action need not stay nonzero when combined with unknown data, even if it varies itself."""
+    return any(isinstance(v, _Unevaluated) and v.moved for v in values)
+
+
+@structural.dependent
+def _coupled_outputs(graph: Graph) -> set:
+    """Reverse reach of slot reductions, including the stream feedback edges of Graph.downstream_tensors."""
+    # Each stream update feeds its own predecessor; the transitive closure reaches the whole stream.
+    updates = {}
+    for op in graph.ops:
+        if op.stream_role == "update":
+            updates.setdefault(op.inputs[op.stream_input], []).append(op.output)
+    todo = [op.output for op in graph.ops if couples_slots(op)]
+    seen = set()
+    while todo:
+        t = todo.pop()
+        if t not in seen:
+            seen.add(t)
+            if t.producer is not None:
+                todo.extend(t.producer.inputs)
+            todo.extend(updates.get(t, ()))
+    return seen
 
 
 def _generic(graph: Graph, op: Op, pz: bool | None) -> bool:
     """Whether a parameter op's output at known inputs is generic: its parameter an entrywise independent draw
-    (`sign_symmetric_draw`; a moved or pretrained one may be one value along an axis, as its gradient was) varying
+    (`sign_symmetric_draw`, preserved under `MOVED_VALUES`; an update alone may be copied along an axis) varying
     along every output axis (`copy_flow` at copied inputs), and no op after it reduces over batch or positions
     (`couples_slots`), along which it is one value too: a centring along an axis it is one value along cancels."""
     copied = [frozenset(range(len(t.dims))) for t in op.inputs]
     return (op.param is not None and not pz and sign_symmetric_draw(op) and not of(op).copy_flow(op, copied, False)
-            and not any(couples_slots(t.producer) for t in graph.downstream_tensors([op.output])))
+            and op.output not in _coupled_outputs(graph))
 
 
-def _unknown_param(op: Op, pz: bool | None) -> bool:
-    """Whether ``op``'s parameter is nonzero of unknown value: drawn, pretrained, or zero-init and moved."""
-    return op.param is not None and not pz and (unknown_value(op) is not None or parameter_law(op) == "zero")
-
-
-def _op_signs(op: Op, known: list, pz: bool | None) -> frozenset[str]:
+def _op_signs(op: Op, known: list, param: frozenset[str]) -> frozenset[str]:
     """The signs every entry of ``op``'s output certainly has, from its term at the inputs' known values."""
     defn = term_for(of(op), op)
     factor = op.attrs.get("base_factor", 1.0)          # the multiplier: its base value times a positive power
-    leaves = {"param": _param_signs(op, pz), "factor": _closed({POS} if factor > 0 else {NONZERO} if factor else set()),
+    leaves = {"param": param, "factor": _closed({POS} if factor > 0 else {NONZERO} if factor else set()),
               "divisor": _closed({NONZERO} if of(op).divisor_nonzero(op, [_zero(v) for v in known]) else set())}
-    return frozenset() if defn is None else _signs(defn.out, [_leaf(v) for v in known], leaves)
+    if defn is None:
+        return frozenset()
+    inputs = [_leaf(v) for v in known]
+    relative = MOVED in param and not op.param.tied and any(DEP in a for a in inputs)
+    if relative:      # Test variation in this parameter alone (MOVED_VALUES), not independence of the result.
+        inputs = [a - {DEP, GEN} for a in inputs]
+    signs = _signs(defn.out, inputs, leaves)
+    return (signs - {MOVED}) | {DEP} if MOVED in param else signs
 
 
 def _zero(value) -> bool:
@@ -354,15 +486,19 @@ def _leaf(value) -> frozenset[str]:
                    | ({NONZERO} if all(x != 0 for x in points) else set()))
 
 
-def _param_signs(op: Op, pz: bool | None) -> frozenset[str]:
-    """A known-init parameter's signs: zero, its traced constant, or its leaf's default start (`term.Start`)."""
+def _param_signs(op: Op, pz: bool | None, changed: bool) -> frozenset[str]:
+    """Only before first motion can the init certify a sign. Translation preserves variation (`MOVED_VALUES`)."""
     from .defn import term
     if op.param is None:
         return frozenset()
     if pz:
         return frozenset({NONNEG, FINITE})
-    if _unknown_param(op, pz):          # a draw or a moved one varies; a pretrained or kept one is fixed
-        return _closed({FINITE, DEP} | ({GEN} if parameter_law(op) in ("normal", "zero") else set()))
+    if changed:
+        return _closed({FINITE, GEN, MOVED})
+    if sign_symmetric_draw(op):
+        return _closed({FINITE, GEN})
+    if unknown_value(op) is not None:
+        return _closed({FINITE, DEP})
     c = op.param.init_constant
     if c is None:
         return _closed({POS, FINITE}) if default_start(op) is not term.Start.DRAW else frozenset({FINITE})
@@ -420,15 +556,17 @@ def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str
 
 def _varying(t, args: list[frozenset[str]]) -> set[str]:
     """`DEP` where an operand depends on an unknown parameter; `GEN` where the one that does varies with it and the
-    others, constants, keep that: added to, or multiplying by a nonzero constant, or exp / square of it."""
+    others, constants, keep that: added to, or multiplying by a nonzero constant, or exp / square of it.
+    A contraction of a moved parameter needs the action premise in `MOVED_VALUES`."""
     from .defn import term
     deps = [DEP in a for a in args]
     if not any(deps):
         return set()
     one = deps.count(True) == 1 and GEN in args[deps.index(True)]
     fn = t.fn if isinstance(t, term.Co) else None
+    action = isinstance(t, term.Ein) and any(MOVED in a for a in args)
     varies = (fn in ("add", "sub") and one
-              or fn == "mul" and one and all(NONZERO in a for a, d in zip(args, deps) if not d)
+              or (fn == "mul" or action) and one and all(NONZERO in a for a, d in zip(args, deps) if not d)
               or fn == "div" and one and deps[0] and NONZERO in args[1]
               or fn in ("exp", "sq") and one)
     return {DEP} | ({GEN} if varies else set())
@@ -527,9 +665,11 @@ def _collected(error: DerivationError, graph: Graph, pzero: dict[str, bool]) -> 
     return False
 
 
-def _unevaluated(name: str, what: str) -> DerivationError:
+def _unevaluated(name: str, what: str, step: int, law: str) -> DerivationError:
+    if step:
+        return DerivationError(f"{name}: whether it is zero after step {step} is not derived ({what}); need {law}")
     return DerivationError(f"{name}: computed from constants at init ({what}) that the engine does not evaluate, so "
-                           "whether it is zero at init is not derived")
+                           f"whether it is zero at init is not derived; need {law}")
 
 
 def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str]]:
@@ -1051,7 +1191,9 @@ class Onset:
     for a nonzero ``stepping`` parameter). ``nonzero[x]``: the first index j with x(theta_j) not identically zero (0: at init), for
     parameters and tensors. ``change[t]``: the first k with t(theta_k) - t(theta_{k-1}) not identically zero.
     ``grad[t]``: the first k with a tensor loss gradient (taken at theta_{k-1}) not identically zero.
-    None: never (exactly, not "within a horizon": the analysis runs to its fixed point)."""
+    None: never (the analysis runs to its fixed point). Dates are conditional where `possible_only`.
+    Without the core
+    (`core.UNAVAILABLE` in ``stated``), liveness is only possible: no exact onset or delay is certified."""
     zero: frozenset[str]
     update: dict[str, int | None]
     nonzero: dict[str, int | None]
@@ -1073,18 +1215,25 @@ class Onset:
     # some query (`_init_blocks`, any block's; e.g. one score broadcast to every member), with that dim: it ties there
     copied: dict[str, str] = field(default_factory=dict)
     moved: dict[str, int | None] = field(default_factory=dict)
+    stated: tuple[Stated, ...] = ()
     copy_release: tuple[Stated, ...] = ()
 
     @property
+    def possible_only(self) -> bool:
+        """Reported dates are only candidate dates until the support premises (and core availability) hold."""
+        return bool(self.stated)
+
+    @property
     def never(self) -> list[str]:
-        """Trained parameters that affect the loss but never move: the init is an exact saddle for them."""
+        """Trained parameters the loss reads with no live gradient. Decay alone supplies no gradient-driven rate."""
         return sorted(p for p, k in self.update.items() if k is None and p not in self.unused and p not in self.frozen)
 
     def check(self) -> "Onset":
         if self.never:
             raise DegenerateInit(
                 f"zero-initialised parameters {sorted(self.zero)} make the gradient of {self.never} identically "
-                "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases, or a zero "
+                "zero at every step (an exact saddle without independent motion: e.g. two consecutive zero matrices "
+                "with zero biases, or a zero "
                 "matrix plus a constant on an activation's flat piece), exactly "
                 f"so only while values are finite and eps does not vanish in the state dtype ({ZERO_PRODUCTS.name}). "
                 "No rate is derived for them; change the init.")
@@ -1124,7 +1273,7 @@ def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str]
 def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping: Collection[str] = ()) -> Onset:
     """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
     an exact saddle (else it is listed in ``Onset.never``). ``stepping``: the parameters whose step is nonzero on a
-    zero gradient (`Optimizer.steps_at_zero_gradient`); nonzero at init, they move from step 1."""
+    zero gradient (`Optimizer.moves_at_zero_gradient`); nonzero at init, they move from step 1."""
     if _UNDECIDED.get() is not None:                # within an onset: the outermost raises
         return _onset(graph, zero, stepping, strict)
     undecided: list[str] = []                       # raised after the degeneracies, which refuse more specifically
@@ -1157,48 +1306,50 @@ def _state_cuts(graph, dominated, tangents):
 
 def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict: bool) -> Onset:
     zero = zero_params(graph, zero)
-    nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
+    initial = {p: p in zero for p in graph.params}
+    moved: dict[str, int] = {}
+    carried: dict[str, _History] = {}
+    stated: set[Stated] = set() if core.available() else {core.UNAVAILABLE}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
     dominated = eps_dominated(graph, zero)
     states = []  # parameter zeros, tensor zeros, shift representatives at theta_j
     released = set()
     initial_sharing = _uniform_starts(graph) | zero
-    extra_steps = set(stepping) - zero
     j = 0
     while True:
-        pzero = {p: nonzero[p] is None or nonzero[p] > j for p in graph.params}
-        moved = update.keys() | (extra_steps if j else set())
-        centred, tangents = _at_state(graph, pzero, moved)
+        pzero = {p: p in zero and p not in moved for p in graph.params}
+        centred, tangents = _at_state(graph, pzero, frozenset(moved))
         if states:
             first = {p for p, step in update.items() if step == j and p in initial_sharing}
             released.update(_released(graph, states[-1][2], centred, first, (live, gzero)))
-        values = _values(graph, pzero, centred)
+        values = _values(graph, initial, moved, j, stated, carried, centred)
         z = _zero_flags(values)
         states.append((pzero, z, centred))
-        new = not j and bool(extra_steps & initial_sharing)
         cuts, ignored = _state_cuts(graph, dominated, tangents)
         live, gzero = _live_gradients(graph, values, pzero, cuts, ignored, centred=centred)
         for t, is_zero in gzero.items():
             if not is_zero and grad[t] is None:
                 grad[t] = j + 1
+        before = len(moved)
+        if j == 0:
+            moved.update((p, 1) for p in graph.params if p in stepping and p not in zero and graph.params[p].trainable)
         for p in live:
             if p not in update and graph.params[p].trainable:
-                update[p], new = j + 1, True
-                if nonzero[p] is None:
-                    nonzero[p] = j + 1
-        if not new:
+                update[p] = j + 1
+                moved.setdefault(p, j + 1)
+        if len(moved) == before:
             break
         j += 1
+    if any(param.trainable and p not in zero and update.get(p) != 1 for p, param in graph.params.items()):
+        stated.add(EARLY_DECAY)
     states.append(states[-1])                       # nothing new after the fixed point
-    moved = {p: 1 if p in stepping and p not in zero and graph.params[p].trainable else update.get(p)
-             for p in graph.params}
+    nonzero = {p: moved.get(p) if p in zero else 0 for p in graph.params}
     for t in graph.tensors.values():
         nonzero[t.name] = next((i for i, (_, z, _) in enumerate(states) if not z[t.name]), None)
     change: dict[str, int | None] = {t: None for t in graph.tensors}
     for k in range(1, len(states)):
-        flags = _step_changes(graph, states[k - 1], states[k],
-                              {p for p, s in moved.items() if s is not None and s <= k})
+        flags = _step_changes(graph, states[k - 1], states[k], {p for p, s in moved.items() if s <= k})
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k
@@ -1213,7 +1364,8 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), list(eps_dominated(graph, zero)),
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), block_null(graph, zero), tied,
-                   copied, moved, (replace(COPY_RELEASE, at=tuple(sorted(released))),) if released else ())
+                   copied, {p: moved.get(p) for p in graph.params}, tuple(sorted(stated, key=lambda s: s.name)),
+                   (replace(COPY_RELEASE, at=tuple(sorted(released))),) if released else ())
     return result.check() if strict else result
 
 
@@ -1233,21 +1385,21 @@ def _step_changes(graph: Graph, start, finish, steps: Collection[str]) -> dict[s
 
 @structural.scope()
 def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozenset[str]:
-    """The tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
-    step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it.
+    """Tensors a first step moving ``param`` alone may change (a class's own step, or its decay, as `validate`
+    probes it). Only certified zeros can rule out change: no genericity premise about the moved parameter.
     As in `onset`, release of a covered fibre requires the witness and assumes `COPY_RELEASE`."""
     pz0 = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
     pz1 = pz0 | {param: False}
     before, tangents = _at_state(graph, pz0)
     after, _ = _at_state(graph, pz1, {param})
-    initial = _values(graph, pz0, before)
+    initial = _values(graph, pz0, centred=before)
     if before.keys() - after.keys():
         zeros = frozenset(p for p, z in pz0.items() if z)
         cuts, ignored = _state_cuts(graph, eps_dominated(graph, zeros), tangents)
         gradient = _live_gradients(graph, initial, pz0, cuts, ignored, centred=before)
         _released(graph, before, after, {param}, gradient)
     changes = _step_changes(graph, (pz0, _zero_flags(initial), before),
-                            (pz1, _zero_flags(_values(graph, pz1, after)), after), {param})
+                            (pz1, _zero_flags(_values(graph, pz0, {param}, 1, centred=after)), after), {param})
     return frozenset(t for t, changed in changes.items() if changed)
 
 
@@ -1289,6 +1441,7 @@ class Orders:
     time: dict[str, core.TimeParam] = field(default_factory=dict)
     # Consumer joins whose strict dominance was checked again at every gradient state in this bracket.
     uniform_consumers: set[str] = field(default_factory=set)
+    onset: Onset | None = None     # same trajectory as the order readings
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -1908,6 +2061,30 @@ def _map_key(scales: dict | None) -> tuple | None:
     return None if scales is None else tuple((t, exact_key(v)) for t, v in scales.items())
 
 
+def zero_gradient_steps(graph: Graph, optimizer, geometry) -> frozenset[str]:
+    """The solver and its transient recurrence read the same first motions, including coupled steps."""
+    return frozenset(p for p, param in graph.params.items()
+                     if param.trainable and optimizer.moves_at_zero_gradient(param, geometry[p]))
+
+
+def onset_of(derivation, strict: bool = True, *, optimizer=None) -> Onset:
+    """Re-read the derivation's actual zero set and its optimizer's independent motions."""
+    graph = derivation.graph
+    optimizer = derivation.eps_sized if optimizer is None else optimizer
+    stepping = zero_gradient_steps(graph, optimizer, param_geometry(graph)) if optimizer is not None else ()
+    return onset(graph, zero_init_params(derivation), strict=strict, stepping=stepping)
+
+
+def _full_steps(on: Onset, graph: Graph, optimizer, geometry, trained) -> frozenset[str]:
+    """The time core can replace an absent gradient by mu only for a full normalized step."""
+    full = frozenset(p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p]))
+    unsupported = sorted(p for p in trained if on.moved[p] != on.update[p] and p not in full)
+    if unsupported:
+        raise DerivationError(f"orders: decay moves {unsupported} before their loss gradient; need the order of "
+                              "the decay-only step, not a full normalized update")
+    return full
+
+
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
                 aligned: bool, raising: bool = True) -> Orders:
     """`orders`' recurrence from ``start()`` (`_start`); ``aligned`` false: every step's gradients and changes at the
@@ -1921,8 +2098,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
     zero = zero_init_params(derivation)
     dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
-    stepping = [p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p])]
-    on = onset(graph, zero, strict=False, stepping=stepping)
+    on = onset_of(derivation, strict=False, optimizer=optimizer)
+    stepping = _full_steps(on, graph, optimizer, geometry, trained)
     # the interval read (aligned only): each rule also read at its falling inputs' lower corners (`_lower_corners`:
     # init orders, none where exactly zero there, raised where rows recur); a box through which a stream diverges is
     # dropped, its input read at its upper order (`_falls_reads`)
@@ -1997,7 +2174,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     time = {p: core.TimeParam(_time_step(optimizer, graph.params[p], geometry[p], scales[p].mu, sized[p], eps_at[p]),
                               on.update[p], p in stepping, on.moved[p] if p in stepping else None)
             for p in trained}
-    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *shares), time=time,
+    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *on.stated, *shares), time=time, onset=on,
                  uniform_consumers=set(derivation.strict_consumers))
     if aligned and (kinks := _singular_kinks(graph)):
         out.interval_inputs.update((t, (INIT_KINK_DENSITY,)) for t in kinks)

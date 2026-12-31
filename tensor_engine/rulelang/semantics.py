@@ -323,7 +323,7 @@ def _eval_Case(node, env) -> list:
 def _eval_Need(node, env) -> list:
     terms = evaluate(node.e, env)
     if not terms:
-        raise KeyError(node.what)
+        raise DerivationError(f"{env.op.output.name}: rule requires absent {node.what}")
     return terms
 
 

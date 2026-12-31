@@ -37,7 +37,7 @@ from .claims.attainment import attains_table, gated
 from .exponents import Affine, Envelope, Mono, Var, is_envelope
 from .graph import Op
 from .lp import Polyhedron, solve_exact, verify
-from .onset import Onset, onset, zero_at_init
+from .onset import Onset, onset, onset_of, zero_at_init
 
 # =============================================================================================================
 # Witness paths: preferred LP duals
@@ -468,16 +468,12 @@ class ParamReport:
     mu: object
     onset: int | None             # first optimizer step with a nonzero update (params)
     witness: dict[str, list[WitnessRow]]   # target variable @ axis -> rows
+    conditions: tuple[str, ...] = ()
 
     @property
     def flags(self) -> list[str]:
         return sorted({f"{w.row.why}: {w.status}" for rows in self.witness.values() for w in rows
                        if w.status in ("assumption", "conditional", "upper_only", "uncited")})
-
-
-def onset_of(derivation: solve.Derivation, strict: bool = True) -> Onset:
-    """`onset` for a derivation's graph with its zero-initialised parameters."""
-    return onset(derivation.graph, _zero(derivation), strict=strict)
 
 
 def _row_onset(row: RowInfo, on: Onset) -> int | None:
@@ -494,7 +490,8 @@ def report(derivation: solve.Derivation, sets: list[WitnessSet], on: Onset | Non
     on = on or onset_of(derivation)
     table = attains_table()
     out = []
-    entries = [(name, "param", r.sigma, r.mu, on.update.get(name), [f"sigma[{name}]", f"mu[{name}]"])
+    conditions = tuple(s.name for s in on.stated)
+    entries = [(name, "param", r.sigma, r.mu, on.moved.get(name), [f"sigma[{name}]", f"mu[{name}]"])
                for name, r in derivation.params.items()]
     entries += [(name, "factor", None, m, None, [f"alpha[{name}]"]) for name, m in derivation.factors.items()]
     for name, kind, sigma, mu, step, targets in entries:
@@ -512,7 +509,7 @@ def report(derivation: solve.Derivation, sets: list[WitnessSet], on: Onset | Non
                     status, basis = row_status(info, table)
                     rows.append(WitnessRow(info, w.dual[r], status, basis, _row_onset(info, on)))
                 paths[f"{target} @ {ws.axis}"] = rows
-        out.append(ParamReport(name, kind, sigma, mu, step, paths))
+        out.append(ParamReport(name, kind, sigma, mu, step, paths, conditions))
     return out
 
 
@@ -525,6 +522,8 @@ def format_report(reports: list[ParamReport]) -> str:
             head += " (frozen)"
         elif p.kind == "param":
             head += f", update from step {p.onset if p.onset is not None else 'never'}"
+        if p.conditions:
+            head += " (conditional dates: " + ", ".join(p.conditions) + ")"
         lines.append(head + (" (multiplier)" if p.kind == "factor" else ""))
         for key, rows in p.witness.items():
             lines.append(f"  {key}:")

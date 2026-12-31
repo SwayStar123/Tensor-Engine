@@ -500,6 +500,9 @@ RULELANG = {
         Plant(lambda: semantics._eval_Times(lang.Times(lang.Unit(), lang.Str("fn")), _env()),
               lambda: semantics._eval_Times(lang.Times(lang.Unit(), lang.Str("route_margin_exponent")),
                                             _env(assumptions=Assumptions)), raises=ValueError),),
+    "tensor_engine.rulelang.semantics:_eval_Need": _evaluated(
+        semantics._eval_Need, lang.Need(lang.Unit(), "scale"), (lang.Need(lang.NOTHING, "scale"),),
+        raises=DerivationError),
     "tensor_engine.rulelang.semantics:_eval_Case": _evaluated(
         semantics._eval_Case, lang.Case(lang.Str("fn"), ((("relu",), lang.Unit()),)),
         (lang.Case(lang.Str("fn"), ((("tanh",), lang.Unit()),)),), raises=DerivationError),
