@@ -350,7 +350,6 @@ class Violation:
     rule: bool = True
     forward_domain: bool = False   # delta row from a forward effect, rather than a change cap
     init_deviation: bool = False   # part of the INIT copy state, not just a trained change
-    value_only: bool = False       # a premise of the forward value alone (`rulelang.Require.value_only`)
 
     def dependency(self):
         """For backwards requirements, use the op's own operand dependencies, not a joined cotangent.
@@ -1023,7 +1022,7 @@ class _LPContext(_Channels):
                 f"a rule reads its {what} from input {input_index}, but the op has {len(self.operands)} inputs")
         self.reads.append((input_index, what, saturates, gain))
 
-    def require_le(self, expr, bound: Mono, why: str, value_only: bool = False) -> None:
+    def require_le(self, expr, bound: Mono, why: str) -> None:
         if not self.checking:
             return
         used, frozen, self.used_known = self.used_known, self.frozen, False
@@ -8059,6 +8058,7 @@ class _EvalContext(_Channels):
         self.required: dict[tuple[str, str], set[str]] = {}
         self.domains: dict[tuple, Assumptions] = {}
         self.in_domain = self.init_deviation = False
+        self.consumer_domain = False    # inside `domain`: a forward re-read at a consumer's operands only
         self.failed_checks: set[tuple] = set()
         # Scales substituted only in obligations. Scratch reads inherit them; a new pass binds its own.
         self.obligation_starts = {} if like is None else like.obligation_starts
@@ -8071,9 +8071,8 @@ class _EvalContext(_Channels):
         self.layer_failures: dict[tuple[str, str], tuple] = {}
 
     def failed_rows(self, inherited=()):
-        """Support of concrete tensor readings, including injected changes, at this sweep's scales (no reading rests
-        on a value-only premise)."""
-        failures = [v for v in (*self.violations, *inherited) if v.rule and not v.value_only]
+        """Support of concrete tensor readings, including injected changes, at this sweep's scales."""
+        failures = [v for v in (*self.violations, *inherited) if v.rule]
         return _unsound(self.graph, failures, self.assumptions, (), self) if failures else {}
 
     def restricted_failures(self, source, uses, inherited=None):
@@ -8115,18 +8114,17 @@ class _EvalContext(_Channels):
         # A checked forward already reaches changes and input VJPs (rests_on), not the op's parameter.
         if (key, quantity) in self.domains or (quantity != "param_activation" and (key, "forward") in self.domains):
             return
-        outer = self.reading, self.in_domain
-        self.reading, self.in_domain = (op.output.name, quantity), True
+        outer = self.reading, self.in_domain, self.consumer_domain
+        self.reading, self.in_domain, self.consumer_domain = (op.output.name, quantity), True, True
         try:
             with unlogged(), unrecorded(), shifted(None):
                 rules.forward(op, xs, p, self)
             self.domains[key, quantity] = self.assumptions
         finally:
-            self.reading, self.in_domain = outer
+            self.reading, self.in_domain, self.consumer_domain = outer
 
-    def require_le(self, expr: Mono, bound: Mono, why: str, value_only: bool = False,
-                   at: tuple[str, str] | None = None) -> None:
-        """``at``: the (tensor, quantity) row a check outside a rule (`reading`) is on; ``value_only``: `Require`'s."""
+    def require_le(self, expr: Mono, bound: Mono, why: str, at: tuple[str, str] | None = None) -> None:
+        """``at``: the (tensor, quantity) row a check outside a rule (`reading`) is on."""
         if self.checking and self.reading is not None and expr.le(bound):
             self.required.setdefault(self.reading, set()).add(why)
         if self.checking and not expr.le(bound):
@@ -8144,8 +8142,7 @@ class _EvalContext(_Channels):
             self.issues.append(issue)
             if (row := self.reading or at) is not None:
                 self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None,
-                                                 self.in_domain and row[1] == "delta", self.init_deviation,
-                                                 value_only))
+                                                 self.in_domain and row[1] == "delta", self.init_deviation))
 
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
@@ -9138,12 +9135,12 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
             continue
         for channel, value in change[t].items():
             if value is not None:
-                ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})", at=(t.name, "delta"))
+                ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})", (t.name, "delta"))
     noise = _propagate_noise(graph, scales, ctx, fwd, change) if _noise_channels(graph) else {}
     for name, by_channel in streams.items():
         for value in by_channel.values():
             if value is not None:                # None: nothing changes the stream (e.g. all of it frozen)
-                ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step", at=(name, "delta"))
+                ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step", (name, "delta"))
     own_fractions, own_issues = _own_fractions(graph, fwd, scales, ctx)
 
     write_means, buffered_means = _mean_scales(graph, fwd, scales, ctx)
@@ -11259,7 +11256,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             with ctx.rule(op, "forward"):
                 fwd[out] = mono_max(_evaluated_forward(graph, op, fwd, scales, ctx))
         if out.name not in interior or _in_stream(op):          # (`Graph.factor_interior`: no O(1) scale of its own)
-            ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init", at=(out.name, "forward"))
+            ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init", (out.name, "forward"))
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         operands = rules.operands(op)
@@ -11480,7 +11477,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
             for t, value in noise.items():
                 if value is not None:
                     # its row: the change's, whose closure (`rests_on`) covers the changes the noise reads
-                    ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", at=(t.name, "delta"))
+                    ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", (t.name, "delta"))
             result[c] = noise
         return result
 

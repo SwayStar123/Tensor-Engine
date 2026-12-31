@@ -216,8 +216,8 @@ class Require(Expr):
     e: Expr
     why: str
     bound: Expr = Unit()        # one term
-    # a premise of the forward value alone, which no change or cotangent reading rests on: not re-imposed at a
-    # consumer's operands (`solve._EvalContext.domain`)
+    # a premise of the forward value alone, which no change or cotangent rule reads (the forward each consumer reads
+    # is checked where it is computed): not re-imposed at a consumer's operands (`solve._EvalContext.domain`)
     value_only: bool = False
 
 
