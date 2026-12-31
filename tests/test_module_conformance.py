@@ -2285,7 +2285,7 @@ def test_a_marker_reads_the_values_of_the_model_running_it(marked_stacks):
 
 def test_marker_scope_reads_the_set_up_model_a_part_or_a_wrapper_belongs_to(marked_stacks):
     """`marker_scope` of a submodule or a wrapper of a set-up model ran its markers at identity: it reads that model's
-    values; modules of set-up models whose values differ are refused."""
+    values; modules of set-up models whose values differ, or a set-up model beside a plain one, are refused."""
     setup, factor = marked_stacks
     shallow, x = setup(2)
     deep, _ = setup(8)
@@ -2295,6 +2295,9 @@ def test_marker_scope_reads_the_set_up_model_a_part_or_a_wrapper_belongs_to(mark
             assert torch.equal(multiplier(hidden, "branch"), hidden * factor(2))
     with pytest.raises(ValueError, match="set-up models with different marker values"):
         with marker_scope(nn.ModuleList([shallow, deep])):
+            pass
+    with pytest.raises(ValueError, match="of no set-up model"):
+        with marker_scope(nn.ModuleList([shallow, EncodingStack(16, 2, block=MarkedReluBlock)])):
             pass
 
 

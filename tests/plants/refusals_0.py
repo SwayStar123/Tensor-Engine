@@ -916,14 +916,17 @@ def _shared_scope(shared: bool):
         traced.apply_multipliers(model, parameterize(d, ADAM), SCALE, d.factors, branches=factor_branches(d))
 
 
-def _wrapped_scope(apart: bool):
-    """`marker_scope` of a wrapper of two set-up marked MLPs, their marker values equal (else ``apart``)."""
+def _wrapped_scope(fault: str):
+    """`marker_scope` of a wrapper of two set-up marked MLPs, their marker values equal (else "apart"), or of one and a
+    plain one ("plain")."""
     traced, d = _marked()
     models = []
-    for factors in (d.factors, {**d.factors, "planted_branch": Mono.of(width=-1)} if apart else d.factors):
+    for factors in (d.factors, {**d.factors, "planted_branch": Mono.of(width=-1)} if fault == "apart" else d.factors):
         model = _Marked(64)
         traced.apply_multipliers(model, parameterize(d, ADAM), SCALE, factors, branches=factor_branches(d))
         models.append(model)
+    if fault == "plain":
+        models[1] = _Marked(64)
     with markers.marker_scope(nn.ModuleList(models)):
         pass
 
@@ -1244,7 +1247,7 @@ PLANTS = {
         *guards(_foreign_use, (True,), [(False,)]), *guards(_twice_called, (False,), [(True,)])),
     "tensor_engine.markers:scope_markers": guards(_shared_scope, (False,), [(True,)]) + guards(_scope_apply, (False,),
                                                                                              [(True,)]),
-    "tensor_engine.markers:marker_scope": guards(_wrapped_scope, (False,), [(True,)]),
+    "tensor_engine.markers:_part_table": guards(_wrapped_scope, ("equal",), [("apart",), ("plain",)]),
     "tensor_engine.markers:marker_value": guards(
         _marker_read, ("scoped",), [(case,) for case in ("outside", "unknown", "inside", "plain")],
         raises=RuntimeError),

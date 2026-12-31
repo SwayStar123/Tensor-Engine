@@ -110,17 +110,29 @@ def marker_value(name):
     return None
 
 
-@contextmanager
-def marker_scope(model):
-    """Within it (innermost) markers read the applied values of the set-up model ``model`` is, is part of or wraps;
-    identity where no setup moved any of its modules. Modules of set-up models whose values differ are refused."""
-    found = applied(model)      # also a set-up model `scope_markers` did not scope (no markers to apply)
-    tables = ([found.markers] if found is not None else
-              [cls.marker_values for cls in map(_scoped, model.modules()) if cls is not None])
+def _part_table(model):
+    """The marker table of the set-up models' modules `model` holds (None: it holds none). Refused where their tables
+    differ, or where it also holds a user module no setup scoped, which could read them."""
+    modules = [(path, type(module), _scoped(module)) for path, module in model.named_modules()]
+    tables = [scoped.marker_values for _, _, scoped in modules if scoped is not None]
+    if not tables:
+        return None
     if any(table != tables[0] for table in tables):
         raise ValueError("the module holds modules of set-up models with different marker values: wrap each model's "
                          "code in its own `marker_scope`")
-    with _scope(tables[0] if tables else None):
+    if plain := [path for path, cls, scoped in modules
+                 if scoped is None and not cls.__module__.startswith(("torch.", "tensor_engine."))]:
+        raise ValueError(f"modules {plain} are of no set-up model, yet would read one's markers here: wrap the set-up "
+                         "model in `marker_scope`, not its wrapper")
+    return tables[0]
+
+
+@contextmanager
+def marker_scope(model):
+    """Within it (innermost) markers read the applied values of the set-up model ``model`` is, is part of or wraps
+    (`_part_table`); identity where no setup moved any of its modules."""
+    found = applied(model)      # also a set-up model `scope_markers` did not scope (no markers to apply)
+    with _scope(found.markers if found is not None else _part_table(model)):
         yield
 
 
