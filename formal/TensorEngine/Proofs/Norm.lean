@@ -99,13 +99,9 @@ theorem rms_norm_backward_identity_holds : rms_norm_backward_identity := by
   exact ⟨by simpa only [sq (n : ℝ)] using eq, up, iff', share⟩
 
 theorem rms_norm_backward_lower_holds : rms_norm_backward_lower := by
-  intro n eps c u x hn heps hR hc hshare
-  have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
-  have stat : ∑ i, x i ^ 2 = n * meanSquare n x := by
-    rw [meanSquare_eq]
-    field_simp
-  exact (Sphere.quadratic_backward u x _ _ n eps hnpos hnpos heps hR stat (rmsnormVjp_apply eps u x)).2.2.2.2.1
-    c hc hshare
+  intro n eps c u x hn heps hR hshare
+  rw [(rms_norm_backward_identity_holds n eps u x hn heps hR).1]
+  linarith
 
 theorem rms_norm_backward_adjoint_identity_holds : rms_norm_backward_adjoint_identity := by
   intro n eps g dy x v hR
@@ -207,19 +203,14 @@ theorem layer_norm_backward_identity_holds : layer_norm_backward_identity := by
     simp [rmsnormVjp_apply]
 
 theorem layer_norm_backward_lower_holds : layer_norm_backward_lower := by
-  intro n eps c u x hn heps hR hc
-  have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
-  have hz := centre_sum n x
-  have hT : ∑ j, centre n u j * centre n x j = ∑ j, u j * centre n x j := centre_dot_of_sum_zero n u _ hz
-  have stat : ∑ i, centre n x i ^ 2 = n * meanSquare n (centre n x) := by
-    rw [meanSquare_eq]
-    field_simp
-  have proj := (Sphere.quadratic_backward (centre n u) (centre n x) _ _ n eps
-    hnpos hnpos heps hR stat (rmsnormVjp_apply eps _ _)).2.2.2.2.2
-  rw [← layernormVjp_eq, hT] at proj
-  apply le_trans _ proj
-  rw [meanSquare_eq, sum_sq_centre, div_div, ← mul_div_assoc]
-  exact div_le_div_of_nonneg_right (by linarith only [hc]) (by positivity)
+  intro n eps c u x hn heps hR hshare
+  have hcentre : meanSquare n (centre n u) / (meanSquare n (centre n x) + eps)
+      = meanSquare n u / (meanSquare n (centre n x) + eps)
+        - (∑ j, u j) ^ 2 / ((n : ℝ) ^ 2 * (meanSquare n (centre n x) + eps)) := by
+    rw [← div_div, meanSquare_eq n (centre n u), meanSquare_eq n u, sum_sq_centre]
+    ring
+  rw [(layer_norm_backward_identity_holds n eps u x hn heps hR).1, hcentre]
+  linarith
 
 theorem layer_norm_backward_adjoint_identity_holds : layer_norm_backward_adjoint_identity := by
   intro n eps g dy x v _ hR
@@ -265,10 +256,9 @@ theorem l2_norm_backward_identity_holds : l2_norm_backward_identity := by
   exact ⟨by simpa only [mul_one] using eq, up, iff', share⟩
 
 theorem l2_norm_backward_lower_holds : l2_norm_backward_lower := by
-  intro n eps c u x hn heps hR hc hshare
-  have hnpos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
-  exact (Sphere.quadratic_backward u x (l2normVjp eps u x) _ 1 eps hnpos zero_lt_one heps hR
-    (by rw [one_mul, sumSq_eq]) (fun i => by rw [l2normVjp_apply, sumSq_eq, one_mul])).2.2.2.2.1 c hc hshare
+  intro n eps c u x hn heps hR hshare
+  rw [(l2_norm_backward_identity_holds n eps u x hn heps hR).1]
+  linarith
 
 theorem l2_norm_backward_adjoint_identity_holds : l2_norm_backward_adjoint_identity := by
   intro n eps g dy x v hR
