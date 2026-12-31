@@ -3408,14 +3408,34 @@ def test_a_term_its_witness_does_not_bind_is_unbound_with_its_reason(plant):
     assert set(bound[key].values()) - {reason} == {"ok"} and list(bound[key].values()).count(reason) == 1
 
 
+def _hidden_first(op, value: str) -> str:
+    """The first input's first entry at −∞ (a hidden key)."""
+    first, *rest = value.split(";")
+    return ";".join([_tensor([float("-inf"), *_values(first)[1:]]), *rest])
+
+
+def _regroup_as_copy(op, prog: str) -> str:
+    return prog.replace(" radix ", " copy ")
+
+
+PROGRAM_PLANTS = {  # plant -> (edit, the kind of the op it plants at, the program's reason) on attention_block
+    "a hidden key against its visibility": (_line_edit("softmax", "wit", _raw("x", _hidden_first)), "softmax",
+                                            "a key visibility the witnessed input breaks"),
+    "a regrouping read as a copy": (_line_edit("reshape", "op", _field("prog", _regroup_as_copy)), "reshape",
+                                    "not evaluable: a move not its term's"),
+}
+
+
 @needs_core
-def test_a_program_with_a_max_is_unbound_and_without_it_binds():
-    """A max's key visibility is no value: a norm's program reading `red max` for its mean is unbound; unedited, it
-    binds."""
-    plant = _line_edit("norm", "op", _field("prog", lambda op, p: p.replace(" red mean ", " red max ", 1)))
-    i = _first(_zoo_emitted("prenorm_mlp_stack")[0].graph, "norm")
-    assert _bound_terms(model="prenorm_mlp_stack")["prog"][i] == "ok"
-    assert _bound_terms(plant, "prenorm_mlp_stack")["prog"][i] == "its key visibility (a max) is no value"
+@pytest.mark.parametrize("plant", PROGRAM_PLANTS)
+def test_a_program_move_or_visibility_its_witness_breaks_is_unbound_and_unplanted_binds(plant):
+    """A softmax's key visibility claims each row shows a finite key: a witnessed hidden key unbinds its program; a
+    data-free move instruction stands for the `vt` move it shares (`pm`) only within its class (`standsFor`). Both
+    programs bind unplanted (the softmax's mask at −∞ on Float, the reshape's regrouping read off its `vt` node)."""
+    edit, kind, reason = PROGRAM_PLANTS[plant]
+    i = _first(_zoo_emitted("attention_block")[0].graph, kind)
+    assert _bound_terms(model="attention_block")["prog"][i] == "ok"
+    assert _bound_terms(edit, "attention_block")["prog"][i] == reason
 
 
 NO_DATA = "not evaluable: an instruction with no value data"
@@ -3424,9 +3444,7 @@ ZOO_UNBOUND = {     # model -> projection -> {(kind, the core's reason): ops}
     "lookup_mlp": {"vt": {}, "prog": {}},
     "prenorm_mlp_stack": {"vt": {("stream", "not evaluable: fold"): 1, ("residual", UNTIED): 1},
                           "prog": {("stream", NO_DATA): 1, ("residual", NO_DATA): 1}},
-    "attention_block": {"vt": {("contract", UNTIED): 1, ("softmax", "not evaluable: masked"): 1},
-                        "prog": {("contract", UNTIED): 1, ("softmax", "its key visibility (a max) is no value"): 1,
-                                 ("reshape", NO_DATA): 1}},
+    "attention_block": {"vt": {("contract", UNTIED): 1}, "prog": {("contract", UNTIED): 1}},
 }
 
 
