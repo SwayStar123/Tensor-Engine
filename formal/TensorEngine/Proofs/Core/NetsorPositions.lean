@@ -4,10 +4,11 @@
    slice (every produced input in its cone a row: no fixed-side or band output), read at any position `s` whose
    external inputs are the model's features, is the program's row (`forwardT_row`): `compile_positions` composed
    through the forward pass. In the width-body frame (`envTb`), one op on `T` positions read at `s` (`evalT_eval`),
-   one reader's input VJP (`vjpT_eval`), a readout-role op's loss seed (`seedT_eval`) and a gradient row as the sum of
-   its readers' VJPs (`backwardT_row`) are the one-position ones when the inputs and output cotangents at `s` are.
-   Not covered: the backward pass composed end to end (each reader's cotangent at `s` is a hypothesis), fixed-family
-   (band) cotangents beyond that hypothesis, a second position axis, ops that mix positions (refused:
+   one reader's input VJP (`vjpT_eval`) and a readout-role op's loss seed (`seedT_eval`) are the one-position ones when
+   the inputs, loss gradient and output cotangent at `s` are; a gradient row is the sum of its readers' VJPs on `T`
+   positions at `s`, the loss seeding readout-role readers (`backwardT_row`). Not covered: the backward pass composed
+   end to end (every other reader's cotangent at `s` is a hypothesis, satisfiable only where its one-position
+   cotangent does not read the position coordinate), a second position axis, ops that mix positions (refused:
    `compile_positionLocal`), and the joint law over positions (`slices_law`). -/
 import TensorEngine.Proofs.Core.NetsorStream
 import TensorEngine.Proofs.Core.NetsorSlices
@@ -131,6 +132,16 @@ private theorem paramAt_set {V : Idx (p.matrices μ) n → ℝ} {y : ℕ → ℝ
       paramAt (inputCut c).body p μ y V g t ls (ls.map x) := by
   simp only [paramAt, filter_set h]
 
+/-- Op `g`'s position label is a non-singleton position label of its output. -/
+private theorem posOf_spec {t : Valued} {l : ℕ} (hp : posOf c g t = some l) :
+    l ∈ t.labelsOf t.term.root ∧ (labelOf t.term l).sort = .position ∧ (labelOf t.term l).extent ≠ .lit 1 := by
+  have hpred := List.find?_some hp
+  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at hpred
+  obtain ⟨⟨hsort, h1⟩, -⟩ := hpred
+  refine ⟨List.mem_of_find?_eq_some hp, ?_, h1⟩
+  revert hsort
+  cases (labelOf t.term l).sort <;> intro hsort <;> first | rfl | exact absurd hsort (by decide)
+
 /-- Op `g` on `T` positions read at `s` is `env` on the position-`s` values. -/
 private theorem envT_eval (hc : compile c = .ok p) {t : Valued} (hg : g ∈ (inputCut c).body.ops)
     (ht : termOf g = some t) (T : ℕ) {fs : ℕ → String → Feature} {s : ℕ} (hs : fs s = μ.feature)
@@ -144,13 +155,9 @@ private theorem envT_eval (hc : compile c = .ok p) {t : Valued} (hg : g ∈ (inp
     simp only [envT, env, posIn, hp, hs]
     congr 1
   | some l =>
-    have hr : l ∈ t.labelsOf t.term.root := List.mem_of_find?_eq_some hp
-    have hpred := List.find?_some hp
-    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at hpred
-    obtain ⟨⟨hsort, h1⟩, hunit⟩ := hpred
-    have hkind : (labelOf t.term l).sort = .position := by
-      revert hsort
-      cases (labelOf t.term l).sort <;> intro hsort <;> first | rfl | exact absurd hsort (by decide)
+    obtain ⟨hr, hkind, h1⟩ := posOf_spec hp
+    have hunit := (Bool.and_eq_true _ _ ▸ List.find?_some hp).2
+    simp only [beq_iff_eq] at hunit
     obtain ⟨hev, -⟩ := compile_bodyNodes hc hg ht
     rw [(compile_positions hc hg ht (Or.inr hkind) h1 hr _ s).1 x]
     unfold Valued.eval
@@ -307,16 +314,6 @@ private theorem envTb_pin (hc : compile c = .ok p) {t : Valued} (hg : g ∈ (inp
   · intro m hm ls hnd x
     rfl
 
-/-- Op `g`'s position label is a non-singleton position label of its output. -/
-private theorem posOf_spec {t : Valued} {l : ℕ} (hp : posOf c g t = some l) :
-    l ∈ t.labelsOf t.term.root ∧ (labelOf t.term l).sort = .position ∧ (labelOf t.term l).extent ≠ .lit 1 := by
-  have hpred := List.find?_some hp
-  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at hpred
-  obtain ⟨⟨hsort, h1⟩, -⟩ := hpred
-  refine ⟨List.mem_of_find?_eq_some hp, ?_, h1⟩
-  revert hsort
-  cases (labelOf t.term l).sort <;> intro hsort <;> first | rfl | exact absurd hsort (by decide)
-
 /-- **One op on positions.** At a successful compile, a width-body op on `T` positions read at position `s` is the
     op at one position when its inputs at `s` are the one-position inputs (other positions arbitrary). -/
 theorem evalT_eval (hc : compile c = .ok p) {t : Valued} (hg : g ∈ (inputCut c).body.ops) (ht : termOf g = some t)
@@ -408,42 +405,61 @@ theorem seedT_eval (hc : compile c = .ok p) {t : Valued} (hg : g ∈ (inputCut c
 
 variable (c μ) in
 /-- Op `a`'s VJP into tensor `u` on `T` positions read at width coordinate `i`, finite coordinate `r` and position
-    `s`, with inputs `X` and output cotangent `D` per position (`vjpOf` on positions). -/
-def vjpT (V : Idx (p.matrices μ) n → ℝ) (T : ℕ) (X : ℕ → ℕ → List ℕ → ℝ) (D : ℕ → Tensor ℝ) (a : GOp) (u : String)
-    (i r s : ℕ) : ℝ := match termOf a with
+    `s`, with inputs `X` and output cotangent `D t` (`t` its term) per position (`vjpOf` on positions). -/
+def vjpT (V : Idx (p.matrices μ) n → ℝ) (T : ℕ) (X : ℕ → ℕ → List ℕ → ℝ) (D : Valued → ℕ → Tensor ℝ) (a : GOp)
+    (u : String) (i r s : ℕ) : ℝ := match termOf a with
   | none => 0
   | some t => (((List.range a.ins.length).filter (a.ins[·]? == some u)).map fun k =>
-      t.vjpInput (envTb c μ y V T X a t s) (fun x => D (posAt c a t x s) x) k
+      t.vjpInput (envTb c μ y V T X a t s) (fun x => D t (posAt c a t x s) x) k
         (pinPos c a t (inLabels t k) ((inLabels t k).map fun l =>
           if axAt (inputCut c).body a t l = some Ax.width then i
           else if axAt (inputCut c).body a t l = some Ax.band then r else 0) s)).sum
 
+variable (c μ) in
+/-- A reader's output cotangent on `T` positions: the loss seed (`seedT`) at a readout-role op, else `D`'s. -/
+def cotT (V : Idx (p.matrices μ) n → ℝ) (T : ℕ) (X : ℕ → ℕ → List ℕ → ℝ)
+    (L : ℕ → (Fin μ.dOut → ℝ) → Fin μ.dOut → ℝ) (D : Valued → ℕ → Tensor ℝ) (a : GOp) (t : Valued) :
+    ℕ → Tensor ℝ :=
+  if rootFixed (inputCut c).body a t then seedT c μ y V T X L readoutGauge a t else D t
+
 /-- **Gradient rows on positions.** At a successful compile, on any number `T` of positions, a tensor's gradient row
-    at position `s` is the sum over its readers of their VJPs on `T` positions read at `s`, whenever each reader's
-    inputs and output cotangent at `s` are the one-position ones (the program's rows at the model whose features are
-    that position's inputs; other positions arbitrary): the one-position backward pass (`WidthSound`) read per
-    position. Seeding each reader's cotangent with these sums composes it through the backward pass. -/
+    at position `s` is the sum over its readers of their VJPs on `T` positions read at `s`, each seeded by the loss at
+    a readout-role reader (`seedT`) and by `D` elsewhere, when every reader's inputs and loss gradient at `s` are the
+    one-position ones and each other reader's cotangent `D` at `s` is its one-position cotangent (other positions
+    arbitrary). One backward step: `D` is a hypothesis, not the readers' own gradient rows on positions. -/
 theorem backwardT_row (hc : compile c = .ok p) (hn : 0 < n) (V : Idx (p.matrices μ) n → ℝ) {u : String}
     (hu : (p.rows.any fun r => r.tensor == u && r.backward) = true) (T : ℕ) (X : GOp → ℕ → ℕ → List ℕ → ℝ)
-    (D : GOp → ℕ → Tensor ℝ) {s : ℕ}
-    (hX : ∀ a t, termOf a = some t → X a s = (envOf (inputCut c).body p μ y V a t).input)
-    (hD : ∀ a t, termOf a = some t → ∀ x, D a s (atPos c a t x s) = dyOf (inputCut c).body p μ y V a t readoutGauge x)
+    (L : ℕ → (Fin μ.dOut → ℝ) → Fin μ.dOut → ℝ) (D : GOp → Valued → ℕ → Tensor ℝ) {s : ℕ} (hL : L s = μ.loss)
+    (hX : ∀ a ∈ (inputCut c).body.ops, u ∈ a.ins → ∀ t, termOf a = some t →
+      X a s = (envOf (inputCut c).body p μ y V a t).input)
+    (hD : ∀ a ∈ (inputCut c).body.ops, u ∈ a.ins → ∀ t, termOf a = some t →
+      rootFixed (inputCut c).body a t = false →
+        ∀ x, D a t s (atPos c a t x s) = dyOf (inputCut c).body p μ y V a t readoutGauge x)
     (i : Fin n) :
     p.val p.zeroVec (modelAt (inputCut c).body p μ y n) V u true i =
       (((inputCut c).body.ops.filter (·.ins.contains u)).map fun a =>
-        vjpT c μ y V T (X a) (D a) a u i 0 s).sum := by
+        vjpT c μ y V T (X a) (cotT c μ y V T (X a) L (D a) a) a u i 0 s).sum := by
   obtain ⟨-, g₀, q₀, -, hg₀, -, -, -, -, hbw⟩ := ((compile_sound hc).passes μ) y n hn V
   have hρ : gaugeAt (inputCut c).body g₀ q₀ = readoutGauge := by
     simp only [gaugeAt, hg₀]
     rfl
   rw [(hbw u hu).2 i, hρ]
   refine congrArg List.sum (List.map_congr_left fun a ha => ?_)
-  have hga : a ∈ (inputCut c).body.ops := (List.mem_filter.1 ha).1
+  obtain ⟨hga, hin⟩ := List.mem_filter.1 ha
+  have hin : u ∈ a.ins := by simpa using hin
   unfold vjpOf vjpT
   cases ht : termOf a with
   | none => rfl
   | some t =>
+    have hXa := hX a hga hin t ht
+    have hDa : ∀ x, cotT c μ y V T (X a) L (D a) a t s (atPos c a t x s) =
+        dyOf (inputCut c).body p μ y V a t readoutGauge x := by
+      intro x
+      unfold cotT
+      cases hf : rootFixed (inputCut c).body a t
+      · exact hD a hga hin t ht hf x
+      · exact seedT_eval y hc hga ht hf V T hXa hL readoutGauge x
     refine congrArg List.sum (List.map_congr_left fun k _ => ?_)
-    exact (vjpT_eval y hc hga ht V T (hX a t ht) (hD a t ht) k _).symm
+    exact (vjpT_eval y hc hga ht V T hXa hDa k _).symm
 
 end TensorEngine.Core.Netsor.Stream

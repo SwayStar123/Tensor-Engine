@@ -1632,8 +1632,8 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   it through the decoded forward pass: on any T positions of one position axis, with shared parameters, a closed
   slice's forward row at a position is the program's row at the model whose features are that position's inputs.
   `Stream.backwardT_row` reads one backward step per position: a gradient row at a position is the sum of its
-  readers' VJPs on T positions read there when each reader's inputs and output cotangent there are the one-position
-  ones (`vjpT_eval`; the readout's loss seed per position: `seedT_eval`); not composed end to end. Fixed (pre-boundary) ops may sum a positive literal or
+  readers' VJPs on T positions read there, the loss seeding readout-role readers (`seedT_eval`), when each other
+  reader's output cotangent there is assumed the one-position one (`vjpT_eval`); not composed end to end. Fixed (pre-boundary) ops may sum a positive literal or
   domain-slot band (`compile_band`). `compile_domains` requires matching physical domains across tensor operands;
   `Blocks.map_yRows` / `Inputs.Data.slices_law` give the joint law of one input table's projections at T slices
   (not yet used by the compiler).

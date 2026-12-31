@@ -54,3 +54,17 @@ Marks on the attention models move only at step 5; steps 1–4 move the first re
   Composed for closed-slice forward rows only; the VJP composition, gradient rows and the readout on T positions
   remain step 3's (the `Gaussian init draws` premise says so). Rotary's per-position
   constants are still read at position 0 by the compiler (step 3).
+- After step 3's first part (`Stream.backwardT_row`, proof only; the core is unchanged): same marks and certified
+  counts. One backward step per position: a gradient row at a position is its readers' VJPs on T positions read there,
+  the loss seeding readout-role readers (`seedT_eval`), each other reader's cotangent there a hypothesis
+  (`vjpT_eval`). Not composed end to end: discharging it needs each tracked output's root width label (so its
+  cotangent ignores the position coordinate), which `passes_sound` does not export.
+- **Blocked** (stopped here): rotary's per-position constants, the pair moment and steps 4–5.
+  - In every measured attention model but `transformer`, heads grow and `head_dim` is a fixed digit packed into the
+    width (role `unit`): scores contract over that digit, not the width, so the pair moment (a width moment of
+    `a · flip b`) does not apply. They need a law for sums over a packed fixed digit (each row as d rows of width n/d,
+    block matrices); per-head norms (`q_norm`) and rotary (a roll along the digit, digit- and position-dependent
+    `pred coord` tables) need the same law. Rotary does not compile at all today (`pred`, `move` are no body nodes).
+  - `transformer` (head_dim grows) is the one model the pair moment fits. With the position-sum check disabled in a
+    throwaway core its scores next refuse on their replay shape (`unknown or inconsistent over shape`), and past all
+    size checks on a non-unit factor base (`representedFactor`), as every other attention model's scores do.
