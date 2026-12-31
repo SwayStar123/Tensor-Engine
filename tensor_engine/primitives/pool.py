@@ -425,13 +425,11 @@ class Pool(Primitive):
     def trace(self, builder, node, args):
         from ..errors import FrontendError
         from ..frontend import Axis, Value
-        from ..fx_ops import node_argument
         values, logits = args[0], args[1]
-        values_node, logits_node = node_argument(node, "values", 0), node_argument(node, "logits", 1)
         if values.kind == "float" and logits.kind == "const":    # only zeros (zeros_like(v): the block average)
-            if not (builder.traced_zero(logits_node) and builder.fixed_reads(builder.table_source(logits_node),
+            if not (builder.traced_zero(node.args[1]) and builder.fixed_reads(builder.table_source(node.args[1]),
                                                                               zero=True)
-                    and builder.shapes(logits_node) == builder.shapes(values_node)):
+                    and builder.shapes(node.args[1]) == builder.shapes(node.args[0])):
                 raise FrontendError(f"{node.name}: pool's fixed logits must be a zero table of the values' shape")
             logits = dataclasses.replace(values, tensor=builder.g.zero(values.tensor, f"{node.name}_logits"))
         if values.kind != "float" or logits.kind != "float":
@@ -454,7 +452,7 @@ class Pool(Primitive):
                 raise FrontendError(f"{node.name}: the pool's bias must be a parameter used directly")
             name = bias.param
             weight = builder.params[0][name]
-            expected = (int(builder.literal(node, 2, "ratio")[0]),) + tuple(builder.shapes(values_node)[0][2:])
+            expected = (int(builder.literal(node, 2, "ratio")[0]),) + tuple(builder.shapes(node.args[0])[0][2:])
             if tuple(weight.shape) != expected:
                 raise FrontendError(f"{node.name}: bias shape {tuple(weight.shape)} is not (ratio, *channels) "
                                     f"{expected}")
@@ -463,7 +461,7 @@ class Pool(Primitive):
                              out=builder.feat_dims(axes), zero_init=bool(name) and builder.is_zero(name))
         if name:     # the logits' count, as the builder's: the bias's gradient reads 1 / r of it (`sum_rule`)
             feature_axes = tuple(i for i, axis in enumerate(logits.axes) if axis.role == "feat")
-            out.producer.attrs["uses"] = builder.parameter_uses(logits_node.name, feature_axis=feature_axes)
+            out.producer.attrs["uses"] = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes)
         return Value(out, axes)
 
 

@@ -105,7 +105,7 @@ class Rope(Primitive):
             options[key] = values[0]
         if frequencies is not None:
             options.update(builder.frequency_options(node, frequencies, sizes))
-        return Value(builder.rope_tensor(x, node_argument(node, "x", 0), node.name, options), list(x.axes))
+        return Value(builder.rope_tensor(x, node.args[0], node.name, options), list(x.axes))
 
     def capture_law(self, op, laws, scales):
         # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared

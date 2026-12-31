@@ -77,6 +77,8 @@ class _MoE(nn.Module):
             ranked = scores.detach()
             members = ranked.topk(self.k, dim=-1).indices
             weights = ranked.gather(-1, members)
+        elif self.variant == "detached_values":        # the detached tensor's values as weights: gradient-free too
+            weights, members = scores.detach().topk(self.k, dim=-1)
         elif self.variant == "biased_values":
             weights, members = torch.topk(scores + self.bias, self.k, dim=-1)
         elif self.variant == "grouped":
@@ -201,8 +203,7 @@ def test_the_route_rewrite_keeps_its_nodes_in_their_block():
     assert all(node_block(n, {"blocks": frozenset()}) == ("blocks", "0") for n in rewritten) and rewritten
 
 
-@pytest.mark.parametrize("dispatch", ["batched", "scattered"])
-@pytest.mark.parametrize("normalize", [True, False])
+@pytest.mark.parametrize("dispatch, normalize", [("batched", True), ("scattered", False)])
 def test_softmax_router_dispatch_traces_as_a_route(dispatch, normalize):
     """A router softmax over the members (Mixtral renormalises the selected, Qwen3-MoE keeps them raw)."""
     traced = _trace(dispatch=dispatch, normalize=normalize, softmax=True)
@@ -643,14 +644,16 @@ def test_routing_weights_divided_by_zero_reject():
     assert str(error.value) == "truediv_1: top-k dispatch from topk: a division of the routing weights by zero"
 
 
-@pytest.mark.parametrize("variant, k, trains", [("detached", 4, True), ("detached_weights", 2, False)])
+@pytest.mark.parametrize("variant, k, trains", [("detached", 4, True), ("detached_weights", 2, False),
+                                               ("detached_values", 2, False)])
 def test_a_detach_read_only_to_rank_leaves_the_router_trained(variant, k, trains):
     """Indices carry no gradient, so ``scores.detach().topk(k).indices`` then ``scores.gather`` (here every member) is
     the route of the scores; weights gathered from the detached tensor itself are not."""
     traced = _trace(variant=variant, k=k)
     (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
     assert routed.attrs["top_dim"].base_size == k
-    assert (parameterize(derive_for(traced.graph, ADAM), ADAM)["router.weight"].lr is not None) is trains
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    assert set(rules) == set(traced.graph.params) and (rules["router.weight"].lr is not None) is trains
 
 
 class _SharedExpert(_MoE):

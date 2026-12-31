@@ -135,12 +135,11 @@ class Grouped(MatrixUse):
 
     def trace(self, builder, node, args):
         from ..errors import FrontendError
-        from ..fx_ops import node_argument
         from ..frontend import Axis, Value
         x, weight = args[0], args[1]
         if not (isinstance(weight, Value) and weight.kind == "param"):
             raise FrontendError(f"{node.name}: grouped_linear's weight must be a parameter (G, out, in)")
-        w_node = node_argument(node, "weight", 1)
+        w_node = node.args[1]
         shapes = builder.shapes(w_node)
         if len(shapes[0]) != 3:
             raise FrontendError(f"{node.name}: grouped_linear's weight must have shape (G, out, in)")

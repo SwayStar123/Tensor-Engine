@@ -89,7 +89,7 @@ from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENT
                      VARYING_READS, Recorded, Written, attribute, call_key, identity_root, node_argument, op_key,
                      overwritten, returns_input, size_read, storages)
 from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
-                          canonical_functionals, canonical_maps, einsums_as_matmul, inherit_inserted, inherit_meta,
+                          canonical_functionals, canonical_maps, einsums_as_matmul, operands_by_position, inherit_inserted, inherit_meta,
                           narrows_as_slices, out_of_place_augmented, parameter_matmuls_as_linear,
                           parameter_repeats_as_broadcast, parameter_splits_as_indexing, positional_shapes,
                           slice_writes_as_cat, stacks_as_cat, summed_stacks_promote_nothing)
@@ -2742,9 +2742,10 @@ def drew(states: list) -> Fired:
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                     leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
-    """FX trace (`_fx_trace`) with einsums lowered to matmuls."""
-    return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules,
-                                       stack_traces=stack_traces), inputs)
+    """FX trace (`_fx_trace`) with einsums lowered to matmuls and traced calls' operands positional."""
+    gm = einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules,
+                                     stack_traces=stack_traces), inputs)
+    return operands_by_position(gm, _leaf_functions())
 
 
 @dataclass
@@ -7437,10 +7438,6 @@ class _Builder:
             return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=free_axes))
         primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
-            for name in list(inspect.signature(t).parameters)[len(args):]:        # leading operands passed by keyword
-                if not isinstance(n1.kwargs.get(name), fx.Node):
-                    break
-                args.append(self.val(n1.kwargs[name]))
             return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
             signature = inspect.signature(_testing_overrides().get(t, t))   # operator.abs: its own

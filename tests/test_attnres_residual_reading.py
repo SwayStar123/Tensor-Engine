@@ -67,8 +67,8 @@ class PartialBlock(nn.Module):
 
     def forward(self, stack):
         partial = self.mlp1(self.norm1(depth_read(stack, self.q1)))
-        partial = partial + self.mlp2(self.norm2(depth_read(stack, self.q2, partial)))
-        return depth_push(stack, partial)
+        partial = partial + self.mlp2(self.norm2(depth_read(stack=stack, query=self.q2, partial=partial)))
+        return depth_push(stack=stack, entry=partial)
 
 
 class PartialNet(nn.Module):
