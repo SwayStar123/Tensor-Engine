@@ -15,6 +15,7 @@ from .exponents import ONE, Mono
 from .primitives import differs_at_init, of
 from .primitives.stream import stream_updates
 from .primitives.base import MOVES_COORDINATES, PARAM, Passes, couples_slots, sign_symmetric_draw, unknown_value
+from .defn import fold
 from .rulelang import Flag, walk
 
 
@@ -305,15 +306,15 @@ def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> d
 
 
 def summed_writes(op: Op) -> tuple[int, ...]:
-    """The inputs a stream update sums over its depth (`Primitive.capture_write_inputs`), where its forward rule reads
+    """The inputs a stream update sums over its depth (`fold.update`), where its forward rule reads
     them as one vector or as a CLT sum (`Flag("depth_tied")`); none for one interpolating its stream (nGPT, its own
     stated reading) or stacking entries."""
     primitive = of(op)
     if op.stream_role != "update" or not any(
             isinstance(n, Flag) and n.name == "depth_tied" for n in walk(primitive.rule_set.forward)):
         return ()
-    writes = primitive.capture_write_inputs(op, None, None)
-    return () if op.stream_input in writes else writes
+    write = fold.update(primitive, op)
+    return () if not write or op.stream_input in write.subjects else write.subjects
 
 
 def _update_means(graph: Graph):

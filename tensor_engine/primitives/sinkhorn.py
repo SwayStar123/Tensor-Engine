@@ -68,11 +68,8 @@ class Sinkhorn(Primitive):
     # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
     sums = "its backward normalisation sums (no gain from structure)"
 
-    def capture_law(self, op, laws, scales):
-        return Law.MEAN
-
-    def capture_inputs(self, op, laws, scales):
-        return ()
+    def capture(self, op, laws, scales):
+        return Law.MEAN, ()
 
     @staticmethod
     def sinkhorn(graph: Graph, logits: Tensor, rows: Dim, cols: Dim, name: str, iters: int = 20,

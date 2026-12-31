@@ -216,14 +216,11 @@ class HyperResidual(Primitive):
             operands[1] = ALL
         return operands
 
-    def capture_law(self, op, laws, scales):
+    def capture(self, op, laws, scales):
         exponents = [scales[op.inputs[0].name],
                      factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]]
-        return join_scaled([laws[0], laws[3]], exponents)  # mixing and write are weights
-
-    def capture_inputs(self, op, laws, scales):
-        exponents = [scales[op.inputs[0].name], self.capture_write_scale(op, scales)]
-        return tuple((0, 3)[i] for i in leading_indices(exponents))
+        inputs = tuple((0, 3)[i] for i in leading_indices([exponents[0], self.capture_write_scale(op, scales)]))
+        return join_scaled([laws[0], laws[3]], exponents), inputs  # mixing and write are weights
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):

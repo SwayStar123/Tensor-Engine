@@ -2,7 +2,7 @@
 import pytest
 
 from tensor_engine import Graph, Mono
-from tensor_engine.defn import term as t
+from tensor_engine.defn import fold, term as t
 from tensor_engine.errors import DerivationError
 
 
@@ -258,14 +258,14 @@ def test_push_checks_the_executed_entry_count(monkeypatch):
     g, (x, y), _ = _repeated()
     op = g.depth_push(g.depth_stack(x, "stack"), y, "push").producer
     p = of(op)
-    assert p.capture_write_inputs(op, None, None) == (1,)
+    assert fold.update(p, op).subjects == (1,)
     out = p.defn(op).out
     stack, new = out.step.args
     repeated = replace(new, ix=replace(new.ix, extent=2))
     bad = replace(out, step=replace(out.step, args=(stack, repeated)))
     monkeypatch.setitem(vars(p), "defn", lambda _: t.Defn(bad))
     with pytest.raises(DerivationError, match="no verified stream write"):
-        p.capture_write_inputs(op, None, None)
+        fold.update(p, op).subjects
 
 
 @pytest.mark.parametrize("fault", ["changed_start", "repeated_partial"])

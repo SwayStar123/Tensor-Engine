@@ -30,7 +30,7 @@ def capture_stated(out, primitive, op, laws, scales):
     guard = None if out is None else joint_guard(out, primitive)
     if guard is None:
         return ()
-    law = primitive.capture_law(op, laws, scales)
+    law, _ = primitive.capture(op, laws, scales)
     used = (law is not Law.UNKNOWN if guard is rules.JointCapture.KNOWN
             else Law.DIFFUSE in laws and law is Law.DIFFUSE)
     return (JOINT_CAPTURE_INDEPENDENCE,) if used else ()

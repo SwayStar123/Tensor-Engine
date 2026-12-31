@@ -182,11 +182,9 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
     def derive_result(op, laws, *, write=False):
         primitive = of(op)
         input_laws = [laws[t.name].law for t in op.inputs]
-        law = (primitive.capture_write_law if write else primitive.capture_law)(op, input_laws, capture_scales)
+        law, inputs = (primitive.capture_write if write else primitive.capture)(op, input_laws, capture_scales)
         if law is Law.UNKNOWN:
             return Result(law)
-        inputs = (primitive.capture_write_inputs if write else primitive.capture_inputs)(
-            op, input_laws, capture_scales)
         premises = tuple(dict.fromkeys((*(s for i in inputs for s in laws[op.inputs[i].name].stated),
                                          *primitive.capture_stated(op, input_laws, capture_scales))))
         return Result(law, premises)

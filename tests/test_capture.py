@@ -180,9 +180,9 @@ def test_gated_mean_identity():
     assert laws["independent"] is Law.UNKNOWN and laws["shared"] is Law.UNKNOWN
     from tensor_engine.primitives import of
     mul = independent.producer
-    assert of(mul).capture_law(mul, [Law.FRAME, Law.FRAME], {}) is Law.FRAME
-    assert of(mul).capture_law(mul, [Law.FRAME, Law.MEAN], {}) is Law.MEAN
-    assert of(mul).capture_law(mul, [Law.UNKNOWN, Law.FRAME], {}) is Law.UNKNOWN
+    assert of(mul).capture(mul, [Law.FRAME, Law.FRAME], {})[0] is Law.FRAME
+    assert of(mul).capture(mul, [Law.FRAME, Law.MEAN], {})[0] is Law.MEAN
+    assert of(mul).capture(mul, [Law.UNKNOWN, Law.FRAME], {})[0] is Law.UNKNOWN
 
 
 def test_a_product_of_shared_factors_has_a_mean_only_for_even_powers():
@@ -615,7 +615,7 @@ def test_primitive_capture_laws_by_branch():
         values = CaptureScales(scales or {s.name: Mono() for s in op.inputs})
         values.assumptions, values.factors = assumptions, None
         values.params = None if op.param is None else {op.param.name: Mono()}
-        return (of(op).capture_inputs if inputs else of(op).capture_law)(op, laws, values)
+        return of(op).capture(op, laws, values)[1 if inputs else 0]
 
     every = (F, M, D, U)
     for t in (g.linear(x, e, "W"), g.gain(x, "gain", (d,)), g.scale(x, Mono(), "scale"), g.stop_gradient(x, "stop"),
@@ -649,8 +649,10 @@ def test_primitive_capture_laws_by_branch():
     mapped = g.stream_map(streamed, g.norm(streamed, "renorm", gain=False), "mapped")
     assert law(mapped, [U, M]) is M and law(mapped, [U, M], inputs=True) == (0, 1)
     read = g.depth_read(stack, "read", partial=y, zero_init=False)
-    for t in (g.lerp(x, y, "lerp", "w"), g.residual(streamed, y, "res", scale=Mono()), pushed, read):
+    for t in (g.residual(streamed, y, "res", scale=Mono()), pushed, read):
         assert law(t, [F, D]) is M and law(t, [D, U]) is U
+    lerp = g.lerp(x, y, "lerp", "w")        # x + w (y - x): x's coefficients 1 and w can cancel
+    assert [law(lerp, laws) for laws in ([F, D], [D, D], [F, F])] == [U, U, U]
     for t in (pushed, read):
         # the sources are samples of one population: their means can cancel
         assert [law(t, laws) for laws in ([M, M], [F, M], [M, F])] == [U, U, U]
@@ -733,7 +735,7 @@ def test_activation_capture_metadata(fn, scale, input_law, expected):
     op = g.act(g.input("x", g.dim("d", width=1), encoding="dense"), fn, name="y").producer
     scales = CaptureScales({"x": scale})
     scales.assumptions = Assumptions()
-    assert of(op).capture_law(op, [input_law], scales) is expected
+    assert of(op).capture(op, [input_law], scales)[0] is expected
 
     from tensor_engine.activations import ACTIVATIONS
     assert all(a.gaussian_mean_nonzero is None for a in ACTIVATIONS.values() if a.odd)
@@ -752,6 +754,56 @@ def test_concat_passes_position_shifts():
                       along=along).producer
         assert all(kinds == frozenset(expected) for kinds in of(op).invariance(op, frozenset({POSITION, KEYS}), [[], []]))
         assert all(ANY in kinds for kinds in of(op).invariance(op, frozenset({ANY}), [[], []]))
+
+
+def test_capture_fold_claims_no_law_its_term_leaves_open():
+    """`defn.capture` on terms whose law the term does not determine: a summand reached twice (exact zero up to
+    `Stop`), a data condition, no data branch, a fill adding a value, a feature pick or a storage move, a constant
+    part, a coefficient of stated growth or of unknown scale; and a channel pad of a nonzero value."""
+    from types import SimpleNamespace
+    from tensor_engine.capture import CaptureScales
+    from tensor_engine.defn import term
+    from tensor_engine.defn.capture import capture
+    from tensor_engine.primitives import of
+
+    F, M, D, U = Law.FRAME, Law.MEAN, Law.DIFFUSE, Law.UNKNOWN
+    g = Graph()
+    d = g.dim("d", width=1)
+    a, b = (g.input(name, d, encoding="dense") for name in ("a", "b"))
+    pair = g.add(a, b, "pair").producer
+    x, y = (term.Input((term.B, term.P, *term.features((d,))), i) for i in (0, 1))
+    f, = term.features((d,))
+    storage = term.Label("s", term.STORAGE)
+
+    def laws(expr, inputs, op=pair):
+        primitive = SimpleNamespace(defn=lambda _: term.Defn(expr), rule_set=SimpleNamespace(source=None))
+        scales = CaptureScales({t.name: Mono() for t in op.inputs})
+        scales.assumptions, scales.factors, scales.params = Assumptions(), None, None
+        return [capture(primitive, op, list(given), scales)[0] for given in inputs]
+
+    zero, one = term.Const((), 0.), term.Const((), 1.)
+    each = [(F, D), (M, D), (D, D)]
+    for expr in (term.co("sub", x, x), term.co("sub", x, term.Stop(x)),
+                 term.co("where", term.co("gt", x, zero), x, zero), term.co("where", term.co("gt", x, zero), one, zero),
+                 term.move(x.labels, term.Gat(f, f, (0,)), x),
+                 term.move((term.B, term.P, storage), term.Mod(storage, storage, shift=1), x)):
+        assert laws(expr, each) == [U, U, U]
+    padded = term.move(x.labels, term.Aff(f, f, lo=1, hi=1, fill=1.), x)
+    assert laws(padded, each) == [F, M, U] and laws(term.move(x.labels, term.Aff(f, f, lo=1, hi=1), x), each) == [F, M, D]
+    assert laws(term.move(x.labels, term.Cat(f, (f, f)), x, term.Const(x.labels, 1.)), each) == [F, M, U]
+    grown = term.co("add", x, term.co("mul", term.Const((), 2., scale=Mono.of(width=1)), y))
+    assert laws(grown, [(F, D)]) == [D]
+    buffer = term.co("add", x, term.co("mul", term.Buf((), value=lambda ctx: None), y))
+    assert laws(buffer, [(F, D)]) == [U]
+
+    width = g.dim("width", width=1)
+    spatial = g.reshape(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), (width,), "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    channels = g.spatial_transform(spatial, "channels", ("pad", (0, 0, 0, 0, 1, 1), 0.5),
+                                   input_shape=("batch", width, 2, 2), input_sizes=(2, 32, 2, 2)).producer
+    scales = CaptureScales({"spatial": Mono()})
+    scales.assumptions, scales.factors, scales.params = Assumptions(), None, None
+    assert [of(channels).capture(channels, [law], scales)[0] for law in (F, M, D)] == [F, M, U]
 
 
 def test_undetermined_paths():
@@ -832,7 +884,7 @@ def test_stream_write_law_excludes_transport(kind):
     laws = input_laws(g, scales)
     assert laws["s"] is Law.DIFFUSE and laws[entry.name] is Law.MEAN
     inputs = [laws[t.name] for t in op.inputs]
-    assert of(op).capture_write_law(op, inputs, scales) is Law.MEAN
+    assert of(op).capture_write(op, inputs, scales)[0] is Law.MEAN
     assert co_leading is Law.MEAN
 
 

@@ -369,14 +369,9 @@ class Norm(Primitive):
             attrs["channel_axis"] = channel_axis
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
-    def capture_law(self, op, laws, scales):
+    def capture(self, op, laws, scales):
         # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
-        if op.attrs["norm_kind"] == "layer" and laws[0] is Law.MEAN:
-            return Law.UNKNOWN
-        return laws[0]
-
-    def capture_inputs(self, op, laws, scales):
-        return (0,)                         # the law above reads its operand
+        return (Law.UNKNOWN if op.attrs["norm_kind"] == "layer" and laws[0] is Law.MEAN else laws[0]), (0,)
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where

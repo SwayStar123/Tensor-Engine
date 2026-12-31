@@ -369,13 +369,10 @@ class DeltaRule(Primitive):
 
 
 
-    def capture_law(self, op, laws, scales):
+    def capture(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
-            return Law.UNKNOWN
-        return averaged(laws[2])
-
-    def capture_inputs(self, op, laws, scales):
-        return (2,)
+            return Law.UNKNOWN, ()
+        return averaged(laws[2]), (2,)
 
     @staticmethod
     def delta_rule(graph: Graph, q: Tensor, k: Tensor, v: Tensor, decay: Tensor | None, beta: Tensor | None,

@@ -905,23 +905,13 @@ class Primitive:
         write = fold.update(self, op)
         return write.scale(op, scales) if write else scales[op.output.name]
 
-    def capture_write_law(self, op: Op, laws: list, scales: dict) -> Law:
-        """Law of the quantity this stream op writes, before it is combined with the carried stream."""
+    def capture_write(self, op: Op, laws: list, scales: dict) -> tuple[Law, tuple[int, ...]]:
+        """`capture` of the quantity this stream op writes, before it is combined with the carried stream."""
         from ..capture import join
         write = fold.update(self, op)
         if not write:
-            return self.capture_law(op, laws, scales)
-        return join(*(laws[i] for i in write.subjects))
-
-    def capture_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
-        """Operands whose established laws are used to establish this op's capture law (`defn.capture`)."""
-        from ..defn.capture import capture
-        return capture(self, op, laws, scales)[1]
-
-    def capture_write_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
-        """Operands whose established laws are used to establish this stream write's law."""
-        write = fold.update(self, op)
-        return write.subjects if write else self.capture_inputs(op, laws, scales)
+            return self.capture(op, laws, scales)
+        return join(*(laws[i] for i in write.subjects)), write.subjects
 
     def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
@@ -1841,11 +1831,12 @@ class Primitive:
         defn = term_for(self, op)
         return None if defn is None else bounds.conditional_mean(op, defn.out, given)
 
-    def capture_law(self, op: Op, laws: list, scales: dict) -> Law:
+    def capture(self, op: Op, laws: list, scales: dict) -> tuple[Law, tuple[int, ...]]:
         """The output's population `capture.Law` from the inputs' (``scales``: trained scales by tensor name), for the
-        input capture of the updates that read it (`capture.input_laws`): its term's (`defn.capture`)."""
+        input capture of the updates that read it (`capture.input_laws`), and the operands it rests on: its term's
+        (`defn.capture`)."""
         from ..defn.capture import capture
-        return capture(self, op, laws, scales)[0]
+        return capture(self, op, laws, scales)
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None

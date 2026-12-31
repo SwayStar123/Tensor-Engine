@@ -1,10 +1,12 @@
 """An op's output capture law (`capture.Law`) and the operands it rests on, folded over its term."""
 from __future__ import annotations
 
+import math
+
 from ..activations import ACTIVATIONS
 from ..assumptions import JointLaw
-from ..capture import Law, averaged, factor_scale, join, leading_indices, renormalized, shifted
-from ..exponents import ONE, mono_max
+from ..capture import Law, averaged, factor_scale, join, leading_indices, shifted
+from ..exponents import ONE
 from . import contractions, premises, rules, scalar, term
 from .bounds import centred_mean
 from .memo import fact, term_for
@@ -12,21 +14,19 @@ from .memo import fact, term_for
 FIXED = "fixed"         # an input-free value, the same at every position
 VARYING = "varying"     # an input-free value that reads coordinates (`Pred` over a position or key)
 _PLACES = (term.POSITION, term.KEY)
+_KEPT = (term.FEATURE, term.ENTRIES)     # axes a feature or depth-entry move permutes, repeats or reshapes
 
 
 def capture(primitive, op, laws, scales) -> tuple[Law, tuple[int, ...]]:
     """(law, operands it rests on); UNKNOWN where the term does not determine it, or where it would use
     `JOINT_CAPTURE_INDEPENDENCE` (`premises.joint_guard`) that ``scales.assumptions`` does not grant."""
-    defn = term_for(primitive, op)
-    if defn is None:
-        return Law.UNKNOWN, tuple(range(len(laws)))
-    if (premises.joint_guard(defn.out, primitive) is rules.JointCapture.KNOWN
-            and scales.assumptions.capture_joint_law is JointLaw.UNKNOWN):
-        return Law.UNKNOWN, tuple(range(len(laws)))
+    defn, every = term_for(primitive, op), tuple(range(len(laws)))
+    if defn is None or (premises.joint_guard(defn.out, primitive) is rules.JointCapture.KNOWN
+                        and scales.assumptions.capture_joint_law is JointLaw.UNKNOWN):
+        return Law.UNKNOWN, every
     law, inputs = _Fold(op, laws, scales, defn.out).law(defn.out)
-    if law in (FIXED, VARYING):     # an input-free value, possibly exactly zero: no shared mean it adds is known
-        return Law.UNKNOWN, tuple(range(len(laws)))
-    return law, tuple(sorted(inputs))
+    # an input-free value, possibly exactly zero: no shared mean it adds is known
+    return (Law.UNKNOWN, every) if law in (FIXED, VARYING) else (law, tuple(sorted(inputs)))
 
 
 class _Fold:
@@ -56,17 +56,17 @@ class _Fold:
                 return self._sum(t)
             case term.Co(fn="mul"):
                 return self._sum(t) if _scaled(t, self) else self._product(t)
-            case term.Co(fn="where", args=(_, *branches)):       # the condition only selects
-                found = [self.law(b) for b in branches if self.law(b)[0] not in (FIXED, VARYING)]
-                return join(*(law for law, _ in found)), set().union(*(i for _, i in found))
+            case term.Co(fn="where", args=(condition, *branches)):
+                return self._where(condition, branches)
             case term.Co(args=(x,)) if t.fn in ACTIVATIONS:
                 return self._activation(t, x)
             case term.Ein() | term.Red(how="sum" | "mean"):
                 return self._contraction(t)
-            case term.Move(ix=term.Cat()):
-                return self._cat(t)
-            case term.Move(args=(x,)):
-                return (Law.UNKNOWN, set()) if _elsewhere(t.ix) and not self.averaging else self.law(x)
+            case term.Move(ix=term.Cat(out=out, axes=axes)) if all(a.sort in _KEPT for a in (out, *axes)):
+                return self._join([(a, ((),)) for a in t.args], self._energy)
+            case term.Move(args=(x,)) if self._kept(t.ix):
+                law, inputs = self.law(x)
+                return (shifted(law) if isinstance(t.ix, term.Aff) and not _blank(t.ix.fill) else law), inputs
         return Law.UNKNOWN, set()
 
     def scale(self, t):
@@ -78,6 +78,8 @@ class _Fold:
                 return self.scales[self.op.inputs[i].name]
             case term.Fac():
                 return factor_scale(self.scales, self.op)
+            case term.Const(scale=s):
+                return s
             case term.Param():
                 params = getattr(self.scales, "params", None)
                 return None if params is None or self.op.param is None else params.get(self.op.param.name)
@@ -89,42 +91,84 @@ class _Fold:
         return None
 
     def _sum(self, t):
-        """A sum of atoms, each times fixed coefficients: an added fixed value shifts, the leading atoms join."""
+        """A sum of atoms (up to `Stop`), each times fixed coefficients."""
         atoms = {}
         for atom, coefficients in _summands(t, self):
             key = ("input", atom.index) if isinstance(atom, term.Input) else id(atom)
             atoms.setdefault(key, (atom, []))[1].append(coefficients)
-        found = [(self.law(atom), atom, ways) for atom, ways in atoms.values()]
+        return self._join(list(atoms.values()), self._leading_way)
+
+    def _leading_way(self, atom, ways):
+        """The exponent of an atom reached several ways, None where none strictly leads (they can cancel)."""
+        exponents = [self._weighted(atom, way) for way in ways]
+        first = leading_indices(exponents) if None not in exponents else ()
+        return exponents[first[0]] if len(first) == 1 else None
+
+    def _join(self, parts, exponent):
+        """Parts (term, ways): an added fixed value shifts, the leading parts by ``exponent`` join; a leading part
+        reached several ways needs a strictly leading way."""
+        found = [(self.law(a), a, ways) for a, ways in parts]
         fixed = [law for (law, _), _, _ in found if law in (FIXED, VARYING)]
-        data = [(law, inputs, atom, ways) for (law, inputs), atom, ways in found if law not in (FIXED, VARYING)]
+        data = [(law, inputs, a, ways) for (law, inputs), a, ways in found if law not in (FIXED, VARYING)]
         if VARYING in fixed:
             return Law.UNKNOWN, set()
         if not data:
             return FIXED, set()
         if len(data) > 1:
-            exponents = [self._weighted(atom, ways) for _, _, atom, ways in data]
+            exponents = [exponent(a, ways) for _, _, a, ways in data]
             if None in exponents:
                 return Law.UNKNOWN, set()
             data = [data[i] for i in leading_indices(exponents)]
+        if any(len(ways) > 1 and exponent(a, ways) is None for _, _, a, ways in data):
+            return Law.UNKNOWN, set()
         law = join(*(law for law, _, _, _ in data))
         return shifted(law) if fixed else law, set().union(*(inputs for _, inputs, _, _ in data))
 
-    def _weighted(self, atom, ways):
-        scale = self.scale(atom)
-        coefficients = [sum((self.scale(c) for c in way), ONE) if None not in map(self.scale, way) else None
-                        for way in ways]
-        return None if scale is None or None in coefficients else scale + mono_max(coefficients)
+    def _where(self, condition, branches):
+        """The branches' join, a fixed branch filling a value (not `_blank`) shifting; a data condition only through a
+        selection, a coordinate one as a coordinate factor."""
+        if id(condition) in self.data and not isinstance(_unmoved(condition), term.Sel):
+            return Law.UNKNOWN, set()
+        law, inputs = self._join([(b, ((),)) for b in branches if not _blank(b)], lambda *_: ONE)
+        if law is FIXED or id(condition) in self.varying and law is not Law.DIFFUSE:
+            return Law.UNKNOWN, set()
+        return law, inputs
+
+    def _kept(self, ix) -> bool:
+        """Whether a move keeps its operand's law: it repeats entries along any axis, permutes, pads or reshapes
+        feature or depth-entry axes, or moves positions inside a sum over them."""
+        match ix:
+            case term.Mod(shift=0, extent=None | ("broadcast", *_)) | term.Bc() | term.Drop():
+                return True
+            case term.Radix(axes=axes, outs=outs):
+                moved = (*axes, *outs)
+            case term.Mod(axis=a, out=out, extent=None):
+                moved = (a, out)
+            case term.Aff(axis=a, window=w, tap=None, lo=int(lo), hi=int(hi), stride=1, dilation=1, kernel=1) if (
+                    lo >= 0 and hi >= 0):        # a pad
+                moved = (a, w)
+            case term.Gat(axis=a) | term.Aff(axis=a) | term.Mod(axis=a):
+                return self.averaging and a.sort in _PLACES and a is not term.UNPLACED
+            case _:
+                return False
+        return all(a.sort in _KEPT for a in moved) or self.averaging and all(
+            a.sort in _PLACES and a is not term.UNPLACED for a in moved)
+
+    def _energy(self, part, _):
+        """A joined part's energy share: size times squared scale."""
+        scale = self.scale(part)
+        return None if scale is None else _size(part) + scale * 2
+
+    def _weighted(self, atom, way):
+        scales = [self.scale(c) for c in (atom, *way)]
+        return None if None in scales else sum(scales, ONE)
 
     def _product(self, t):
-        """Fixed factors keep the law; one reading coordinates keeps only a diffuse one; a fresh draw averages; an
-        even per-position factor of the other factors renormalises; several data factors take `product`."""
+        """Fixed factors keep the law; one reading coordinates keeps only a diffuse one; a fresh draw averages; several
+        data factors take `product`."""
         factors = [(a, self.law(a)) for a in _factors(t)]
         data = [(a, found) for a, found in factors if found[0] not in (FIXED, VARYING) and not isinstance(a, term.Draw)]
         inputs = set().union(*(i for _, (_, i) in data))
-        even = _even(t)
-        rescales = [a for a, (_, i) in data if not _features(a) and id(a) in even
-                    and i <= set().union(*(j for b, (_, j) in data if b is not a))]
-        data = [(a, found) for a, found in data if a not in rescales]
         if not data:
             return Law.UNKNOWN, set()
         if len(data) == 1:
@@ -134,8 +178,6 @@ class _Fold:
             counts = (scalar.powers([self.op.inputs[a.index] for a in leaves])
                       if all(isinstance(a, term.Input) for a in leaves) else None)
             law = product([found[0] for _, found in data], counts, self.scales)
-        if rescales:
-            law = renormalized(law)
         if any(isinstance(a, term.Draw) for a, _ in factors):
             law = averaged(law)
         if any(found[0] is VARYING for _, found in factors):
@@ -187,16 +229,6 @@ class _Fold:
         fixed = len(data) == 1 and not any(isinstance(n, term.Param) for a in operands for n in term.walk(a))
         return (Law.UNKNOWN if fixed and over else law), inputs
 
-    def _cat(self, t):
-        """Parts joined by their energy share: size times squared scale."""
-        found = [self.law(a) for a in t.args]
-        exponents = [None if (s := self.scale(a)) is None else _size(a) + s * 2 for a in t.args]
-        if len(found) > 1:
-            if None in exponents:
-                return Law.UNKNOWN, set()
-            found = [found[i] for i in leading_indices(exponents)]
-        return join(*(law for law, _ in found)), set().union(*(inputs for _, inputs in found))
-
 
 def product(laws, counts, scales) -> Law:
     """A product of data factors (``counts``: `scalar.powers` of their leaves, None if not derived). Of powers of
@@ -220,6 +252,8 @@ def _summands(t, fold):
             return [s for a in t.args for s in _summands(a, fold)]
         case term.Fold(step=step):
             return _summands(step, fold)
+        case term.Stop(arg=x):
+            return _summands(x, fold)
         case term.Co(fn="mul") if _scaled(t, fold):
             fixed = [a for a in t.args if fold.law(a)[0] is FIXED]
             x, = (a for a in t.args if fold.law(a)[0] is not FIXED)
@@ -239,17 +273,32 @@ def _factors(t):
 
 @fact
 def _leaves(out):
-    """The nodes of ``out`` reading data (an input or a draw), reading a grown leaf (also a parameter or the
-    multiplier), and reading coordinates (a `Pred` over a position or key); a `Const`'s shape template is not read."""
+    """The nodes of ``out`` reading data (an input or a draw), reading a leaf of unit scale not known (also a parameter,
+    the multiplier, a buffer, a constant of stated growth), and reading coordinates (a `Pred` over a position or key); a
+    `Const`'s shape template is not read."""
     found = data, grown, varying = set(), set(), set()
-    kinds = ((term.Input, term.Draw), (term.Input, term.Draw, term.Param, term.Fac), ())
     for n in term.walk(out):
         below = () if isinstance(n, term.Const) else term.children(n)
-        coordinates = isinstance(n, term.Pred) and any(lab.sort in _PLACES for lab in n.labels)
-        for ids, leaf, own in zip(found, kinds, (False, False, coordinates)):
-            if own or isinstance(n, leaf) or any(id(c) in ids for c in below):
+        own = (isinstance(n, (term.Input, term.Draw)),
+               isinstance(n, (term.Input, term.Draw, term.Param, term.Fac, term.Buf))
+               or isinstance(n, term.Const) and n.scale is not None,
+               isinstance(n, term.Pred) and any(lab.sort in _PLACES for lab in n.labels))
+        for ids, leaf in zip(found, own):
+            if leaf or any(id(c) in ids for c in below):
                 ids.add(id(n))
     return data, grown, varying
+
+
+def _unmoved(t):
+    while isinstance(t, term.Move) and len(t.args) == 1:
+        t = t.args[0]
+    return t
+
+
+def _blank(fill) -> bool:
+    """A fill adding no value to the population: zero, or an infinite mask (only an exp or a max reads it, as absent)."""
+    value = fill.value if isinstance(fill, term.Const) else fill
+    return isinstance(value, int | float) and (value == 0 or math.isinf(value))
 
 
 def _features(t) -> set:
@@ -258,27 +307,6 @@ def _features(t) -> set:
 
 def _size(t):
     return sum((lab.terms for lab in t.labels if lab.sort == term.FEATURE and lab.dim is not None), ONE)
-
-
-@fact
-def _even(t) -> set[int]:
-    """The nodes of ``t`` even in every input they read: each path to an input passes a square or an absolute value."""
-    found = set()
-    for n in term.walk(t):
-        if isinstance(n, term.Co) and n.fn in ("sq", "abs") or not isinstance(n, term.Input) and all(
-                id(c) in found for c in term.children(n)):
-            found.add(id(n))
-    return found
-
-
-def _elsewhere(ix) -> bool:
-    """Whether a move reads other positions: a pick, a window or a roll along a position or key."""
-    match ix:
-        case term.Gat(axis=a) | term.Aff(axis=a):
-            return a.sort in _PLACES
-        case term.Mod(axis=a, shift=shift):
-            return a.sort in _PLACES and shift != 0
-    return False
 
 
 @fact
