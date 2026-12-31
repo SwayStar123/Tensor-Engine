@@ -754,7 +754,8 @@ def test_a_position_reduction_rests_on_the_position_premise_only_at_its_own_kind
 @needs_core
 def test_a_regroup_passes_a_gradient_where_its_term_reads_each_entry_once():
     """The core shows `injective selection` at a regroup off its bound term (`Selection.once`: its moves are digits), so
-    the update below it is attained; a sent `mv` is refused (the core decides it)."""
+    the update below it is attained; without the term it is not shown, and a sent `mv` is refused (the core decides
+    it)."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
@@ -762,6 +763,8 @@ def test_a_regroup_passes_a_gradient_where_its_term_reads_each_entry_once():
     g.loss(g.linear(merged, vocab, "unembed"), CROSS_ENTROPY)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
     assert _unreached(e, certificate.check([e], certificate.TRUSTED)[0]) == set()
+    termless = [re.sub(r" vt=\S+", "", line) if "kind=reshape" in line else line for line in e.text.splitlines()]
+    assert _unreached(e, plants._checked(termless, frozenset(), rebound=True, of=lambda: e)) == {"W_v"}
     sent = [line + " mv=radix" if "kind=reshape" in line else line for line in e.text.splitlines()]
     with pytest.raises(core.CoreError, match="a sent mv field"):
         plants._checked(sent, frozenset(), rebound=True, of=lambda: e)
