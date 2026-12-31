@@ -12,7 +12,7 @@ private def leaf : GOp :=
     budget := [], unit := false, mapped := false, split := false, zero := false, prog := none, draw := false,
     unknown := false, psum := false, odd := [], carry := [], blocks := [], regroup := [], sums := [], joint := [],
     addends := false, joins := false, overlap := {}, loss := false, sends := [false], csum := false, osum := false,
-    live := false, ignored := false, cut := [], fields := [("kind", "scale"), ("oname", "y"), ("insizes", "1")] }
+    live := false, fields := [("kind", "scale"), ("oname", "y"), ("insizes", "1")] }
 
 private def demo : Cert :=
   { graph := [], ops := [leaf], vars := #[("alpha", "y"), ("F", "y")], axis := "width",

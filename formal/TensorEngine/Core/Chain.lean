@@ -224,14 +224,14 @@ def productAnswer (text : String) : Except String String := do
   let c ← parse text
   pure ("\n".intercalate ((c.ops.zip c.product).filterMap fun (g, d) => if d then some (Protocol.pctEncode g.out) else none))
 
-/-- The gradient flow the core decides on the same lines (`decideLives`), read as sent or (`strict`) as the strict check
-    reads them (`readings`): per op `<output> <sends> <live> <attSends> <attLive>`, a bit each (`;` per input, `-`:
-    none). A diagnostic: no verdict reads the reply. -/
-def livesAnswer (text : String) (strict : Bool) : Except String String := do
-  let (wire, read) ← readings text []
+/-- The gradient flow the core decides on the same lines, read as sent (`decideLives`, `decideAttained`): per op
+    `<output> <sends> <live> <attSends> <attLive>`, a bit each (`;` per input, `-`: none). A diagnostic: no verdict
+    reads the reply. -/
+def livesAnswer (text : String) : Except String String := do
+  let c ← parse text
   let bit := fun (b : Bool) => if b then "1" else "0"
   let bits := fun (bs : List Bool) => if bs.isEmpty then "-" else ";".intercalate (bs.map bit)
-  pure ("\n".intercalate ((if strict then read else wire).ops.map fun g =>
+  pure ("\n".intercalate (c.ops.map fun g =>
     s!"{Protocol.pctEncode g.out} {bits g.sends} {bit g.live} {bits g.attSends} {bit g.attLive}"))
 
 /-- The pass-through decision (`GOp.passes`) of the same lines: `<output> <input>` for each op it decides. -/

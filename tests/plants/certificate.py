@@ -784,15 +784,14 @@ def _termless(forged: bool, spelled: str = "") -> certificate.Report:
     return certificate.check([forgery if forged else e], _trusting([forgery], "trusted sends"))[0]
 
 
-def _ignoring(planted: bool) -> certificate.Report:
-    """mlp's Adam certificate with the loss ignoring b_h1's output where ``planted`` (`ign=1`, false), each trusted key the
-    clean one's checks name and `trusted ign` read as sent: attainment reads no gradient through b_h1, so W_in's
-    update is not shown attained."""
+def _unpremised(planted: bool) -> certificate.Report:
+    """mlp's Adam certificate without `dense gradient support` (and its remainder) stated where ``planted``, each trusted
+    key the clean one's checks name read as sent: no gradient is shown not to vanish, so none is attained."""
     e = _stepped(ADAM)
-    lines = [line.replace(" ign=0 ", " ign=1 ") if planted and " out=b_h1 " in line else line
-             for line in e.text.split("\n")]
-    assert not planted or lines != e.text.split("\n")
-    return certificate.check([certificate.rebound(e, lines)], _trusting([e], "") | {"trusted ign"})[0]
+    lines = [line for line in e.text.split("\n")
+             if not (planted and line.startswith("stated dense%20gradient%20support"))]
+    assert not planted or len(lines) < len(e.text.split("\n"))
+    return certificate.check([certificate.rebound(e, lines)], _trusting([e], ""))[0]
 
 
 def _every(family: str):
@@ -1575,8 +1574,8 @@ PLANTS = {
         # a use applied along a growing prefix is held; along a fixed one the core derives its P_eff
         Plant(lambda: _prefixed(True), lambda: _prefixed(False), fired=_names("trusted positions"),
               silent=lambda r: not _names("trusted positions")(r), core=True),
-        # the loss's own zeros (`ign`, `cut`) are read by attainment only: ignored, b_h1's update is not attained
-        Plant(lambda: _ignoring(True), lambda: _ignoring(False), fired=_uncertified(CLEAN),
+        # attainment rests on `dense gradient support` (`decideAttained`): unstated, b_h1's update is not attained
+        Plant(lambda: _unpremised(True), lambda: _unpremised(False), fired=_uncertified(CLEAN),
               silent=_certified(CLEAN), core=True),
         # a term-less op's gradient flow at its absent spelling (no edge, no use) is a claim too
         *(Plant(lambda s=spelled: _termless(True, s), lambda s=spelled: _termless(False, s),

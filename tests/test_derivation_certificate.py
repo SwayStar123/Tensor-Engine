@@ -3747,47 +3747,30 @@ def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
     assert any(ops & bound for ops in _term_named(emitted[1:])), _term_named(emitted[1:])
 
 
-def _lives(lines: list[str], strict: bool = False) -> dict[str, tuple]:
+def _lives(lines: list[str]) -> dict[str, tuple]:
     """The core's gradient flow on ``lines`` (`Cert.livesAnswer`): per op output, its sends, live, attainment's sends
     and attainment's live."""
-    reply = core.ask(("lives-strict" if strict else "lives") + "\n" + "\n".join(lines))
+    reply = core.ask("lives\n" + "\n".join(lines))
     return {out: rest for out, *rest in (row.split(" ") for row in reply.split("\n") if row)}
 
 
-def _planted(lines: list[str], out: str, old: str, new: str) -> list[str]:
-    edited = [line.replace(old, new) if line.startswith("op ") and f" out={out} " in line else line for line in lines]
-    assert edited != lines
-    return edited
-
-
 @needs_core
-def test_the_bounds_read_no_python_zero_and_attainment_reads_each():
-    """`GOp.decideLive`: Python's `ign` and `cut` move no bound (`sends`, `live` as without them) and zero attainment's
-    (`attSends`, `attLive`); the module's own detach (a graph attribute) zeroes the parameter's `live` for both."""
+def test_attainment_reads_a_gradient_through_a_cut_on_the_stated_premise():
+    """`decideAttained`: on mlp (one path) every may-live edge and use is attained, each a cut of some parameter's paths
+    to the loss; without `dense gradient support` stated none is; the module's own detach (a graph attribute) zeroes a
+    parameter's `live` for both; on a residual stack an edge some parameter also bypasses is not attained."""
     _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)
     lines = e.text.split("\n")
     clean = _lives(lines)
-    _, live, att_sends, att_live = clean["b_h1"]
-    assert live == att_live == "1" and "1" in att_sends.split(";")
-    ignored = _lives(_planted(lines, "b_h1", " ign=0 ", " ign=1 "))
-    assert ignored["b_h1"][:2] == clean["b_h1"][:2] and ignored["b_h1"][3] == "0"
-    assert set(ignored["b_h1"][2].split(";")) == {"0"}
-    cut = _lives(_planted(lines, "b_h1", " cut=- ", " cut=p "))
-    assert cut["b_h1"][:3] == clean["b_h1"][:3] and cut["b_h1"][3] == "0"
-    detached = _lives(_planted(lines, "W_h1", " detached=0 ", " detached=1 "))
+    assert all(att == sends and (live == "0" or att_live == "1") for sends, live, att, att_live in clean.values()), clean
+    unstated = _lives([line for line in lines if not line.startswith("stated dense%20gradient%20support")])
+    assert all(att_live == "0" and set(att.split(";")) <= {"0", "-"} for _, _, att, att_live in unstated.values())
+    detached = _lives([line.replace(" detached=0 ", " detached=1 ") if " out=W_h1 " in line else line
+                       for line in lines])
     assert detached["W_h1"][1] == detached["W_h1"][3] == "0" and detached["W_h1"][0] == clean["W_h1"][0]
-
-
-@needs_core
-def test_the_strict_reading_attains_nothing_through_pythons_zeros():
-    """`Trust`: the strict check reads `ign=1`, `cut=*` (no gradient attained through the op) where no what-if takes
-    them, and the bounds' liveness as without them."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)
-    lines = e.text.split("\n")
-    wire, strict = _lives(lines), _lives(lines, strict=True)
-    for out in ("W_h1", "b_h1"):        # terms their witnesses bind, read as sent in both
-        assert wire[out][:2] == strict[out][:2] and wire[out][3] == "1" and strict[out][3] == "0"
-        assert set(strict[out][2].split(";")) == {"0"}
+    _, (stack, *_) = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM), ADAM)
+    flows = _lives(stack.text.split("\n")).values()
+    assert any("1" in sends.split(";") and att.split(";") != sends.split(";") for sends, _, att, _ in flows)
 
 
 @needs_core

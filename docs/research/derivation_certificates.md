@@ -48,6 +48,19 @@ outside the recipe, and in the strict check a copy axis; and on `x*` violating a
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
 engine's LP.
 
+## Attainment's gradient
+
+An attained update reads its gradient at its derived scale: the backward and `param_activation` rules' attained claims
+give the scale from the loss seed (`unit loss gradient per entry`, a proved loss law) under their premises; what they
+do not exclude is a gradient identically zero by structure they do not see (the loss invariant to a tensor, paths that
+cancel, a flat slot). The core reads an edge or use as carrying a gradient (`attSends`, `attLive`, read by
+`Attained.gradNode`, `Witness.live`, AdamCompile) only where it shows it not identically zero (`decideAttained`): a
+parameter's gradient is not identically zero by the stated, seed-checked `dense gradient support` (and its remainder
+beyond the sample); where every may-live path from its uses to the loss crosses an edge, or where a use is its only
+one reaching the loss, the chain rule factors that gradient through the edge's or use's, which is then not identically
+zero either. Each attained read lists both premises. Not decided: an edge every covered parameter can bypass (a
+residual stream's skip inside a stack). A premise-free route evaluates the bound terms' network gradient at a point.
+
 ## Credit
 
 A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`; `masked_credited`).

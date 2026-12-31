@@ -438,6 +438,8 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
     let factor := g.factor.map fun _ => Exp.one
     let env : Env := { op, xs, g := some Exp.one, p, ctx := { assumptions := a, factor } }
     let tag := fun (pass : Pass) (ps : List Source) => ps.map fun s => { s with site := (j, pass) }
+    -- what an attained edge or use rests on for its gradient not vanishing (`decideAttained`)
+    let tag := fun (pass : Pass) (ps : List Source) => tag pass (ps ++ attainPremises.map ({ premise := · }))
     let edge := fun (i : Nat) => tag .backward <$> do
       guard (i < xs.length && !g.csum && g.attSends.getD i false)
       let rs ← Gen.backwardRules op.kind

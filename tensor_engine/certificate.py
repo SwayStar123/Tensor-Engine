@@ -41,9 +41,9 @@ from .exponents import Mono, Var, is_envelope
 from .graph import Dim, Op, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
-from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
+from .onset import gradient_reach, zero_at_init, zero_init_params
 from .param_geometry import is_lookup_input, sequence_uses
-from .primitives.base import PARAM, backward_cuts, parameter_law, positions_fields, sign_symmetric_draw
+from .primitives.base import backward_cuts, parameter_law, positions_fields, sign_symmetric_draw
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, opt, param_fields, token, untoken
@@ -376,7 +376,6 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
     rank = {id(op): k for k, op in enumerate(graph.canonical_ops())}
     maps, mapped = stream_maps(graph), graph.fixed_inits
     gradients, live_uses = gradient_reach(graph)
-    ignored, cuts = gradient_cuts(graph)
     inputs, own = solve.copy_cut_sites(graph, a)
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
@@ -388,9 +387,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                 **node_fields(graph, op, zeros[op.output.name], enc),
                 "loss": "1" if op.output.name in losses else "0",
                 "seed": enc(objective_seed(graph, op.output)) if op.output.name in losses else "_",
-                **(dict(ign="1" if op.output.name in ignored else "0",
-                        cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
-                   if term_for(primitives.of(op), op) is not None else
+                **({} if term_for(primitives.of(op), op) is not None else
                    dict(sends=";".join("0" if stopped or op.output.name not in gradients else "1"
                                        for stopped in backward_cuts(op)[0]) or "-",
                         live="1" if op.output.name in live_uses else "0")),

@@ -333,8 +333,8 @@ def blockAt (c : Cert) (d : Tables) (g : GOp) : Except String Block := do
   let y ← shape t ax (t.labelsOf t.term.root) out
   let op ← classify g.factor.isSome ((g.fields.lookup "adFloor").bind parseRat) t ax xs y
   if op == .lookup && g.encs != ["one_hot"] then throw "not a one-hot selection"
-  if g.loss != (op == .readout) || !g.cut.isEmpty || g.ignored || g.stream.isSome then
-    throw "objective, cut or stream"
+  if g.loss != (op == .readout) || !g.attLive || g.stream.isSome then
+    throw "objective, unattained parameter or stream"
   if g.loss then
     let .fixed v := y | throw "not a fixed output"
     unless v ≥ 2 && str g.fields "lossLaw" == "cross_entropy" &&
