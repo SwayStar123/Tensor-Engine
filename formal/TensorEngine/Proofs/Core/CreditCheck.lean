@@ -2,7 +2,8 @@
    exactly its claim's generated statement and using only `propext`, `Classical.choice` and `Quot.sound`; and its side
    is the side the statement's marked form (`Generated/Sides/`, which must unfold to the statement) concludes (`scan`):
    exact for a marked quantity equal to a posynomial of inputs, or bounded above and below in the same context by
-   bounds of the same order (equal bar positive constants, none an `∃` variable that may depend on a scale); else upper
+   bounds of the same order (equal bar positive constants, none an `∃` variable that may depend on a scale, `setting`
+   variables bar); else upper
    for one bounded above, lower for one bounded below by a strictly positive form. Nothing counts under a premise an
    `∃` variable can make unsatisfiable: dependence is by co-occurrence (a premise relates every variable it mentions).
    A premise unsatisfiable without any `∃` (`z < z → ...`) is the statement review's obligation, not checked here. A
@@ -10,6 +11,7 @@
    claim's proofs and marked forms. -/
 import Lean
 import TensorEngine.Generated.Credit
+import TensorEngine.Generated.Rests
 import TensorEngine.Pinned
 import TensorEngine.Serves
 
@@ -58,15 +60,18 @@ partial def conjuncts (t : Expr) : List Expr :=
   let t := t.consumeMData
   if t.isAppOfArity ``And 2 then conjuncts t.appFn!.appArg! ++ conjuncts t.appArg! else [t]
 
-/-- Where `scan` is: the binders and assumptions it entered (`ctx`, which two bounds must share to pair), the variables
-    of the `∃`s among them (`witnesses`), the proved conjuncts it assumed (`proved`), the variables a premise bounds by
-    a witness (`capped`) and those an order or equality premise bounds otherwise (`bounded`). -/
+/-- Where `scan` is, in the statement of claim `claim`: the binders and assumptions it entered (`ctx`, which two bounds
+    must share to pair), the variables of the `∃`s among them (`witnesses`), the proved conjuncts it assumed
+    (`proved`), the variables a premise bounds by a witness (`capped`), those an order or equality premise bounds
+    otherwise (`bounded`), and those a stated premise pins (`pinned`, `Pinned.setting`). -/
 structure Scope where
+  claim : String := ""
   ctx : Array Expr := #[]
   witnesses : Array Expr := #[]
   proved : Array Expr := #[]
   capped : Array Expr := #[]
   bounded : Array Expr := #[]
+  pinned : Array Expr := #[]
 
 /-- Whether `e` mentions one of `xs`. -/
 def mentions (xs : Array Expr) (e : Expr) : MetaM Bool := do
@@ -222,7 +227,9 @@ partial def formAt (s : Scope) (form : Form) (depth : Nat) (e : Expr) : MetaM Bo
   | ``ite, 5 => return form == .magnitude && (← recur form args[3]!) && (← recur form args[4]!)
   | ``Min.min, 4 => return form == .magnitude && (← recur form args[2]!) && (← recur form args[3]!)
   | `Finset.prod, 5 => lambdaTelescope args[4]! fun _ body => recur (if form == .magnitude then .magnitude else .monomial) body
-  | _, _ => return false
+  | _, _ => match ← unfoldDefinition? e with     -- another definition is unfolded
+    | some e => recur form e
+    | none => return false
 end
 
 /-- Whether `e` is a form of kind `form` (`Form`). -/
@@ -279,16 +286,44 @@ structure Found where
   exact : Bool := false
   ignored : Array String := #[]       -- marked conclusions that pin no side, and why
 
+/-- Whether conjunct `c` confines `x` to finitely many values: a disjunction of equations of `x` to closed terms. -/
+partial def confines (x c : Expr) : Bool :=
+  let c := c.consumeMData
+  let closed (e : Expr) := !e.hasFVar && !e.hasMVar
+  if c.isAppOfArity ``Or 2 then confines x c.appFn!.appArg! && confines x c.appArg!
+  else if c.isAppOfArity ``Eq 3 then
+    let (a, b) := ((c.getArg! 1).consumeMData, (c.getArg! 2).consumeMData)
+    (a == x && closed b) || (b == x && closed a)
+  else false
+
+/-- Whether a value of type `t` can be a scale: a value orderable or with a zero (a function of such values too). -/
+def numeric (t : Expr) : MetaM Bool := do
+  if (← isProp t) || (← whnf t).isSort then return false     -- a proof, a type
+  let has (c : Name) : MetaM Bool := do try return (← synthInstance? (← mkAppM c #[t])).isSome catch _ => return false
+  return (← has ``LE) || (← has ``Zero)
+
+/-- Whether variable `x` is a setting, fixed along the scaling axes: a stated premise pins it (`Scope.pinned`), its
+    type is not `numeric` (a program, a proof, a type), or a premise in scope `confines` it (a witness is then a
+    maximum over its values). -/
+def setting (s : Scope) (x : Expr) : MetaM Bool := do
+  if s.pinned.contains x then return true
+  if !(← numeric (← inferType x)) then return true
+  for d in ← getLCtx do
+    if !d.isImplementationDetail && (← isProp d.type) && (conjuncts (← instantiateMVars d.type)).any (confines x) then
+      return true
+  return false
+
 /-- The factors of `b` that are not positive constants (numerators, denominators), for a bound on `q`: a constant is
     positive and mentions only `∃` variables and variables bound before every variable of `q` and of their types (the
     parameters the bound's constants may depend on), and none of its `∃` variables is bound after a variable of `q`, or
-    one a binder type relates it to (`relates`, transitively), that is not a function (a scale: such a witness may absorb
-    it; a function is a configuration). -/
+    one a binder type relates it to (`relates`, transitively, not through a `setting`), that is neither a function nor
+    a setting (a scale: such a witness may absorb it; a function is a configuration, a setting is fixed). -/
 def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr) := do
   let mut premises := #[]
   for d in ← getLCtx do
     if !d.isImplementationDetail then premises := premises ++ conjuncts (← instantiateMVars d.type)
-  -- the variables of `q` and of their types (`aliases`: and those a binder type mentioning one of them mentions)
+  -- the variables of `q` and of their types (`aliases`: and those a binder type mentioning one of them, bar a
+  -- setting, mentions)
   let close (aliases : Bool) : MetaM (Array Expr) := do
     let mut vars := #[]
     let mut todo := #[← instantiateMVars q]
@@ -299,7 +334,7 @@ def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr) := 
         if e.containsFVar x.fvarId! && !vars.contains x && !s.witnesses.contains x then
           vars := vars.push x
           todo := todo.push (← instantiateMVars (← inferType x))
-          if aliases then
+          if aliases && !(← setting s x) then
             todo := todo ++ premises.filter (·.containsFVar x.fvarId!)
     return vars
   let vars ← close false
@@ -309,7 +344,7 @@ def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr) := 
     return !(← instantiateMVars x).hasAnyFVar (fun v => !parameters.contains (.fvar v)) && (← positive s chainDepth x)
   let (num, den) := factors b
   let index (x : Expr) := (s.ctx.idxOf? x).getD s.ctx.size
-  let scales ← (← close true).filterM fun v => do return !(← whnf (← inferType v)).isForall
+  let scales ← (← close true).filterM fun v => do return !(← whnf (← inferType v)).isForall && !(← setting s v)
   let tied (x : Expr) : MetaM Bool := s.witnesses.anyM fun w => do
     return scales.any (index · < index w) && (← mentions #[w] x)
   let keep (x : Expr) : MetaM Bool := return !(← constant x) || (← tied x)
@@ -393,21 +428,41 @@ def relates (s : Scope) (t : Expr) : MetaM (Array Expr) := do
   return (conjuncts (← instantiateMVars t)).foldl (init := #[]) fun acc c =>
     if signs c then acc else acc ++ s.ctx.filter (c.containsFVar ·.fvarId!)
 
+/-- The premise and type of a `Pinned.setting` binder type. -/
+def pinning? (t : Expr) : Option (String × Expr) :=
+  let t := t.consumeMData
+  match t.isAppOfArity ``TensorEngine.Pinned.setting 2, t.appFn!.appArg!.consumeMData with
+  | true, .lit (.strVal premise) => some (premise, t.appArg!)
+  | _, _ => none
+
 /-- The marked conclusions of `e`, past its binders, hypotheses, `∃`s, lets (substituted) and `∀ᶠ _ in atTop`, and
     through `∧` (whose left conjunct is a hypothesis for the right one: both are proved) and side markers (`Serves`).
     Nothing under a binder whose type mentions an `∃` variable counts, unless it is a `threshold` on variables no other
     binder type `relates` (the witness could empty it); a `∀ᶠ` variable is a threshold's (`∃ T, ∀ t ≥ T`), in a
-    nonempty directed type without maximum. -/
+    nonempty directed type without maximum. A `∀` binder of type `Pinned.setting premise α` is pinned when the claim's
+    readings rest on `premise` (`Generated.rests`: the engine states it wherever it reads the claim, and the certificate
+    checker refuses a row where it is not stated) and `premise` pins values of `α`'s head (`Generated.pins`); any other
+    is refused. -/
 partial def scan (e : Expr) (acc : Found) (s : Scope := {}) : MetaM Found := do
   match e.consumeMData.headBeta with
   | .forallE n t b bi => do
+    let pinned ← match pinning? t with
+      | none => pure false
+      | some (premise, α) =>
+        unless Generated.rests.contains (s.claim, premise) do
+          throwError "{n} is pinned by {premise}, which the readings of {s.claim} do not rest on"
+        let head := (← whnfR α).getAppFn.constName?.map toString
+        unless head.isSome && Generated.pins.lookup premise == head do
+          throwError "{n} is pinned by {premise}, which pins no value of {← ppExpr α}"
+        pure true
     let witnessed ← mentions s.witnesses t
     let refuse := pure { acc with ignored := acc.ignored.push s!"under {← ppExpr t}, which an ∃ variable can leave empty" }
     let some capped ← if witnessed then threshold s t else pure (some #[]) | refuse
     let related ← if witnessed then pure #[] else relates s t
     if (capped ++ related).any s.capped.contains || capped.any s.bounded.contains then return ← refuse
     withLocalDecl n bi t fun x =>
-      scan (b.instantiate1 x) acc { s.enter x with capped := s.capped ++ capped, bounded := s.bounded ++ related }
+      scan (b.instantiate1 x) acc { s.enter x with capped := s.capped ++ capped, bounded := s.bounded ++ related,
+                                                   pinned := if pinned then s.pinned.push x else s.pinned }
   | .letE _ _ v b _ => do scan (← Core.betaReduce (b.instantiate1 v)) acc s
   | e =>
     if e.isAppOfArity ``And 2 then
@@ -465,8 +520,8 @@ def sideOfFound (f : Found) : MetaM (Option Side) := do
   if f.lower.any (·.positive) then return some .lower
   return none
 
-/-- The side `statement` concludes: its marked form's (`<statement>_sides`, which must unfold to it), upper without
-    one; with what the scan found and why the form is rejected, if it is. -/
+/-- The side `statement` (`<claim>_identity` or `<claim>_lower`) concludes: its marked form's (`<statement>_sides`,
+    which must unfold to it), upper without one; with what the scan found and why the form is rejected, if it is. -/
 def derivedSide (statement : Name) : MetaM (Option Side × Found × Option String) := do
   let sides := statement.appendAfter "_sides"
   let env ← getEnv
@@ -478,8 +533,14 @@ def derivedSide (statement : Name) : MetaM (Option Side × Found × Option Strin
   let levels := info.levelParams.map Level.param
   unless ← isDefEq (mkConst sides levels) (mkConst statement levels) do
     return (none, {}, some s!"{sides} does not unfold to {statement}")
-  let found ← scan value {}
-  return (← sideOfFound found, found, none)
+  let last := match statement with
+    | .str _ last => last
+    | _ => ""
+  let claim := (last.dropEnd (if last.endsWith "_lower" then 6 else 9)).toString
+  try
+    let found ← scan value {} { claim }
+    return (← sideOfFound found, found, none)
+  catch e => return (none, {}, some (← e.toMessageData.toString))
 
 def sideLabel : Option Side → String
   | some s => sideName s
@@ -499,7 +560,8 @@ elab "#check_credits" : command => do
       throwError "credit table, {c.claim}: credited {sideName c.side}, its marked statement concludes {sideLabel side}{
         if found.ignored.isEmpty then "" else s!" (ignored: {found.ignored.toList})"}"
 
-/-- `#print_sides`: each marked statement's side, as `side <statement> <side>` lines (read by `tools/claim_kinds.py`). -/
+/-- `#print_sides`: each marked statement's side, as `side <statement> <side>` lines (read by `tools/claim_kinds.py`), a
+    rejected one's reason as an error. -/
 elab "#print_sides" : command => do
   let env ← getEnv
   let marked := env.constants.fold (init := #[]) fun acc name _ =>
@@ -510,7 +572,9 @@ elab "#print_sides" : command => do
     | _ => acc
   for statement in marked.qsort Name.lt do
     let (side, found, rejected) ← liftTermElabM (derivedSide statement)
-    if let some why := rejected then throwError "{statement}: {why}"
+    if let some why := rejected then
+      logError m!"{statement}: {why}"
+      continue
     IO.println s!"side {statement} {sideLabel side} {found.ignored.toList}"
 
 end TensorEngine.Core.CreditCheck

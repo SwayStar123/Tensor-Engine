@@ -15,9 +15,10 @@ CHART_TRANSFER = Claim(
     parameterized=True,
     credit=True,
     rests=(CHART_LAW,),
+    settings=(("μ", CHART_LAW),),
     terms=((("factor", F(1)), ("profile", F(1))),),
     lean_identity="""
-∀ (code : List Code) (s : Rat) (r : Reply), compute code s = some r →
+∀ (code : List Code) (s : Rat) (r : Reply), (s = 1 ∨ s = -1) → compute code s = some r →
   (∃ f, eval reals code = some f) ∧ r.value = s * r.witness.degree ∧
   ∀ f (hd_chart_function : eval reals code = some f) (hr_measurable : Measurable f), ∀ ε A M p : ℝ, 0 < ε → 0 < A → 0 < M → 0 < p →
   ∃ T l u : ℝ, 0 < T ∧ 0 < l ∧ 0 < u ∧

@@ -513,6 +513,8 @@ class Claim:
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     ``lower``: a lower bound of the claim's own, proved on top of its ``bounds`` under the stated premises it names
     (`LowerCredit`): a lower-bound row that reads the claim is credited when it states them all.
+    ``settings``: (variable, premise) of a variable of its statements that a premise of ``rests`` fixes (`Stated.pins`),
+    marked in the sides statements (`sides.marked`) for Lean's side check to hold fixed.
     ``betas``: the hypotheses on the optimizer betas its Lean statements state (`BetaHypothesis`: the source of
     that Lean text, `beta_hypotheses`); `calculus.check_betas` refuses a group outside them.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
@@ -541,6 +543,7 @@ class Claim:
     term_constants: tuple[Fraction | Enclosure, ...] | None = None      # exact (a float is refused)
     identity_under: Stated | None = None
     rests: tuple[Stated | Premise, ...] = ()
+    settings: tuple[tuple[str, Stated], ...] = ()
     # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
@@ -729,8 +732,9 @@ class Claim:
     def lean_sides(self) -> str:
         """The marked forms (`sides.marked`) of its identity and lower bound that mark a quantity, as Lean defs."""
         forms = (("identity", self.lean_identity), *((("lower", self.lower.lean),) if self.lower else ()))
+        pinned = tuple((variable, premise.name) for variable, premise in self.settings)
         return "".join(f"\n/-- `{self.name}_{part}` with the quantity its reading is about marked. -/\n"
-                       f"def {self.name}_{part}_sides : Prop :=\n{indent(sides.marked(self._fill(text)))}\n"
+                       f"def {self.name}_{part}_sides : Prop :=\n{indent(sides.marked(self._fill(text), pinned))}\n"
                        for part, text in forms if sides.OPEN in text)
 
 

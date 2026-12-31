@@ -27,6 +27,13 @@ def pairs() -> tuple[tuple[str, str], ...]:
 
 
 @cache
+def pins() -> tuple[tuple[str, str], ...]:
+    """(premise, the Lean type whose value it fixes: `Stated.pins`) of each premise a claim rests on that pins one."""
+    from . import CLAIMS
+    return tuple(sorted({(e.name, e.pins) for c in CLAIMS.values() for e in c.rests if getattr(e, "pins", "")}))
+
+
+@cache
 def by_kind() -> tuple[tuple[str, str, str], ...]:
     """(kind, claim, premise) of a premise (`Stated.kinds`) only the readings of ops of that kind rest on, sorted."""
     from . import CLAIMS
@@ -106,7 +113,8 @@ def lean() -> str:
             "   (`tensor_engine/claims/rests.py`): (claim, premise), the claim's engine reading resting on the\n"
             "   premise; (kind, claim, premise), the same at ops of that kind only; (claim, family), its reading at an\n"
             "   op resting on the premise `<family> at <op>`; and (reading, family), a rule reading no claim carries,\n"
-            "   resting on that premise at its op (on a premise, in `rests`).\n"
+            "   resting on that premise at its op (on a premise, in `rests`); (premise, type), the Lean type whose value\n"
+            "   the premise fixes along the scaling axes (read by `#check_credits`, `Proofs/Core/CreditCheck.lean`).\n"
             "   Compiled into the verified core (`Core/CertData.lean`). Lean core only. -/\n\n"
             "import TensorEngine.Rules.Lang\n\n"
             "namespace TensorEngine.Generated\n\n"
@@ -114,6 +122,7 @@ def lean() -> str:
             "def restsByKind : List (String × String × String) := [\n" + _triples(by_kind()) + "\n]\n\n"
             "def restsAt : List (String × String) := [\n" + _table(by_family()) + "\n]\n\n"
             "def readingsAt : List (String × String) := [\n" + _table(by_reading()) + "\n]\n\n"
+            "def pins : List (String × String) := [\n" + _table(pins()) + "\n]\n\n"
             "/-- (kind, direction, claim, premise) and the count whose growth needs that premise. -/\n"
             "def gradientCounts : List ((String × String × String × String) × Rules.Expr) := [\n"
             + _gradient_counts() + "\n]\n\n"

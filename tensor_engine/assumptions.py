@@ -276,7 +276,9 @@ class Stated:
     there (e.g. a verdict per parameter), free text shown after the statement. ``convention``: engine bookkeeping, not a
     premise on the user's model or data: a derivation records it in `Derivation.conventions`, never in ``stated``,
     and a rule never rests on it; not part of its identity. ``whole``: a premise on the whole model, stated for the
-    whole derivation and never for one op (the core's `wholePremises`); not part of its identity."""
+    whole derivation and never for one op (the core's `wholePremises`); not part of its identity. ``pins``: the Lean
+    type (its head constant) whose value it fixes along the scaling axes, for a claim resting on it to name the
+    variable (`Claim.settings`); not part of its identity."""
     name: str
     statement: str
     special_cases: tuple[str, ...] = ()
@@ -297,6 +299,7 @@ class Stated:
     family: str | None = field(default=None, compare=False, repr=False)
     convention: bool = field(default=False, compare=False, repr=False)
     whole: bool = field(default=False, compare=False, repr=False)
+    pins: str = field(default="", compare=False, repr=False)
 
     def __post_init__(self):
         if self.irreducible is not None:
@@ -1568,6 +1571,7 @@ CHART_LAW = Stated(
     "scalar chart law",
     "Squared-multiplier weighted law: bounded 2*growth moment, fixed supported-annulus mass; unit second moments converge to positive Gaussian or signed-atom multiples with tail/inverse control. "
     "FTC holds; signed secant RMS tracks slopes at the larger scale; rounding preserves comparisons, with no extra onset cancellations.",
+    pins="MeasureTheory.Measure",
 )
 
 

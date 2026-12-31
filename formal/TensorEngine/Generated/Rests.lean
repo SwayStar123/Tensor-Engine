@@ -2,7 +2,8 @@
    (`tensor_engine/claims/rests.py`): (claim, premise), the claim's engine reading resting on the
    premise; (kind, claim, premise), the same at ops of that kind only; (claim, family), its reading at an
    op resting on the premise `<family> at <op>`; and (reading, family), a rule reading no claim carries,
-   resting on that premise at its op (on a premise, in `rests`).
+   resting on that premise at its op (on a premise, in `rests`); (premise, type), the Lean type whose value
+   the premise fixes along the scaling axes (read by `#check_credits`, `Proofs/Core/CreditCheck.lean`).
    Compiled into the verified core (`Core/CertData.lean`). Lean core only. -/
 
 import TensorEngine.Rules.Lang
@@ -254,6 +255,10 @@ def readingsAt : List (String × String) := [
   ("divisor", "attained divisors"),
   ("non_lazy", "non-lazy tensor"),
   ("nondegenerate", "nondegenerate read")
+]
+
+def pins : List (String × String) := [
+  ("scalar chart law", "MeasureTheory.Measure")
 ]
 
 /-- (kind, direction, claim, premise) and the count whose growth needs that premise. -/

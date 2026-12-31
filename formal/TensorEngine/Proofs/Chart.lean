@@ -88,7 +88,7 @@ private lemma chartEnvelope {s : Rat} {k : Result} {f : Fn} (w : Witness f s k)
         (mul_le_mul_of_nonneg_left hz ht.le)))
 
 theorem chart_transfer_identity_holds : chart_transfer_identity := by
-  intro code s r h
+  intro code s r _ h
   obtain ⟨f,hf,_,w,hv,_⟩ := compute_sound h
   refine ⟨⟨f,hf⟩,hv,?_⟩
   intro f' hf' hfm ε A M p he ha hM hp

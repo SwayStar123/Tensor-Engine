@@ -231,17 +231,47 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
     "Pinned.read (x * 0) = ((3 : Fin 3) : ℝ) * y ^ 2": "upper",               # planted: a numeral's value wraps to 0
     "∀ p : ℝ × ℝ, Pinned.read (p.2 ^ 2 * 1) = p.2 ^ 2": "exact",               # a projection of an input
     "Pinned.read ((x * Real.sqrt (y ^ 2 + 1)) ^ 2 * 1) = (x * Real.sqrt (y ^ 2 + 1)) ^ 2": "exact",  # a signed square
+    **{f"∀ s : ℝ, {h}∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ z : ℝ, (0 < s → 0 < z) → "
+       "l * z ^ 2 ≤ Pinned.read (2 * z ^ 2) ∧ Pinned.read (2 * z ^ 2) ≤ u * z ^ 2": side   # s a setting only on finitely
+       for h, side in (("(s = 1 ∨ s = -1) → ", "exact"), ("", "upper"), ("(s = 1 ∨ s = x) → ", "upper"))},  # many values
+    **{f"∀ c : {ty}, ∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ z : ℝ, (c = {v} → 0 < z) → "
+       "l * z ^ 2 ≤ Pinned.read (2 * z ^ 2) ∧ Pinned.read (2 * z ^ 2) ≤ u * z ^ 2": side   # a non-numeric c is a setting
+       for ty, v, side in (("Except String Unit", ".ok ()", "exact"), ("ℕ", "0", "upper"))},
+    "∀ n : ℝ, 0 < n → ∃ C : ℝ, 0 < C ∧ ∀ (c : Except String Unit) (m : ℝ), (c = .ok () → m = n) → "
+    "Pinned.read (m ^ 2) = C": "upper",
+    # planted: a setting stops only its own premises' aliases
+}
+
+_PINNED = "Pinned.setting \"scalar chart law\" (MeasureTheory.Measure ℝ)"
+_PIN_SHAPE = ("∀ p : ℝ, 0 < p → ∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ (z : ℝ) (μ : {}), 0 < z → p ≤ μ.real Set.univ → "
+              "l * z ^ 2 ≤ Pinned.read (μ.real Set.univ * z ^ 2) ∧ Pinned.read (μ.real Set.univ * z ^ 2) ≤ u * z ^ 2")
+_PINS = {     # (claim, marked statement): side, or the refusal; the claim's readings rest on `scalar chart law`
+    ("chart_transfer", _PIN_SHAPE.format(_PINNED)): "exact",           # the law, so p, tied through it, is fixed
+    ("chart_transfer", _PIN_SHAPE.format("MeasureTheory.Measure ℝ")): "upper",   # planted: unpinned, p may scale
+    ("chart_transfer", _PIN_SHAPE.format(_PINNED.replace("scalar chart law", "orthogonal addends"))):   # planted
+        "μ is pinned by orthogonal addends, which the readings of chart_transfer do not rest on",
+    ("act_relu_change", _PIN_SHAPE.format(_PINNED)):            # planted: another claim's premise
+        "μ is pinned by scalar chart law, which the readings of act_relu_change do not rest on",
+    ("chart_transfer", _PIN_SHAPE.replace("∀ p : ℝ", "∀ p : Pinned.setting \"scalar chart law\" ℝ")
+     .format("MeasureTheory.Measure ℝ")): "p is pinned by scalar chart law, which pins no value of ℝ",   # planted
 }
 
 
 @requires_lean
 def test_the_side_check_reads_marked_shapes(tmp_path):
     """`#print_sides` (`Proofs/Core/CreditCheck.lean`, behind `#check_credits`) derives each planted statement's side,
-    and refuses a marked form that does not unfold to its statement."""
-    defs = "".join(f"def shape{i}_identity : Prop := ∀ x y : ℝ, {text.replace('Pinned.read ', '')}\n"
-                   f"def shape{i}_identity_sides : Prop := ∀ x y : ℝ, {text}\n" for i, text in enumerate(_SHAPES))
-    mismatch = ("def bad_identity : Prop := ∀ x : ℝ, x ^ 2 ≤ 1\n"      # the second `#print_sides` fails on it first
-                "def bad_identity_sides : Prop := ∀ x : ℝ, Pinned.read (x ^ 2) ≤ 2\n#print_sides\n")
+    and refuses a marked form that does not unfold to its statement or pins a variable no premise of the claim's
+    readings fixes."""
+    def pair(name, text):
+        plain = re.sub(r'Pinned\.setting "[^"]*" (\(([^()]*)\)|(\S+))', lambda m: m[2] or m[3], text)
+        return (f"def {name} : Prop := ∀ x y : ℝ, {plain.replace('Pinned.read ', '')}\n"
+                f"def {name}_sides : Prop := ∀ x y : ℝ, {text}\n")
+
+    defs = "".join(pair(f"shape{i}_identity", text) for i, text in enumerate(_SHAPES))
+    pins = "".join(f"namespace Pin{i}\n{pair(f'{claim}_identity', text)}end Pin{i}\n"
+                   for i, (claim, text) in enumerate(_PINS))
+    mismatch = ("def bad_identity : Prop := ∀ x : ℝ, x ^ 2 ≤ 1\n"      # the second `#print_sides` refuses it
+                "def bad_identity_sides : Prop := ∀ x : ℝ, Pinned.read (x ^ 2) ≤ 2\n" + pins + "#print_sides\n")
     (tmp_path / "shapes.lean").write_text(
         "import Mathlib.Data.Real.Basic\nimport Mathlib.Algebra.BigOperators.Group.Finset.Defs\n"
         "import Mathlib.Order.Filter.AtTopBot.Defs\nimport Mathlib.Order.Interval.Finset.Nat\n"
@@ -251,9 +281,13 @@ def test_the_side_check_reads_marked_shapes(tmp_path):
         + defs + "#print_sides\n" + mismatch + "end TensorEngine\n", encoding="utf-8")
     run = lean_file(tmp_path / "shapes.lean")
     found = dict(line.split(" ")[1:3] for line in run.stdout.splitlines() if line.startswith("side "))
-    assert found == {f"TensorEngine.shape{i}_identity": side for i, side in enumerate(_SHAPES.values())}, failure(run)
-    errors = [line for line in (run.stdout + run.stderr).splitlines() if ": error" in line]
-    assert len(errors) == 1 and "bad_identity_sides does not unfold to" in errors[0], failure(run)  # every shape elaborates
+    sides_ = {f"TensorEngine.shape{i}_identity": side for i, side in enumerate(_SHAPES.values())}
+    pinned = {f"TensorEngine.Pin{i}.{claim}_identity": out for i, ((claim, _), out) in enumerate(_PINS.items())}
+    assert found == sides_ | {k: v for k, v in pinned.items() if v in ("exact", "upper")}, failure(run)
+    errors = [line.split(": error: ", 1)[1] for line in (run.stdout + run.stderr).splitlines() if ": error" in line]
+    bad = "TensorEngine.bad_identity: TensorEngine.bad_identity_sides does not unfold to TensorEngine.bad_identity"
+    refused = [f"{k}: {v}" for k, v in pinned.items() if v not in ("exact", "upper")]
+    assert sorted(errors) == sorted([bad, *refused]), failure(run)     # every other shape elaborates
 
 
 _ASSUMED = re.compile(r"is an assumption|an assumption, not|assumed,? not (?:derived|proved|bounded)|\bnot derived\b"
