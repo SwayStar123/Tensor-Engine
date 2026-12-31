@@ -231,8 +231,8 @@ def rounding_noise(d: Derivation, optimizer: Optimizer, training: TrainingScale 
         weight, step = weight_scale(d, name), d.params[name].mu
         parts = (weight if isinstance(weight, Undetermined) else Quantity(weight, values[0]),
                  scheduled(step, s.update, s.axes, values[1]), scheduled(step, s.step_diffusion, s.axes, values[2]))
-        unknown = next((x for x in (s.one_minus_beta1, s.steps) if isinstance(x, Undetermined)), None)
-        result[name] = RoundingNoise(name, fmt, *parts, s.steps, unknown or s.one_minus_beta1 + s.steps,
+        open_clock = next((c for c in (s.one_minus_beta1, s.steps) if isinstance(c, Undetermined)), None)
+        result[name] = RoundingNoise(name, fmt, *parts, s.steps, open_clock or s.one_minus_beta1 + s.steps,
                                      (NORMAL_RANGE, RMS_READING, NOISE_ENTRY_SCALE, GAUSSIAN_ENTRIES, INDEPENDENT_STEP,
                                       ROUNDING_POSITION, *s.assumes))
     return result

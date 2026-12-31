@@ -66,7 +66,7 @@ kind with a term; a refusal there that master did not raise is usually a master 
 route was read dense), not a reason to bypass the core. The linear rule set's parts live once, in `defn.matrix` (read them as `matrix.X`;
 `primitives.linear` only binds them for the generated Lean). `RuleSet.source` marks instruction transfers only: setting
 it on a hand rule set breaks every op of that kind. Run every generator (`claims`, `rulelang`, `solver_certificates`,
-`coefficient_certificates`, `gen_rulecheck_claims`) on the landing head: a changed derivation renumbers certificate
+`coefficient_certificates`, `rulelang`) on the landing head: a changed derivation renumbers certificate
 witness rows. What an instruction needs beyond its rules (`stated`, `decided`) goes on its `defn.rules.Transfer`, not on
 the kind (G0 moved delta_rule's `decided` there). Run heavy jobs one at a time on a 15 GB box: two pytest runs, or a lake
 build beside one, OOM-kill workers.
