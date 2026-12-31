@@ -591,6 +591,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
         if op.param is not None:
             # GraphModel.factor: the fused literal at this use, independent of
             # the monomial, storage gauge and initialization. Absent means identity.
+            # Same literal as `factorBase` above; no core check ties the two yet.
             fields["adUse"] = str(Fraction(op.attrs.get("base_factor", 1.0)))
         if trainer is not None:
             fields.update(_trainer_fields(d, op, groups, enc, trainer.traced))

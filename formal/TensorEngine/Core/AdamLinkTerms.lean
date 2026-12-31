@@ -29,6 +29,8 @@ def axisOf (s : Site) (t : Valued) (axis : String) (j : Nat) (v : String) : Exce
   let l := labelOf t.term j
   match l.sort with
   -- Batch and position sizes are plain counts (`Cert.boundSize`); a position count must not grow along `axis`.
+  -- Batch growth is harmless: a batch slot is one fixed index per world (`AdamLinkLayout.count`), never reduced
+  -- (`Kernel.small` excludes it).
   | .batch => if let some (none, _) := Cert.boundSize v then return .batch
   | .position | .key =>
     if let some (none, e) := Cert.boundSize v then
