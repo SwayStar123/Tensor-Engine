@@ -232,8 +232,9 @@ def position_mean(ts: tuple[Tensor, ...], out) -> tuple[str, list[str], tuple[St
     return SHARED if declared else UNDECIDED, inputs, ()
 
 
-def record_sum(op, out, over: tuple[Dim, ...], along: tuple[bool, ...], repeated: tuple, mean: tuple) -> None:
-    """Records ``op``'s sum of its first input's entries over growing dims ``over`` (a count's too,
+def record_sum(op, out, operand: int, over: tuple[Dim, ...], along: tuple[bool, ...], repeated: tuple,
+               mean: tuple) -> None:
+    """Records ``op``'s sum of its input ``operand``'s entries over growing dims ``over`` (a count's too,
     `Primitive.count_dims`; a dim may repeat) as a `Contraction`, coherent (an LLN sum) along the entries of ``over``
     ``along`` marks: ``repeated`` lists per entry the sources read at several coordinates along it, ``mean``
     (`feature_mean`, `position_mean`) how its entries share a mean and the premises a zero one rests on, which a CLT
@@ -250,7 +251,7 @@ def record_sum(op, out, over: tuple[Dim, ...], along: tuple[bool, ...], repeated
               "odd under the own values of a source it reads at distinct coordinates" if reading != ZERO else
               f"odd under {named}" if named else "a sum or Gaussian of mean zero at init")
     out.contractions.append(Contraction(op.output.name, op.kind, over, coherent, coherent, reason, lineage=True,
-                                        operands=(0,), premises=premises * (coherent != over)))
+                                        operands=(operand,), premises=premises * (coherent != over)))
 
 
 def _source_lists(*groups):

@@ -72,7 +72,7 @@ class Unfold(Gather, Primitive):
     def invariance(self, op, out, copies):
         return [passes(out)]
 
-    # not the term's rule: mixed, though the term's moves keep the input's parity (tighter, unreviewed)
+    # not the term's rule: reads its windows mixed where the term's moves keep the input's parity
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 

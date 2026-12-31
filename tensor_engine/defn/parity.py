@@ -118,7 +118,9 @@ def _node(r, x, args):
             return _co(x, args)
         case term.Red() | term.Rec():
             return par_generic(*map(_merged, args))
-    return Parity()                         # `FIXED` or a fresh draw: independent of every source
+        case term.Pred() | term.Fac() | term.Buf() | term.Draw():
+            return Parity()                 # fixed, or a fresh draw: independent of every source
+    raise TypeError(f"no parity rule for term node {type(x).__name__}")
 
 
 def _fills(ix) -> bool:
@@ -205,14 +207,15 @@ def _summed(r, t, x):
                if provenance.grows((tensor.dims[a[2]] if isinstance(a, tuple) else a.dim,))]
     if not anchors:
         mean = provenance.position_mean((tensor,), out)
-        provenance.record_sum(r.op, out, r.prim.count_dims(r.op), (mean[0] != provenance.ZERO,), ((),), mean)
+        provenance.record_sum(r.op, out, t.arg.index, r.prim.count_dims(r.op), (mean[0] != provenance.ZERO,), ((),),
+                              mean)
         return x
     if all(isinstance(a, tuple) for a in anchors):
         axes = tuple(a[2] for a in anchors)
         repeated = provenance.repeated_axes(out.lineage[tensor.name], tensor, axes)
         parity = provenance.summed_parity(x, out)
         along = tuple(provenance.correlated(tensor, parity, shared, out) for shared in repeated)
-        provenance.record_sum(r.op, out, tuple(tensor.dims[k] for k in axes), along, repeated,
+        provenance.record_sum(r.op, out, t.arg.index, tuple(tensor.dims[k] for k in axes), along, repeated,
                               provenance.feature_mean(tensor, out))
     return provenance.own_mixed(x)
 
