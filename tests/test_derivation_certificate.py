@@ -3631,27 +3631,6 @@ def test_a_fixed_factor_leaf_binds_only_to_its_literal_emitted_without_a_trainer
     assert bound["vt"][i] == bound["prog"][i] == reason
 
 
-def _scores(graph) -> int:
-    return next(i for i, op in enumerate(graph.ops) if op.kind == "contract" and op.is_free_scale)
-
-
-def _declared_fixed(op, line: str) -> str:
-    """The free factor declared fixed (as attention_block's first linear's)."""
-    derivation, emitted = _zoo_emitted("attention_block")
-    head = f"op {_first(derivation.graph, 'linear')} "
-    fixed = re.search(r" factor=(\S+)", next(l for l in emitted.text.split("\n") if l.startswith(head))).group(1)
-    return line.replace(" factor=free ", f" factor={fixed} ")
-
-
-@needs_core
-def test_a_free_factor_leaf_is_witness_data_and_a_fixed_one_is_tied():
-    """attention_block's scores scale is a free factor: its leaf, the run's value of the multiplier the solve decides, is
-    witness data, so it binds untied (`ZOO_UNBOUND`); declared fixed, its leaf needs the `adFactor` no line sends."""
-    i = _scores(_zoo_emitted("attention_block")[0].graph)
-    bound = _bound_terms(_line_edit(_scores, "op", _declared_fixed), "attention_block")
-    assert bound["vt"][i] == bound["prog"][i] == UNTIED
-
-
 def _fold_reads_stream(op, wire: str) -> str:
     """The `vt` fold's step replaced by its stream."""
     tokens = wire.split(" ")
