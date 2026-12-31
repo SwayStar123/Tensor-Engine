@@ -60,9 +60,10 @@ def _encode(op: Op, defn: term.Defn, query="reads.term", *, tiles=None) -> str:
     return _wire(op, defn, query, tiles, False)[0]
 
 
-def valued(op: Op, defn: term.Defn, query="term", *, axes=()) -> tuple[str, tuple[term.Label, ...]]:
-    """The term's wire with each node's value data (`Core/TermEvalApi.lean`), and its labels in wire order."""
-    return _wire(op, defn, query, None, True, axes)
+def valued(op: Op, defn: term.Defn, query="term", *, axes=(), literals=None) -> tuple[str, tuple[term.Label, ...]]:
+    """The term's wire with each node's value data (`Core/TermEvalApi.lean`), and its labels in wire order.
+    ``literals`` gives exact feature extents for the certificate, which also binds their dimension sources."""
+    return _wire(op, defn, query, None, True, axes, literals)
 
 
 def _literal(value):
@@ -175,7 +176,7 @@ def _degree_kernel(fn) -> str | None:
     return family
 
 
-def _wire(op, defn, query, tiles, values, axes=()):
+def _wire(op, defn, query, tiles, values, axes=(), literals=None):
     labels = {lab: i for i, lab in enumerate(axes)}
     nodes = term.walk(defn.out)
     if axes:
@@ -343,6 +344,10 @@ def _wire(op, defn, query, tiles, values, axes=()):
         scale = 0 if lab.dim is None else 1 if not lab.dim.size.powers else scales.setdefault(
             lab.dim.size, len(scales) + 2)
         extent = lab.dim if lab.extent == "infer" and lab.dim is not None else lab.extent
+        if literals and lab in literals:
+            extent = literals[lab]
+            if lab.dim is None:
+                base = extent
         if isinstance(extent, Dim) and extent.extent is not None:
             extent = extent.extent
         if lab.sort == term.FEATURE and isinstance(extent, Dim) and isinstance(op, Op) and op.counts is not None:

@@ -1727,6 +1727,52 @@ def _digit_projection(source, target, digit, *, seq=Mono(), share=False, partial
 
 
 @needs_core
+def test_projection_certificate_needs_the_executed_radix_of_every_packed_feature():
+    """A fixed count is not evidence that the stored axis is the product of its digits."""
+    from tensor_engine.defn import term
+
+    g = _digit_projection(6, 3, 2)
+    span = g.dim("span", base_size=6)
+    unknown = g.dim("unknown")
+    gate = g.tensors["projection"]
+    k, b = gate.dims
+    op = next(op for op in g.ops if gate in op.inputs)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+
+    def bundled(size, physical=None):
+        digits = (term.feature(k, extent=size), term.feature(b))
+        extent = ("mul", size if physical is None else physical, b)
+        bundle = term.Label("bundle", term.FEATURE, extent=extent, packed=digits, width=2)
+        port = term.Input((term.B, term.P, bundle), 0)
+        definition = term.Defn(term.co("relu", port))
+        original = certificate.term_for
+        with mock.patch.object(certificate, "term_for", lambda rule, x: definition if x is op else original(rule, x)):
+            fields = certificate.valued_fields(op, g)
+            lines = _with_fields(e.text.splitlines(), certificate.token(op.output.name), **fields)
+            counts = certificate._count_line(g)
+        return certificate.rebound(e, [counts if line.startswith("counts ") else line for line in lines])
+
+    def third(source):
+        return ("floordiv", term.feature(source), 3)
+
+    good = bundled(third(span))
+    target = Var("sigma", "projection")
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([good])
+    assert not unavailable.limit and unavailable.verdicts[target] == certificate.UNAVAILABLE
+    base, = certificate.check([e])
+    assert base.limit["forward"][0] == ("projection",)
+    for variant in (good, bundled(2), bundled(("add", span, -4)), bundled(("mul", 1, third(span)))):
+        packed, = certificate.check([variant])
+        assert packed.limit == base.limit and packed.verdicts[target] == "certified"
+    mismatch, = certificate.check([bundled(third(span), 3)])
+    _limit_refusal(mismatch, "packed extent differs")
+    for source in (unknown, replace(span, base_size=7), b):
+        report, = certificate.check([bundled(third(source))])
+        _limit_refusal(report, "extent")
+
+
+@needs_core
 @pytest.mark.parametrize("target,share", [(4, False), (2, True)])
 def test_undeclared_digit_does_not_hide_inconsistent_products(target, share):
     """6 = 4k has no integral solution; 6 = 2k = 3k has no simultaneous solution."""
@@ -2136,11 +2182,11 @@ def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error()
                for k, v in report.verdicts.items())
 
 
-def _heads_split() -> Graph:
+def _heads_split(head_dim_size=None) -> Graph:
     """Attention whose q and k are split into heads (a reshape) and rotated (rope) before the scores."""
     g = Graph(seq=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim", base_size=head_dim_size)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     q, k = (g.rope(g.reshape(g.linear(h, d, f"W_{c}"), (heads, head_dim), f"{c}_heads"), f"{c}_rope", over=head_dim)
             for c in "qk")
@@ -2150,17 +2196,17 @@ def _heads_split() -> Graph:
     return g
 
 
-@cache
-def _heads_split_emitted() -> list:
-    return certificate.emit(lambda: derive_for(_heads_split(), ADAM))[1]
-
-
 @needs_core
-def test_split_rotated_scores_read_clt_by_slices():
+@pytest.mark.parametrize("size", [None, 6])
+def test_split_rotated_scores_read_clt_by_slices(size):
     """`Slices`: W_q's row slices pass the head split (a regroup) and rope (pairs), so the scores' head_dim sum is
     a sum of orthogonal pairs, read CLT (the carries are the core's, `Core/SliceParity.lean`)."""
-    report = certificate.check(_heads_split_emitted())[0]
-    assert not any("contract reads init coherence" in v for v in report.rejected.values())
+    _, emitted = certificate.emit(lambda: derive_for(_heads_split(size), ADAM))
+    reports = certificate.check(emitted)
+    assert not any("contract reads init coherence" in v for v in reports[0].rejected.values())
+    width, = (r for e, r in zip(emitted, reports) if "axis width" in e.text.splitlines())
+    # Only a declared head dimension determines the number of planes; the position VJP is still outside this law.
+    _limit_refusal(width, "unknown size" if size is None else "q_rope: a sum over position")
 
 
 _NON_LAZY = "stated " + quote("non-lazy tensor at ", safe="")     # a stated non-lazy member's line
