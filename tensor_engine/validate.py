@@ -2502,7 +2502,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
-    eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held) for name in damped}
+    selections = eps_selections(d, optimizer) if damped else {}
+    eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held,
+                                          selections=selections) for name in damped}
     own = [name for quantity, name in data[ratios[0]] if quantity == "own" and unread is None]
     own_rows = _own_rows(own, derived, grads, rules, axis, ratios, step, executed, budget=own_row_budget)
     checks = []
@@ -4162,17 +4164,19 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
 
 
 def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios, step: int = 1,
-                     held: Mapping[str, float] = MappingProxyType({})) -> list:
+                     held: Mapping[str, float] = MappingProxyType({}), *, selections=None) -> list:
     """The crossovers ``name``'s damped row crosses along ``axis`` over ``ratios`` at ``step``, the other axes at
     ``held`` (`Executed.held`; a count moving along one unlocates its crossover, `_held_located`): it is its step's
     denominator, crossed where its eps reading or its uses' step is (a routed member's selection, a rank floor:
     `solve.step_crossovers`), and the selection tails its eps operand leaves (`route.eps_selections`)."""
+    if selections is None:
+        selections = eps_selections(d, optimizer)
     r, geometry = d.params[name], param_geometry(d.graph)
     found = optimizer.eps_crossovers(r.param, r.geometry) + tuple(
         c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
     return ([c for c in map(partial(_held_located, held=held), found) if c.axis == axis and c.applies(step)
              and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
-            + [tail for tail in eps_selections(d, optimizer).get(name, ())
+            + [tail for tail in selections.get(name, ())
                if tail.crossed_by(axis, ratios, step, held)])
 
 

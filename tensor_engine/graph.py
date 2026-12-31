@@ -468,7 +468,8 @@ class Graph:
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
     ``positions`` and ``uses`` are only their defaults, which a builder's corresponding argument overrides per op."""
 
-    def __init__(self, seq: Mono = ONE, positions: Mono = ONE, uses: Mono = ONE) -> None:
+    def __init__(self, seq: Mono = ONE, positions: Mono = ONE, uses: Mono = ONE, *,
+                 paired_features: bool = False) -> None:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
         ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).
         ``positions``: how P_eff, the effective number of independent positions a weight gradient
@@ -477,11 +478,16 @@ class Graph:
         It is a declared growth: `sde` batch scaling refuses positions grown with B. P_eff itself need not be a
         power of B: a target mean shared across uses makes it fall with B toward that mean's limit
         (`effective_positions.collisions`).
-        ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
+        ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount).
+        ``paired_features``: declare that the trainer excludes every coordinate shared only across
+        paired feature maps from its token budget, regardless of names. This includes singleton
+        attention acting as the identity. If any such rows are tokens, leave this off and supply
+        the two builds' executed step counts instead."""
         # first, so a copy or pickle reaches each op in order before a `Param.init_use` names it (no producer recursion)
         self.ops: list[Op] = []
         self.counts = CountContext(seq)
         self.positions = positions
+        self.paired_features = paired_features
         self.uses = uses
         self.batch = Mono.of(batch=1)       # the batch's scale in the graph's axes (`along` maps it)
         # the training step's batch over the traced example's at the base build (`frontend.trace`'s ``scale_bases``

@@ -36,7 +36,7 @@ from .exponents import ONE, Envelope, Mono, is_envelope
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
                   TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
-from .param_geometry import step_positions
+from .param_geometry import PAIRED_FEATURES, step_positions
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
@@ -321,11 +321,19 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     require_ray_domain(limits, ratios, rule.multiplier if isinstance(rule.multiplier, Undetermined) else None)
     if reference is not None:
         require_ray_domain(limits, reference)
-    found = [p for p in rule.past_crossover
-             if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
-    if found:
-        off = "; ".join(str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
-                        for p in found)
+    reasons = {}
+    for p in rule.past_crossover:
+        if not set(p.fields) & set(fields):
+            continue
+        if p.tail is not None:
+            reason = p.tail.refusal(reference or {}, ratios, steps)
+            if reason is not None:
+                reasons[p] = f"{p}: {reason}"
+        elif p.excludes(ratios, confirmed, reference, steps):
+            reasons[p] = str(p)
+    if reasons:
+        found = list(reasons)
+        off = "; ".join(reasons.values())
         remedy = premise_remedy(found, confirmed, ratios, kwarg)
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {off}{remedy}")
 
@@ -353,7 +361,7 @@ class Rule:
     one_minus_beta1: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta2: Mono | Envelope | Undetermined | None = ONE
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
-    # the axes the run's tokens per optimizer step grow along (`param_geometry.step_positions`); None: not rendered
+    # the axes the run's tokens per optimizer step grow along (`param_geometry.step_positions`); None: unknown
     step_positions: frozenset[str] | None = field(default=None, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     deduplicated: tuple[Deduplicated, ...] = field(default=(), kw_only=True)    # dropped beside a parent in ``assumes``
@@ -396,6 +404,13 @@ class Rule:
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
     # the claim of the step-one crossover its lr envelope's two branches meet at (`_lr_crossovers`; empty: none)
     lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
+
+    def __post_init__(self):
+        # The wire stores the run's positions once, on the rule. A crossover read alone must have them too.
+        law = (PAIRED_FEATURES,) if PAIRED_FEATURES in self.assumes else ()
+        self.past_crossover = tuple(
+            replace(p, tail=replace(p.tail, run_positions=self.step_positions, position_law=law))
+            if p.tail is not None else p for p in self.past_crossover)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -595,14 +610,15 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
     unit_base = (UNIT_BASE_RATIOS,) if gauge.unit else ()     # where a stepped rule's base lr and eps act
     exposures = parameter_exposures(d.graph, d.trained_uses)
-    run_positions = step_positions(d.graph)      # the same for every rule: tokens per step are the run's
+    position_law = []
+    run_positions = step_positions(d.graph, stated=position_law)   # tokens per step are the run's
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()}, base)
     descriptors = update_descriptors(optimizer, d.params)
-    selections, outputs = eps_selections(d, optimizer), {}
+    selections, outputs = eps_selections(d, optimizer, budget=(run_positions, tuple(position_law))), {}
     for op in d.graph.ops:
         if op.param is not None:
             outputs.setdefault(op.param.name, []).append(op.output)
@@ -691,7 +707,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             equilibrium = () if coherent or (tangent and name in invariant) else (DECAY_EQUILIBRIUM,)
             decay = (DECAY_STEP_STATIONARITY,) + equilibrium
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
+                           assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base + tuple(position_law))),
                            decided=decided, deduplicated=d.deduplicated.get(name, ()),
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
