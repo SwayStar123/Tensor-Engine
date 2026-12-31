@@ -4,7 +4,7 @@ import math
 
 from ..defn import movement, term
 
-from .. import provenance, rulelang
+from .. import rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors
@@ -215,9 +215,6 @@ class SpatialPool(Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out)]
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
 
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis
