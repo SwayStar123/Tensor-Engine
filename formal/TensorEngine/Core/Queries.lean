@@ -140,7 +140,7 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Copy.multiply_sound", "TensorEngine.Core.Copy.inside_sound", "TensorEngine.Core.Copy.move_sound", "TensorEngine.Core.Copy.joined_sound",
      "TensorEngine.Core.Copy.reduce_sound", "TensorEngine.Core.Copy.contract_sound", "TensorEngine.Core.Copy.variesApart_sound",
      "TensorEngine.Core.Copy.route_sound",
-     "TensorEngine.Core.Copy.meets_marked", "TensorEngine.Core.Copy.checked_sound", "TensorEngine.Core.Copy.misses_sound",
+     "TensorEngine.Core.Copy.meets_marked", "TensorEngine.Core.Copy.witnessed_sound", "TensorEngine.Core.Copy.checked_sound", "TensorEngine.Core.Copy.misses_sound",
      "TensorEngine.Core.Copy.pulse_source", "TensorEngine.Core.Copy.pulse_literal",
      "TensorEngine.Core.Copy.pulse_crop", "TensorEngine.Core.Copy.pulse_move",
      "TensorEngine.Core.Copy.pulse_joined", "TensorEngine.Core.Copy.pulse_reduce",

@@ -949,7 +949,7 @@ def test_disjoint_sources_do_not_separate_opaque_copied_statistics():
         onset(trace(Difference, example, (2, 4), {"x": "BTF", "z": "BTF"}, objective=CROSS_ENTROPY).graph)
 
 
-def test_a_positive_only_opaque_path_needs_a_variation_witness():
+def test_a_positive_sum_of_marked_paths_is_its_own_witness():
     from tensor_engine.torch_ops import sinkhorn
 
     y = torch.arange(24.).reshape(2, 3, 2, 2)
@@ -962,8 +962,25 @@ def test_a_positive_only_opaque_path_needs_a_variation_witness():
     y = g.feature_reduce(y, k, (d, d), "mean", "mean", (4,), False)
     s = g.sinkhorn(y, d, d, "s", iters=2, eps=0.)
     g.loss(g.linear(g.add(s, s, "sum"), g.dim("classes"), "head", over=(d,)), CROSS_ENTROPY)
-    with pytest.raises(DerivationError, match="copied reduction"):
-        onset(g)
+    assert onset(g).update["head"] == 1
+
+
+def test_an_execution_resolved_norm_floor_is_a_positive_constant():
+    class Norm(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.n = n
+            self.norm = nn.RMSNorm(4, eps=None, elementwise_affine=False)
+            self.head = nn.Linear(4, 3, bias=False)
+
+        def forward(self, x):
+            return self.head(self.norm(x * _expand(x, self.n).mean(-1, keepdim=True)))
+
+    model = Norm(2)
+    _backward(model)
+    assert model.head.weight.grad.count_nonzero()
+    g = trace(Norm, _example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
+    assert onset(g).update["head.weight"] == 1
 
 
 def test_common_strict_change_certifies_the_square_of_a_free_read():

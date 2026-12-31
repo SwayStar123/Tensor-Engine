@@ -118,6 +118,7 @@ namespace TensorEngine.Core
 #print axioms Copy.variesApart_sound
 #print axioms Copy.route_sound
 #print axioms Copy.meets_marked
+#print axioms Copy.witnessed_sound
 #print axioms Copy.checked_sound
 #print axioms Copy.misses_sound
 #print axioms Copy.pulse_source
