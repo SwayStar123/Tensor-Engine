@@ -130,8 +130,8 @@ class Budgeted(LoadFileScheduling):
     (xdist runs one once the next one or a shutdown arrives) and refused still ``restart`` seconds on (what a
     replacement takes to start: waiting longer costs more than restarting, ski rental) is recycled: shut down, it runs
     the item admitted with its peak and frees its leftover, and a fresh worker replaces it, as xdist replaces a
-    crashed one. When every worker waits and none is starting or shutting down (nothing would wake the run), the
-    holder holding the most is recycled, else the fresh worker holding the most shut down. `READERS` wait for every
+    crashed one. When every worker waits and none is shutting down (nothing would free memory), the holder holding the
+    most is recycled, else the fresh worker holding the most shut down. `READERS` wait for every
     `FIRST` unit to start, except on the worker holding every unstarted one. ``clock``: the time decisions read."""
 
     def __init__(self, config, log=None, *, budget, times, memory, restart, clock=time.monotonic):
@@ -201,8 +201,8 @@ class Budgeted(LoadFileScheduling):
             since = self.refused.setdefault(node, self.clock())
             if self._pending_of(self.assigned_work[node]) and self.clock() - since >= self.restart:
                 self._recycle(node)
-            elif not self.starting and not any(other.shutting_down for other in self.assigned_work) and \
-                    self.refused.keys() >= set(self.assigned_work):
+            elif self.refused.keys() >= set(self.assigned_work) and \
+                    not any(other.shutting_down for other in self.assigned_work):    # a removal frees memory
                 holders = [other for other in self.assigned_work if self._pending_of(self.assigned_work[other])]
                 most = max(holders or self.assigned_work, key=lambda other: self.live.get(other, self.memory["fresh"]))
                 if holders:
