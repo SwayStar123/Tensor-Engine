@@ -271,7 +271,7 @@ def fanOutFault (b : Nat) : String := match C.ax b with
 def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
   let q ← liftE C.param
   if C.law != "gaussian" then throw s!"{C.g.out}: {q}'s init law {C.law} is outside the program"
-  if C.t.summed ls args != [w] then throw s!"{C.g.out}: a contraction over more than the width"
+  if C.t.summed ls args != [w] then throw s!"{C.g.out}: a contraction not summing the width alone"
   match C.t.labelsOf lf with
   | [b, a] =>
     if a != w then throw s!"{C.g.out}: {q} contracted on its fan-out (a transposed use)"
@@ -290,7 +290,7 @@ def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
 def einSel (ls args : List Nat) (lf f : Nat) : m Cls := do
   let q ← liftE C.param
   if C.law != "gaussian" then throw s!"{C.g.out}: {q}'s init law {C.law} is outside the program"
-  if C.t.summed ls args != [f] then throw s!"{C.g.out}: a contraction over more than the selected input"
+  if C.t.summed ls args != [f] then throw s!"{C.g.out}: a contraction not summing the selected input alone"
   match C.t.labelsOf lf, oneOf C.ax .width ls with
   | [b, a], some w =>
     if a != f || b != w then
@@ -747,9 +747,15 @@ def Prog.stepsAll (c : Cert) (p : Prog) : Bool :=
     | some q, [t] => p.steps g q t
     | _, _ => true
 
+/-- Which part of a program that is not `shaped` is off its parameter's base constant. -/
+def Prog.shapedFault (p : Prog) : String :=
+  if !p.instrs.all (fun i => (p.mats[i.mat]?).any fun q => p.params.contains q && i.scale == p.params.idxOf q) then
+    "a matrix off its parameter's base constant"
+  else "a column or seed off its parameter's base constant"
+
 /-- A compiled program's shape checks: `Prog.shaped` where it is plain, and `Prog.stepsAll`. -/
 def Prog.checkShape (p : Prog) (c : Cert) : Except Refusal Unit := do
-  if p.plain && !p.shaped then throw "a column, seed or matrix off its parameter's base constant"
+  if p.plain && !p.shaped then throw p.shapedFault
   if !p.stepsAll c then throw "a parameter's step is not the gradient its rows compute"
 
 /-- The program of `c`'s init forward and backward passes at its point from its ops' valued terms, or why it is outside

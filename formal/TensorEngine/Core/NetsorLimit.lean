@@ -124,17 +124,18 @@ def Expr.hasMap : Expr → Bool
   | _ => false
 
 /-- Why a program that is not `plain` has no decided limit class: a norm's map, else a width reduction's moment, else a
-    literal row. -/
+    literal coefficient. -/
 def Prog.plainFault (p : Prog) : String :=
   if p.readout.hasMap || p.instrs.any (·.input.hasMap) || p.rows.any (·.expr.hasMap) then
     "a norm's limit class is not yet decided"
   else if p.instrs.any (·.mom) then "a width reduction's limit class is not yet decided"
-  else "a literal row's limit class is not yet decided"
+  else "a literal coefficient's limit class is not yet decided"
 
 /-- Why `p` is outside the class. -/
 def outsideClass (p : Prog) : String :=
   if !p.plain then p.plainFault
   else if !p.unshared then "a matrix is applied twice in one direction"
+  else if !p.atInit.gaussFwd then "a matrix reads no sum of distinct Gaussian leaves through at most one map"
   else "a kink read at init off a Gaussian pre-activation"
 
 /-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/

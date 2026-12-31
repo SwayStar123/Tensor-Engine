@@ -1662,7 +1662,8 @@ def test_the_training_check_trains_the_readout_bias():
 
 @pytest.mark.parametrize("out, edit, why", [
     # a scalar bias broadcast over the logits: under cross-entropy it never moves, one bias per logit would
-    ("b_out", lambda line: line.replace("leaf%201%202%20co", "leaf%200%20co"), "b_out: an op after the readout other than its bias"),
+    ("b_out", lambda line: line.replace("leaf%201%202%20co", "leaf%200%20co"),
+     "b_out: an op after the readout other than its bias"),
     ("b_out", lambda line: line.replace(" factor=_ ", " factor=1 "), "b_out: a readout bias with a factor"),
     ("W_out", lambda line: line.replace(" loss=0 ", " loss=1 "), "several loss inputs"),
 ])
