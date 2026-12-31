@@ -454,15 +454,15 @@ theorem fieldsOf_otherScale_gs {c : Cert} {k : Nat} {call : Call} {g g' : GOp} {
 /-- A gradient re-derived at init rests on loss laws each proved to keep its seed (`Netsor.provedLoss`). -/
 theorem otherGrad_seeds {c : Cert} {o : Rescaled} {p : String} {d : Derived} (h : otherGrad c o p = .ok d)
     (hi : Protocol.str o.cert.assume "gs" = "init") :
-    ∀ g ∈ c.ops, g.loss = true → g.ignored = false →
+    ∀ g ∈ c.ops, g.loss = true →
       Netsor.provedLoss (Protocol.str g.fields "lossLaw" "-") ((Protocol.str g.fields "lossDim" "0").toNat?.getD 0) := by
-  intro g hg hl hn
+  intro g hg hl
   have hs : unprovedSeed c = none := by
     cases hu : unprovedSeed c with
     | none => rfl
     | some t => simp [otherGrad, hi, hu, bind, Except.bind, throw, throwThe, MonadExcept.throw] at h
   simp only [unprovedSeed, Option.map_eq_none_iff, List.find?_eq_none] at hs
-  simpa [hl, hn] using hs g hg
+  simpa [hl] using hs g hg
 
 /-- An eps the engine sizes at another reading than its stored gradient (`epsSized`), where its damping claim reads
     the gradient: both gradients (stored, and at the other scale) are rebuilt and the eps is its step rule at their

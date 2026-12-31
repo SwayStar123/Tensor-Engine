@@ -3500,3 +3500,28 @@ def test_the_zoo_binds_every_term_but_the_pinned_ones(model):
     found = {key: dict(Counter((graph.ops[i].kind, v) for i, v in verdicts.items() if v != "ok"))
              for key, verdicts in _bound_terms(model=model).items()}
     assert found == ZOO_UNBOUND[model]
+
+
+def _term_families(emitted: list) -> set:
+    """The blocker families the check names with every other `trusted <key>` it names accepted (`DECIDED`, `CREDIT`
+    too) until none is left: what the term bindings leave open."""
+    term = {"trusted vt", "trusted prog"}
+    accept = certificate.DECIDED | plants.CREDIT
+    while True:
+        named = {f for r in certificate.check(emitted, accept)
+                 for f, _ in (*r.blockers.values(), *r.step_blockers.values())}
+        new = {f for f in named if f.startswith("trusted ") and f not in term} - accept
+        if not new:
+            return named
+        accept |= new
+
+
+@needs_core
+def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
+    """`Chain.witnessBound`: the term witnesses are emitted once per derivation, in its first solve; each later solve,
+    with the same op lines, binds its terms on them, and checked without the first solve its terms are unbound."""
+    g = GRAPHS["prenorm_mlp_stack"]() if "prenorm_mlp_stack" in GRAPHS else M.prenorm_mlp_stack()
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    assert len(emitted) > 1 and not any(line.startswith("wit ") for e in emitted[1:] for line in e.text.split("\n"))
+    assert not _term_families(emitted) & {"trusted vt", "trusted prog"}
+    assert _term_families(emitted[1:]) & {"trusted vt", "trusted prog"}

@@ -742,6 +742,16 @@ def _termless(forged: bool, spelled: str = "") -> certificate.Report:
     return certificate.check([forgery if forged else e], _trusting([forgery], "trusted sends"))[0]
 
 
+def _ignoring(planted: bool) -> certificate.Report:
+    """mlp's certificate with the loss ignoring b_h1's output where ``planted`` (`ign=1`, false), each trusted key the
+    clean one's checks name and `trusted ign` read as sent: attainment reads no gradient through b_h1."""
+    e = _emitted()
+    lines = [line.replace(" ign=0 ", " ign=1 ") if planted and " out=b_h1 " in line else line
+             for line in e.text.split("\n")]
+    assert not planted or lines != e.text.split("\n")
+    return certificate.check([certificate.rebound(e, lines)], _trusting([e], "") | {"trusted ign"})[0]
+
+
 def _every(family: str):
     """A reading: every coefficient uncertified, each by ``family``, every row rejected and no use read independent,
     covered or through the master theorem."""
@@ -1502,6 +1512,9 @@ PLANTS = {
               silent=lambda r: not _names("trusted split")(r), core=True),
         # a no-safe trusted value (W_in's budget, false) leaves every coefficient uncertified, no use read past it
         Plant(lambda: _budgeted(True), lambda: _budgeted(False), fired=_every("trusted budget"),
+              silent=_certified(CLEAN), core=True),
+        # the loss's own zeros (`ign`, `cut`) are read by attainment only: ignored, b_h1's update is not attained
+        Plant(lambda: _ignoring(True), lambda: _ignoring(False), fired=_uncertified(CLEAN),
               silent=_certified(CLEAN), core=True),
         # a term-less op's gradient flow at its absent spelling (no edge, no use) is a claim too
         *(Plant(lambda s=spelled: _termless(True, s), lambda s=spelled: _termless(False, s),

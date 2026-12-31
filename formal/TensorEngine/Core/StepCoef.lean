@@ -208,7 +208,7 @@ def edgesOf (names : List String) (sent : List Sent) : List MaxPlus.Edge :=
 /-- Each tensor's seed: a loss input's stated one. -/
 def seedsOf (c : Cert) (names : List String) : MaxPlus.Values :=
   names.map fun t => (c.ops.find? (·.out == t)).bind fun g =>
-    if g.loss && !g.ignored then g.seed.map (·.get c.axis) else none
+    if g.loss then g.seed.map (·.get c.axis) else none
 
 /-- Conservative variable support at `x*` for `outs`: the parameter and multiplier variables of the ops and of every
     op their inputs descend from (`backEnv`), those in these ops' forward terms and exact forms (`scales`), less the
@@ -240,7 +240,7 @@ def readUnion (c : Cert) (a b : List Nat) : List Nat :=
 def sweep (c : Cert) (ss : Scales) (rs := replays c) (ex := exacts c) : Swept :=
   let names := (c.ops.map (·.out)) ++ ((c.ops.flatMap (·.ins)).filter (!produced c ·)).eraseDups
   let sent := (c.ops.zipIdx.flatMap fun (g, j) =>
-      if g.ignored then [] else (List.range g.ins.length).filterMap fun i =>
+      (List.range g.ins.length).filterMap fun i =>
         if g.sends.getD i false then (g.ins[i]?).map fun t => ⟨g.out, t, backRow c ss j g i, some (j,i)⟩ else none) ++
     streamEdges c
   let table := c.leadTable
@@ -277,10 +277,10 @@ def Derived.least (a b : Derived) : Derived :=
 def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
   if let some t := repeatedRead c then
     throw (unbuilt s!"{t} is read once per block: its gradient's depth sum is not rebuilt")
-  if let some g := c.ops.find? fun g => g.loss && !g.ignored && g.seed.isNone then
+  if let some g := c.ops.find? fun g => g.loss && g.seed.isNone then
     throw (unbuilt s!"the loss input {g.out} states no seed")
   let some values := w.values | throw (unbuilt "the backward rows do not settle")
-  let uses := c.ops.zipIdx.filter fun (g, _) => g.param == some p && g.live && !g.ignored
+  let uses := c.ops.zipIdx.filter fun (g, _) => g.param == some p && g.live
   let outs := uses.map (·.1.out)
   let above := w.above outs
   let sent := w.sent.filter (above.contains ·.dst)
@@ -365,7 +365,7 @@ def Cert.otherScale (c : Cert) : Cert :=
 /-- The first loss input whose law is not proved to have a nonzero gradient at every readout (`Netsor.provedLoss`): its
     seed, which the rows read as attained, may vanish at init. -/
 def unprovedSeed (c : Cert) : Option String :=
-  (c.ops.find? fun g => g.loss && !g.ignored && !Netsor.provedLoss (Protocol.str g.fields "lossLaw" "-")
+  (c.ops.find? fun g => g.loss && !Netsor.provedLoss (Protocol.str g.fields "lossLaw" "-")
     ((Protocol.str g.fields "lossDim" "0").toNat?.getD 0)).map (·.out)
 
 /-- `c`'s backward pass at its other gradient scale (`Cert.otherScale`): its replays, forward scales and sweep there. -/
