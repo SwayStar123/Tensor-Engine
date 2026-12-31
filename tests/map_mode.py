@@ -11,7 +11,8 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
 - Reads: every repository file or directory the unit's process and its Python children read (`tests.read_stamp`'s
   record, including the stamps of the `tests.disk_cache` entries it used; a child's imported modules count as whole
   files); `linecache` is emptied per bucket, so each source read is recorded by its reader; reads outside any unit go
-  to the innermost repository module on the stack, the module doing them.
+  to the innermost repository module on the stack that is not the run's machinery (`premerge.FULL`: it relays for its
+  caller), the module doing them; the machinery's own (the scheduler's tables) are not recorded.
 - Forks: a unit or fixture whose process forked is marked ``*`` (its child's code and reads are lost).
 - Fixtures: the users of a wider fixture whose value can hold state (not an atom, nor an object bound at a module's
   top level, which the reset below covers) share their dependencies: one may compute lazily what another reads.
@@ -48,7 +49,6 @@ from tools import premerge
 DIR = Path(os.environ["TE_COVERAGE_MAP"]) if "TE_COVERAGE_MAP" in os.environ else None
 OWN = ("tensor_engine", "tests", "tools", "experiments")
 ROOT = str(read_stamp.REPO) + os.sep
-SELF = ("tests/map_mode.py", "tests/read_stamp.py")     # the recorders: never a reader
 FORKED = "*"
 TOOL = sys.monitoring.COVERAGE_ID
 Code = tuple[str, str, int]     # a code object's file, ``co_qualname`` and first line (never ``id``: an audit event)
@@ -76,18 +76,22 @@ def _relative(path: str) -> str | None:
 
 
 def _reader() -> str | None:
-    """The innermost repository module on the stack (the reads' attribution outside a unit); None for the import
-    system's or pytest's assertion rewriter's own reads of a module (the import graph covers those)."""
-    frame = sys._getframe(1)
+    """The innermost repository module on the stack that is not the run's machinery (`premerge.FULL`, which relays
+    reads for its caller): the reads' attribution outside a unit. None for the import system's or pytest's assertion
+    rewriter's own reads of a module (the import graph covers those) and for the machinery's own reads (the scheduler's
+    tables: they decide where and when a unit runs, not its verdict)."""
+    frame, machinery = sys._getframe(1), False
     while frame is not None:
         code = frame.f_code.co_filename
         if code.startswith("<frozen importlib") or "_pytest/assertion/rewrite" in code.replace(os.sep, "/"):
             return None
         name = _relative(os.path.abspath(code))
-        if name and name.split("/", 1)[0] in OWN and name not in SELF:
-            return name
+        if name and name.split("/", 1)[0] in OWN:
+            if not premerge.FULL.search(name):
+                return name
+            machinery = True
         frame = frame.f_back
-    return "<none>"
+    return None if machinery else "<none>"
 
 
 def _note(paths) -> None:

@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -295,11 +296,17 @@ def test_map_mode_keys_a_code_object_only_by_a_scope_of_its_file():
 
 
 def test_a_read_outside_any_unit_is_its_reading_modules(monkeypatch):
+    """A read the run's machinery relays is its caller's; one by the machinery alone (the scheduler's tables, here a
+    thread whose stack holds no other repository module) is not recorded."""
     from tests import map_mode
     monkeypatch.setattr(map_mode, "_import_reads", {})
     monkeypatch.setattr(map_mode, "_stack", [])
     data = str(REPO / "tests/golden/x.json")
     namespace = {"record": map_mode._Tee()}      # read_stamp's record, as its audit hook adds to it
-    exec(compile(f"def read():\n    record.add({data!r})\n", str(REPO / "tensor_engine/reader.py"), "exec"), namespace)
+    exec(compile(f"def relay():\n    record.add({data!r})\n", str(REPO / "tests/disk_cache.py"), "exec"), namespace)
+    exec(compile("def read():\n    relay()\n", str(REPO / "tensor_engine/reader.py"), "exec"), namespace)
     namespace["read"]()
+    alone = threading.Thread(target=namespace["relay"])
+    alone.start()
+    alone.join()
     assert map_mode._import_reads == {"tensor_engine/reader.py": {"tests/golden/x.json"}}
