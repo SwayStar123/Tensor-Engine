@@ -185,15 +185,16 @@ def _run(op, defn, xs, w, ctx, env=None):
 
 
 def _extents(interp, nodes, labels):
-    """Each wire label's extent: the size of its axis on every node holding it (one axis each)."""
+    """Each wire label's extent: the size of its axis on every node holding it (a label holding no axis: extent 1)."""
     seen = {}
     for t in nodes:
         v = interp.value(t)
+        k = 0
         for lab, n in v.axes:
-            if n != 1:
+            if n > 1:
                 raise Excluded(f"label {lab.name} holds {n} axes")
-        for (lab, _), size in zip(v.axes, v.tensor.shape, strict=True):
-            seen.setdefault(lab, set()).add(size)
+            seen.setdefault(lab, set()).add(math.prod(v.tensor.shape[k:k + n]))
+            k += n
     if any(len(sizes) > 1 for sizes in seen.values()):
         raise Excluded("a label broadcast from a singleton")
 
