@@ -3,6 +3,7 @@ lists."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, ClassVar
 
 from ..assumptions import ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS, Stated
@@ -541,6 +542,26 @@ class RuleSet:
             raise ValueError(f"{self.name}: a backward Each reads every input, not from {self.backward.first}")
 
     @property
+    @lru_cache(maxsize=512)
+    def conditional(self) -> bool:
+        """Can a forward emit a requirement? Include the delta of a frozen grown part (Rules.grownRun)."""
+        return _requires(self.forward) or _requires(self.delta)
+
+    @lru_cache(maxsize=512)
+    def variant_domain(self, grown: bool, shared: bool) -> bool:
+        """A forward obligation that may depend on consumer-specific bindings not replayed by the LP."""
+        from ..rules import ParamScales
+        if grown and _requires(self.delta) and not (shared and _covered_grown(self.delta)):
+            return True
+        if not _requires(self.forward):
+            return False
+        return any(isinstance(n, (Acting, Deviation, DeviatingAlong, OnCopies))
+                   or isinstance(n, Var) and n.name in ParamScales.__dataclass_fields__
+                   or isinstance(n, Flag) and n.name == "has_param"
+                   or isinstance(n, Str) and n.name in ("channel", "depth_how", "gradient_scale", "gradient_coherence")
+                   for n in _nodes(self.forward))
+
+    @property
     def exchangeable(self) -> bool:
         """Whether its inputs are exchangeable: each rule is an `Each` body at every input, none read by position. A
         syntactic criterion on the rule set: it does not see per-input data such as part sizes."""
@@ -587,6 +608,50 @@ def claim_names(roots, lean: bool = False) -> set[str]:
     """The claims the expressions read (``lean``: in what Lean runs)."""
     return {n.name if isinstance(n, Claim) else n.claim
             for r in roots for n in walk(r, lean) if isinstance(n, (Claim, Scale))}
+
+
+def _covered_grown(delta):
+    """Does the logged shared update impose every obligation of the synthetic grown call?
+
+    The latter has no input changes, so a bound on a Change has no terms. Otherwise require
+    unconditional evaluation (Do and Cat evaluate all children) and expressions over just the
+    identical bindings: both calls have a parameter, the same sigma, and mu = the live update.
+    Refuse unknown controls, dependencies and effects rather than comparing values at a point.
+    """
+    unconditional, pending = set(), [delta]
+    while pending:
+        node = pending.pop()
+        if node not in unconditional:
+            unconditional.add(node)
+            if isinstance(node, (Do, Cat)):
+                pending.extend(children(node))
+    expressions = []
+    for node in _nodes(delta):
+        if isinstance(node, Regime) and node.saturates:
+            return False
+        if isinstance(node, Require) and not isinstance(node.e, Change):
+            if node not in unconditional:
+                return False
+            expressions.extend((node.e, node.bound))
+    return all(isinstance(n, (Unit, Cat, Sum, Sub, If, Absent, And, Or, Not))
+               or isinstance(n, Var) and n.name in ("sigma", "mu")
+               or isinstance(n, Flag) and n.name == "has_param"
+               for n in _nodes(*expressions))
+
+
+def _requires(root):
+    return any(isinstance(n, Require) or isinstance(n, Regime) and n.saturates for n in _nodes(root))
+
+
+def _nodes(*roots):
+    """The executed expression graph, visiting each shared instruction once."""
+    pending, seen = list(roots), set()
+    while pending:
+        node = pending.pop()
+        if id(node) not in seen:
+            seen.add(id(node))
+            yield node
+            pending.extend(children(node))
 
 
 def walk(node, lean: bool = False):

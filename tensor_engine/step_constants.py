@@ -2039,16 +2039,24 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     reported in ``stated``. Output scaling of ops that publish prediction metadata is rejected until that metadata
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .onset import gradient_tracked
+    from .primitives import of
     from .primitives.base import pairwise_contractions
     from .provenance import coherent_copies_stated, copy_sums, scoped
-    from .torch_model import _measuring_param_groups
+    from .torch_model import InitReading, _measuring_param_groups
     from .torch_optim import DEFAULT_EPS
 
     graph = model.graph
+    reading = InitReading(model)
+    forward, failed = reading.rows
+    missing = [op.output.name for op in graph.ops
+               if op.output.name not in (forward or {}) and of(op).conditional(op)]
+    if failed or missing:
+        why = [v.issue for v in failed] + [f"{name}: no forward reading" for name in missing]
+        raise FirstStepRefused("first-step constants: " + "; ".join(why))
     if graph.depth_tied:
         raise FirstStepRefused("first-step constants for depth-tied parameters require aggregation of shared-use "
                                "gradient laws, which is not implemented: none exists for a depth-tied graph")
-    ctx = replace(model.ctx, seq_len=seq_len, notes={})
+    ctx = replace(model.context(reading), seq_len=seq_len, notes={})
     data = data or DataLaw()
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)
