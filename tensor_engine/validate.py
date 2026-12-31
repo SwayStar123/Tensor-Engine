@@ -843,8 +843,9 @@ def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
     """The loss of one loss input ``t`` (executed value ``y``) under its objective's law (`objectives.law`), summed over
     its feature entries and positions and averaged over the batch: cross-entropy over its classes (its one feature dim)
     against ``targets`` (uniform random classes, drawn now if None; the first positions if ``y`` has fewer, e.g. after a
-    `pool`), or, for a pairwise (batch, queries, keys, *dims) tensor such as a top-k selector's scores
-    (`keymask.objective`), over the keys against a uniform random visible (finite) key per row (`_visible_rows`, rows
+    `pool`; or class weights of ``y``'s shape summing to one, any sign: the gradient is softmax less them), or, for a
+    pairwise (batch, queries, keys, *dims) tensor such as a top-k selector's scores (`keymask.objective`), over the keys
+    against a uniform random visible (finite) key per row (`_visible_rows`, rows
     without one left out); the squared error against real ``targets`` of its shape; the value itself; or a
     supplied cotangent law's linear objective, whose gradient is that law."""
     law = objective_law(graph, t)
@@ -864,6 +865,10 @@ def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
         raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
     if targets is None:
         targets = torch.randint(0, y.shape[-1], y.shape[:2])
+    if targets.is_floating_point():
+        if targets.shape != y.shape:
+            raise ValueError(f"class-probability targets shape {tuple(targets.shape)}, expected {tuple(y.shape)}")
+        return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1, y.shape[-1]), reduction="sum") / batch
     expected = y.shape[:-1]
     if targets.ndim != len(expected) or any(have < want for have, want in zip(targets.shape, expected)):
         raise ValueError(f"targets shape {tuple(targets.shape)} cannot label logits prefix {tuple(expected)}")

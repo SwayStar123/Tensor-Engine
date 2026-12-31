@@ -3321,3 +3321,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   says whether its parameter is trained). The library carries its sources' digest (`core_sources`); `core` loads no
   other and the disk cache keys on it. What an op adds is read from its program (`Core/Sums.lean`), never sent.
   A noise source (the op line's `noise`) is refused, its draw and the trained scales required as variables.
+- **Duration conformance (2026-12-31).** `training_conformance` (was `batch_conformance`) runs along tokens at a fixed
+  batch as well as along batch over fixed data: each parameter's displacement orthogonal to its init against Delta, and
+  each decayed init's lost share against ISO_HORIZON's fixed decay horizon, neither read from the schedule under
+  test. Targets are the init softmax plus a Gaussian of the label's covariance (zero mean gradient, Gaussian
+  innovations); a mean-dominated scale is refused. Planted +-1/2 on lr, heavy ball's beta1 and weight decay fire on each axis; null calibrated on held-out
+  seeds (|bias| <= 0.06 at 0.15). The run derives each step's loss seed once: 2.5x faster.
