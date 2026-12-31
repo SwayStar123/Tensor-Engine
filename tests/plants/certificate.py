@@ -738,13 +738,12 @@ def _relu_emitted() -> certificate.Emitted:
     return _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))[1])[0]
 
 
-def _relu_routes(dropped: str = "") -> tuple:
-    """`_relu_emitted`'s gradient route (`limitOps .gradient`) with its bound line ``dropped`` (none: as emitted), every
-    Python analysis read as sent."""
+def _relu_routes(dropped: str = "") -> certificate.Report:
+    """`_relu_emitted`'s check with its bound line ``dropped`` (none: as emitted), every Python analysis read as sent."""
     e = _relu_emitted()
     lines = [line for line in e.text.split("\n") if line != dropped]
     assert not dropped or len(lines) < len(e.text.split("\n"))
-    return certificate.check([certificate.rebound(e, lines)], certificate.TRUSTED)[0].limit["gradient"]
+    return certificate.check([certificate.rebound(e, lines)], certificate.TRUSTED)[0]
 
 
 def _positioned(edit: str = "") -> certificate.Report:
@@ -1262,7 +1261,8 @@ PLANTS = {
               raises=core.CoreError, silent=_clean_chain, core=True),
         # a label on a dim no `dim` line sizes has no role: the gradient route reads none of the relu chain's ops
         Plant(lambda: _relu_routes("dim hidden width:1"), _relu_routes,
-              fired=lambda route: route[:2] == ((), None), silent=lambda route: bool(route[0]), core=True),
+              fired=lambda r: r.limit["gradient"] == ((), None, "no width label"),
+              silent=lambda r: bool(r.limit["gradient"][0]), core=True),
         # a term-less op sends one slot per input; a law not its stored law's (nor an engine zero) is refused
         Plant(lambda: _checked([re.sub(r" prog=\S+", " sends=1;1 live=1", line) if " out=W_in " in line else line
                                 for line in _lines()], rebound=True),
