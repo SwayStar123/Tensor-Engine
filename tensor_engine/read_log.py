@@ -273,6 +273,11 @@ class Reads:
             self.views[build, path] = view
         return self.views[build, path]
 
+    def unlogged(self, build: int, path: str, name: str):
+        """``build``'s setting ``name`` at ``path``, not logged: a reading made in every build is its rule's to
+        compare, so a caller recording a build's value beside the rule's base-build reading must not log it."""
+        return object.__getattribute__(self.views[build, path], name)
+
     def wrap(self, node: fx.Node, build: int) -> None:
         """``node``'s arguments as logging containers (`unwrap` restores them)."""
         self.raw[build, node.name] = (node._args, node._kwargs)
