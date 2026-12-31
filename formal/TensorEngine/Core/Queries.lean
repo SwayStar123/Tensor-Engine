@@ -9,7 +9,8 @@
    `Core/Step.lean`;
    `time.clock`, `time.filter` and `time.stepbound`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and
    `time.clip`:
-   `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
+   `Core/TimeProgramApi.lean`; the context axis's mixing reads (`context.reads`):
+   `Core/ContextReads.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
    The scalar projection (`scalar`, `scalar.*`): `Core/ScalarApi.lean`; `scalar.affine <program>` answers two bits
    (`Core/ScalarAffine.lean`): the output is affine in the inputs at a fixed parameter, and its input Jacobian reads
    no labelled constant.
@@ -21,6 +22,7 @@ import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
 import TensorEngine.Core.Canonical
 import TensorEngine.Core.Chart
+import TensorEngine.Core.ContextReads
 import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
@@ -123,6 +125,7 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Step.value_sound"]),
    ("chart", ["TensorEngine.Core.Chart.compute_sound"]),
    ("chart.action", ["TensorEngine.Core.Chart.action_sound"]),
+   ("context.reads", ["TensorEngine.Core.ContextReads.run_sound"]),
    ("chart.leaf", ["TensorEngine.Core.Chart.localSlope_sound"]),
    ("chart.profile", ["TensorEngine.Core.Chart.profile_sound", "TensorEngine.Core.Chart.derivative_sound"]),
    ("scalar.series", ["TensorEngine.Core.ScalarMap.Series.compute_sound"]),
@@ -227,6 +230,7 @@ def query (request : String) : Except String String :=
     | some "step.leaf" => Step.run.run' tokens.tail
     | some "chart" => Chart.run.run' tokens.tail
     | some "chart.action" => Chart.runAction.run' tokens.tail
+    | some "context.reads" => ContextReads.answer.run' tokens.tail
     | some "chart.leaf" => Chart.runLeaf.run' tokens.tail
     | some "chart.profile" => Chart.runProfile.run' tokens.tail
     | some "scalar.series" => ScalarMap.Series.run.run' tokens.tail

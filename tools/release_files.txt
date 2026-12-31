@@ -4869,9 +4869,9 @@ tests/golden/derivation/replica_deepseek_v41_dual.txt
 tests/golden/derivation/replica_deepseek_v41_headwise_deepseek_v41.txt
 tests/golden/derivation/replica_deepseek_v41_muon.txt
 tests/golden/derivation/replica_kimi_k3_adam.txt
+tests/golden/derivation/replica_kimi_k3_block_unit_rms.txt
 tests/golden/derivation/replica_kimi_k3_dual.txt
 tests/golden/derivation/replica_kimi_k3_hyperp.txt
-tests/golden/derivation/replica_kimi_k3_moonlight.txt
 tests/golden/derivation/replica_kimi_k3_muon.txt
 tests/golden/derivation/transformer.txt
 tests/golden/derivation/transformer_heads_qk_glu.txt

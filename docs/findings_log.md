@@ -3,6 +3,38 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-30 — A rank reading's crossover reaches the rules whose step reads the rank
+
+Kimi K3 under HyperP: hidden lr n^-1/2 rests on r = R = 128 trace positions, fixed in width; its crossover (width R)
+sat only in `Derivation.crossovers`, so no table marker and `param_groups` took any build. Now `rank_crossovers` puts
+each rank-reading crossover on the step fields whose exponent reads the rank, probed at rank one against full rank
+(`rank_moves`): lr (and its decay) where the step's action per unit lr, entry plus a flat update's gain, moves (a
+normalised sphere step); eps where its eps moves (Shampoo). Muon, UnitRMS and Adam get none: their entry cancels the
+gain. A located branch the base lies off (the limit term above the trace sizes) transfers to no other build
+(`PastCrossover.base_off`). Measured (one MuonH step through `param_groups` -> `EngineOptimizer`, y = W x, R = 64,
+3 seeds): RMS(dW x) / lr 0.90-1.04 at n = 16-64 (theory 1); 1.33-1.37, 1.97-2.00, 2.83-2.86, 4.08-4.09 at
+n = 128-1024 (theory sqrt(n / R): 1.41, 2, 2.83, 4). HyperP's Table 1 (no width factor) is the full-rank side's
+exponent (`HYPERP_TABLE1`; its rule still carries the onset its base lies off), the fixed-rank side a known
+disagreement. Open: a real run's R (tokens per step >> width) puts it on the full-rank side, which a trace at a small
+example batch does not read.
+## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
+
+`context_count` (refereed corrections to F200-V13, `fleet/V13`). One sequence's gradient G = Σ_u g_u x_uᵀ has P_eff = T
+Σ|x_u|²|g_u|² / tr(K_x K_g): a joint statistic of input and cotangent, the product of their coherences only for
+independent ones (one-hot lookup rows whose cotangent carries the token, share a: joint a / V, product a / V²). The
+brief's V13 "up to 5.8x joint over product" is not reproduced: no count or coherence ratio of `results.json` gives it
+(max 1.68). Levels, not slopes: an equicorrelated joint kernel gives T / (1 + (T − 1)ρ), within 2x of min(T, 1/ρ). On a
+causal value map the law gives P = T for distinct inputs and H_T ~ ln T for identical ones. The (ln T)²/(3ζ(3)) of an
+earlier draft (Σ_j (Σ_{i≥j} 1/i²)² → 3ζ(3), not the brief's ζ(2)) is a participation ratio of energies, not this
+statistic, so it is not stated. The engine's read analysis only refuses: a stepped parameter whose cotangent reaches any
+mixing read (a key side, a value average, a pool, an op of no index map, a softmax coupling one query's keys for a use
+on the scores; any path) has its lr, eps and decay refused where the context grows or shrinks (`Rule.step_limits`: the
+declared seq, P_eff or use count, a traced input's position extent, a key or query count; a stream update reaches its
+later layers' reads; decided in the verified core, `ContextReads.run_sound`), their other axes' exponents and its
+forward kept. Equal causal weighting is not decided from the graph (ALiBi gives an O(1) window, so Θ(T)), so no value
+map reads T^0. The others read the declared P_eff, stated with the in-batch 2φ/B omitted. Clocks and decay along seq are
+not derived. Position-row gradient T^−1 holds (V13 −0.99, −1.00).
+
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 
 Since 8566d08bf5 (cl-autop-diff-bugs) the exact non-lazy check reads an attained-compared row's attained terms, as the
