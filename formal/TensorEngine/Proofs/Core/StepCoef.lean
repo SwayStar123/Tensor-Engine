@@ -501,16 +501,16 @@ theorem epsOf_sized {c : Cert} {grad : Checked Derived} {other : Unit → Checke
 theorem step_lr_eq (r : Rules.Step.Reading) (mu g : Exp) :
     Rules.Step.lr r mu g = (Rules.Step.entry r g).map mu.sub := by
   cases h : Rules.Step.entry r g <;>
-    simp [Rules.Step.lr, Rules.Step.run, Rules.StepRules.lr, h, Rules.eval, Rules.oneTerm, Rules.need, bind,
-      Except.bind, Except.map, pure, Except.pure, StateT.run', StateT.bind, StateT.pure]
+    simp [Rules.Step.lr, Rules.Step.run, Rules.Step.env, Rules.StepRules.lr, h, Rules.eval, Rules.oneTerm, Rules.need,
+      bind, Except.bind, Except.map, pure, Except.pure, StateT.run', StateT.bind, StateT.pure]
 
 /-- Wiring check: the generated update-radius weight-decay rule is claim `weight_decay_equilibrium` at ratio 1. That
     it is `calculus.UPDATE_DECAY` rests on generation and its freshness test, not on this theorem. -/
 theorem step_weightDecay_eq (lr : Exp) :
     Rules.Step.weightDecay lr = Rules.Step.read Claims.WEIGHT_DECAY_EQUILIBRIUM.name [("ratio", Exp.one), ("lr", lr)]
       [Claims.WEIGHT_DECAY_EQUILIBRIUM] := by
-  simp [Rules.Step.weightDecay, Rules.Step.run, Rules.StepRules.weightDecay, Rules.Step.read, Rules.eval,
-    Rules.evalArgs, Rules.claimTerms, Rules.combinations, Rules.Claim.exponent, Rules.Claim.termValue,
+  simp [Rules.Step.weightDecay, Rules.Step.run, Rules.Step.env, Rules.StepRules.weightDecay, Rules.Step.read,
+    Rules.eval, Rules.evalArgs, Rules.claimTerms, Rules.combinations, Rules.Claim.exponent, Rules.Claim.termValue,
     Claims.WEIGHT_DECAY_EQUILIBRIUM, Rules.need, bind, Except.bind, pure, Except.pure, StateT.run', StateT.bind,
     StateT.pure, StateT.lift]
 

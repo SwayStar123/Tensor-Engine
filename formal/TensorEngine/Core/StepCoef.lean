@@ -358,7 +358,7 @@ def lrOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := d
   let r ← readingOf c p
   if r.peak then throw (unbuilt s!"{p}'s step is sized at its run's peak gradient, which the rows do not rebuild")
   let some i := varOf c "mu" p | throw (unbuilt s!"no update variable of {p}")
-  stepRule c p (r.entry :: ← stepClaims StepRules.lr) (Rules.Step.lr r (c.along (c.lp.at i))) grad
+  stepRule c p (r.entry :: (← stepClaims StepRules.lr)) (Rules.Step.lr r (c.along (c.lp.at i))) grad
     { value := 0, vars := [i] }
 
 /-- `c` with its gradients read at its other gradient scale (`gs`): init for training, training for init. -/
