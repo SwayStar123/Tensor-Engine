@@ -302,32 +302,33 @@ def labelName (lab : Label) : String :=
   | .key, _ => "key"
   | .entries, _ => "entries"
 
-/-- The box sums in `Valued.send` for tensor cotangents. Like a leaf, a
-    scalar reduction of a literal sends nothing to any tensor input. The
-    reduction's own axes are still checked by `sumAxes`. -/
-def scatterAxes (t : Valued) (domain args : List Nat) : List Nat :=
-  args.flatMap fun a =>
-    let missing := domain.filter fun l => !(t.labelsOf a).contains l
-    match t.nd a with
-    | .leaf _ => []
-    | .red [] _ b _ => match t.nd b, t.val b with
-      | .leaf _, .lit _ => []
-      | _, _ => missing
-    | _ => missing
+/-- Node `m` reads an op input given its operands' answers `f`. -/
+def readsStep (t : Valued) (f : Nat → Bool) (m : Nat) : Bool := match t.nd m with
+  | .input .. => true
+  | nd => nd.operands.any f
+
+/-- Per node, whether its subterm reads an op input; operands precede their users. -/
+def inputReads (t : Valued) : Array Bool :=
+  (List.range t.term.nodes.size).foldl (fun vs m => vs.push (readsStep t (vs.getD · false) m)) #[]
+
+/-- The box sums in `Valued.send` for tensor cotangents. An operand that reads no op input (a leaf, a literal
+    table, a map of them) sends no input VJP anything, so its reverse broadcast is no sum. -/
+def scatterAxes (t : Valued) (reads : Nat → Bool) (domain args : List Nat) : List Nat :=
+  args.flatMap fun a => if reads a then domain.filter fun l => !(t.labelsOf a).contains l else []
 
 /-- All labels summed by a value or its tensor VJP, including reverse broadcasts. -/
-def sumAxes (t : Valued) : Node → List Nat
+def sumAxes (t : Valued) (reads : Nat → Bool) : Node → List Nat
   | .red _ over .. => over
   | .ein ls args =>
     let over := t.summed ls args
-    over ++ scatterAxes t (ls ++ over) args
-  | .co ls _ args => scatterAxes t ls args
+    over ++ scatterAxes t reads (ls ++ over) args
+  | .co ls _ args => scatterAxes t reads ls args
   | _ => []
 
 /-- The width tape is local. Before its input boundary a full stationary
     box is available, but a growth rate alone is not its cardinality. -/
-def sumFault (band : Nat → Bool) (out : String) (t : Valued) (nd : Node) : Option Refusal :=
-  (sumAxes t nd).findSome? fun l =>
+def sumFault (band : Nat → Bool) (out : String) (t : Valued) (reads : Nat → Bool) (nd : Node) : Option Refusal :=
+  (sumAxes t reads nd).findSome? fun l =>
     let lab := labelOf t.term l
     match lab.sort with
     | .batch | .position =>
@@ -347,7 +348,8 @@ def opSizeFault (c : Cert) (D : String) (plan : Axes) (band : GOp → Valued →
     ((List.range t.term.labels.size).findSome? fun l =>
       sizeFault s!"{g.out}: {labelName (labelOf t.term l)} label {l}"
         ((sizes.getD l none).map (Structure.rate c.weights)) (if ax l == some .width then 1 else 0)) <|>
-    t.term.nodes.toList.findSome? (sumFault (band g t) g.out t) <|>
+    (let reads := inputReads t
+     t.term.nodes.toList.findSome? (sumFault (band g t) g.out t (reads.getD · false))) <|>
     match Protocol.opInfo g.fields with
     | .error why => some s!"{g.out}: unknown replay counts: {why}"
     | .ok op =>

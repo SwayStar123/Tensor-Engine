@@ -2205,8 +2205,9 @@ def test_split_rotated_scores_read_clt_by_slices(size):
     reports = certificate.check(emitted)
     assert not any("contract reads init coherence" in v for v in reports[0].rejected.values())
     width, = (r for e, r in zip(emitted, reports) if "axis width" in e.text.splitlines())
-    # Only a declared head dimension determines the number of planes; the position VJP is still outside this law.
-    _limit_refusal(width, "unknown size" if size is None else "q_rope: a sum over position")
+    # Only a declared head dimension determines the number of planes; rope's angles read no input, so their reverse
+    # broadcast is no sum (`SingletonScatter`) and the first position sum is the scores' over keys.
+    _limit_refusal(width, "unknown size" if size is None else "scores: a sum over position")
 
 
 _NON_LAZY = "stated " + quote("non-lazy tensor at ", safe="")     # a stated non-lazy member's line

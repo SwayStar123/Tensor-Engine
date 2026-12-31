@@ -2142,12 +2142,38 @@ def SingletonSums (t : Valued) (domain : List Nat) : Prop :=
   ∀ l ∈ domain, (labelOf t.term l).sort = .batch ∨ (labelOf t.term l).sort = .position →
     (labelOf t.term l).extent = .lit 1
 
-/-- Beyond leaves, the only exception is a scalar whose sole operand is a
-    literal leaf, so the scatter cannot contribute to a tensor input VJP. -/
+/-- Node `a`'s subterm reads an op input (`inputReads`). -/
+def ReadsInput (t : Valued) (a : Nat) : Prop := (inputReads t).getD a false = true
+
+theorem any_congr_mem {l : List Nat} {f g : Nat → Bool} (h : ∀ a ∈ l, f a = g a) : l.any f = l.any g := by
+  induction l with
+  | nil => rfl
+  | cons x l ih => simp only [List.any_cons, h x List.mem_cons_self, ih fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+theorem inputReads_getD {t : Valued} (ht : t.evaluable) {m : Nat} (hm : m < t.term.nodes.size) :
+    (inputReads t).getD m false = readsStep t ((inputReads t).getD · false) m :=
+  Term.build_eq false (readsStep t) t.term.nodes.size (fun n hn f g hfg => by
+    unfold readsStep
+    split
+    · rfl
+    · exact any_congr_mem fun a ha => hfg a ((t.evaluable_node ht hn).2.1 a ha)) hm
+
+theorem readsInput_input {t : Valued} (ht : t.evaluable) {m i : Nat} {ls : List Nat} (hm : m < t.term.nodes.size)
+    (hk : t.nd m = .input i ls) : ReadsInput t m := by
+  rw [ReadsInput, inputReads_getD ht hm, readsStep, hk]
+
+/-- A node with an operand that reads an op input reads one. -/
+theorem readsInput_parent {t : Valued} (ht : t.evaluable) {n a : Nat} (hn : n < t.term.nodes.size)
+    (ha : a ∈ (t.nd n).operands) (h : ReadsInput t a) : ReadsInput t n := by
+  rw [ReadsInput, inputReads_getD ht hn, readsStep]
+  split
+  · rfl
+  · exact List.any_eq_true.2 ⟨a, ha, h⟩
+
+/-- An operand that reads no op input sends no input VJP anything, so only an input-reading operand's reverse
+    broadcast is a sum. -/
 def SingletonScatter (t : Valued) (domain args : List Nat) : Prop :=
-  ∀ a ∈ args, (∀ ls, t.nd a ≠ .leaf ls) →
-    (∃ over b k ls q, t.nd a = .red [] over b k ∧ t.nd b = .leaf ls ∧ t.val b = .lit q) ∨
-    SingletonSums t (domain.filter fun l => !(t.labelsOf a).contains l)
+  ∀ a ∈ args, ReadsInput t a → SingletonSums t (domain.filter fun l => !(t.labelsOf a).contains l)
 
 /-- Reduction domains in the forward and reverse passes cannot mix batch or position coordinates. -/
 def PositionLocal (t : Valued) : Prop :=
@@ -2158,28 +2184,21 @@ def PositionLocal (t : Valued) : Prop :=
   | _ => True
 
 private theorem scatter_singleton {t : Valued} {domain args : List Nat}
-    (h : SingletonSums t (scatterAxes t domain args)) : SingletonScatter t domain args := by
-  intro a ha hn
-  apply or_iff_not_imp_left.mpr
-  intro hc l hl
+    (h : SingletonSums t (scatterAxes t ((inputReads t).getD · false) domain args)) :
+    SingletonScatter t domain args := by
+  intro a ha hr l hl
   apply h l
   refine List.mem_flatMap.mpr ⟨a, ha, ?_⟩
-  dsimp only
-  split
-  · rename_i ls hs
-    exact absurd hs (hn ls)
-  · split
-    · exact False.elim (hc ⟨_, _, _, _, _, by assumption, by assumption, by assumption⟩)
-    · exact hl
-  · exact hl
+  simpa only [show (inputReads t).getD a false = true from hr, if_true] using hl
 
 private theorem sumFault_local {t : Valued} {out : String}
-    (h : ∀ nd ∈ t.term.nodes.toList, sumFault (fun _ => false) out t nd = none) : PositionLocal t := by
+    (h : ∀ nd ∈ t.term.nodes.toList, sumFault (fun _ => false) out t ((inputReads t).getD · false) nd = none) :
+    PositionLocal t := by
   intro k hk
   have hm : t.nd k ∈ t.term.nodes.toList := by
     simp only [Valued.nd, Term.node, Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hk, Option.getD_some]
     simp
-  have he : SingletonSums t (sumAxes t (t.nd k)) := by
+  have he : SingletonSums t (sumAxes t ((inputReads t).getD · false) (t.nd k)) := by
     intro l hl hsort
     have hu := h (t.nd k) hm
     unfold sumFault at hu
@@ -2196,7 +2215,8 @@ private theorem sumFault_local {t : Valued} {out : String}
 
 theorem widthOnly_sums {c : Cert} {D : String} (h : widthOnly c D = none)
     {g : GOp} (hg : g ∈ c.ops) {t : Valued} (ht : termOf g = some t) :
-    ∀ nd ∈ t.term.nodes.toList, sumFault ((positionBands c).read g t) g.out t nd = none := by
+    ∀ nd ∈ t.term.nodes.toList,
+      sumFault ((positionBands c).read g t) g.out t ((inputReads t).getD · false) nd = none := by
   simp only [widthOnly, Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
     List.findSome?_eq_none_iff] at h
   have hop := h.2.2 g hg
@@ -2223,7 +2243,7 @@ theorem widthOnly_local {c : Cert} {D : String} (h : widthOnly c D = none) :
     slot; `domainFault` validates the table). It does not relate that size to the evaluator's `Data.count`. -/
 theorem compile_band {c : Cert} {p : Prog} (hc : compile c = .ok p) {g : GOp}
     (hg : g ∈ (inputCut c).fixed) {t : Valued} (ht : termOf g = some t) {j l : ℕ}
-    (hj : j < t.term.nodes.size) (hl : l ∈ sumAxes t (t.nd j))
+    (hj : j < t.term.nodes.size) (hl : l ∈ sumAxes t ((inputReads t).getD · false) (t.nd j))
     (hs : (labelOf t.term l).sort = .position ∨ (labelOf t.term l).sort = .batch) :
     ∃ e k, (labelSizes g t).getD l none = some e ∧ Structure.rate c.weights e = 0 ∧
       0 < k ∧ positionSize (domainTable c).read g t l = some k := by

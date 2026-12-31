@@ -45,3 +45,8 @@ moment of `a · flip b`; attend is `psum (A · flip v)`; its key VJP is `psum (f
    models get marks.
 
 Marks on the attention models move only at step 5; steps 1–4 move the first refusal.
+
+**Measured** (same models and solves as the baseline):
+
+- After step 1: llama-dense's first refusal moves from `rotary` to `scaled_dot_product_attention_scores` (the scores'
+  sum over keys, as in every other attention model); no mark or certified count moves.

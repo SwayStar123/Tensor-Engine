@@ -2,7 +2,7 @@
    value or input VJP reads the extent of a batch or position label that is not a literal singleton (`compile_slices`),
    and its value at position `s`, like each input's VJP there, is the op's at extent 1 on the inputs at position `s`
    (`compile_positions`), where `compile_sound` runs the passes. The term law (`Unsummed`: the label is in no forward
-   sum and no reverse broadcast into a tracked operand) gives the values (`values_ext`, `v_pin`) and, through the
+   sum and no reverse broadcast into an input-reading operand) gives the values (`values_ext`, `v_pin`) and, through the
    reverse sweep, every input's cotangent (`vjpInput_ext`, `vjpInput_pin`); `PositionLocal` and the compiled node kinds
    (`bodyNode`) give the law. -/
 import TensorEngine.Proofs.Core.NetsorTermPasses
@@ -38,26 +38,17 @@ theorem boxMax_ext {e e' : Nat → Nat} :
 
 variable (t : Valued) (l : Nat)
 
-/-- Node `a` carries a cotangent other nodes read: no leaf and no sum of a literal leaf (`SingletonScatter`'s
-    exceptions, which send only to a leaf). -/
-def Tracked (a : Nat) : Prop :=
-  (∀ ls, t.nd a ≠ .leaf ls) ∧ ¬ ∃ over b k ls q, t.nd a = .red [] over b k ∧ t.nd b = .leaf ls ∧ t.val b = .lit q
-
-/-- Every node is a compiled kind and label `l` is in no forward sum, and in no reverse broadcast into a tracked
-    operand. -/
+/-- Every node is a compiled kind and label `l` is in no forward sum, and in no reverse broadcast into an
+    input-reading operand. -/
 def Unsummed : Prop :=
   ∀ k < t.term.nodes.size, match t.nd k with
   | .input .. | .leaf _ | .stop .. => True
   | .red _ over .. => l ∉ over
-  | .ein ls args => l ∉ t.summed ls args ∧ ∀ a ∈ args, Tracked t a → l ∈ ls → l ∈ t.labelsOf a
-  | .co ls _ args => ∀ a ∈ args, Tracked t a → l ∈ ls → l ∈ t.labelsOf a
+  | .ein ls args => l ∉ t.summed ls args ∧ ∀ a ∈ args, ReadsInput t a → l ∈ ls → l ∈ t.labelsOf a
+  | .co ls _ args => ∀ a ∈ args, ReadsInput t a → l ∈ ls → l ∈ t.labelsOf a
   | _ => False
 
 variable {t l}
-
-theorem tracked_of {n : Nat} (h : ∀ ls, t.nd n ≠ .leaf ls) (h' : ∀ ls over b k, t.nd n ≠ .red ls over b k) :
-    Tracked t n :=
-  ⟨h, fun ⟨_, _, _, _, _, he, _⟩ => h' _ _ _ _ he⟩
 
 theorem step_ext (hU : Unsummed t l) {n : Nat} (hn : n < t.term.nodes.size) (env : Env ℝ) (T : Nat)
     (f : Nat → Tensor ℝ) : t.step (withExt env l T) f n = t.step env f n := by
@@ -87,13 +78,13 @@ theorem v_ext (hU : Unsummed t l) (env : Env ℝ) (T : Nat) : t.v (withExt env l
   funext k
   simp only [Valued.v, values_ext hU]
 
-/-- Two contributions to the same operand, related by `Q` where it is tracked. -/
+/-- Two contributions to the same operand, related by `Q` where it reads an input. -/
 def Agree (Q : Tensor ℝ → Tensor ℝ → Prop) (t : Valued) (x x' : Nat × Tensor ℝ) : Prop :=
-  x.1 = x'.1 ∧ (Tracked t x.1 → Q x.2 x'.2)
+  x.1 = x'.1 ∧ (ReadsInput t x.1 → Q x.2 x'.2)
 
-/-- Two sweep states of equal size, related by `Q` at every tracked node. -/
+/-- Two sweep states of equal size, related by `Q` at every input-reading node. -/
 def SweepRel (Q : Tensor ℝ → Tensor ℝ → Prop) (t : Valued) (cs cs' : Array (Tensor ℝ)) : Prop :=
-  cs.size = cs'.size ∧ ∀ j, Tracked t j → Q (cs.getD j fun _ => 0) (cs'.getD j fun _ => 0)
+  cs.size = cs'.size ∧ ∀ j, ReadsInput t j → Q (cs.getD j fun _ => 0) (cs'.getD j fun _ => 0)
 
 /-- `Q` relates the sums of related tensors. -/
 def AddRel (Q : Tensor ℝ → Tensor ℝ → Prop) : Prop :=
@@ -130,38 +121,33 @@ theorem not_mem_scatter {ls : List Nat} {a : Nat} (hl : l ∈ ls → l ∈ t.lab
   obtain ⟨hm, hn⟩ := List.mem_filter.1 hm
   simp [hl hm] at hn
 
-theorem send_agree (hU : Unsummed t l) {n : Nat} (hn : n < t.term.nodes.size) (env : Env ℝ) (T : Nat)
-    {d d' : Tensor ℝ} (hd : Tracked t n → d = d') :
+theorem send_agree (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.term.nodes.size) (env : Env ℝ) (T : Nat)
+    {d d' : Tensor ℝ} (hd : ReadsInput t n → d = d') :
     List.Forall₂ (Agree Eq t) (t.send (withExt env l T) (t.v env) n d) (t.send env (t.v env) n d') := by
   have h := hU n hn
   revert h
   unfold Valued.send
   cases hk : t.nd n <;> intro h <;> simp only at h
   case ein ls args =>
-    obtain rfl := hd (tracked_of (fun _ he => by simp [hk] at he) fun _ _ _ _ he => by simp [hk] at he)
     refine forall₂_map _ fun ⟨a, os⟩ hx => ⟨rfl, fun ha => ?_⟩
     have ha' := (Valued.mem_leaveOut hx).1
+    obtain rfl := hd (readsInput_parent ht hn (by simpa [hk, Node.operands] using ha') ha)
     funext c
     exact boxSum_ext _ (fun m hm => withExt_ne (ne_of_mem_of_not_mem hm (not_mem_scatter
       fun hm' => (List.mem_append.1 hm').elim (h.2 a ha' ha) fun hs => absurd hs h.1))) _ c
   case co ls fn args =>
-    obtain rfl := hd (tracked_of (fun _ he => by simp [hk] at he) fun _ _ _ _ he => by simp [hk] at he)
     dsimp only
     cases Fn.ofName fn with
     | none => exact .nil
     | some f =>
       refine forall₂_map _ fun ⟨a, k⟩ hx => ⟨rfl, fun ha => ?_⟩
       have ha' := List.fst_mem_of_mem_zipIdx hx
+      obtain rfl := hd (readsInput_parent ht hn (by simpa [hk, Node.operands] using ha') ha)
       funext c
       exact boxSum_ext _ (fun m hm => withExt_ne (ne_of_mem_of_not_mem hm (not_mem_scatter (h a ha' ha)))) _ c
   case red ls over a s =>
     have he : ∀ m ∈ over, (withExt env l T).ext m = env.ext m := fun m hm => withExt_ne (ne_of_mem_of_not_mem hm h)
-    have hlead : Tracked t a → d = d' := by
-      intro ha
-      refine hd ⟨fun _ he => by simp [hk] at he, fun ⟨_, _, _, ls', _, he, hb, _⟩ => ?_⟩
-      simp only [hk, Node.red.injEq] at he
-      obtain ⟨-, -, rfl, -⟩ := he
-      exact ha.1 ls' hb
+    have hlead : ReadsInput t a → d = d' := fun ha => hd (readsInput_parent ht hn (by simp [hk, Node.operands]) ha)
     have hc : Valued.count (withExt env l T).ext over = Valued.count env.ext over := by
       simp only [Valued.count, List.map_congr_left he]
     dsimp only
@@ -186,13 +172,13 @@ theorem foldr_range_rel {β : Type} (R : β → β → Prop) (G G' : Nat → β 
   rw [hpair] at this
   exact this
 
-theorem cotangents_ext (hU : Unsummed t l) (env : Env ℝ) (T : Nat) (dy : Tensor ℝ) {j : Nat} (hj : Tracked t j) :
+theorem cotangents_ext (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (T : Nat) (dy : Tensor ℝ) {j : Nat} (hj : ReadsInput t j) :
     (t.cotangents (withExt env l T) dy).getD j (fun _ => 0) = (t.cotangents env dy).getD j fun _ => 0 := by
   let G := fun (e : Env ℝ) (n : Nat) (cs : Array (Tensor ℝ)) =>
     (t.send e (t.v env) n (cs.getD n fun _ => 0)).foldl (fun cs (x : Nat × Tensor ℝ) => Valued.addAt cs x.1 x.2) cs
   let init := (Array.replicate t.term.nodes.size fun _ => (0 : ℝ)).set! t.term.root dy
   have key := foldr_range_rel (SweepRel Eq t) (G (withExt env l T)) (G env) init init t.term.nodes.size
-    ⟨rfl, fun _ _ => rfl⟩ fun n hn a b hab => fold_rel addRel_eq (send_agree hU hn env T fun hn' => hab.2 n hn') hab
+    ⟨rfl, fun _ _ => rfl⟩ fun n hn a b hab => fold_rel addRel_eq (send_agree hU ht hn env T fun hn' => hab.2 n hn') hab
   have hc : ∀ e : Env ℝ, t.v e = t.v env → t.cotangents e dy = (List.range t.term.nodes.size).foldr (G e) init := by
     intro e he
     show (List.range t.term.nodes.size).foldr (fun n cs => (t.send e (t.v e) n (cs.getD n fun _ => 0)).foldl
@@ -201,17 +187,16 @@ theorem cotangents_ext (hU : Unsummed t l) (env : Env ℝ) (T : Nat) (dy : Tenso
   rw [hc _ (v_ext hU env T), hc env rfl]
   exact key.2 j hj
 
-theorem vjpInput_ext (hU : Unsummed t l) (env : Env ℝ) (T : Nat) (dy : Tensor ℝ) (i : Nat) (xs : List Nat) :
+theorem vjpInput_ext (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (T : Nat) (dy : Tensor ℝ) (i : Nat) (xs : List Nat) :
     t.vjpInput (withExt env l T) dy i xs = t.vjpInput env dy i xs := by
   unfold Valued.vjpInput
-  refine List.foldl_ext _ _ _ fun acc m _ => ?_
+  refine List.foldl_ext _ _ _ fun acc m hm => ?_
   try dsimp only
   cases hk : t.nd m
   case input j ls =>
     dsimp only
     split_ifs
-    · rw [cotangents_ext hU env T dy (tracked_of (fun _ he => by simp [hk] at he)
-        fun _ _ _ _ he => by simp [hk] at he)]
+    · rw [cotangents_ext hU ht env T dy (readsInput_input ht (List.mem_range.1 hm) hk)]
     · rfl
   all_goals rfl
 
@@ -224,12 +209,10 @@ theorem unsummed_of (hP : PositionLocal t) (hb : ∀ k < t.term.nodes.size, body
   have hP := hP k hk
   have hb := hb k hk
   revert hP hb
-  have hsc : ∀ {ls args}, SingletonScatter t ls args → ∀ a ∈ args, Tracked t a → l ∈ ls → l ∈ t.labelsOf a := by
-    intro ls args hS a ha htr hl
+  have hsc : ∀ {ls args}, SingletonScatter t ls args → ∀ a ∈ args, ReadsInput t a → l ∈ ls → l ∈ t.labelsOf a := by
+    intro ls args hS a ha hr hl
     by_contra hn
-    rcases hS a ha htr.1 with hr | hS
-    · exact htr.2 hr
-    · exact h1 (hS l (List.mem_filter.2 ⟨hl, by simpa using hn⟩) hs)
+    exact h1 (hS a ha hr l (List.mem_filter.2 ⟨hl, by simpa using hn⟩) hs)
   cases t.nd k <;> intro hP hb <;> simp only [bodyNode] at hb hP ⊢
   case red ls over a b => exact fun hl => h1 (hP l hl hs)
   case ein ls args =>
@@ -281,8 +264,9 @@ theorem compile_slices {c : Cert} {p : Prog} (hc : compile c = .ok p) {g : GOp}
     t.eval (withExt env l T) = t.eval env ∧
       ∀ dy i xs, t.vjpInput (withExt env l T) dy i xs = t.vjpInput env dy i xs := by
   obtain ⟨-, -, hl⟩ := compile_positionLocal hc
-  have hU := unsummed_of (hl g hg t ht) (compile_bodyNodes hc hg ht).2 hs h1
-  refine ⟨?_, vjpInput_ext hU env T⟩
+  obtain ⟨hev, hb⟩ := compile_bodyNodes hc hg ht
+  have hU := unsummed_of (hl g hg t ht) hb hs h1
+  refine ⟨?_, vjpInput_ext hU hev env T⟩
   unfold Valued.eval
   rw [values_ext hU]
 
@@ -366,7 +350,7 @@ theorem addRel_pin (l s : Nat) : AddRel (PinRel l s) := fun hf hg c => by
   simp only [hf c, hg c]
 
 theorem send_pin (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.term.nodes.size) (env : Env ℝ)
-    (s : Nat) {d d' : Tensor ℝ} (hd : Tracked t n → PinRel l s d d') :
+    (s : Nat) {d d' : Tensor ℝ} (hd : ReadsInput t n → PinRel l s d d') :
     List.Forall₂ (Agree (PinRel l s) t) (t.send env (t.v env) n d)
       (t.send (pinEnv t env l s) (t.v (pinEnv t env l s)) n d') := by
   have hv := v_pin hU ht env s
@@ -376,9 +360,9 @@ theorem send_pin (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.te
   unfold Valued.send
   cases hk : t.nd n <;> intro hops h <;> first | exact False.elim h | skip
   case ein ls args =>
-    have hd' := hd (tracked_of (fun _ he => by simp [hk] at he) fun _ _ _ _ he => by simp [hk] at he)
     refine forall₂_map _ fun ⟨a, os⟩ hx => ⟨rfl, fun ha c => ?_⟩
     have ha' := Valued.mem_leaveOut hx
+    have hd' := hd (readsInput_parent ht hn (by simpa [hk, Node.operands] using ha'.1) ha)
     dsimp only
     rw [Term.boxSum_set _ s _ (not_mem_scatter fun hm' => (List.mem_append.1 hm').elim (h.2 a ha'.1 ha)
       fun hs => absurd hs h.1)]
@@ -386,24 +370,20 @@ theorem send_pin (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.te
       rw [hd' c', List.map_congr_left fun b hb =>
         hv b (lt_trans (hops b (by simpa [Node.operands] using ha'.2 b hb)) hn) c']
   case co ls fn args =>
-    have hd' := hd (tracked_of (fun _ he => by simp [hk] at he) fun _ _ _ _ he => by simp [hk] at he)
     dsimp only
     cases Fn.ofName fn with
     | none => exact .nil
     | some f =>
       refine forall₂_map _ fun ⟨a, k⟩ hx => ⟨rfl, fun ha c => ?_⟩
       have ha' := List.fst_mem_of_mem_zipIdx hx
+      have hd' := hd (readsInput_parent ht hn (by simpa [hk, Node.operands] using ha') ha)
       dsimp only
       rw [Term.boxSum_set _ s _ (not_mem_scatter (h a ha' ha))]
       exact Term.boxSum_congr _ _ _ fun c' _ _ => by
         rw [hd' c', List.map_congr_left fun b hb => hv b (lt_trans (hops b (by simpa [Node.operands] using hb)) hn) c']
   case red ls over a b =>
-    have hlead : Tracked t a → PinRel l s d d' := by
-      intro ha
-      refine hd ⟨fun _ he => by simp [hk] at he, fun ⟨_, _, _, ls', _, he, hb, _⟩ => ?_⟩
-      simp only [hk, Node.red.injEq] at he
-      obtain ⟨-, -, rfl, -⟩ := he
-      exact ha.1 ls' hb
+    have hlead : ReadsInput t a → PinRel l s d d' :=
+      fun ha => hd (readsInput_parent ht hn (by simp [hk, Node.operands]) ha)
     have ha : a < t.term.nodes.size := lt_trans (hops a (by simp [Node.operands])) hn
     dsimp only
     cases t.val n
@@ -427,7 +407,7 @@ theorem init_pin (N r : Nat) (dy : Tensor ℝ) :
     split_ifs <;> rfl
 
 theorem cotangents_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s : Nat) (dy : Tensor ℝ) {j : Nat}
-    (hj : Tracked t j) (c : Coord) :
+    (hj : ReadsInput t j) (c : Coord) :
     (t.cotangents env dy).getD j (fun _ => 0) (c.set l s) =
       (t.cotangents (pinEnv t env l s) fun c => dy (c.set l s)).getD j (fun _ => 0) c := by
   let G := fun (e : Env ℝ) (n : Nat) (cs : Array (Tensor ℝ)) =>
@@ -456,7 +436,7 @@ theorem vjpInput_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s :
     · subst hji
       have hnd : ls.Nodup := by simpa [Valued.labelsOf, hk, Node.labels] using (t.evaluable_node ht hm').2.2
       rw [inLabels_eq ht hm' hk, put_pinAt hnd (hi m hm' ls hk), cotangents_pin hU ht env s dy
-        (tracked_of (fun _ he => by simp [hk] at he) fun _ _ _ _ he => by simp [hk] at he)]
+        (readsInput_input ht hm' hk)]
     · rfl
   all_goals rfl
 
