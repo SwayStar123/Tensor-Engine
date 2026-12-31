@@ -226,8 +226,9 @@ def _unverified(verified) -> bool:
 
 
 def _verified_clean(verified) -> bool:
-    """Not `_unverified`, and the coefficient `_wrong` perturbs measured and passed on every axis."""
-    return not _unverified(verified) and all(cell.status is Outcome.PASSED
+    """Not `_unverified`, and the coefficient `_wrong` perturbs measured and not failed on every axis (its forward row
+    credits no side at 1/2 against the bias the allowance admits, `coverage.identified`: consistent at least)."""
+    return not _unverified(verified) and all(cell.checks and cell.status in (Outcome.PASSED, Outcome.CONSISTENT)
                                              for cell in verified.cells[NAME]["init_std"].values())
 
 

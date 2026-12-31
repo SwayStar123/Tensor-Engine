@@ -184,12 +184,17 @@ def test_a_stale_or_missing_map_runs_the_whole_suite(repo, tmp_path_factory, mon
 
 
 def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path):
-    """Two units running the same function each record its file (one sysmon session per unit), a module fixture's
-    files reach its users, and a unit hitting a cache another filled records what filling it executed."""
+    """Under the suite's conftest (which freezes survivors and clears `tests.cached` at each module's end): two units
+    running the same function each record its file (one sysmon session per unit), a module fixture's files reach its
+    users, and a unit hitting a cache another filled records what filling it executed (a module-level cache filled in
+    an earlier module, one it hit and then cleared, a `tests.cached` cache), the unit running at `cached.clear` gaining
+    no hit from it; a dead `weakref.proxy` on the heap (whose ``__class__`` raises) does not stop the recorder."""
     suite = tmp_path / "suite"
-    suite.mkdir()
-    (suite / "memo.py").write_text("import functools\nfrom tests import slope_null\n\n"
-                                   "slope = functools.cache(slope_null.log_slope)\n")
+    (suite / "tests").mkdir(parents=True)
+    (suite / "memo.py").write_text("import functools\nfrom tests import cached, slope_null, sweep_context\n\n"
+                                   "slope = functools.cache(slope_null.log_slope)\n"
+                                   "context = cached.cache(lambda: sweep_context.SweepContext())\n"
+                                   "import weakref\n\n\nclass Gone:\n    pass\n\n\ndead = weakref.proxy(Gone())\n")
     shared = ("import pytest\nfrom tests import schedule\n\n\n@pytest.fixture(scope='module')\ndef table():\n"
               "    from tests import child_process\n    return child_process.cores()\n\n\n")
     shared += "from memo import slope\n\n\n"
@@ -197,17 +202,22 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     (suite / "test_one.py").write_text(shared + "def test_one(table):\n" + unit_of + memo)
     (suite / "test_two.py").write_text(shared + "def test_two():\n" + unit_of)
     (suite / "test_three.py").write_text(shared + "def test_three():\n" + memo)     # hits test_one's entry
+    (suite / "test_zclear.py").write_text(shared + "def test_clear():\n" + memo + "    slope.cache_clear()\n")
+    (suite / "tests" / "test_lineage.py").write_text(     # a `schedule.PER_TEST` file: a unit per test
+        "from memo import context\n\n\ndef test_fill():\n    assert context() is not None\n\n\n"
+        "def test_hit():\n    assert context() is not None\n\n\ndef test_last():\n    pass\n")
     records = tmp_path / "records"
-    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
-                           "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO, text=True,
-                          capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.conftest",
+                           "-p", "tests.map_mode", "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO,
+                          text=True, capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
     assert done.returncode == 0, done.stdout + done.stderr
-    data = premerge.build(records, "sha")
-    one, two, three = (next(deps for unit, deps in data["units"].items() if unit.endswith(name))
-                       for name in ("test_one.py", "test_two.py", "test_three.py"))
+    units = premerge.build(records, "sha")["units"]
+    one, two, three, clear = (units[f"test_{name}.py"] for name in ("one", "two", "three", "zclear"))
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two
-    assert "tests/slope_null.py" in one and "tests/slope_null.py" in three
+    assert "tests/slope_null.py" in one and "tests/slope_null.py" in three and "tests/slope_null.py" in clear
+    assert "tests/sweep_context.py" not in one + units["tests/test_lineage.py::test_last"]
+    assert "tests/sweep_context.py" in units["tests/test_lineage.py::test_hit"]
 
 
 def test_a_read_outside_any_unit_is_its_reading_modules(monkeypatch):
