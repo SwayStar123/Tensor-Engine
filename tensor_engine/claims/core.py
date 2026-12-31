@@ -180,61 +180,77 @@ def change_regimes_active() -> bool:
     return state is not None and state[1] is None
 
 
-@contextmanager
-def _regimes_into(log: list, sink: list | None = None):
-    state = _REGIMES.get()
-    token = _REGIMES.set((log, state[1], log if sink is None else sink))
-    try:
-        yield log
-    finally:
-        _REGIMES.reset(token)
+# The four reading contexts below are classes, not generators, for speed (one per rule term); an instance is single-use.
+class _regimes_into:
+    """Reads inside go to ``log`` (``sink``: where an effect's readings go past the holds, default ``log``). A class,
+    not a generator: it runs once per rule term."""
+
+    def __init__(self, log: list, sink: list | None = None):
+        self.log, self.sink = log, sink
+
+    def __enter__(self) -> list:
+        state = _REGIMES.get()
+        self.token = _REGIMES.set((self.log, state[1], self.log if self.sink is None else self.sink))
+        return self.log
+
+    def __exit__(self, *exc) -> None:
+        _REGIMES.reset(self.token)
 
 
-@contextmanager
-def held_readings():
+class held_readings:
     """The regimes and claims read inside, held back from the open `regimes_read` and `claims_used` (None where none is
     open): the caller logs them (`log_held`) only where the reading is used. An effect's readings inside pass it
     (`effect_regimes`)."""
-    regimes, used = _REGIMES.get(), _USED.get()
-    held_used = None if used is None else []
-    token = None if used is None else _USED.set((held_used, used[1]))
-    try:
-        if regimes is None:
-            yield None, held_used
-        else:
-            with _regimes_into([], regimes[2]) as held:
-                yield held, held_used
-    finally:
-        if token is not None:
-            _USED.reset(token)
+
+    def __enter__(self) -> tuple:
+        regimes, used = _REGIMES.get(), _USED.get()
+        held_used = None if used is None else []
+        self.used_token = None if used is None else _USED.set((held_used, used[1]))
+        self.regimes_token = held = None
+        if regimes is not None:
+            held = []
+            self.regimes_token = _REGIMES.set((held, regimes[1], held if regimes[2] is None else regimes[2]))
+        return held, held_used
+
+    def __exit__(self, *exc) -> None:
+        if self.regimes_token is not None:
+            _REGIMES.reset(self.regimes_token)
+        if self.used_token is not None:
+            _USED.reset(self.used_token)
 
 
-@contextmanager
-def captured_regimes():
+class captured_regimes:
     """The regimes read inside, effects' included, captured (None if no `regimes_read` is open): the caller logs them
     on (`log_regimes`), e.g. a recorded call that a replay logs again."""
-    if _REGIMES.get() is None:
-        yield None
-        return
-    with _regimes_into([]) as captured:
-        yield captured
+
+    def __enter__(self) -> list | None:
+        state = _REGIMES.get()
+        self.token = None
+        if state is None:
+            return None
+        captured = []
+        self.token = _REGIMES.set((captured, state[1], captured))
+        return captured
+
+    def __exit__(self, *exc) -> None:
+        if self.token is not None:
+            _REGIMES.reset(self.token)
 
 
-@contextmanager
-def effect_regimes():
+class effect_regimes:
     """The readings inside are an effect's (an emitted term, a requirement): they run whatever the enclosing terms
     become, so their regimes and claims pass every hold (`held_readings`)."""
-    state, used = _REGIMES.get(), _USED.get()
-    token = None if used is None else _USED.set((used[1], used[1]))
-    try:
-        if state is None:
-            yield
-        else:
-            with _regimes_into(state[2]):
-                yield
-    finally:
-        if token is not None:
-            _USED.reset(token)
+
+    def __enter__(self) -> None:
+        state, used = _REGIMES.get(), _USED.get()
+        self.used_token = None if used is None else _USED.set((used[1], used[1]))
+        self.regimes_token = None if state is None else _REGIMES.set((state[2], state[1], state[2]))
+
+    def __exit__(self, *exc) -> None:
+        if self.regimes_token is not None:
+            _REGIMES.reset(self.regimes_token)
+        if self.used_token is not None:
+            _USED.reset(self.used_token)
 
 
 @contextmanager

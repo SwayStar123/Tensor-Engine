@@ -79,19 +79,20 @@ def dependent(fn):
 
 
 def term_for(primitive, op):
-    from .rows import certified
     state = _current.get()
+    found = _ABSENT if state is None else state.terms.get(op, _ABSENT)
+    if found is not _ABSENT:
+        return found
+    from .rows import certified     # imported on a miss only: a hit is the common call
     if state is None:
         return certified(op, primitive.defn(op))
-    found = state.terms.get(op, _ABSENT)
-    if found is _ABSENT:
-        state.observe(op)
-        old, state.binding = state.binding, True
-        try:
-            # certified's nested term_for stores the term as written; facts memoised there must not read its spelling
-            found = state.terms[op] = certified(op, primitive.defn(op))
-        finally:
-            state.binding = old
+    state.observe(op)
+    old, state.binding = state.binding, True
+    try:
+        # certified's nested term_for stores the term as written; facts memoised there must not read its spelling
+        found = state.terms[op] = certified(op, primitive.defn(op))
+    finally:
+        state.binding = old
     return found
 
 
