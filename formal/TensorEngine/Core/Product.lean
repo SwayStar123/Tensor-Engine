@@ -40,7 +40,7 @@ def sideOk (a : Analysis) (mine theirs : List String) (other : String) (o : Op) 
 def decideAt (ops : List Op) (a : Analysis) (j : Nat) : Bool :=
   (ops[j]?).any fun o => match o.node.ins with
     | [x, y] =>
-      o.node.param.isNone && !o.node.sums.isEmpty && a.grown.any (fun ts => !ts.contains x && !ts.contains y) &&
+      a.valid && o.node.param.isNone && !o.node.sums.isEmpty && a.grown.any (fun ts => !ts.contains x && !ts.contains y) &&
         match producers (ops.map (·.node)) x, producers (ops.map (·.node)) y with
         | some px, some py => ops.all fun m => sideOk a px py y m && sideOk a py px x m
         | _, _ => false

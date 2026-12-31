@@ -14,8 +14,9 @@ def _features(labels):
 
 @dependent
 def _placements(op, defn):
-    """Cat along a feature axis with one verified placement per operand."""
-    if not transport.joins(op, defn):
+    """Cat along a feature axis with one verified placement per operand. `place_sound` gives the interval only, so a
+    part may wrap its operand on non-feature axes alone: it then reads it at the same feature coordinates."""
+    if not transport.joins(op, defn) or not all(map(_bare_features, defn.out.args)):
         return None
     out = defn.out
     feature = _features(out.labels)
@@ -36,6 +37,14 @@ def _placements(op, defn):
         return None
     limits = iter(Fraction(int(x), total) for x in reply.split())
     return feature.index(out.ix.out), tuple(zip(limits, limits, strict=True))
+
+
+def _bare_features(t):
+    while isinstance(t, term.Move):
+        if any(l.sort == term.FEATURE for l in (t.ix.axis, getattr(t.ix, "out", t.ix.axis))):
+            return False
+        t, = t.args
+    return True
 
 
 @dependent
