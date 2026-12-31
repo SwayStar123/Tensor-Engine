@@ -350,7 +350,7 @@ def test_balanced_on_a_stored_transposed_table_normalises_its_rows():
     from tensor_engine.torch_bridge import _stored_update_config
     graph = deep_transformer(modern=True)
     geometry = param_geometry(graph)
-    config = _stored_update_config(DEEPSEEK_V41, graph.params["embed"], geometry["embed"], "out", transposed=True)
+    config = _stored_update_config(DEEPSEEK_V41, graph.params["embed"], geometry["embed"], transposed=True)
     assert config["transform"] == Balanced(side="in")
     table = torch.randn(50, 16)
     u = config["transform"].execute(table, {}, 1, (0.9, 0.99), 1e-8)

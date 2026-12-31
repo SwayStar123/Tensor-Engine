@@ -3,8 +3,8 @@
 A Transfer reads the ports of one node. Reading holds those ports' producers, so an effect (Emit, Acting,
 Require, Regime) stays in its own scope. Only a single node can be exported as a single RuleSet.
 
-The registry declares the program for Lean replay. Instantiation must recover that program before
-selecting any alternative moment law. Compound programs are checked one wire at a time.
+The registry declares the program for Lean replay. A sum's or product's moment law is read where the core shows it,
+else the joint reading (`_moment_read`). Compound programs are checked one wire at a time.
 """
 from __future__ import annotations
 
@@ -56,7 +56,8 @@ class Transfer:
         program_type = SignedPaths if self.signed_paths else SumRules if self.sum_ports else r.RuleSet
         if self.joint is JointCapture.DIFFUSE_PRODUCT:
             program_type = ProductRules
-        return program_type(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
+        value = self.value if program_type in (SignedPaths, r.RuleSet) else program_type.read(self.value)
+        return program_type(name, value, self.change, _backward(self.pull(G)), self.parameter,
                             forward_homogeneity=forward_homogeneity, reads_logits=self.reads_logits,
                             ranks=self.ranks, source=source, state_direction=self.state_direction)
 
@@ -354,17 +355,18 @@ def softmax_parts(t):
 
 
 def _contraction(t, product, visit):
+    from .. import core
     from . import key_sum, matrix
     a, b = product.args
     scaled = product is not t
+    over = contractions.summed(product)
     if isinstance(b, term.Param):
         # A fresh declaration has no storage slots yet. Allocate the builder's output side first.
         weight = b
         if not b.slots:
-            read = contractions.summed(product)
             written = tuple(l for l in product.labels if l not in a.labels)
-            require(b.labels in (written + read, read + written), t, "a full input and output side for the matrix action")
-            weight = replace(b, labels=written + read, slots=matrix.slots(written, read))
+            require(b.labels in (written + over, over + written), t, "a full input and output side for the matrix action")
+            weight = replace(b, labels=written + over, slots=matrix.slots(written, over))
         # The local matrix theorem sees the operand as one input, not its producer's parameter axes.
         port = term.Input(a.labels, 0)
         local = replace(product, args=(port, weight))
@@ -377,22 +379,50 @@ def _contraction(t, product, visit):
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
             return visit(multiplied)
-        bound = contractions.summed(product)
-        reduced = term.red("sum", bound, multiplied)
+        reduced = term.red("sum", over, multiplied)
         require(reduced.labels == product.labels, t, "a supported output permutation for this contraction")
         return visit(reduced)
-    args = visit(a), visit(b)
+
+    # In a bilinear action only shared labels may be bound. A private query orients the two adjoints.
+    shared = set(a.labels) & set(b.labels)
+    missing = "a Gram law for this contraction and its two adjoint sums"
+    require(over and shared.issuperset(over), t, missing)
+    private = tuple(l for l in product.labels if l not in shared)
+    queries = [l for l in private if l.sort == term.POSITION]
+    if not queries:
+        end = 2 + len(over)
+        require(a.labels[:2] == b.labels[:2] == (term.B, term.P)
+                and a.labels[2:end] == b.labels[2:end] == over
+                and product.labels == (*a.labels[:2], *a.labels[end:], *b.labels[end:]), t, missing)
+        return Reading(t, (visit(a), visit(b)), lambda g, n, k, w, v: g.mix(
+            w, v, tuple(l.dim for l in over), n, scale=k if scaled else ONE))
+
+    require(len(queries) == 1, t, missing)
+    query, = queries
+    if query in b.labels:
+        a, b = b, a
+
     if not scaled and key_sum.over_keys(product, a, b):
-        return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
-                       summary(key_sum.key_sum, 2), domain=lambda op: (
+        require(core.available() or product.args == (a, b), t,
+                core.UNAVAILABLE.name + ": cannot establish contraction correspondence")
+        return Reading(t, (visit(a), visit(b)), lambda g, n, k, p, v: g.attend(p, v, n),
+                       summary(key_sum.key_sum, 2), sequences=(None, term.KEY),
+                       domain=lambda op: (
                            a.labels[1].count == op.attrs["queries"] and a.labels[2].count == op.attrs["keys"]))
-    over = contractions.summed(product)
-    if (over and a.labels[:2] == b.labels[:2] == (term.B, term.P)
-            and a.labels[2:2 + len(over)] == b.labels[2:2 + len(over)] == over
-            and product.labels == (*a.labels[:2], *a.labels[2 + len(over):], *b.labels[2 + len(over):])):
-        return Reading(t, args, lambda g, n, k, w, v: g.mix(w, v, tuple(l.dim for l in over), n,
-                                                           scale=k if scaled else ONE))
-    require(False, t, "a Gram law for this contraction and its two adjoint sums")
+
+    # Each retained common coordinate selects its own inner product over the same ordered suffix.
+    require(len(private) == 2 and private[0] == query and private[1].sort == term.KEY, t, missing)
+    key = private[1]
+    batch = a.labels[0]
+    kept = tuple(l for l in product.labels if l in shared and l != batch)
+    features = kept + over
+    require(batch.sort == term.BATCH and all(l.sort == term.FEATURE and l.dim is not None for l in features)
+            and a.labels == (batch, query, *features) and b.labels == (batch, key, *features)
+            and product.labels == (batch, query, key, *kept), t, missing)
+    require(core.available(), t, core.UNAVAILABLE.name + ": cannot establish contraction correspondence")
+
+    return Reading(t, (visit(a), visit(b)), lambda g, n, f, q, k: g.contract(q, k, tuple(l.dim for l in over), n),
+                   sequences=(term.POSITION, term.KEY))
 
 
 def _fold(t, visit):
@@ -601,8 +631,12 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     def region(node):
         original = sources.get(node, node)
         base = cuts.get(node)
-        on_join = not local and any(a in joins for a in node.args)
-        if not local and base in joins and node.fn in ("add", "sub", "mul", "sq"):
+        # The same joint-support obligation applies at any frontier with multiple graph operands.
+        from .. import core
+        joined = (not local and core.available() and base is not None and base is not node
+                  and len(visit(base).operands) > 1)
+        on_join = not local and (joined or any(a in joins for a in node.args))
+        if not local and (base in joins or joined) and node.fn in ("add", "sub", "mul", "sq"):
             return None     # graph arithmetic on graph operands; a square is the product of its operand with itself
         registered = on_join and structure.activation(replace(node, args=tuple(
             term.Input(a.labels, i) for i, a in enumerate(node.args))))
@@ -722,17 +756,21 @@ def _replay_program(rules):
     return header, tuple(registers)
 
 
+def _moment_read(value, premise: Stated, joint):
+    """``value`` where the core shows ``premise`` at the op or the call evaluates no graph (`vocabulary._moment`), else
+    ``joint``, which needs no moment law."""
+    from ..rulelang.vocabulary import UNREAD
+    return r.If(r.StrIn(r.Str("moment"), (premise.name, UNREAD)), value, joint)
+
+
 class ProductRules(r.RuleSet):
-    """Two forward readings of the same ports. Static replay only knows the independence law."""
+    """Two forward readings of the same ports: the independence law, or the monomial where it is not shown."""
 
-    @property
-    def joint_value(self):
-        left, right = (value for _, value in self.forward.args)
-        return claim("MONOMIAL_EXPONENT", partial=left, factor=right)
-
-    def claims(self, direction=None, lean=False):
-        names = super().claims(direction, lean)
-        return names + (self.joint_value.name,) if not lean and direction in (None, "forward") else names
+    @staticmethod
+    def read(value):
+        from ..assumptions import INDEPENDENT_FACTORS
+        left, right = (v for _, v in value.args)
+        return _moment_read(value, INDEPENDENT_FACTORS, claim("MONOMIAL_EXPONENT", partial=left, factor=right))
 
 
 class SignedPaths(r.RuleSet):
@@ -742,50 +780,11 @@ class SignedPaths(r.RuleSet):
 class SumRules(r.RuleSet):
     """Two signed inputs: ADD_BOUND and NONCANCEL_CORRELATED give max under uniform separation."""
 
-    @property
-    def joint_value(self):
-        from ..assumptions import INIT_SUM_SEPARATION
-        return r.Under((INIT_SUM_SEPARATION,), Cat(*(value for _, value in self.forward.args)))
-
-
-@memo.dependent
-def _moment_reading(declared, op):
-    """Read the same constructor on hand-declared ports until all kernels export their term."""
-    from ..assumptions import INDEPENDENT_FACTORS, ORTHOGONAL_ADDENDS
-    from ..primitives import of
-    if declared.source is None:
-        definition = memo.term_for(of(op), op)
-        if (definition is None or not isinstance(definition.out, term.Co)
-                or not all(isinstance(_peer_source(a), term.Input) for a in definition.out.args)):
-            return None
-        cell = read(definition.out, local=True)
-        if cell.transfer is None or not (cell.transfer.sum_ports or cell.transfer.joint is JointCapture.DIFFUSE_PRODUCT):
-            return None
-        instantiate(op, definition.out, declared, requested=cell)
-        declared = cell.transfer.rule_set(declared.name)
-    if isinstance(declared, ProductRules):
-        return INDEPENDENT_FACTORS.name, replace(declared, forward=declared.joint_value)
-    if isinstance(declared, SumRules):
-        return ORTHOGONAL_ADDENDS.name, replace(declared, forward=declared.joint_value)
-
-
-def forward(declared, op, xs, p, ctx):
-    """Select the conditional rule-language reading on the graph being evaluated, outside op memoisation."""
-    from .. import core, measurable, provenance
-    from ..rulelang import semantics
-    if declared.forward_homogeneity is None and len(xs) > 1 and p is None and hasattr(ctx, "graph"):
-        choice = _moment_reading(declared, op)
-        if choice:
-            premise_name, alternative = choice
-            bound = (op.output.producer is op and ctx.graph.tensors.get(op.output.name) is op.output
-                     and all(ctx.graph.tensors.get(x.name) is x for x in op.inputs))
-            facts = {}
-            if bound and core.available():
-                facts = provenance.once_in_scope("arithmetic moments", id(ctx.graph), ctx.graph,
-                                                 lambda: measurable.analyse(ctx.graph)).moments
-            if facts.get(op.output.name) != premise_name:
-                declared = alternative
-    return semantics.forward(declared, op, xs, p, ctx)
+    @staticmethod
+    def read(value):
+        from ..assumptions import INIT_SUM_SEPARATION, ORTHOGONAL_ADDENDS
+        joint = r.Under((INIT_SUM_SEPARATION,), Cat(*(v for _, v in value.args)))
+        return _moment_read(value, ORTHOGONAL_ADDENDS, joint)
 
 
 def instantiate(op, out, declared, *, requested=None):
