@@ -878,8 +878,7 @@ ASSUMPTION_DISPOSITIONS = {
     "polar router rows": ("upper-bound reading — `claims.SELECTED_RMS` proves the selected-row gain is at most the "
                           "flat gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
     "selected built rows": ("conditional modelling assumption — the backpropagated built change's coherent term is "
-                            "read on the selected rows (`claims.SELECTED_RMS`); a built part concentrating its "
-                            "operator-norm term there is not read"),
+                            "read on the selected rows (`claims.SELECTED_RMS`); unformalised"),
     "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
                                     "The upper side is decided separately"),
     "re-selection bounded by the held change": ("decided — checks a convex-combination path with a finite slot, fixed "

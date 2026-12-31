@@ -22,21 +22,32 @@ part is 0.0019 of the value path (0.0013 at the product lr). Along width at g = 
 1024) the stream gradient stays flat (n·rms 0.0102, 0.0103, 0.0100) and the grown part's share falls (0.0025, 0.0019,
 0.0010): no sweep gain (values after step 1).
 
-The coupled solve now certifies the routers' mu, min(e^-1/2 n^-1/2, g^1/2 n^-1) (Muon lr g^1/2 n^-1/2).
+The coupled solve now certifies `moe`'s and Kimi K3's router mu, min(e^-1/2 n^-1/2, g^1/2 n^-1) (Muon lr
+g^1/2 n^-1/2).
 
 A routed output's built change is read on its selected rows. dz is k-sparse, so the coherent part W0 W0ᵀ v of a change
 built through W0ᵀ sits on the k selected rows at σ n / √k, not at σ n / √N over all N (`SELECTED_BUILT_ROWS`,
 claims.SELECTED_RMS). The all-rows reading had floated `moe`'s router init to min(e^1/2 g^1/2 n^-1, n^-1/2), √(N/k)
 too large along experts; it is now min(g^1/2 n^-1, n^-1/2) under every optimizer (amended in
 `test_propagation_prereg.AMENDED`), and Kimi K3's coupled evaluation, which had diverged at the floated shares, settles
-there too: its routers float to the same init, router rows only. V4.1's router init stays held at n^-1, its atlas
-sampled on budget. Where `moe` and `moe_unnormalized` had stopped at a previous-solve fixed point (stated 8 and 5
-times, now 4 and 2), the stream gradient settles at n^-1, as under their other optimizers, from a max(..., n^-1) the
-oscillating router share inflated; the experts' gradients and moe_unnormalized's W_down lr follow. Measured on `moe` (Muon, one step, k = 2, 10 seeds, N = 32): Δx's cosine with
-W0ᵀ dz stays -0.006 from n = 256 to 1024, and the selected rows' built change has a coherent component (cosine with
+there too: its routers float to the same init, router rows only. That init is an envelope whose branches move
+differently along width, so Kimi K3's width transfer refuses it (`exponents.joint`,
+`test_conformance_coverage_replica`'s kimi_k3 cases): with the theory's unit constants (forward RMS σ√n, selected
+built change σ n / √k) the √k / n branch binds wherever k < n (by 5.7x at the reduced base, n = 64, k = 2), but the
+engine resolves no init envelope at a base build yet (open). V4.1's router init stays held at n^-1 and its
+values do not move, but its router mu is now composed from samples on budget (dual, Muon, headwise: no longer
+certified), and under Muon one router's built share passes the tractability bound and is read whole (more `*` rows).
+Where the router's share had inflated the stream gradient to a max(..., n^-1) (`moe` under Muon and HyperP,
+`moe_unnormalized` under Adam, nGPT, Muon and HyperP) it settles at n^-1, as under SGD (`moe_unnormalized`'s
+previous-solve fixed point stated 3 times, now 2); the experts' gradients and W_down's lr follow. With experts growing at fixed k
+the router init is now n^-1, not the hidden-like n^-1/2: its logits' init vanishes against their trained scale, so
+that margin read is degenerate (two-scale selection stated), and Complete-μE, which gives the router the
+backbone-width rule only, now disagrees on its init there as well.
+
+Measured on `moe` (Muon, one step, k = 2, 10 seeds, N = 32): Δx's cosine with W0ᵀ dz stays -0.006 from n = 256 to 1024, and the selected rows' built change has a coherent component (cosine with
 their gradient -0.067 → -0.129) growing like √n relative to its CLT part σ√n, which still dominates at these sizes
-(built per unit Δx 0.99 → 0.55); at a flat cosine it overtakes near n ≈ k / cos² ≈ 5·10⁴. A built part concentrating
-its operator-norm term there, which matters only where N > fan_in, is not read (stated).
+(built per unit Δx 0.99 → 0.55); at a flat cosine it overtakes near n ≈ k / cos² ≈ 5·10⁴. At σ = √k / n the built
+change per unit-RMS W0ᵀ v has RMS 0.99-1.01 on the selected rows (n = 256, 1024; N = 8 to 4096), 0.05-0.5 over all.
 
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 

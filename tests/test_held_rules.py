@@ -10,7 +10,6 @@ import pytest
 from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, parameterize, solve
 from tensor_engine.assumptions import Assumptions, Checked, NotDerived, NotMaximal, Verdict
 from tensor_engine.model_zoo.models import hourglass, readout_into_stack, two_stage_stack
-from tensor_engine.primitives.route import moe_block
 
 
 def crossed_fans(graph, axes) -> set[str]:
@@ -152,15 +151,6 @@ def test_a_crossed_init_held_is_bounded_with_its_uses_multiplier(factor):
     bound = solve.mono_min((-n.fan_in / 2).min(n.fan_out / 2 - n.fan_in) for n in uses if n.kind == "spectral")
     assert isinstance(issue, NotMaximal), issue
     assert (d.params["merge"].sigma + factor).le(bound) and f"keep stable, {bound - factor} " in issue
-
-
-def test_a_crossed_init_whose_shares_oscillate_is_held_and_stated():
-    """moe_block under SGD: with the router's init floated the built shares oscillate between envelopes; the router's
-    init is held (master's rules), stated, and not listed among the other held inits."""
-    d = derive_for(moe_block(), SGD)
-    held = crossed(d)["W_router"]
-    assert "every crossed fan's init: held" in held and "oscillating" in held
-    assert "W_router" not in stated(d, "inits held on joint rays").at
 
 
 def test_a_crossed_init_held_on_init_independent_rays_is_stated(monkeypatch):

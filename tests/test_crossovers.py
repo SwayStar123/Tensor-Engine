@@ -232,13 +232,14 @@ def test_a_claim_read_with_a_negative_coefficient_raises_the_rows_it_reaches():
     """The MoE block along experts under Adam: P_eff (claims.ROUTED_EFFECTIVE_POSITIONS, 1 + P k / N, its dropped term
     P k / N leading at the base) enters a sign update's coherent part as fan_in^2 / P_eff, so each member's change
     reads its value with coefficient -1/2: its crossover raises them (findings 2026-11-04, routed +0.27 above the
-    engine), while the router's propagation split lowers them; the routed change gets both."""
+    engine); the routed change gets every member's and the router's (whose built change, read on the k selected
+    logits, no longer reads experts through its propagation split)."""
     d = _moe_at_init()
     assert _reach_of(d, "experts", ("delta", "gate")) == {
         ("routed_effective_positions", "W_gate"): (RAISES, Fraction(-1, 2))}
     routed = _reach_of(d, "experts", ("delta", "routed"))
-    assert routed[("routed_effective_positions", "W_down")] == (RAISES, Fraction(-1, 2))
-    assert routed[("propagation_split", "W_router")] == (LOWERS, 1)
+    assert routed == {("routed_effective_positions", p): (RAISES, Fraction(-1, 2))
+                      for p in ("W_router", "W_gate", "W_up", "W_down")}
     (gate,) = d.crossover_reach("experts")["delta", "gate"]
     assert gate.tied and gate.mixed      # a path mix (`PATH_MIX`): no single power law
     with pytest.raises(ValueError, match="path mix"):

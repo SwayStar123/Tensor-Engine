@@ -189,6 +189,9 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     # experts growing with width at fixed k: the change built through the gate's W^T sits on the k selected logits at
     # sigma n / sqrt(k) (`SELECTED_BUILT_ROWS`), so the init is sqrt(k) / n, not the hidden-like n^-1/2
     assert fixed_topk_adam["gate"].init_std == minus_one
+    # its logits' init (n^-1/2) vanishes against their trained scale: a degenerate margin and two-scale selection
+    assert TWO_SCALE_SELECTION in fixed_topk_derivation.stated and [
+        i for i in fixed_topk_derivation.diagnostic_issues() if "selection margin gate below its trained scale" in i]
     assert fixed_topk_adam["gate"].multiplier == one
     # eps: the gate's init gradient, the routed output's times the expert output it scales
     assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_one
@@ -219,8 +222,8 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
         assert engine["adam_eps"] == table["adam_eps"] + init_grad(d) - d.params["gate"].grad
 
     # Complete-μE (weights renormalised over the active experts, `docs/papers/complete_mue.md`, its reference k >= 2)
-    # agrees on the LR and disagrees on the init: its ordinary-μP router reads the backpropagated change over all N
-    # logits, the engine on the k selected ones (sqrt(k) / n, findings 2026-12-31).
+    # agrees on the LR and disagrees on the init: it gives the router the backbone-width rule only, the engine reads the
+    # change built through its W^T on the k selected logits (sqrt(k) / n, findings 2026-12-31).
     _, normalised_adam = _topk_derived(False, normalize=True, top=2)
     _, normalised_growing_adam = _topk_derived(True, normalize=True, top=2)
     for adam, disagreements in ((normalised_adam, {"init_std"}), (normalised_growing_adam, {"init_std"})):

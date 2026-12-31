@@ -7072,8 +7072,8 @@ def _built_fans(op: Op) -> tuple[Mono, Mono]:
     norm = use_norm(op)
     if not of(op).applies_matrix(op):
         return norm.fan_in, norm.fan_out
-    routed = routed_output(op)
-    fan_out = norm.fan_out if routed is None else norm.fan_out - routed + op.attrs["support"]
+    routed, support = routed_output(op), op.attrs.get("support")
+    fan_out = norm.fan_out if routed is None or support is None else norm.fan_out - routed + support
     return norm.fan_in, fan_out + use(op).broadcast
 
 

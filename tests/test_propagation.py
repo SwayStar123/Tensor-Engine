@@ -439,6 +439,18 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     assert calls[0] == Propagation() and len(calls) <= 5
 
 
+def test_shares_oscillating_between_envelopes_refuse_the_floated_inits(monkeypatch):
+    """u's plain steps alternate between two envelopes: with crossed inits floated the derivation refuses them
+    (`solve._UnverifiedInits`, retried with them held, tests/test_held_rules.py); without, it damps the step."""
+    depth = Mono.of(depth=1)
+    a, b = (mono_min([W * F(-1, q), depth * F(-1, q)]) for q in (2, 4))
+    monkeypatch.setattr(solve, "derive_propagation", lambda d: Propagation(
+        (("u", b if d.assumptions.propagation.share("u") == a else a),)))
+    with pytest.raises(solve._UnverifiedInits, match="oscillating between envelopes"):
+        solve._derived_propagation(Assumptions(), _step(None)[0], floated=lambda d: True)
+    assert solve._derived_propagation(Assumptions(), _step(None)[0]).assumptions.propagation != Propagation()
+
+
 def test_shares_that_cycle_without_a_fixed_point_are_read_as_the_whole_change_built_and_say_so(monkeypatch):
     """u jumps across -3/8 (below it to -1/4, at or above it to -1/2) and v the other way: no fixed point, and no
     iterate is above the shares it implies; damped, the shares still cycle. The reason names no iterate."""

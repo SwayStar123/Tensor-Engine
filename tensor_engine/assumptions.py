@@ -2048,8 +2048,7 @@ SELECTED_BUILT_ROWS = Stated(
     "On a routed output the part of the input change built through W^T is read on the k selected rows at its coherent "
     "gain fan_in - k/2 (claims.SELECTED_RMS on claims.PROPAGATION_SPLIT's built term): the change backpropagation "
     "builds, W^T v with v on those rows, puts W W^T v there and spreads its cross terms over every row at the CLT gain. "
-    "Where N > fan_in, W W^T has rank fan_in and a built part concentrating more on them than its diagonal is not "
-    "read.")
+    "Where N > fan_in the same gain bounds the k x fan_in rows' operator norm (sqrt(fan_in) + sqrt(k)).")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",

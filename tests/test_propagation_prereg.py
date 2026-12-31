@@ -224,9 +224,9 @@ def _at(value, path):
 NON_LAZY_TIED = ("8566d08bf5: the non-lazy exact check reads an attained-compared row's attained terms, so it excludes "
                  "the frozen point (W init n^-1/2: the tied uses' attained change below the forward's); non-lazy along "
                  "width takes W's init n^-1 (findings 2026-12-28)")
-FLAT_ROUTED_GROWN = ("a flat update's routed grown backward is read at its operator norm, not the active blocks' aligned "
-                     "sum, and a routed output's built change on its selected rows (`SELECTED_BUILT_ROWS`), so the "
-                     "coupled evaluation settles and W_router's crossed init floats to sqrt(k) / n (findings 2026-12-31)")
+FLAT_ROUTED_GROWN = ("a routed output's built change is read on its selected rows (`SELECTED_BUILT_ROWS`; under Muon also "
+                     "the flat router's grown backward at its operator norm), so the coupled evaluation settles and "
+                     "W_router's crossed init floats to sqrt(k) / n (findings 2026-12-31)")
 CROSSED_ROUTER = "min(granularity^(1/2) n^-1, n^(-1/2))"
 # key -> (reason, {path: (frozen, amended)})
 AMENDED = {
