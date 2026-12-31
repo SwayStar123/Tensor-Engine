@@ -26,7 +26,8 @@ from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
-from tensor_engine.defn import scalar, term
+from tensor_engine.defn import reads, scalar, term
+from tensor_engine.defn.canonical import rebuild
 from tensor_engine.defn.memo import term_for
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.primitives.rope import rotary
@@ -3380,9 +3381,27 @@ def _zoo_emitted(name: str):
     return derivation, emitted[0]
 
 
+def _fixed_scale() -> Graph:
+    """A linear's output times the fixed literal 1/2 (a scale op without a parameter), its output the loss."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    g.loss(g.scale(g.linear(g.input("x", d, encoding=DENSE), d, "W"), Mono(), "s", base_factor=.5), MSE)
+    return g
+
+
+@cache
+def _local_emitted(name: str):
+    """The first certificate of a test graph: ``gelu_mlp`` (the mlp with gelu) or ``fixed_scale`` (`_fixed_scale`)."""
+    graph = M.mlp(act="gelu") if name == "gelu_mlp" else _fixed_scale()
+    derivation, (emitted,) = certificate.emit(lambda: derive_for(graph, ADAM))
+    return derivation, emitted
+
+
 def _bound_terms(edit=None, model: str = "mlp") -> dict:
-    """The core's term binding (`term-bind`) of ``model``'s first certificate, each line through ``edit(graph, line)``."""
-    derivation, emitted = _emitted() if model == "mlp" else _zoo_emitted(model)
+    """The core's term binding (`term-bind`) of ``model``'s first certificate (a zoo model's or `_local_emitted`'s),
+    each line through ``edit(graph, line)``."""
+    local = model in ("gelu_mlp", "fixed_scale")
+    derivation, emitted = _emitted() if model == "mlp" else _local_emitted(model) if local else _zoo_emitted(model)
     lines = emitted.text.split("\n")
     return term_witness.bindings("\n".join(lines if edit is None else (edit(derivation.graph, l) for l in lines)))
 
@@ -3620,14 +3639,87 @@ def test_a_program_move_or_leaf_nothing_binds_is_unbound_with_its_reason(name):
     assert _bound_terms(edit, "attention_block")["prog"][i] == reason
 
 
-NO_DATA = "not evaluable: an instruction with no value data"
 UNTIED = "a factor leaf the certificate does not bind"
 ZOO_UNBOUND = {     # model -> projection -> {(kind, the core's reason): ops}
     "lookup_mlp": {"vt": {}, "prog": {}, "row": {}},
-    "prenorm_mlp_stack": {"vt": {("stream", "not evaluable: fold"): 1, ("residual", UNTIED): 1},
-                          "prog": {("stream", NO_DATA): 1, ("residual", NO_DATA): 1}, "row": {}},
-    "attention_block": {"vt": {("contract", UNTIED): 1}, "prog": {("contract", UNTIED): 1}, "row": {}},
+    "prenorm_mlp_stack": {"vt": {}, "prog": {}, "row": {}},
+    "attention_block": {"vt": {}, "prog": {}, "row": {}},
 }
+
+
+@needs_core
+@pytest.mark.parametrize("plant", [None, " silu "], ids=["exact", "read as silu"])
+def test_a_gelu_term_binds_to_its_kernel_and_another_function_does_not(plant):
+    """`TermEval`'s gelu (erf: `Ops.floatErf`) binds the exact GELU's kernel, term and program; either read as silu
+    differs from it."""
+    i = _first(_local_emitted("gelu_mlp")[0].graph, "act")
+    for key in ("vt", "prog"):
+        edit = None if plant is None else _line_edit("act", "op", _field(key, lambda op, w: w.replace(" gelu ", plant)))
+        unbound = {j: v for j, v in _bound_terms(edit, "gelu_mlp")[key].items() if v != "ok"}
+        assert unbound == ({} if plant is None else {i: DIFFERS})
+
+
+BOUND_VALUE = "a factor leaf not its bound value"
+FACTOR_PLANTS = {   # name -> (edit of the scale's op line, the core's reason), on `_fixed_scale`
+    "as sent": (None, "ok"),
+    "dropped": (lambda op, line: re.sub(r" adFactor=\S+", "", line), UNTIED),
+    "moved": (lambda op, line: line.replace(" adFactor=1/2", " adFactor=3"), BOUND_VALUE),
+}
+
+
+@needs_core
+@pytest.mark.parametrize("name", FACTOR_PLANTS)
+def test_a_fixed_factor_leaf_binds_only_to_its_literal_emitted_without_a_trainer(name):
+    """A fixed factor of an op without a parameter is tied to the `adFactor` emitted with or without a trainer: its term
+    and program bind as sent; dropped or moved, they are unbound."""
+    edit, reason = FACTOR_PLANTS[name]
+    i = _first(_local_emitted("fixed_scale")[0].graph, "scale")
+    bound = _bound_terms(edit and _line_edit("scale", "op", edit), "fixed_scale")
+    assert bound["vt"][i] == bound["prog"][i] == reason
+
+
+def _rewritten(change):
+    """A `vt` field edit: the op's term with each node through ``change(node, inputs)`` operands first (``inputs``: its
+    input nodes by index), sent through the shipped encoder (`reads.valued`)."""
+    def edit(op, wire):
+        defn = term_for(primitives.of(op), op)
+        nodes = term.walk(defn.out)
+        inputs = {t.index: t for t in nodes if isinstance(t, term.Input)}
+        done = {}
+        for t in nodes:
+            done[t] = change(rebuild(t, done), inputs)
+        return reads.valued(op, replace(defn, out=done[defn.out]))[0]
+    return edit
+
+
+def _leaf_at_one(op, vl: str) -> str:
+    """The witness's factor leaf at 1."""
+    n = next(k for k, t in enumerate(term.walk(term_for(primitives.of(op), op).out)) if isinstance(t, term.Fac))
+    return ";".join(f"{n}:{_tensor([1.0])}" if entry.startswith(f"{n}:") else entry for entry in vl.split(";"))
+
+
+SQUARED = _rewritten(lambda t, inputs: term.Co((), "mul", (t, t)) if isinstance(t, term.Fac) else t)
+ON_STREAM = _rewritten(lambda t, inputs: replace(t, step=t.stream) if isinstance(t, term.Fold) else t)
+OTHER_CARRY = _rewritten(lambda t, inputs: replace(t, stream=inputs[1]) if isinstance(t, term.Fold) else t)
+RESIDUAL_PLANTS = {     # name -> (edit, the projection, the core's reason), on prenorm_mlp_stack's residual
+    # its free factor's leaf is the core's `freeLeaf`, whatever value the witness sends or the term reads it at
+    "free leaf at 1": (_line_edit("residual", "wit", _raw("vl", _leaf_at_one)), "vt", BOUND_VALUE),
+    "free factor squared": (_line_edit("residual", "op", _field("vt", SQUARED)), "vt", DIFFERS),
+    # its fold evaluates as its step and carries its op's stream input
+    "fold read as its stream": (_line_edit("residual", "op", _field("vt", ON_STREAM)), "vt", DIFFERS),
+    "fold carrying the branch": (_line_edit("residual", "op", _field("vt", OTHER_CARRY)), "vt",
+                                 "a fold not carrying its op's stream input"),
+}
+
+
+@needs_core
+@pytest.mark.parametrize("name", RESIDUAL_PLANTS)
+def test_a_residual_free_factor_or_fold_its_witness_does_not_bind_is_unbound(name):
+    """The prenorm residual binds as sent (`ZOO_UNBOUND`); a free factor leaf off the core's value, the factor read
+    squared, the fold read as its stream or carrying the branch input leave it unbound."""
+    edit, key, reason = RESIDUAL_PLANTS[name]
+    i = _first(_zoo_emitted("prenorm_mlp_stack")[0].graph, "residual")
+    assert _bound_terms(edit, "prenorm_mlp_stack")[key][i] == reason
 
 
 @needs_core

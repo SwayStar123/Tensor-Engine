@@ -164,6 +164,13 @@ def _witness(op, xs, w, out, ctx, seed: int) -> Witness | str:
                    tuple(g.reshape(-1) for g in grads[:len(xs)]), None if w is None else grads[-1].reshape(-1), unused)
 
 
+def free_leaf(i: int) -> float:
+    """The value op ``i``'s free factor runs at, (i + 3) / (i + 2): never 0 or 1 and distinct per op, so a term reading
+    it at another power, or reading another op's, differs (`TermBind.freeLeaf` computes the same and checks the leaf
+    against it; a divergence refuses, never binds)."""
+    return (i + 3) / (i + 2)
+
+
 def cotangent(n: int) -> torch.Tensor:
     """The witness cotangent over ``n`` root entries in label order: the high 16 bits r of k 2654435761 mod 2^32 as
     (2 r + 1) / 2^16 - 1, exact in float64, never 0 (`TermBind.cotangent` computes the same; a divergence between the
@@ -300,6 +307,9 @@ def _run(graph, buffers, fixed_max: int) -> tuple[list, object]:
     fixed = {name for op in small.ops for name in primitives.of(op).derived_extents(op, lambda d: extents[d.name])}
     model, inputs = executed(small, {n: k for n, k in extents.items() if n not in fixed}, depth=1, seq=seq,
                              buffers=buffers)
+    for i, op in enumerate(small.ops):
+        if op.output.name in model.factors and (unit := model.factor(op)):     # its value at the relative value 1
+            model.factors[op.output.name] = free_leaf(i) / unit
     gen = torch.Generator().manual_seed(SEED)
     with torch.no_grad():
         for key in model.params.keys():

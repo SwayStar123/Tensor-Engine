@@ -17,11 +17,12 @@
    - `masked` (−∞ is not real), `sel` (a top-k is not locally a function of given slots);
    - `fold`, `recur` (a growing axis), `table`, `shape`, `slot`, `opaque` (no value data on the wire);
    - `cat` (several operands), a non-zero-padded window, a size naming a dim, a grouped or first-winner max, red prod;
-   - log, softplus, gelu (no `Scalar` op), clamp (no floor on the wire), hardsigmoid (float32 slope), and run.py's
+   - log, softplus (no `Scalar` op), clamp (no floor on the wire), hardsigmoid (float32 slope), and run.py's
      other functions (reciprocal, sqrt0, equal, share, slope, winner, other acts).
    Division is the scalar type's: over ℝ x / 0 = 0, on Float NaN (a mean over zero rows). -/
 import TensorEngine.Core.Term
 import TensorEngine.Ops.Elementwise
+import TensorEngine.Ops.Gelu
 
 namespace TensorEngine.Core.Term
 
@@ -67,7 +68,7 @@ structure Valued where
 /-- The scalar functions a `co` node applies (`Fn.ofName` reads the term's name). -/
 inductive Fn where
   | add | sub | mul | div | neg | sq | sqrt | rsqrt | exp | max | min | identity
-  | relu | tanh | sigmoid | silu | sin | cos | abs | pow | «where»
+  | relu | tanh | sigmoid | silu | gelu | sin | cos | abs | pow | «where»
   deriving Repr, Inhabited, BEq, DecidableEq
 
 def Fn.ofName : String → Option Fn
@@ -75,6 +76,7 @@ def Fn.ofName : String → Option Fn
   | "sq" => some .sq | "sqrt" => some .sqrt | "rsqrt" => some .rsqrt | "exp" => some .exp
   | "max" => some .max | "min" => some .min | "identity" => some .identity
   | "relu" => some .relu | "tanh" => some .tanh | "sigmoid" => some .sigmoid | "silu" => some .silu
+  | "gelu" => some .gelu
   | "sin" => some .sin | "cos" => some .cos | "abs" => some .abs | "pow" => some .pow | "where" => some .where
   | _ => none
 
@@ -93,8 +95,9 @@ def Coord.put (c : Coord) : List Nat → List Nat → Coord
 abbrev Tensor (α : Type) := Coord → α
 
 /-- The scalar operations a value needs (`LT` and `decLt` for relu's and max/min's branches, `log` for a power's
-    derivative in its exponent). -/
-class Num (α : Type) extends Zero α, One α, Add α, Sub α, Mul α, Neg α, Div α, Max α, Min α, LT α, Scalar α where
+    derivative in its exponent, `ScalarErf` for gelu). -/
+class Num (α : Type) extends Zero α, One α, Add α, Sub α, Mul α, Neg α, Div α, Max α, Min α, LT α, Scalar α,
+    ScalarErf α where
   decLt : DecidableRel (α := α) (· < ·)
   log : α → α
 
@@ -164,6 +167,7 @@ def Fn.apply : Fn → List α → α
   | .tanh, [a] => Ops.tanhAct a
   | .sigmoid, [a] => Ops.sigmoid a
   | .silu, [a] => Ops.silu a
+  | .gelu, [a] => Ops.gelu a
   | .sin, [a] => Scalar.sin a
   | .cos, [a] => Scalar.cos a
   | .abs, [a] => if a < 0 then -a else a
@@ -192,6 +196,7 @@ def Fn.partial : Fn → Nat → List α → α
   | .tanh, _, [a] => tanhVjp 1 a
   | .sigmoid, _, [a] => sigmoidVjp 1 a
   | .silu, _, [a] => siluVjp 1 a
+  | .gelu, _, [a] => geluVjp 1 a
   | .sin, _, [a] => Scalar.cos a
   | .cos, _, [a] => -Scalar.sin a
   | .abs, _, [a] => if a < 0 then -1 else if 0 < a then 1 else 0
