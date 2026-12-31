@@ -1,7 +1,6 @@
 /- Minimum and divisor rows for derivation certificates. The checker supplies the lower replay of a call
    and the terms read by `Core/Lazy.lean`. Soundness: `Proofs/Core/Divisor.lean`. -/
 import TensorEngine.Core.Lazy
-import TensorEngine.Generated.Readings
 
 namespace TensorEngine.Core.Cert
 

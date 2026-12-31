@@ -1,8 +1,6 @@
 /- The shared lead gate covers every index of the actual decision, without assuming
    topological order, reachability, or that a rule mentions only its named inputs. -/
-import TensorEngine.Core.Chain
 import TensorEngine.Proofs.Core.Cert
-import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ValueRows
 
 namespace TensorEngine.Core.Cert

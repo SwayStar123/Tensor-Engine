@@ -15,7 +15,6 @@
    only. -/
 import TensorEngine.Core.NormGroup
 import TensorEngine.Core.Spectral
-import TensorEngine.Generated.Readings
 
 namespace TensorEngine.Core.Cert
 

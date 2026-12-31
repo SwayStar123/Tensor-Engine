@@ -1,9 +1,11 @@
 /- A common chi-square margin for all builds in a monomial envelope.
    The exponents and the current ray are checked separately: a large
    reference fan alone does not give a width limit. -/
-import TensorEngine.Proofs.Core.Spectral
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Analysis.Complex.ExponentialBounds
+import Mathlib.Algebra.Order.Ring.Star
+import TensorEngine.Core.Spectral
+import TensorEngine.Proofs.RuleCheck.Exp
 
 namespace TensorEngine.Core.Cert.Spectral
 

@@ -1,9 +1,7 @@
 /- Wire format of the scalar projection. Node numbers are postorder offsets. -/
-import TensorEngine.Core.Protocol
 import TensorEngine.Core.ScalarAffine
-import TensorEngine.Core.ScalarRows
 import TensorEngine.Core.ScalarDirection
-import TensorEngine.Core.ScalarKeys
+import TensorEngine.Core.ScalarRows
 import TensorEngine.Core.ScalarSums
 
 namespace TensorEngine.Core.ScalarApi

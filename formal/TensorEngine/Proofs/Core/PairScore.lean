@@ -2,12 +2,11 @@
    structural; the charged moments concern the post-transform rows themselves.
    No conditional law of a network is inferred from marginal exponents. -/
 import TensorEngine.Core.Cert
-import TensorEngine.Proofs.Core.Product
-import TensorEngine.Proofs.Core.Overlap
-import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.AttnCond.Contract
 import TensorEngine.Proofs.AttnCond.Norm
 import TensorEngine.Proofs.AttnCond.Rope
+import TensorEngine.Proofs.Core.Lookup
+import TensorEngine.Proofs.Core.Overlap
 
 namespace TensorEngine.Core.Cert
 

@@ -8,7 +8,6 @@
    certificate (`Core/Witness.lean`). `adam-compile` diagnoses a single solve; only `cert` returns the graph
    digest for the emitter to check.
    `cert-whatif <family>|...` accepts those blocker families (`decided`: the engine's decisions): never a verdict. -/
-import TensorEngine.Core.AdamOrder
 import TensorEngine.Core.NestApi
 import TensorEngine.Core.Queries
 import TensorEngine.Core.SolverData

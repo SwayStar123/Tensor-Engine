@@ -2,8 +2,9 @@
    derivative and quantitative step-zero theorem. The leading sizes,
    encoding of the executed terms, draw laws and pullback semantics remain
    premises. The energy comparison is not an entrywise moment identity. -/
-import TensorEngine.Proofs.Core.TokenSignal
 import TensorEngine.Proofs.Core.Dependence
+import TensorEngine.Proofs.Core.Spectral
+import TensorEngine.Proofs.Core.TokenSignal
 
 namespace TensorEngine.Core.Cert.Spectral
 

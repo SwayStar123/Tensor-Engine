@@ -1,10 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
-import TensorEngine.Proofs.Core.AdamCompileMoving
-import TensorEngine.Proofs.Core.AdamCompileSound
-import TensorEngine.Proofs.Core.AdamLinkExample
 import TensorEngine.Proofs.AdamTile.Witness
-import TensorEngine.Proofs.AdamNet.GaugeWitness
+import TensorEngine.Proofs.Core.AdamLinkExample
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
 import TensorEngine.Proofs.Core.Attained
@@ -17,27 +14,22 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.DepthCert
-import TensorEngine.Proofs.Core.DepthTie
 import TensorEngine.Proofs.Core.DepthWitness
-import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.Moments
-import TensorEngine.Proofs.Core.NormEntries
 import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.NetsorTermPasses
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.NetsorTrainKink
+import TensorEngine.Proofs.Core.NormEntries
 import TensorEngine.Proofs.Core.NormGroup
-import TensorEngine.Proofs.Core.Overlap
-import TensorEngine.Proofs.Core.OverlapGram
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premised
-import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadPremises
@@ -56,17 +48,13 @@ import TensorEngine.Proofs.Core.Shift
 import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
-import TensorEngine.Proofs.Core.Step
-import TensorEngine.Proofs.Core.StepCoef
 import TensorEngine.Proofs.Core.StepBound
-import TensorEngine.Proofs.Core.Support
+import TensorEngine.Proofs.Core.StepCoef
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramMean
-import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Transport
-import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.ValueRows
 import TensorEngine.Proofs.Core.ValueView
 import TensorEngine.Proofs.Core.Vanish
@@ -563,7 +551,7 @@ namespace TensorEngine.Core.Product
 end TensorEngine.Core.Product
 namespace TensorEngine.Core.Netsor
 
-#print axioms compile_sound
+#print axioms TensorEngine.Core.Netsor.compile_sound
 #print axioms axOf_unit
 #print axioms oneExample_of
 #print axioms compile_wf
