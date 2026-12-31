@@ -327,7 +327,7 @@ theorem fwdHyp_mul_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N
     (hsa : ∀ N i, ∫ ω, (X N ω i) ^ 2 = sa N) (hsb : ∀ N i, ∫ ω, (Y N ω i) ^ 2 = sb N) (hpos : ∀ N, 0 < n N) :
     FwdHypPrim A r op p ctx (sa :: sb :: rest) (EQ Ω n fun N ω i => Ops.mulElem (X N ω i) (Y N ω i)) := by
   refine FwdHypPrim.mul hk ⟨fun N _ => (hsa N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _,
-    fun N _ => (hsb N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _⟩ (fun N _ => ?_)
+    fun N _ => (hsb N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _⟩ 1 (fun N _ => le_of_eq ?_)
   have hint : ∀ i, Integrable (fun ω => (Ops.mulElem (X N ω i) (Y N ω i)) ^ 2) := by
     intro i
     have h := ((hind N i).comp (measurable_id.pow_const 2) (measurable_id.pow_const 2)).integrable_mul

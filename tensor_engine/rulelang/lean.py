@@ -1,17 +1,25 @@
-"""Emit the registry's rule sets as Lean data (`formal/TensorEngine/Rules/Gen.lean`), run by `Rules/Lang.lean`."""
+"""Emit the Lean rule model's generated files (`formal/TensorEngine/Rules/`): the registry's rule sets as data
+(`Gen.lean`, run by `Lang.lean`), the shared helpers (`GenHelpers.lean`) and the coefficients of the claims they read
+(`Claims/`, one module per claim, so a coefficient change rebuilds only what reads that claim)."""
 from __future__ import annotations
 
 import sys
 import textwrap
+from fractions import Fraction
 from pathlib import Path
 
+from .. import claims
+from ..rules import Channel
 from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
-               OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
-               StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var, walk)
+               OnCopies, OnTestedInput, Or, Param, PropagationGain, Prune, PULLBACK, Ref, Regime, Require, RuleSet, Saturate,
+               Scale, Str, StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var, claim_names, helpers, walk)
 
+PARAM_OPERAND = "(.orElse (.var .sigma) (.var .grown))"      # `Rules/Lang.lean`'s `Expr.readsParam`
 LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
+HELPERS_TARGET = TARGET.with_name("GenHelpers.lean")
+CLAIMS_TARGET = TARGET.with_name("Claims")
 
 
 def camel(name: str) -> str:
@@ -41,6 +49,8 @@ def _rank_argument(rank) -> None:
 
 
 def str_(s) -> str:
+    if isinstance(s, Param):          # the Lean definition's string parameter
+        return f"(.lit {s.name})"
     return f"(.var .{camel(s.name)})" if isinstance(s, Str) else f"(.lit {_string(s)})"
 
 
@@ -84,6 +94,9 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Sub):
         return f"(.sub {expr(n.a, names)} {expr(n.b, names)})"
     if isinstance(n, Scale):
+        count = len(getattr(claims, n.claim).terms)
+        if n.term is not None and not 0 <= n.term < count:      # Lean's `Claim.coef` would read 0
+            raise ValueError(f"Scale: claim {n.claim} has {count} terms, no term {n.term}")
         term = "Option.none" if n.term is None else f"(some {n.term})"
         return f"(.scale Claims.{n.claim} {_string(n.name)} {term} {expr(n.e, names)})"
     if isinstance(n, Times):
@@ -124,11 +137,13 @@ def expr(n, names: dict | None = None) -> str:
         _modelled_axis(n.axis)
         return f"(.deviation {n.input} {_string(n.axis)} {expr(n.otherwise, names)})"
     if isinstance(n, Regime):
-        operand = ("(.orElse (.var .sigma) (.var .grown))" if n.input_index is None
+        operand = (PARAM_OPERAND if n.input_index is None
                    else expr(Item("input", n.input_index)) if isinstance(n.input_index, str)
                    else f"(.input {n.input_index})")
         return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'} {_string(n.what)})"
     if isinstance(n, Emit):
+        if n.channel not in {c.value for c in Channel}:
+            raise ValueError(f"Emit to an unknown channel {n.channel!r}")
         return f"(.emit {_string(n.channel)} {expr(n.e, names)})"
     if isinstance(n, Acting):
         routed = f"{_nats(n.init)} {_nats(n.grown)} {'true' if n.decorrelates else 'false'}"
@@ -140,8 +155,16 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.actingClaim Claims.{n.e.name} {_args(n.e, names)} {routed})"
     if isinstance(n, Do):
         return f"(.seq {expr(n.effect, names)} {expr(n.then, names)})"
-    if isinstance(n, (Under, OnTestedInput)):        # the Lean model states no assumptions
-        return expr(n.e, names)
+    if isinstance(n, Under):
+        premises = f"[{', '.join(_string(s.name) for s in n.stated)}]"
+        over = ".none" if n.over is None else expr(n.over, names)
+        return f"(.under {premises} {over} {'true' if n.init_only else 'false'} {expr(n.e, names)})"
+    if isinstance(n, OnTestedInput):
+        fan_in, positions, how = ((n.fan_in, n.positions or Unit(), Str("structure")) if n.fan_in is not None
+                                  else (n.e.fan_in, n.e.positions, n.e.how))
+        routed = NEVER if n.routed is None else cond(n.routed, names)
+        return (f"(.testedUse {str_(how)} {expr(fan_in, names)} {expr(positions, names)} {routed} "
+                f"{expr(n.e, names)})")
     if isinstance(n, UpdateGains):
         _rank_argument(n.rank)
         rank = "(.var .rank)" if isinstance(n.rank, Var) and n.rank.name == "rank" else expr(n.rank, names)
@@ -153,6 +176,9 @@ def expr(n, names: dict | None = None) -> str:
         return (f"(.propagationGain {expr(n.fan_in, names)} {expr(n.fan_out, names)} {expr(n.share, names)} "
                 f"{_string(n.part)})")
     raise TypeError(n)
+
+
+NEVER = "(.strIn (.lit \"\") [])"      # a condition that never holds (an `OnTestedInput` without ``routed``)
 
 
 def _args(n: Claim, names: dict) -> str:
@@ -204,6 +230,11 @@ def rule_sets() -> list[RuleSet]:
     if len(set(names)) != len(names):
         raise ValueError(f"two rule sets share a name: {names}")
     return sets
+
+
+def branch_rule_sets() -> list[RuleSet]:
+    """The registry's rule sets and `PULLBACK`: every rule whose branches Lean evaluates."""
+    return [*rule_sets(), PULLBACK]
 
 
 def arms(rs: RuleSet) -> dict[tuple, tuple]:
@@ -273,12 +304,121 @@ def _imported(module: str, seen: set | None = None) -> set[str]:
     return seen
 
 
+def claim_module(name: str) -> str:
+    return "".join(w.capitalize() for w in name.split("_"))
+
+
+def rule_roots() -> list:
+    return [r for rs in branch_rule_sets() for _, roots in rs.roots() for r in roots]
+
+
 def imports() -> list[str]:
-    """`Rules/Lang.lean` and the coefficient modules (`Rules/Claims/`) of the claims the rule sets read that it does
-    not already import."""
-    names = {name for rs in rule_sets() for name in rs.claims(lean=True)}
-    claims = {"TensorEngine.Rules.Claims." + "".join(w.capitalize() for w in name.split("_")) for name in names}
-    return ["TensorEngine.Rules.Lang", *sorted(claims - _imported("TensorEngine.Rules.Lang"))]
+    """`Rules/Lang.lean` and the coefficient modules (`Rules/Claims/`) of the claims the rule sets and `PULLBACK` read,
+    in any field (the checker evaluates an `Under`'s count), that it does not already import."""
+    modules = {f"TensorEngine.Rules.Claims.{claim_module(name)}" for name in claim_names(rule_roots())}
+    return ["TensorEngine.Rules.Lang", *sorted(modules - _imported("TensorEngine.Rules.Lang"))]
+
+
+def _reads_context(n) -> bool:
+    return (isinstance(n, (Saturate, Require, Emit, Deviation, Regime, Acting, OnCopies, DeviatingAlong))
+            or isinstance(n, Str) and n.name in ("channel", "depth_how"))
+
+
+def check(rs: RuleSet) -> None:
+    """Refuse what a direction cannot run: `backward` and `param_activation` have no context (Python crashes, Lean would
+    read a default one), and only `forward`'s regime marks are read (`semantics.regime_reads`, `desiderata_lean`)."""
+    for direction, roots in rs.roots():
+        for n in (n for root in roots for n in walk(root)):
+            if direction in ("backward", "param_activation") and _reads_context(n):
+                raise ValueError(f"{rs.name}: {direction} has no context for {n}")
+            if direction != "forward" and isinstance(n, Regime) and (n.desideratum or n.divisor):
+                raise ValueError(f"{rs.name}: a Regime mark in {direction} would be dropped: forward only")
+
+
+def claim_modules() -> dict[Path, str]:
+    """`Claims/`: the coefficients of every claim the rule sets and the shared helpers read."""
+    from .. import claims, rules
+    files = {}
+    for name in sorted(claim_names(rule_roots()) | set(rules.HELPER_CLAIMS)):
+        c = getattr(claims, name)
+        terms = "[" + ", ".join(_pairs(t) for t in c.terms) + "]"
+        lines = [f"/- GENERATED by `python -m tensor_engine.rulelang --write` from claims.{name}; the rule model reads it.",
+                 "   Do not edit: change the source and regenerate (`tests/test_rulelang.py` checks freshness). -/",
+                 "import TensorEngine.Rules.Claim", "", "namespace TensorEngine.Rules.Claims", "",
+                 "open TensorEngine.Rules", "", f"/-- `{c.name}` -/", f"def {name} : Claim :=",
+                 f'  {{ name := "{c.name}", terms := {terms}, constants := {_pairs(c.constants)} }}', "",
+                 "end TensorEngine.Rules.Claims"]
+        files[CLAIMS_TARGET / f"{claim_module(c.name)}.lean"] = "\n".join(lines) + "\n"
+    return files
+
+
+def _rat(q: Fraction) -> str:
+    q = Fraction(q)
+    return f"({q.numerator} : Rat)" if q.denominator == 1 else f"({q.numerator} / {q.denominator} : Rat)"
+
+
+def _pairs(items) -> str:
+    return "[" + ", ".join(f'("{name}", {_rat(v)})' for name, v in items) + "]"
+
+
+def _option(s: str | None) -> str:
+    return "none" if s is None else f"some {_string(s)}"
+
+
+def _bool(b: bool) -> str:
+    return "true" if b else "false"
+
+
+def depth_coherence_table() -> list[tuple[str, bool, str | None]]:
+    """`rules.depth_coherence` over every channel and tie (None: the stated `depth_coherence`)."""
+    from types import SimpleNamespace
+    from .. import rules
+    from ..assumptions import Assumptions, Beta
+    own, op = Beta("1/7"), SimpleNamespace(output=SimpleNamespace(name="o"))     # a value no rule returns by itself
+    rows = []
+    for channel in rules.Channel:
+        for tied in (False, True):
+            how = rules.depth_coherence(channel, op, Assumptions(depth_coherence=own,
+                                                                 depth_tied=("o",) if tied else ()))
+            rows.append((channel.value, tied, None if how == own else how.value))
+    return rows
+
+
+def acting_routes_table() -> list[tuple[str, bool, str | None, str | None]]:
+    """`rules.acting_routes` over every channel and map."""
+    from .. import rules
+    return [(channel.value, decorrelates, *(None if to is None else to.value
+                                            for to in rules.acting_routes(channel, decorrelates)))
+            for channel in rules.Channel for decorrelates in (False, True)]
+
+
+def render_helpers() -> str:
+    lines = ["/- GENERATED by `python -m tensor_engine.rulelang --write` from `tensor_engine/rulelang/helpers.py` and",
+             "   `rules.depth_coherence` / `acting_routes`. Do not edit: change the source and regenerate. The hand-written",
+             "   gains and readers named here are proved equal to these (`Proofs/RuleCheck/Helpers.lean`). -/",
+             "import TensorEngine.Rules.Lang", "", "namespace TensorEngine.Rules.GenHelpers", "",
+             "open TensorEngine.Rules", ""]
+    for name, (params, e) in helpers.LEAN.items():
+        lines += [f"def {name} ({' '.join(params)} : String) : Expr :=", f"  {expr(e)}", ""]
+    depth = ",\n   ".join(f"({_string(c)}, {_bool(t)}, {_option(how)})" for c, t, how in depth_coherence_table())
+    acting = ",\n   ".join(f"({_string(c)}, {_bool(d)}, {_option(i)}, {_option(g)})"
+                           for c, d, i, g in acting_routes_table())
+    lines += ["/-- (channel, tied, coherence; `none`: the stated one) -/",
+              "def depthCoherence : List (String × Bool × Option String) :=", f"  [{depth}]", "",
+              "/-- (channel, decorrelates, init route, grown route) -/",
+              "def actingRoutes : List (String × Bool × Option String × Option String) :=", f"  [{acting}]", "",
+              "end TensorEngine.Rules.GenHelpers"]
+    return "\n".join(lines) + "\n"
+
+
+def files() -> dict[Path, str]:
+    """Every generated file and its content."""
+    return {TARGET: render(), HELPERS_TARGET: render_helpers(), **claim_modules()}
+
+
+def stale() -> list[Path]:
+    """Files under `Claims/` that the generator no longer produces."""
+    return sorted(set(CLAIMS_TARGET.glob("*.lean")) - set(claim_modules()))
 
 
 def render() -> str:
@@ -287,6 +427,8 @@ def render() -> str:
              "   `tests/test_rulelang.py` checks this file is fresh. -/",
              *(f"import {m}" for m in imports()), "", "namespace TensorEngine.Rules.Gen", "",
              "open TensorEngine.Rules", ""]
+    for rs in branch_rule_sets():
+        check(rs)
     names: dict = {}
     for lean_name, python_name, e in parts():
         lines += [f"/-- `{python_name}` -/", f"def {lean_name} : Expr :=", f"  {expr(e, names)}", ""]
@@ -300,6 +442,8 @@ def render() -> str:
         lines += [f"/-- `{rs.name}` -/", f"@[simp] def {rs.name} : RuleSet where",
                   f"  forward := {expr(rs.forward, names)}", f"  delta := {expr(rs.delta, names)}",
                   f"  backward := {backward}", f"  paramActivation := {param}", ""]
+    lines += ["/-- `rulelang.PULLBACK`: an input's gradient summed over its broadcast copies (`Rules.pullback`). -/",
+              "def pullback : Expr :=", f"  {expr(PULLBACK.backward[0], names)}", ""]
     for direction, kinds in dispatch().items():
         table = textwrap.wrap(", ".join(f"({_string(kind)}, {rs.name})" for kind, rs in kinds.items()), 112,
                               break_long_words=False, break_on_hyphens=False)
@@ -327,6 +471,13 @@ def desiderata_lean() -> str:
             "end TensorEngine.Generated\n")
 
 
-def write() -> Path:
-    TARGET.write_text(render(), encoding="utf-8", newline="\n")
-    return TARGET
+def write() -> list[Path]:
+    """Write the files that changed and remove stale ones; the paths touched."""
+    touched = [path for path, text in files().items()
+               if not path.exists() or path.read_text(encoding="utf-8") != text]
+    for path in touched:
+        path.write_text(files()[path], encoding="utf-8", newline="\n")
+    for path in stale():
+        path.unlink()
+        touched.append(path)
+    return touched

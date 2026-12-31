@@ -1,7 +1,7 @@
 """Rule-level verification: a Lean model of the engine's per-op exponent rules (rules.forward / delta / backward / param_activation), their soundness from the claims, and graph-level soundness.
 
 The model (`formal/TensorEngine/Rules/Model.lean`, Lean core only) mirrors `tensor_engine/rules.py` case by case and
-reads the claims' coefficients from a file generated from this package (`tests/gen_rulecheck_claims.py`);
+reads the claims' coefficients from a file generated from this package (`rulelang/lean.py`);
 `tests/test_rulecheck_differential.py` checks it equals rules.py on every rule call of real derivations (and on
 perturbed copies of them). The soundness theorems below are about that model.
 
@@ -84,7 +84,8 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "for the reverse pass (`BwdHyp`: linear aligned / init-scale / non-aligned, norm rms and l2, softmax, mul, "
         "residual pre-norm and normalized, contract, attend, expand, gain, lerp, bias / act / offset / reshape / "
         "rope / stream, add, concat at init and training scale), with the chain rule (a gradient bounded by the sum of the contributions "
-        "of the ops reading it) and every rule's success as hypotheses. The change channels: `deltaChannels` "
+        "of the ops reading it), every rule's success and no broadcast operand (the broadcast pullback, "
+        "BROADCAST_BACKWARD_SUM, is not covered) as hypotheses. The change channels: `deltaChannels` "
         "models solve._delta_terms (shared, local, prop, prop_grown; a channel's own terms followed by those emitted to it; "
         "compared with solve by the differential test) and `change_graph_sound` propagates the forward scale and "
         "the four channels' changes together (`changeNode`: one step of solve._propagate for a non-stream op), "
