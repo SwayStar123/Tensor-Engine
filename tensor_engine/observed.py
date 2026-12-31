@@ -30,7 +30,7 @@ from torch.utils.weak import WeakTensorKeyDictionary
 
 from . import frontend, fx_rewrites
 from .frontend import _leaf_functions, _state_restored, owned_inputs
-from .markers import TracedRun, marker_scope, user_class
+from .markers import marker_scope, user_class
 
 # frames of no user call site: torch's own, the tracer's (its proxies') and the observer's
 _SKIPPED = (os.path.dirname(torch.__file__) + os.sep, frontend.__file__, fx_rewrites.__file__, __file__)
@@ -221,7 +221,7 @@ def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple, p
     calls.bind(module)
     calls.inputs(owned)
 
-    class Run(TracedRun):
+    class Run(torch.fx.Interpreter):
         def run_node(self, node):
             calls.node = node.name
             if node.name in points:

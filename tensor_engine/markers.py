@@ -1,7 +1,6 @@
 """`frontend.multiplier` markers' values: a marker reads the table of the innermost scope (a set-up model's scoped
 `forward`, `marker_scope`), so one model's setup never changes another's forward; outside every scope it is refused
 where a live set-up model declares it, else identity."""
-import contextlib
 import functools
 import threading
 import weakref
@@ -130,12 +129,3 @@ def runs_unscaled(fn):
         with unscaled():
             return fn(*args, **kwargs)
     return run
-
-
-class TracedRun(torch.fx.Interpreter):
-    """An engine run of a traced graph: markers read the scope its caller holds, identity where none is (the traced
-    build, which no setup moved)."""
-
-    def run(self, *args, **kwargs):
-        with contextlib.nullcontext() if _tables() else unscaled():
-            return super().run(*args, **kwargs)

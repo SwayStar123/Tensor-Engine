@@ -27,7 +27,7 @@ from tensor_engine.markers import _tables, marker_scope
 from tensor_engine.setup_runtime import Scale, applied
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
-from tensor_engine.frontend import (Traced, _Builder, _symbolic_trace, canonical_graph, multiplier, stack_stream,
+from tensor_engine.frontend import (Traced, _Builder, _Recorder, _symbolic_trace, canonical_graph, multiplier, stack_stream,
                                     trace)
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            UNBIASED, VALUE_SHARED, linear, matmul, reverse_subtract, sdpa, subtract,
@@ -2298,6 +2298,16 @@ def test_a_set_up_copy_and_a_graph_traced_from_a_set_up_model_keep_its_markers(m
         ema.encode(*x)
 
 
+
+
+def test_an_engine_run_outside_every_scope_reads_markers_as_the_forward_does(marked_stacks):
+    """An engine interpreter run with no scope held pushed the identity: a marker a live set-up model declares ran
+    unscaled instead of being refused."""
+    setup, _ = marked_stacks
+    model, x = setup(2)
+    graph = canonical_graph(model, x)[0]
+    with pytest.raises(RuntimeError, match="call it through the model"):
+        _Recorder(graph).run(*x)
 
 
 def test_an_interrupted_forward_leaves_no_marker_scope(marked_stacks):
