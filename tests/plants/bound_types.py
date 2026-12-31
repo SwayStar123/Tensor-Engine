@@ -1,5 +1,5 @@
 """Planted faults of the bound types' guards (`bound_types`, `desiderata`), the attainment reader's upper-only reading
-and slot parse, the typing of upper-only rows, and the consumer-sum witness."""
+and slot parse, and the consumer-sum witness."""
 from __future__ import annotations
 
 import sys
