@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from . import core, dataflow
 from .checks import Fired
 from .graph import Dim, Graph, Op, Tensor, conv_extent, exact_count
-from .physical_layout import holds_features
+from .physical_layout import factors, holds_features
 
 if TYPE_CHECKING:
     from .assumptions import Stated
@@ -373,6 +373,34 @@ def recorded_index(t: Tensor) -> int | None:
     if len(rest) != 1 and rest[:1] != [1]:
         return None
     return rest[0] if isinstance(layout[rest[0]], tuple) else None
+
+
+@core.verified(lambda x, y: False)
+def fold_covers(x: Tensor, y: Tensor) -> bool:
+    """Whether a regroup of ``x``'s recorded layout into ``y``'s reads every point ``x``'s reads distinguish from a
+    point ``y``'s reads distinguish (the core's `foldCovers`, premise `Map.covers`)."""
+    if x.physical_layout is None or y.physical_layout is None:
+        return False
+    enc = _Encoder()
+    sides = [" ".join([str(len(t.physical_layout)), *(f"{enc.expr(_packed(a))} {int(s)}" for a, s in
+                                                      zip(t.physical_layout, _seen(t, lead=t is x)))])
+             for t in (x, y)]
+    return ask(f"reads.covers {sides[0]} {sides[1]}") == "1"
+
+
+def _packed(axis):
+    return ("mul", *factors(axis)) if len(factors(axis)) > 1 else axis
+
+
+def _seen(t: Tensor, lead: bool) -> list[bool]:
+    """Which recorded axes a read of ``t`` distinguishes: a dim ``t`` names once, and its recorded position axis; with
+    ``lead`` (an input) any other lead axis too where it records none, since a point there is not pinned."""
+    index, layout = recorded_index(t), t.physical_layout
+    def seen(i, a):
+        if holds_features(a):
+            return all(isinstance(d, Dim) and t.dims.count(d) == 1 for d in factors(a))
+        return i == index or lead and index is None and i > 0 and not (isinstance(a, int) and a == 1)
+    return [seen(i, a) for i, a in enumerate(layout)]
 
 
 def _recorded_axis(t: Tensor):

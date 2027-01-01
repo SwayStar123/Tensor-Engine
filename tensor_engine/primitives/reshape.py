@@ -19,7 +19,7 @@ from ..graph import Dim, Graph, Tensor, count_value, position_pick, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..physical_layout import PhysicalLayout, expanded, factors, holds_features
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from ..index_maps import IndexMap, Map, Regroup
+from ..index_maps import IndexMap, Map, Regroup, fold_covers
 from .base import (MAPS, NORMALISED, POSITION, SELECTS_ENTRIES,
                    Dependence, Primitive, Sums, Tail, laid_out_pairwise,
                    passes, rescaled)
@@ -199,14 +199,6 @@ def _regroup(joint: Dim, major: Dim, minor: Dim, split: bool) -> tuple[Regroup, 
     if major.extent is not None:
         return (Regroup(joint, major, minor, major.extent, split),)
     return (Regroup(joint, major, minor, major.built_gcd, split, True),) if major.built_gcd else ()
-
-
-def _keeps_batch(op) -> bool:
-    """Whether a fold keeps the batch axis as it is and makes no key or slot axis (an executed shape that states one
-    starts with the batch and has at most one other axis that is no feature)."""
-    shape = op.attrs["physical_shape"] if "physical_shape" in op.attrs else None
-    return shape is None or shape[0] == "batch" and sum(
-        not isinstance(a, Dim) and not _single(a) for a in shape[1:]) <= 1
 
 
 def _fold_keys(op) -> str:
@@ -534,7 +526,7 @@ class Reshape(Gather, Primitive):
             relation = Map("regroup", "gather", moves=ordered and _swaps_positions(attrs["order"], x.physical_layout))
         else:       # a fold or unfold between positions and features: an entry's position depends on its feature
             keys = _fold_keys(op)
-            relation = Map(("window", True), keys, moves=True, covers=keys == "identity" and _keeps_batch(op))
+            relation = Map(("window", True), keys, moves=True, covers=keys == "identity" and fold_covers(x, op.output))
         select = attrs.get("select") if attrs.get("slice") else None
         if select and len(x.dims) == len(op.output.dims) and all(
                 x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):

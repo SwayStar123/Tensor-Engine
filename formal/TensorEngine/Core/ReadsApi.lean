@@ -21,13 +21,16 @@
    `reads.flow <form> <k> <rows>… <j> <life>… <caps>` returns rows (zone, life, thresholds one/two, short);
    `reads.demand <use> <x> <y> <k> <needs>… <j> <siblings>… <key> <inherited> <full> <uniform>`
    `whole` gives value classes, siblings give lag and separation. Returns need, unlocated flag, lag (`_` if unsure).
-   `reads.atleast <F> <extent> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
+   `reads.atleast <F> <extent> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`);
+   `reads.covers <k> (<extent> <seen 0|1>)… <k> (<extent> <seen 0|1>)…` (a fold's input and output axes) answers 0|1
+   (`foldCovers`).
 
    `reads.term`, `reads.norms`, `reads.member`: label dictionary, upstream pair masks, topological nodes, root, input and
    output dim lists (`defn/reads.py`). The first returns per-input readings (a map as above, in `showReading`'s order:
    relation, block, kept, features, whole dims, passes, detached, lag, unsure, moves, covers; then keys, consumed,
    through, blind, absent, locals), then the row count. The second returns normalization sum nodes with their direct feature
    inputs, if any. The last takes an input and a feature slot and returns its structural coverage bit. -/
+import TensorEngine.Core.Cover
 import TensorEngine.Core.ReadsDemand
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Member
@@ -433,6 +436,10 @@ def op : Parser String := do
   | "reads.join" => do let a ← reads; pure (showReads (join a (← reads)))
   | "reads.seed" => do let F ← nat; pure (showFlat (seedAt (fun _ => F) (← floor)))
   | "reads.combine" => do let p ← reads; pure (showReads (combine p (← reads)))
+  | "reads.covers" =>
+      let axis : Parser Axis := do let e ← extent; pure ⟨e, ← bit⟩
+      let xs ← repeatP axis (← nat)
+      pure (showBit (foldCovers xs (← repeatP axis (← nat))))
   | "reads.seedev" =>
       let (f, ts) := seedEventually (← floor)
       pure (showFlat f ++ " " ++ showThresholds ts)

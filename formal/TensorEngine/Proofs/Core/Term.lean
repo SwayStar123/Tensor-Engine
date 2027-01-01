@@ -1018,7 +1018,8 @@ theorem localAlong_true {t : Term} {ls : List Nat} {ctx : Ctx} {x : Dims} {d : S
     (h : localAlong t ls ctx x (some d) = some true) :
     (∃ e ∈ x, e.1 = d) ∧ (∀ e ∈ x, e.1 = d → ctx.get e.2 = .point) ∧
       (∀ l ∈ ls, (labelOf t l).sort = .batch → ctx.get l = .point) ∧
-      (∀ l ∈ ls, (labelOf t l).sort = .position → lead t ls ≠ some l → ctx.get l = .point) ∧
+      (∀ l ∈ ls, (labelOf t l).sort = .position → lead t ls ≠ some l →
+        ctx.get l = .point ∨ (labelOf t l).extent = .lit 1 ∧ ctx.get l = .whole) ∧
       ∀ p, lead t ls = some p → ctx.get p = .point ∨ ctx.get p = .window := by
   unfold localAlong at h
   split at h
@@ -1037,10 +1038,11 @@ theorem localAlong_true {t : Term} {ls : List Nat} {ctx : Ctx} {x : Dims} {d : S
         exact Mode.beq_iff.1 (this.resolve_left (by decide))
       · have := List.all_eq_true.1 ho l hl
         have hlead : (some l == lead t ls) = false := by simpa using fun e => hne e.symm
-        simp only [hs, hlead, Bool.or_eq_true, Bool.false_eq_true, or_false] at this
-        rcases this with e | e
+        simp only [hs, hlead, Bool.or_eq_true, Bool.false_eq_true, or_false, Bool.and_eq_true] at this
+        rcases this with (e | e) | ⟨e1, e2⟩
         · exact absurd e (by decide)
-        · exact Mode.beq_iff.1 e
+        · exact .inl (Mode.beq_iff.1 e)
+        · exact .inr ⟨by simpa using e1, Mode.beq_iff.1 e2⟩
       · simp [hpl] at hp
         rcases hp with hp | hp <;> simp [Mode.beq_iff.1 hp]
 
@@ -1069,14 +1071,15 @@ theorem selection_whole (t : Term) (body : Body) (h : Hit) {ls : List Nat} {l a 
   simp [send, hn, arcs, Arc.emit, onLabels_get, transfer, hl]
 
 theorem other_position (t : Term) (ls : List Nat) (c : Ctx) {l : Nat}
-    (hl : l ∈ ls) (hs : (labelOf t l).sort = .position) (hp : lead t ls ≠ some l) (hc : c.get l = .whole) :
+    (hl : l ∈ ls) (hs : (labelOf t l).sort = .position) (hp : lead t ls ≠ some l) (hc : c.get l = .whole)
+    (hx : ((labelOf t l).extent == .lit 1) = false) :
     relation t ls c = (.top, false) := by
   have he : others t ls c = false := by
     apply Bool.eq_false_iff.2
     intro h
     have := List.all_eq_true.1 h l hl
     have hne : (some l == lead t ls) = false := by simpa using fun e => hp e.symm
-    simp [hs, hne, hc] at this
+    simp [hs, hne, hc, hx] at this
     exact absurd this (by decide)
   simp [relation, he]
 

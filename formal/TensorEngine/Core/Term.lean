@@ -464,9 +464,11 @@ def analyse (t : Term) : List Hit :=
 def lead (t : Term) (ls : List Nat) : Option Nat :=
   (ls.find? fun l => (labelOf t l).sort == .position) <|> ls.find? fun l => (labelOf t l).sort == .key
 
-/-- Its position labels other than the lead read at their own coordinate (a map relates one position). -/
+/-- Its position labels other than the lead read at their own coordinate, or of extent one and read whole (at their
+    one coordinate): a map relates one position. -/
 def others (t : Term) (ls : List Nat) (ctx : Ctx) : Bool :=
-  ls.all fun l => (labelOf t l).sort != .position || some l == lead t ls || ctx.get l == .point
+  ls.all fun l => (labelOf t l).sort != .position || some l == lead t ls || ctx.get l == .point ||
+    ((labelOf t l).extent == .lit 1 && ctx.get l == .whole)
 
 /-- The input's position relation and whether its reads are unsure. -/
 def relation (t : Term) (ls : List Nat) (ctx : Ctx) : Rel × Bool :=
@@ -701,6 +703,12 @@ structure Reading where
 def unitPosition (t : Term) (l : Nat) : Bool :=
   (labelOf t l).sort == .position && (labelOf t l).extent == .lit 1
 
+/-- A position label of extent one read through a pick of its one coordinate (a broadcast's source): whole. -/
+def unitPicked (t : Term) (xs : Indices) (l : Nat) : Bool :=
+  unitPosition t l && match lookup xs l with
+    | [.apply j (.pick k) _] => j == l && (k == 0 || k == -1)
+    | _ => false
+
 def squeezed (t : Term) (xs : Indices) (l : Nat) : Bool :=
   unitPosition t l && match lookup xs l with
     | [.apply _ (.radix ins outs) _] => (ins ++ outs).all (unitPosition t)
@@ -830,21 +838,23 @@ def sourceLabels (t : Term) (i : Nat) (r : Reach) : List Nat :=
 
 def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
     let ls := sourceLabels t i r
-    let (base, unsure) := relation t ls r.ctx
+    -- a `unitPicked` label reads its one coordinate, all of it
+    let ctx : Ctx := r.ctx.map fun (l, m) => (l, if unitPicked t r.indices l then Mode.whole else m)
+    let (base, unsure) := relation t ls ctx
     let out := (node t t.root).labels
     let p := lead t ls
-    let ks := keys t ls r.ctx
+    let ks := keys t ls ctx
     let es := (p.map (lookup r.indices)).getD []
-    let single := others t ls r.ctx
+    let single := others t ls ctx
     let secondary := ls.filter fun l =>
       (labelOf t l).sort == .position && (some l != p || ls[1]? != p) && !out.contains l
-    let second := secondary.find? fun l => r.ctx.get l == .whole
-    let own := p.all fun l => r.ctx.get l == .point || second == some l
+    let second := secondary.find? fun l => ctx.get l == .whole
+    let own := p.all fun l => ctx.get l == .point || second == some l
     let keyOnly := p.any fun l => (labelOf t l).sort == .key && out.contains l && !samePosition t l
     let base := if keyOnly && base == .identity then Rel.all else base
     let direct := if single then p.bind (positionExpr t · es) else none
     let block := if single then blockName es else none
-    let removed := p.any fun l => (labelOf t l).sort == .position && r.ctx.get l == .whole && !out.contains l
+    let removed := p.any fun l => (labelOf t l).sort == .position && ctx.get l == .whole && !out.contains l
     let kept := (lead t out).any fun l => (labelOf t l).extent == .lit 1
     let regroup := match es with
       | [.apply _ (.radix ..) _] => true
