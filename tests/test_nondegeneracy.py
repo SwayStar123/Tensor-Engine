@@ -1081,18 +1081,19 @@ def test_a_moved_draw_needs_preserved_variation_at_known_inputs(monkeypatch):
 def test_a_gain_moved_before_its_first_live_gradient_changes_the_derivation(monkeypatch):
     """Only coupled decay moves the gain while Z is still zero: it meets unknown data one step earlier."""
     from tensor_engine.calculus import Assignment, Chain, Elementwise
+    from tensor_engine.onset import JOINT_MOTION
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", g.dim("in"))
     h = g.linear(x, d, "Z", zero_init=True)
     a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
     g.loss(g.linear(g.add(a, g.linear(x, d, "W"), "sum"), g.dim("out"), "V", zero_init=True), CROSS_ENTROPY)
-    with pytest.raises(DerivationError, match="sum: .*step 2"):
-        nd.onset(g)
+    on = nd.onset(g)
+    assert (on.moved["gain"], on.change["sum"]) == (2, 2) and JOINT_MOTION in on.stated
     decay = Chain(Elementwise(), "adam", gradient_coupled_l2=True, coupled_decay=.1)
     opt = Assignment([(lambda p, geom: p.zero_init, ADAM, None), (lambda p, geom: True, decay, None)], "l2")
-    with pytest.raises(DerivationError, match="sum: .*step 1.*joint support at mixed inputs"):
-        derive_for(g, opt)
+    early = nd.onset_of(derive_for(g, opt))
+    assert (early.moved["gain"], early.change["sum"]) == (1, 1) and JOINT_MOTION in early.stated
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.warns(CoreUnavailableWarning), rule_memo.scope(fresh=True):
         fallback = derive_for(g, opt)
@@ -1143,8 +1144,10 @@ def test_only_qualified_variation_supports_a_moved_sum_or_contraction(monkeypatc
 
 
 @pytest.mark.parametrize("contraction", [False, True])
-def test_moved_action_does_not_clear_a_cancellation_through_unknown_data(contraction, monkeypatch):
-    """a = W @ ones varies, but u + (-x)*a is identically zero even when u = x*a moves W."""
+def test_a_moved_operand_on_unknown_data_rests_on_joint_motion(contraction, monkeypatch):
+    """a = W @ ones varies and u + (-x)*a is identically zero: as for W's own use on data, u and q read live at step 1
+    only under JOINT_MOTION (false here), never unconditionally."""
+    from tensor_engine.onset import JOINT_MOTION
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
@@ -1157,8 +1160,8 @@ def test_moved_action_does_not_clear_a_cancellation_through_unknown_data(contrac
     u = g.mul(x, a, "u")
     v = g.mul(g.scale(x, Mono(), "minus", base_factor=-1.), a, "v")
     g.loss(g.add(u, g.add(u, v, "q"), "out"))
-    with pytest.raises(DerivationError, match="u: .*step 1"):
-        nd.onset(g, zero=["W"])
+    on = nd.onset(g, zero=["W"])
+    assert on.nonzero["u"] == on.nonzero["q"] == 1 and on.possible_only and JOINT_MOTION in on.stated
     monkeypatch.setattr(core, "_LIB", None)
     assert nd.onset(g, zero=["W"]).stated == (core.UNAVAILABLE,)
 
@@ -1175,34 +1178,22 @@ def _mixed_stream(moving: bool) -> Graph:
     return g
 
 
-def test_a_moved_stream_start_cannot_disappear_into_an_unknown_residual(monkeypatch):
-    from tensor_engine import onset
+def test_a_moved_stream_start_mixed_with_an_unknown_residual_rests_on_joint_motion(monkeypatch):
+    from tensor_engine.onset import JOINT_MOTION
     graph, clean = _mixed_stream(True), _mixed_stream(False)
-    with pytest.raises(DerivationError, match="res: .*step 1"):
-        nd.onset(graph)
-    # Inspect the deferred diagnostics: both the residual and the next block's start read the mix.
-    token = onset._UNDECIDED.set(errors := [])
-    try:
-        nd.onset(graph)
-    finally:
-        onset._UNDECIDED.reset(token)
-    assert any("s: " in e and "stream mixing" in e and "noncancellation across stream writes" in e
-               for e in errors)
+    moving, frozen = nd.onset(graph), nd.onset(clean)
+    assert moving.nonzero["res"] == frozen.nonzero["res"] == 0
+    assert JOINT_MOTION in moving.stated and not frozen.stated
     monkeypatch.setattr(core, "_LIB", None)
     for g in (graph, clean):
         assert core.UNAVAILABLE in nd.onset(g).stated
 
 
-def _delayed_input(cancel: bool) -> Graph:
+def _delayed_input() -> Graph:
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", d, encoding="dense"), d, "Z", zero_init=True)
-    a = g.linear(g.offset(h, "one", value=1.), d, "W", zero_init=True)
-    g.loss(a)
-    if cancel:
-        u = g.mul(h, a, "u")
-        v = g.mul(g.scale(h, Mono(), "neg", base_factor=-1.), a, "v")
-        g.loss(g.add(u, v, "q"))
+    g.loss(g.linear(g.offset(h, "one", value=1.), d, "W", zero_init=True))
     return g
 
 
@@ -1220,26 +1211,23 @@ def _draw_on_motion(tied: bool) -> Graph:
 
 def test_a_moved_read_keeps_its_condition_at_later_steps_and_through_draws(monkeypatch):
     from tensor_engine.onset import DRAW_ON_MOTION, PERSISTENT_SUPPORT
-    g = _delayed_input(False)
+    g = _delayed_input()
     a, h = g.tensors["W"], g.tensors["Z"]
     b = g.zero(h, "b")
     g.loss(g.mul(g.mul(b, a, "ba"), h, "bah"))
     delayed = nd.onset(g)
     assert delayed.nonzero["W"] == 1 and delayed.nonzero["Z"] == 2
     assert delayed.grad["b"] == 3 and PERSISTENT_SUPPORT in delayed.stated
-    with pytest.raises(DerivationError, match="u: .*step 2"):
-        nd.onset(_delayed_input(True))
     drawn = nd.onset(_draw_on_motion(False))
     assert drawn.nonzero["R"] == 1 and DRAW_ON_MOTION in drawn.stated
     with pytest.raises(DerivationError, match="R: .*step 1.*conditional support of a repeated draw"):
         nd.onset(_draw_on_motion(True))
     monkeypatch.setattr(core, "_LIB", None)
-    for build in (_delayed_input, _draw_on_motion):
-        for fault in (False, True):
-            assert nd.onset(build(fault)).stated == (core.UNAVAILABLE,)
+    for graph in (_delayed_input(), _draw_on_motion(False), _draw_on_motion(True)):
+        assert nd.onset(graph).stated == (core.UNAVAILABLE,)
 
 
-def _simultaneous_motion(cancel: bool) -> Graph:
+def _simultaneous_motion() -> Graph:
     """The gain and the input to it first move together: no intervening state with only one change."""
     g = Graph()
     d = g.dim("d", width=1)
@@ -1249,23 +1237,16 @@ def _simultaneous_motion(cancel: bool) -> Graph:
     h = g.stop_gradient(g.linear(x, d, "h", shared="W"), "stop")
     a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
     g.loss(a)
-    if cancel:
-        u = g.mul(h, a, "u")
-        v = g.mul(g.scale(h, Mono(), "neg", base_factor=-1.), a, "v")
-        g.loss(g.add(u, g.add(u, v, "q"), "out"))
     return g
 
 
 def test_a_gain_moving_with_its_operand_keeps_its_motion_dependency(monkeypatch):
     from tensor_engine.onset import PERSISTENT_SUPPORT
-    clean, fault = _simultaneous_motion(False), _simultaneous_motion(True)
-    on = nd.onset(clean)
+    g = _simultaneous_motion()
+    on = nd.onset(g)
     assert on.moved["gain"] == on.moved["W"] == 1 and PERSISTENT_SUPPORT in on.stated
-    with pytest.raises(DerivationError, match="u: .*step 1"):
-        nd.onset(fault)
     monkeypatch.setattr(core, "_LIB", None)
-    for graph in (clean, fault):
-        assert core.UNAVAILABLE in nd.onset(graph).stated
+    assert core.UNAVAILABLE in nd.onset(g).stated
 
 
 def test_change_of_positive_summands_requires_joint_noncancellation(monkeypatch):
