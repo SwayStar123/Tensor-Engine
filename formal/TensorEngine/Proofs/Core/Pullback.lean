@@ -1,6 +1,6 @@
 /- The broadcast pullback passes the gradients `Rules.passes` names, so there `Rules.backward`'s gradient is its rule
    set's expression evaluated at that input (`backward_passes`): the expression `Core/Attained.lean`'s `gradNode`
-   reads an edge's attainment from (trusted: that it reads it as `RuleSet.runBackward` does). -/
+   reads an edge's attainment from (trusted: `attainedRun`'s specialised reading of that expression). -/
 import TensorEngine.Rules.Backward
 
 namespace TensorEngine.Rules
