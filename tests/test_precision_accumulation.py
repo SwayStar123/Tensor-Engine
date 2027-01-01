@@ -598,7 +598,7 @@ def _scan_declared(op):
     slots = op.attrs["slots"]
     certified = ("decay" in slots and contraction_certificate(op.inputs[slots.index("decay")]) is not None
                  and (not op.attrs["erase"] or erasure_contracts(dict(zip(slots, op.inputs)))))
-    return op.attrs["memory" if certified else "span"]
+    return op.attrs["memory"] if certified else op.counts.seq
 
 
 # the forward sums whose rules read an effective horizon below the structural count declared: (kind, sum) -> whether

@@ -316,9 +316,9 @@ class DeltaRule(Primitive):
         ins = dict(zip(slots, op.inputs))
         lead = term.leading(ins["q"])[2:] + term.features(ins["q"].dims[:-1])
         dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
-        memory = op.attrs["memory" if _short_memory(op) else "span"]
+        memory = op.attrs["memory"] if _short_memory(op) else op.counts.seq
         channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
-        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
+        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.counts.seq))
         return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx), coherence=op.attrs["memory"])
 
     sums = Sums.DECLARED
@@ -390,7 +390,7 @@ class DeltaRule(Primitive):
         lead = q.dims[:-1]
         if not v.dims or v.dims[:-1] != lead:
             raise ValueError(f"delta_rule {name}: v {v.dims} must be (*{lead}, dv)")
-        inputs, slots, per = [q, k, v], ["q", "k", "v"], {}
+        inputs, slots = [q, k, v], ["q", "k", "v"]
         if beta is not None:
             if beta.dims != lead:
                 raise ValueError(f"delta_rule {name}: beta {beta.dims} must be the lead dims {lead}")
@@ -402,7 +402,6 @@ class DeltaRule(Primitive):
                                  "(per head)")
             inputs.append(decay)
             slots.append("decay")
-            per = {"per": "channel" if decay.dims == q.dims else "head"}
         derived = effective_memory(graph.counts.seq, q.dims[-1].size, decay is not None, erase)
         if memory is None:
             memory = derived
@@ -417,8 +416,8 @@ class DeltaRule(Primitive):
         if not memory.le(graph.counts.seq):
             raise ValueError(f"delta_rule {name}: memory {memory} exceeds the sequence {graph.counts.seq} on some ray: "
                              "a state cannot hold more positions than exist")
-        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory, span=graph.counts.seq,
-                         erase=bool(erase), slots=tuple(slots), **per)
+        return graph._op(DeltaRule.kind, tuple(inputs), v.dims, name, memory=memory, erase=bool(erase),
+                         slots=tuple(slots))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(scan_rules.unroll, 0))

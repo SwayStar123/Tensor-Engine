@@ -26,8 +26,7 @@ class Transition:
 
     def matches(self, op, rec):
         return (op.attrs.get("slots") == self.slots and op.attrs.get("erase") == self.erase
-                and op.attrs.get("per") == self.per and rec.labels[1].count == op.attrs.get("span")
-                and rec.memory in (op.attrs.get("span"), op.attrs.get("memory")))
+                and rec.memory in (op.counts.seq, op.attrs.get("memory")))
 
 
 @fact
@@ -51,12 +50,13 @@ def rank_one(t) -> Transition | None:
                 return None
         case _:
             return None
-    slots = ("q", "k", "v")
+    names = {}          # gate port -> slot, in any port order
     match write:
         case term.Co(fn="mul", args=(strength, key)):
-            slots += ("beta",)
-            if not gates or gates.pop(0) is not strength or key is not k or strength.labels != q.labels[:-1]:
+            if strength not in gates or key is not k or strength.labels != q.labels[:-1]:
                 return None
+            names[strength] = "beta"
+            gates.remove(strength)
         case _ if write is not k:
             return None
     erase = False
@@ -66,13 +66,15 @@ def rank_one(t) -> Transition | None:
                 return None
             erase = True
             carried = base
-    if not gates:
-        return Transition(slots, erase) if carried is t.state else None
+    per = None
     match carried:
-        case term.Co(fn="mul", args=(decay, old)):
-            if gates == [decay] and old is t.state and decay.labels in (q.labels, q.labels[:-1]):
-                return Transition((*slots, "decay"), erase, "channel" if decay.labels == q.labels else "head")
-    return None
+        case term.Co(fn="mul", args=(decay, old)) if gates == [decay] and decay.labels in (q.labels, q.labels[:-1]):
+            names[decay] = "decay"
+            per = "channel" if decay.labels == q.labels else "head"
+            carried = old
+    if gates != [] and per is None or carried is not t.state:
+        return None
+    return Transition(("q", "k", "v", *(names[x] for x in t.at[3:])), erase, per)
 
 
 def _slot(name: str) -> Need:
@@ -151,10 +153,10 @@ CHANGE = Let("key", activation_gain(KEY_SIZE),
 DELTA = Do(If(Flag("erase"), Do(KEY_STEP, TRAINED_CONTRACTION), NOTHING), CHANGE)
 
 
-# the decay carries the key channel axis (its dims are q's, recorded by the builder as attrs[per]); else one per head
-CHANNEL_DECAY = str_eq(Str("per"), "channel")
+# the key channels one decay entry multiplies: 1 per channel, dk per head
+CHANNELS = Sub(Item("size", "q"), Item("size", "decay"))
 # the count of each sum a gradient claim's argument reads
-SUMMED = dict(key_sum=KEY_SIZE, value_sum=VALUE_SIZE, memory_sum=MEMORY, channel_sum=If(CHANNEL_DECAY, ONE_, KEY_SIZE))
+SUMMED = dict(key_sum=KEY_SIZE, value_sum=VALUE_SIZE, memory_sum=MEMORY, channel_sum=CHANNELS)
 
 
 def _summed(name: str, paths: int) -> Expr:
@@ -180,10 +182,13 @@ def _paths(name: str, **args) -> Under:
 
 _GRADIENT = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, g=G, key_sum=Ref("key"), value_sum=Ref("value"),
                  memory_sum=Ref("memory"))
-# q and k one tensor (or coherent at init): the key sum is aligned at every gradient scale, as in the forward (the
-# score of a position's own key is |k|^2, claims.DELTA_RULE_SELF_READ)
-GRADIENT = Let("key", If(COHERENT, aligned_gain(KEY_SIZE, "aligned"),
-                         aligned_gain(KEY_SIZE, Str("gradient_coherence"))),
+def _key_gain(size: Expr) -> If:
+    """A sum over key channels: aligned at every gradient scale when q and k are one tensor (or coherent at init), as
+    in the forward (the score of a position's own key is |k|^2, claims.DELTA_RULE_SELF_READ)."""
+    return If(COHERENT, aligned_gain(size, "aligned"), aligned_gain(size, Str("gradient_coherence")))
+
+
+GRADIENT = Let("key", _key_gain(KEY_SIZE),
                Let("value", aligned_gain(VALUE_SIZE, Str("gradient_coherence")),
                    Let("memory", _memory_gain(Str("gradient_coherence")),
                        Case(Str("slot"), (
@@ -192,7 +197,7 @@ GRADIENT = Let("key", If(COHERENT, aligned_gain(KEY_SIZE, "aligned"),
                            (("v",), _gradient("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT)),
                            (("beta",), _paths("DELTA_RULE_BACKWARD_BETA", **_GRADIENT)),
                            (("decay",), _paths("DELTA_RULE_BACKWARD_DECAY", **_GRADIENT,
-                                               channel_sum=If(CHANNEL_DECAY, ONE_, Ref("key")))))))))
+                                               channel_sum=_key_gain(CHANNELS))))))))
 
 
 def binding(op):
