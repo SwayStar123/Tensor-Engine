@@ -784,19 +784,27 @@ class Derivation(DesiderataReport):
         return {t.name: found[0] for t in self._learning() if (found := self._lazy_change(t.name, weights,
                                                                                           reported=reported))}
 
+    def proved_lazy(self) -> dict[str, Mono]:
+        """The `lazy` tensors an upper bound of whose change (the whole, or its own channels' part) is below their
+        natural scale, with that bound: shown not to learn, not only short of a witness."""
+        return {name: found[0] for name in self.lazy() if (found := self._lazy_change(name, proved=True))}
+
     def _lazy_change(self, name: str, weights: dict[str, Fraction] | None = None, attained: bool = False,
-                     reported: bool = False) -> Annotated[tuple[Mono | None, ...], Record]:
+                     reported: bool = False, proved: bool = False) -> Annotated[tuple[Mono | None, ...], Record]:
         """``(change,)``: the change ``name``'s non-lazy comparison finds below its natural scale (None: no such
         change), else ``()``. Every tensor's whole change, an upper bound, is read; then an `attained_compared` tensor
         (any tensor, with ``attained``) as its row reads it: its attained own channels' change, else its attained
         inherited change, times its own budget (`_own_budget`); any other its own channels' part times that budget.
         ``reported``: an `exempt` tensor's whole change alone (exemption waives the part's comparison, never a proved
-        laziness). ``weights``: along that ray (axis -> rate), not on every axis."""
+        laziness). ``proved``: the upper bounds alone (the whole change, the own channels' part). ``weights``: along
+        that ray (axis -> rate), not on every axis."""
         if self.delta[name] is None:
             return ()   # a function of the inputs only: no parameter can change it
         budget = self._own_budget(name)
         pairs = [(self.delta[name], ONE)]
-        if attained or name in self.attained_compared:
+        if proved:
+            pairs += [(self.own[name], budget)] if self.own[name] is not None else []
+        elif attained or name in self.attained_compared:
             own = self.attained_own.get(name)
             pairs.append((self.attained_delta.get(name) if own is None else own, budget))
         elif self.own[name] is not None:

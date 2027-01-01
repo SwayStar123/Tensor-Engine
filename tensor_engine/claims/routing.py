@@ -17,8 +17,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 The flip term a re-selection adds (`route_flip`) is in `claims/route_flips.py`."""
 from __future__ import annotations
 
-from ..assumptions import (ALIGNED_MEMBERS, BALANCED_EXPOSURE, NORMALIZER_EPS, ROUTER_OWN_DESCENT,
-                           SELECTED_MEAN_CENTERING_PREMISE, SOFTPLUS_RARE_STRADDLE,
+from ..assumptions import (ALIGNED_MEMBERS, BALANCED_EXPOSURE, NORMALIZER_EPS, ROUTED_SIGN_COHERENCE,
+                           ROUTER_OWN_DESCENT, SELECTED_MEAN_CENTERING_PREMISE, SOFTPLUS_RARE_STRADDLE,
                            SPREAD_ROUTING, UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from . import positivity
@@ -452,8 +452,10 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
 _TIES = TIES_CONDITIONAL
-_POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
-              "count P_eff = Theta(M) (Gaussian positions) is stated (routed sign coherence) and enters negatively")
+# P_eff = 1 / E[1 / M] is two-sided in M's law (the data exposure P k / N), so a factor read at it is attained once the
+# coherence over M is (stated): each role's other factors decide it
+_POSITIONS = positivity.Typed(ROUTED_SIGN_COHERENCE, "the effective count P_eff = Theta(M) over the selecting positions "
+                              "rests on the routed sign coherence")
 _OWN = "exact: given uncorrelated members' own changes"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----

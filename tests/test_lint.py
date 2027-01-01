@@ -85,15 +85,22 @@ def _deep_fading_derivation(tied):
     return derive_for(deep_transformer(branch_scale=L32, tied_depth=tied), ADAM)
 
 
-def test_a_tensor_with_no_attained_change_is_not_shown_to_learn():
-    """An attained-compared tensor with no attained change (`Derivation.lazy`'s None) is named not shown to learn,
-    not given a change scale."""
+@pytest.mark.parametrize("witness", [None, Mono.of(width=Fraction(-1, 2))])
+def test_a_tensor_short_of_its_witness_is_not_shown_to_learn(witness):
+    """An attained-compared tensor whose attained change is none or below its scale while its whole change reaches it
+    (`Derivation.lazy`, not `proved_lazy`) is named not shown to learn: a witness shortfall proves no laziness."""
     d = derive_for(mlp(), ADAM)
-    d = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": None},
-                            attained_delta={**d.attained_delta, "W_h1": None})
+    d = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": witness},
+                            attained_delta={**d.attained_delta, "W_h1": witness})
     (found,) = linting._lazy(d.graph, d)
-    assert (found.params, found.scaling) == (("W_h1",), "no attained change per step")
-    assert found.reason == "W_h1 are not shown to learn: no part of their per-step change is attained"
+    assert d.proved_lazy() == {}
+    if witness is None:
+        assert (found.params, found.scaling) == (("W_h1",), "no attained change per step")
+        assert found.reason == "W_h1 are not shown to learn: no part of their per-step change is attained"
+    else:
+        assert (found.params, found.scaling) == (("W_h1",), "attains n^(-1/2) per step")
+        assert found.reason == ("W_h1 are not shown to learn: their attained per-step change is below their scale "
+                                "(the whole may reach it)")
 
 
 def test_blocks_fading_with_depth():

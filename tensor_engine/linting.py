@@ -313,19 +313,27 @@ def _fading_fix(op, depth) -> str:
 
 
 def _lazy(graph, derivation) -> list[Finding]:
-    """One finding per offending change; None (no attained change to compare, `Derivation._lazy_change`): not shown
-    to learn."""
-    by_change: dict[Mono | None, list[str]] = {}
+    """One finding per offending change: proved where an upper bound of it is below scale
+    (`Derivation.proved_lazy`), else only its attained part falls short (None: none attained): not shown to learn."""
+    proved = derivation.proved_lazy()
+    by_change: dict[tuple[Mono | None, bool], list[str]] = {}
     for tensor, change in derivation.lazy().items():
-        by_change.setdefault(change, []).append(tensor)
+        by_change.setdefault((proved.get(tensor, change), tensor in proved), []).append(tensor)
     return [Finding("lazy", nearest_params(graph, *tensors),
-                    f"{', '.join(sorted(tensors))} "
-                    + ("are not shown to learn: no part of their per-step change is attained" if change is None else
-                       "do not learn: their per-step change is below their scale (init, at most 1)"),
-                    "no attained change per step" if change is None else f"changes like {change} per step",
+                    f"{', '.join(sorted(tensors))} " + _lazy_reason(change, shown),
+                    "no attained change per step" if change is None else
+                    f"changes like {change} per step" if shown else f"attains {change} per step",
                     "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
                     "so the desiderata can raise their change, or accept the lazy regime")
-            for change, tensors in by_change.items()]
+            for (change, shown), tensors in by_change.items()]
+
+
+def _lazy_reason(change: Mono | None, shown: bool) -> str:
+    if shown:
+        return "do not learn: their per-step change is below their scale (init, at most 1)"
+    if change is None:
+        return "are not shown to learn: no part of their per-step change is attained"
+    return "are not shown to learn: their attained per-step change is below their scale (the whole may reach it)"
 
 
 def _gauges(graph, optimizer, derivation, rules, dead: set[str]) -> list[Finding]:
