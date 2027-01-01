@@ -423,6 +423,7 @@ partial def statementOpen (env : Environment) (moduleOf : ModuleOf) (exact sided
   forallTelescope e fun xs body => do
     let mut acc := acc
     let mut here := scope
+    let first := acc.indexes.size
     if let some x := xs[0]? then
       if acc.scales.isEmpty then
         acc := { acc with scales := acc.scales.insert x.fvarId! }
@@ -435,8 +436,7 @@ partial def statementOpen (env : Environment) (moduleOf : ModuleOf) (exact sided
         acc := { acc with hypotheses := acc.hypotheses.push { binder with bounded := lowerBounded type } }
       else if ← indexBinder type then
         here := here.push x.fvarId!
-        let inhabited ← inhabitedOutright type
-        acc := { acc with indexes := acc.indexes.push { (← binderOf x type acc.conclusions.size) with inhabited },
+        acc := { acc with indexes := acc.indexes.push (← binderOf x type acc.conclusions.size),
                           domains := acc.domains.push type }
       else if ← constrainsTerm env moduleOf type <||>
           (pure (!isInst || project) <&&> carriesProof env moduleOf type) then
@@ -444,33 +444,44 @@ partial def statementOpen (env : Environment) (moduleOf : ModuleOf) (exact sided
         acc := { acc with bundles := acc.bundles.push { (← binderOf x type acc.conclusions.size) with head } }
       else
         acc := { acc with domains := acc.domains.push type }
-    if body.isAppOfArity ``And 2 then
-      return ← statement env moduleOf exact sided marks side fuel here body.appArg!
-        (← statement env moduleOf exact sided marks side fuel here body.appFn!.appArg! acc)
-    if let some head := body.getAppFn.constName? then
-      if (projectModule moduleOf head).isSome then
-        if let some unfolded ← unfoldDefinition? body then
-          -- a side marker is the identity (no fuel): its side holds for every conclusion and hypothesis inside
-          if marks.contains head then
-            return ← statement env moduleOf exact sided marks head.getString! fuel here unfolded acc
-          -- an opaque definition would hide its binders
-          if fuel == 0 then throwError "out of fuel unfolding {head}"
-          if !sided.contains head then
-            return ← statement env moduleOf exact sided marks side (fuel - 1) here unfolded acc
-          -- a sided predicate stays the head, but its body's binders are hypotheses of that conclusion
-          let sub ← statement env moduleOf exact sided marks side (fuel - 1) here unfolded {}
-          let n := acc.conclusions.size
-          let reroot (bs : Array Binder) := bs.map fun b => { b with lo := n, hi := some (n + 1) }
-          acc := { acc with hypotheses := acc.hypotheses ++ reroot sub.hypotheses,
-                            bundles := acc.bundles ++ reroot sub.bundles }
-    let mut head ← conclusionHead env moduleOf body
-    if body.isAppOfArity ``Iff 2 then
-      for part in [body.appFn!.appArg!, body.appArg!] do
-        let sub ← statement env moduleOf exact sided marks side fuel here part {}
-        if !part.isConstOf ``True && (restrictsInput sub ||
-            sub.conclusions.any fun (_, h, _) => !exact.contains h.toName) then
-          head := "Iff@restricted"
-    return { acc with conclusions := acc.conclusions.push (body, head, here), sides := acc.sides.push side }
+    let s ← (do
+      let mut acc := acc
+      if body.isAppOfArity ``And 2 then
+        return ← statement env moduleOf exact sided marks side fuel here body.appArg!
+          (← statement env moduleOf exact sided marks side fuel here body.appFn!.appArg! acc)
+      if let some head := body.getAppFn.constName? then
+        if (projectModule moduleOf head).isSome then
+          if let some unfolded ← unfoldDefinition? body then
+            -- a side marker is the identity (no fuel): its side holds for every conclusion and hypothesis inside
+            if marks.contains head then
+              return ← statement env moduleOf exact sided marks head.getString! fuel here unfolded acc
+            -- an opaque definition would hide its binders
+            if fuel == 0 then throwError "out of fuel unfolding {head}"
+            if !sided.contains head then
+              return ← statement env moduleOf exact sided marks side (fuel - 1) here unfolded acc
+            -- a sided predicate stays the head, but its body's binders are hypotheses of that conclusion
+            let sub ← statement env moduleOf exact sided marks side (fuel - 1) here unfolded {}
+            let n := acc.conclusions.size
+            let reroot (bs : Array Binder) := bs.map fun b => { b with lo := n, hi := some (n + 1) }
+            acc := { acc with hypotheses := acc.hypotheses ++ reroot sub.hypotheses,
+                              bundles := acc.bundles ++ reroot sub.bundles }
+      let mut head ← conclusionHead env moduleOf body
+      if body.isAppOfArity ``Iff 2 then
+        for part in [body.appFn!.appArg!, body.appArg!] do
+          let sub ← statement env moduleOf exact sided marks side fuel here part {}
+          if !part.isConstOf ``True && (restrictsInput sub ||
+              sub.conclusions.any fun (_, h, _) => !exact.contains h.toName) then
+            head := "Iff@restricted"
+      return { acc with conclusions := acc.conclusions.push (body, head, here), sides := acc.sides.push side }
+      : MetaM Statement)
+    -- `inhabited` is read only for an unused index (`unusedIndexes`), final once its telescope closes: the instance
+    -- search runs for those alone, in the same local context
+    let unused := unusedIndexes s
+    let indexes ← s.indexes.mapIdxM fun k b => do
+      if k < first || k >= acc.indexes.size || !unused.any (·.fvar == b.fvar) then
+        return b
+      return { b with inhabited := ← inhabitedOutright (← inferType (.fvar b.fvar)) }
+    return { s with indexes }
 
 /-- The shape of a statement: its binders' hypotheses and its conclusions, through `∧` and a project definition at
     the head (up to `fuel` times; a `sided` head, an upper or lower bound, stays the conclusion's head, its body's
