@@ -104,7 +104,7 @@ from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
                     Unsettled, check_ray_domain, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .setup_runtime import parameters
-from .torch_bridge import rebound
+from .torch_bridge import rebound, settings
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -1475,8 +1475,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     torch.manual_seed(seed)         # drawn in float32, then cast: the same init
                     model = GraphModel(graph, d, _unrefused(rules), shape, init_law=init_law).to(dtype)
                     if grouped is None:
-                        grouped = _measuring_param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
-                                                          base_weight_decay=base_weight_decay, base_betas=base_betas)
+                        grouped = settings(_measuring_param_groups(
+                            model, base_lr, base_eps / seq, optimizer=optimizer, base_weight_decay=base_weight_decay,
+                            base_betas=base_betas))
                     groups = rebound(grouped, model.params)
                     opt = EngineOptimizer(groups, record_damping=True)
                     trained = widened if again else []
@@ -3611,8 +3612,9 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                         moving = (_open_at_base(opened, finite_width.moving(d, axis, branched,
                                                                             (min(ratios), max(ratios))),
                                                 pasts, d, axis) if steps == 1 else joint)
-                        grouped = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                      base_betas=base_betas, reference=traced.bases, moving=moving)
+                        grouped = settings(traced.param_groups(
+                            model, rules, scale, base_lr, eps, optimizer=optimizer, base_betas=base_betas,
+                            reference=traced.bases, moving=moving))
                     groups = rebound(grouped, parameters(model))
                     opt = EngineOptimizer(groups, record_damping=True)
                     damped = []
@@ -3678,9 +3680,9 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                 signal.setdefault(ratio, {})[name] = tuple(map(max, signal.get(ratio, {}).get(
                                     name, (0.0, 0.0)), found))      # residue at every seed
                             if decay_grouped is None:
-                                decay_grouped = traced.param_groups(
+                                decay_grouped = settings(traced.param_groups(
                                     model, rules, scale, base_lr, eps, optimizer=optimizer, base_betas=base_betas,
-                                    base_weight_decay=DECAY_PROBE, reference=traced.bases, moving=moving)
+                                    base_weight_decay=DECAY_PROBE, reference=traced.bases, moving=moving))
                             decayed = rebound(decay_grouped, parameters(model))
 
                             def probe() -> tuple:    # every probe pass on one path: the measured passes', eval mode

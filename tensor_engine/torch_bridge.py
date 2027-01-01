@@ -209,12 +209,15 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     return groups
 
 
-def rebound(groups: list[dict], params: Mapping[str, torch.Tensor]) -> list[dict]:
-    """``groups`` (`param_groups` of another draw of one model, named by ``params``' keys) over ``params``' tensors,
-    without rendering them again; their settings copied as `param_groups` copies its descriptor, one copy shared by
-    every group."""
-    settings = copy.deepcopy([{k: v for k, v in group.items() if k != "params"} for group in groups])
-    return [{"params": [params[own["name"]]], **own} for own in settings]
+def settings(groups: list[dict]) -> list[dict]:
+    """``groups`` (`param_groups`) without their tensors: kept for another draw of the model, it holds none of this one."""
+    return [{k: v for k, v in group.items() if k != "params"} for group in groups]
+
+
+def rebound(rendered: list[dict], params: Mapping[str, torch.Tensor]) -> list[dict]:
+    """``rendered`` (`settings`) over ``params``' tensors (another draw of the model, by group name), without rendering
+    again; copied as `param_groups` copies its descriptor, one copy shared by every group."""
+    return [{"params": [params[own["name"]]], **own} for own in copy.deepcopy(rendered)]
 
 
 def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, param, geometry) -> str:
