@@ -1355,13 +1355,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  n^-1  depth
 enc.up+                ff0 x w0                1           n^(-1/2)  n^-1  depth_outer^-1 n^-1                                  n   1        1
 enc.gate+              ff0 x w0                1           n^(-1/2)  n^-1  depth_outer^-1 n^-1                                  n   1        1
 enc.down+              w0 x ff0                1           n^(-1/2)  n^-1  depth_outer^-1 n^-1                                  n   1        1
-merge+                 w1 x w0x4               1           n^(-1/2)  n^-1  n^-1                                                 n   1        1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    n   1        1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    n   1        1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    n   1        1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    n   1        1
-mid.scale+             heads1                  1           1         1     depth_mid^-1 n^-1                                    1   1        1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    n   1        1
+merge+                 w1 x w0x4               1           n^(-1/2)  n^-1  depth_mid^(-1/2) n^-1                                n   1        1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  n^-1  depth_mid^(-3/2) n^-1                                n   1        1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^(-3/2) n^-1                                n   1        1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^(-3/2) n^-1                                n   1        1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^(-3/2) n^-1                                n   1        1
+mid.scale+             heads1                  1           1         1     depth_mid^(-3/2) n^-1                                1   1        1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  n^-1  depth_mid^(-3/2) n^-1                                n   1        1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    n   1        1
 mid.up+                ff1 x w1                1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    n   1        1
 mid.gate+              ff1 x w1                1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    n   1        1
@@ -1405,13 +1405,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  B^(1/2) D^(
 enc.up+                ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 enc.gate+              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 enc.down+              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1                                                          B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)       B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2)    B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-1/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)       B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2)    B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 mid.up+                ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 mid.gate+              ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
@@ -1454,13 +1454,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  B^(1/2) D^(
 enc.up+                ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 enc.gate+              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 enc.down+              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1                                                          B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)       B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2)    B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-1/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)       B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2)    B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 mid.up+                ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 mid.gate+              ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2) n  B D^-1   B D^-1
@@ -1503,13 +1503,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  B D^-1 n^-1
 enc.up+                ff0 x w0                1           n^(-1/2)  B D^-1 n^-1  depth_outer^-1 D^(-1/2) n^-1                                           n   B D^-1   B D^-1
 enc.gate+              ff0 x w0                1           n^(-1/2)  B D^-1 n^-1  depth_outer^-1 D^(-1/2) n^-1                                           n   B D^-1   B D^-1
 enc.down+              w0 x ff0                1           n^(-1/2)  B D^-1 n^-1  depth_outer^-1 D^(-1/2) n^-1                                           n   B D^-1   B D^-1
-merge+                 w1 x w0x4               1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1                                                          n   B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             n   B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             n   B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             n   B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             n   B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B D^-1       depth_mid^-1 D^(-1/2) n^-1                                             1   B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             n   B D^-1   B D^-1
+merge+                 w1 x w0x4               1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-1/2) D^(-1/2) n^-1                                         n   B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-3/2) D^(-1/2) n^-1                                         n   B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-3/2) D^(-1/2) n^-1                                         n   B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-3/2) D^(-1/2) n^-1                                         n   B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-3/2) D^(-1/2) n^-1                                         n   B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B D^-1       depth_mid^(-3/2) D^(-1/2) n^-1                                         1   B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-3/2) D^(-1/2) n^-1                                         n   B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             n   B D^-1   B D^-1
 mid.up+                ff1 x w1                1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             n   B D^-1   B D^-1
 mid.gate+              ff1 x w1                1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             n   B D^-1   B D^-1
@@ -1552,13 +1552,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         n^(-1/2)  d
 enc.up+                ff0 x w0                n^(-1/2)    1         n^(-1/2)  depth_outer^-1 n^(-3/2)                                      n^(1/2)  1        1
 enc.gate+              ff0 x w0                n^(-1/2)    1         n^(-1/2)  depth_outer^-1 n^(-3/2)                                      n^(1/2)  1        1
 enc.down+              w0 x ff0                n^(-1/2)    1         n^(-1/2)  depth_outer^-1 n^(-3/2)                                      n^(1/2)  1        1
-merge+                 w1 x w0x4               n^(-1/2)    1         n^(-1/2)  n^(-3/2)                                                     n^(1/2)  1        1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        n^(1/2)  1        1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        n^(1/2)  1        1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        n^(1/2)  1        1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        n^(1/2)  1        1
-mid.scale+             heads1                  1           1         1         depth_mid^-1 n^-1                                            1        1        1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        n^(1/2)  1        1
+merge+                 w1 x w0x4               n^(-1/2)    1         n^(-1/2)  depth_mid^(-1/2) n^(-3/2)                                    n^(1/2)  1        1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         n^(-1/2)  depth_mid^(-3/2) n^(-3/2)                                    n^(1/2)  1        1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^(-3/2) n^(-3/2)                                    n^(1/2)  1        1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^(-3/2) n^(-3/2)                                    n^(1/2)  1        1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^(-3/2) n^(-3/2)                                    n^(1/2)  1        1
+mid.scale+             heads1                  1           1         1         depth_mid^(-3/2) n^-1                                        1        1        1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         n^(-1/2)  depth_mid^(-3/2) n^(-3/2)                                    n^(1/2)  1        1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        n^(1/2)  1        1
 mid.up+                ff1 x w1                n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        n^(1/2)  1        1
 mid.gate+              ff1 x w1                n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        n^(1/2)  1        1
@@ -1601,13 +1601,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         B^(1/2) D^(
 enc.up+                ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 enc.gate+              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 enc.down+              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)                                                              B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1 n^-1                                                     B^(1/2) D^(-1/2)          B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-1/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^(-3/2) n^-1                                                 B^(1/2) D^(-1/2)          B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 mid.up+                ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 mid.gate+              ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
@@ -1650,13 +1650,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         B^(1/2) D^(
 enc.up+                ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 enc.gate+              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 enc.down+              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)                                                              B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1 n^-1                                                     B^(1/2) D^(-1/2)          B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-1/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^(-3/2) n^-1                                                 B^(1/2) D^(-1/2)          B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 mid.up+                ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 mid.gate+              ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 B^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
@@ -1699,13 +1699,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         B D^-1 n^(-
 enc.up+                ff0 x w0                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_outer^-1 D^(-1/2) n^(-3/2)                                               n^(1/2)  B D^-1   B D^-1
 enc.gate+              ff0 x w0                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_outer^-1 D^(-1/2) n^(-3/2)                                               n^(1/2)  B D^-1   B D^-1
 enc.down+              w0 x ff0                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_outer^-1 D^(-1/2) n^(-3/2)                                               n^(1/2)  B D^-1   B D^-1
-merge+                 w1 x w0x4               n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-3/2)                                                              n^(1/2)  B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 n^(1/2)  B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 n^(1/2)  B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 n^(1/2)  B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 n^(1/2)  B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B D^-1           depth_mid^-1 D^(-1/2) n^-1                                                     1        B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 n^(1/2)  B D^-1   B D^-1
+merge+                 w1 x w0x4               n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-1/2) D^(-1/2) n^(-3/2)                                             n^(1/2)  B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-3/2) D^(-1/2) n^(-3/2)                                             n^(1/2)  B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-3/2) D^(-1/2) n^(-3/2)                                             n^(1/2)  B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-3/2) D^(-1/2) n^(-3/2)                                             n^(1/2)  B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-3/2) D^(-1/2) n^(-3/2)                                             n^(1/2)  B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B D^-1           depth_mid^(-3/2) D^(-1/2) n^-1                                                 1        B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-3/2) D^(-1/2) n^(-3/2)                                             n^(1/2)  B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 n^(1/2)  B D^-1   B D^-1
 mid.up+                ff1 x w1                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 n^(1/2)  B D^-1   B D^-1
 mid.gate+              ff1 x w1                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 n^(1/2)  B D^-1   B D^-1
@@ -2219,13 +2219,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  1         d
 enc.up+                ff0 x w0                1           n^(-1/2)  1         depth_outer^-1                                       1         1        1
 enc.gate+              ff0 x w0                1           n^(-1/2)  1         depth_outer^-1                                       1         1        1
 enc.down+              w0 x ff0                1           n^(-1/2)  1         depth_outer^-1                                       1         1        1
-merge+                 w1 x w0x4               1           n^(-1/2)  1         1                                                    1         1        1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  1         depth_mid^-1                                         1         1        1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  1         depth_mid^-1                                         1         1        1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  1         depth_mid^-1                                         1         1        1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  1         depth_mid^-1                                         1         1        1
-mid.scale+             heads1                  1           1         1         depth_mid^-1 n^-1                                    1         1        1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  1         depth_mid^-1                                         1         1        1
+merge+                 w1 x w0x4               1           n^(-1/2)  1         depth_mid^(-1/2)                                     1         1        1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  1         depth_mid^(-3/2)                                     1         1        1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  1         depth_mid^(-3/2)                                     1         1        1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  1         depth_mid^(-3/2)                                     1         1        1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  1         depth_mid^(-3/2)                                     1         1        1
+mid.scale+             heads1                  1           1         1         depth_mid^(-3/2) n^-1                                1         1        1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  1         depth_mid^(-3/2)                                     1         1        1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  1         depth_mid^-1                                         1         1        1
 mid.up+                ff1 x w1                1           n^(-1/2)  1         depth_mid^-1                                         1         1        1
 mid.gate+              ff1 x w1                1           n^(-1/2)  1         depth_mid^-1                                         1         1        1
@@ -2274,7 +2274,7 @@ mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  undetermine
 mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) depth_mid^-1 n^-1                                                                            B^(1/2) D^(-1/2)                                                                                      1        1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) depth_mid^(-3/2) n^-1                                                                        B^(1/2) D^(-1/2)                                                                                      1        1
 mid.out_proj+          w1 x w1                 1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.up+                ff1 x w1                1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
@@ -2318,13 +2318,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  B^(1/2) D^(
 enc.up+                ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_outer^-1                                                B^(1/2) D^(-1/2)           1        1
 enc.gate+              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_outer^-1                                                B^(1/2) D^(-1/2)           1        1
 enc.down+              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_outer^-1                                                B^(1/2) D^(-1/2)           1        1
-merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2)                                                               B^(1/2) D^(-1/2)           1        1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1                                                  B^(1/2) D^(-1/2)           1        1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1                                                  B^(1/2) D^(-1/2)           1        1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1                                                  B^(1/2) D^(-1/2)           1        1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1                                                  B^(1/2) D^(-1/2)           1        1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2)           1        1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1                                                  B^(1/2) D^(-1/2)           1        1
+merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^(-1/2)                                              B^(1/2) D^(-1/2)           1        1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^(-3/2)                                              B^(1/2) D^(-1/2)           1        1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^(-3/2)                                              B^(1/2) D^(-1/2)           1        1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^(-3/2)                                              B^(1/2) D^(-1/2)           1        1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^(-3/2)                                              B^(1/2) D^(-1/2)           1        1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2)           1        1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^(-3/2)                                              B^(1/2) D^(-1/2)           1        1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1                                                  B^(1/2) D^(-1/2)           1        1
 mid.up+                ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1                                                  B^(1/2) D^(-1/2)           1        1
 mid.gate+              ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1                                                  B^(1/2) D^(-1/2)           1        1
@@ -2372,7 +2372,7 @@ mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  undetermine
 mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.scale+             heads1                  1           1         B D^-1                                                                                                depth_mid^-1 D^(-1/2) n^-1                                                                            1                                                                                                     1        1
+mid.scale+             heads1                  1           1         B D^-1                                                                                                depth_mid^(-3/2) D^(-1/2) n^-1                                                                        1                                                                                                     1        1
 mid.out_proj+          w1 x w1                 1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.up+                ff1 x w1                1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
@@ -2416,13 +2416,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         n^(1/2)  de
 enc.up+                ff0 x w0                n^(-1/2)    1         n^(1/2)  depth_outer^-1 n^(-1/2)                                      n^(-1/2)  1        1
 enc.gate+              ff0 x w0                n^(-1/2)    1         n^(1/2)  depth_outer^-1 n^(-1/2)                                      n^(-1/2)  1        1
 enc.down+              w0 x ff0                n^(-1/2)    1         n^(1/2)  depth_outer^-1 n^(-1/2)                                      n^(-1/2)  1        1
-merge+                 w1 x w0x4               n^(-1/2)    1         n^(1/2)  n^(-1/2)                                                     n^(-1/2)  1        1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         n^(1/2)  depth_mid^-1 n^(-1/2)                                        n^(-1/2)  1        1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         n^(1/2)  depth_mid^-1 n^(-1/2)                                        n^(-1/2)  1        1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         n^(1/2)  depth_mid^-1 n^(-1/2)                                        n^(-1/2)  1        1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         n^(1/2)  depth_mid^-1 n^(-1/2)                                        n^(-1/2)  1        1
-mid.scale+             heads1                  1           1         1        depth_mid^-1 n^-1                                            1         1        1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         n^(1/2)  depth_mid^-1 n^(-1/2)                                        n^(-1/2)  1        1
+merge+                 w1 x w0x4               n^(-1/2)    1         n^(1/2)  depth_mid^(-1/2) n^(-1/2)                                    n^(-1/2)  1        1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         n^(1/2)  depth_mid^(-3/2) n^(-1/2)                                    n^(-1/2)  1        1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         n^(1/2)  depth_mid^(-3/2) n^(-1/2)                                    n^(-1/2)  1        1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         n^(1/2)  depth_mid^(-3/2) n^(-1/2)                                    n^(-1/2)  1        1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         n^(1/2)  depth_mid^(-3/2) n^(-1/2)                                    n^(-1/2)  1        1
+mid.scale+             heads1                  1           1         1        depth_mid^(-3/2) n^-1                                        1         1        1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         n^(1/2)  depth_mid^(-3/2) n^(-1/2)                                    n^(-1/2)  1        1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         n^(1/2)  depth_mid^-1 n^(-1/2)                                        n^(-1/2)  1        1
 mid.up+                ff1 x w1                n^(-1/2)    1         n^(1/2)  depth_mid^-1 n^(-1/2)                                        n^(-1/2)  1        1
 mid.gate+              ff1 x w1                n^(-1/2)    1         n^(1/2)  depth_mid^-1 n^(-1/2)                                        n^(-1/2)  1        1
@@ -2470,7 +2470,7 @@ mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         undetermine
 mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) depth_mid^-1 n^-1                                                                            B^(1/2) D^(-1/2)                                                                                      1        1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) depth_mid^(-3/2) n^-1                                                                        B^(1/2) D^(-1/2)                                                                                      1        1
 mid.out_proj+          w1 x w1                 n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.up+                ff1 x w1                n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
@@ -2514,13 +2514,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         B^(1/2) D^(
 enc.up+                ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_outer^-1 n^(-1/2)                                               B^(1/2) D^(-1/2) n^(-1/2)  1        1
 enc.gate+              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_outer^-1 n^(-1/2)                                               B^(1/2) D^(-1/2) n^(-1/2)  1        1
 enc.down+              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_outer^-1 n^(-1/2)                                               B^(1/2) D^(-1/2) n^(-1/2)  1        1
-merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)                                                              B^(1/2) D^(-1/2) n^(-1/2)  1        1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 B^(1/2) D^(-1/2) n^(-1/2)  1        1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 B^(1/2) D^(-1/2) n^(-1/2)  1        1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 B^(1/2) D^(-1/2) n^(-1/2)  1        1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 B^(1/2) D^(-1/2) n^(-1/2)  1        1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)          B^(-1/2) depth_mid^-1 n^-1                                                     B^(1/2) D^(-1/2)           1        1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 B^(1/2) D^(-1/2) n^(-1/2)  1        1
+merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^(-1/2) n^(-1/2)                                             B^(1/2) D^(-1/2) n^(-1/2)  1        1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^(-3/2) n^(-1/2)                                             B^(1/2) D^(-1/2) n^(-1/2)  1        1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^(-3/2) n^(-1/2)                                             B^(1/2) D^(-1/2) n^(-1/2)  1        1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^(-3/2) n^(-1/2)                                             B^(1/2) D^(-1/2) n^(-1/2)  1        1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^(-3/2) n^(-1/2)                                             B^(1/2) D^(-1/2) n^(-1/2)  1        1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)          B^(-1/2) depth_mid^(-3/2) n^-1                                                 B^(1/2) D^(-1/2)           1        1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^(-3/2) n^(-1/2)                                             B^(1/2) D^(-1/2) n^(-1/2)  1        1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 B^(1/2) D^(-1/2) n^(-1/2)  1        1
 mid.up+                ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 B^(1/2) D^(-1/2) n^(-1/2)  1        1
 mid.gate+              ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 B^(1/2) D^(-1/2) n^(-1/2)  1        1
@@ -2568,7 +2568,7 @@ mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         undetermine
 mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.scale+             heads1                  1           1         B D^-1                                                                                                depth_mid^-1 D^(-1/2) n^-1                                                                            1                                                                                                     1        1
+mid.scale+             heads1                  1           1         B D^-1                                                                                                depth_mid^(-3/2) D^(-1/2) n^-1                                                                        1                                                                                                     1        1
 mid.out_proj+          w1 x w1                 n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 mid.up+                ff1 x w1                n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
@@ -3083,13 +3083,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  1   depth_o
 enc.up+                ff0 x w0                1           n^(-1/2)  1   depth_outer^-1                                       -   1        1
 enc.gate+              ff0 x w0                1           n^(-1/2)  1   depth_outer^-1                                       -   1        1
 enc.down+              w0 x ff0                1           n^(-1/2)  1   depth_outer^-1                                       -   1        1
-merge+                 w1 x w0x4               1           n^(-1/2)  1   1                                                    -   1        1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  1   depth_mid^-1                                         -   1        1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  1   depth_mid^-1                                         -   1        1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  1   depth_mid^-1                                         -   1        1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  1   depth_mid^-1                                         -   1        1
-mid.scale+             heads1                  1           1         1   depth_mid^-1 n^-1                                    1   1        1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  1   depth_mid^-1                                         -   1        1
+merge+                 w1 x w0x4               1           n^(-1/2)  1   depth_mid^(-1/2)                                     -   1        1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  1   depth_mid^(-3/2)                                     -   1        1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  1   depth_mid^(-3/2)                                     -   1        1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  1   depth_mid^(-3/2)                                     -   1        1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  1   depth_mid^(-3/2)                                     -   1        1
+mid.scale+             heads1                  1           1         1   depth_mid^(-3/2) n^-1                                1   1        1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  1   depth_mid^(-3/2)                                     -   1        1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  1   depth_mid^-1                                         -   1        1
 mid.up+                ff1 x w1                1           n^(-1/2)  1   depth_mid^-1                                         -   1        1
 mid.gate+              ff1 x w1                1           n^(-1/2)  1   depth_mid^-1                                         -   1        1
@@ -3138,7 +3138,7 @@ mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  undetermine
 mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) depth_mid^-1 n^-1                                                                            B^(1/2) D^(-1/2)  1        1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) depth_mid^(-3/2) n^-1                                                                        B^(1/2) D^(-1/2)  1        1
 mid.out_proj+          w1 x w1                 1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 mid.up+                ff1 x w1                1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
@@ -3182,13 +3182,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  B^(1/2) D^(
 enc.up+                ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1                                                -                 1        1
 enc.gate+              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1                                                -                 1        1
 enc.down+              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1                                                -                 1        1
-merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2)                                                               -                 1        1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1                                                  -                 1        1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1                                                  -                 1        1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1                                                  -                 1        1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1                                                  -                 1        1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2)  1        1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1                                                  -                 1        1
+merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-1/2)                                              -                 1        1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2)                                              -                 1        1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2)                                              -                 1        1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2)                                              -                 1        1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2)                                              -                 1        1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2)  1        1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2)                                              -                 1        1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1                                                  -                 1        1
 mid.up+                ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1                                                  -                 1        1
 mid.gate+              ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1                                                  -                 1        1
@@ -3236,7 +3236,7 @@ mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  undetermine
 mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
 mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
 mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-mid.scale+             heads1                  1           1         B D^-1                                                                                                depth_mid^-1 D^(-1/2) n^-1                                                                            1   1        1
+mid.scale+             heads1                  1           1         B D^-1                                                                                                depth_mid^(-3/2) D^(-1/2) n^-1                                                                        1   1        1
 mid.out_proj+          w1 x w1                 1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
 mid.up+                ff1 x w1                1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
@@ -3280,13 +3280,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         1   depth_o
 enc.up+                ff0 x w0                n^(-1/2)    1         1   depth_outer^-1 n^(-1/2)                                      -   1        1
 enc.gate+              ff0 x w0                n^(-1/2)    1         1   depth_outer^-1 n^(-1/2)                                      -   1        1
 enc.down+              w0 x ff0                n^(-1/2)    1         1   depth_outer^-1 n^(-1/2)                                      -   1        1
-merge+                 w1 x w0x4               n^(-1/2)    1         1   n^(-1/2)                                                     -   1        1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         1   depth_mid^-1 n^(-1/2)                                        -   1        1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         1   depth_mid^-1 n^(-1/2)                                        -   1        1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         1   depth_mid^-1 n^(-1/2)                                        -   1        1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         1   depth_mid^-1 n^(-1/2)                                        -   1        1
-mid.scale+             heads1                  1           1         1   depth_mid^-1 n^-1                                            1   1        1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         1   depth_mid^-1 n^(-1/2)                                        -   1        1
+merge+                 w1 x w0x4               n^(-1/2)    1         1   depth_mid^(-1/2) n^(-1/2)                                    -   1        1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         1   depth_mid^(-3/2) n^(-1/2)                                    -   1        1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         1   depth_mid^(-3/2) n^(-1/2)                                    -   1        1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         1   depth_mid^(-3/2) n^(-1/2)                                    -   1        1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         1   depth_mid^(-3/2) n^(-1/2)                                    -   1        1
+mid.scale+             heads1                  1           1         1   depth_mid^(-3/2) n^-1                                        1   1        1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         1   depth_mid^(-3/2) n^(-1/2)                                    -   1        1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         1   depth_mid^-1 n^(-1/2)                                        -   1        1
 mid.up+                ff1 x w1                n^(-1/2)    1         1   depth_mid^-1 n^(-1/2)                                        -   1        1
 mid.gate+              ff1 x w1                n^(-1/2)    1         1   depth_mid^-1 n^(-1/2)                                        -   1        1
@@ -3334,7 +3334,7 @@ mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         undetermine
 mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) depth_mid^-1 n^-1                                                                            B^(1/2) D^(-1/2)  1        1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) depth_mid^(-3/2) n^-1                                                                        B^(1/2) D^(-1/2)  1        1
 mid.out_proj+          w1 x w1                 n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
 mid.up+                ff1 x w1                n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
@@ -3378,13 +3378,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         B^(1/2) D^(
 enc.up+                ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^(-1/2)                                               -                 1        1
 enc.gate+              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^(-1/2)                                               -                 1        1
 enc.down+              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^(-1/2)                                               -                 1        1
-merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)                                                              -                 1        1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 -                 1        1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 -                 1        1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 -                 1        1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 -                 1        1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^-1                                                     B^(1/2) D^(-1/2)  1        1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 -                 1        1
+merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-1/2) n^(-1/2)                                             -                 1        1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-1/2)                                             -                 1        1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-1/2)                                             -                 1        1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-1/2)                                             -                 1        1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-1/2)                                             -                 1        1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^-1                                                 B^(1/2) D^(-1/2)  1        1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-1/2)                                             -                 1        1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 -                 1        1
 mid.up+                ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 -                 1        1
 mid.gate+              ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^(-1/2)                                                 -                 1        1
@@ -3432,7 +3432,7 @@ mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         undetermine
 mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
 mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
 mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-mid.scale+             heads1                  1           1         B D^-1                                                                                                depth_mid^-1 D^(-1/2) n^-1                                                                            1   1        1
+mid.scale+             heads1                  1           1         B D^-1                                                                                                depth_mid^(-3/2) D^(-1/2) n^-1                                                                        1   1        1
 mid.out_proj+          w1 x w1                 n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
 mid.up+                ff1 x w1                n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
@@ -3947,13 +3947,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  n^-1  depth
 enc.up+                ff0 x w0                1           n^(-1/2)  n^-1  depth_outer^-1 n^-1                                  -   1        1
 enc.gate+              ff0 x w0                1           n^(-1/2)  n^-1  depth_outer^-1 n^-1                                  -   1        1
 enc.down+              w0 x ff0                1           n^(-1/2)  n^-1  depth_outer^-1 n^-1                                  -   1        1
-merge+                 w1 x w0x4               1           n^(-1/2)  n^-1  n^-1                                                 -   1        1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    -   1        1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    -   1        1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    -   1        1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    -   1        1
-mid.scale+             heads1                  1           1         1     depth_mid^-1 n^-1                                    1   1        1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    -   1        1
+merge+                 w1 x w0x4               1           n^(-1/2)  n^-1  depth_mid^(-1/2) n^-1                                -   1        1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  n^-1  depth_mid^(-3/2) n^-1                                -   1        1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^(-3/2) n^-1                                -   1        1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^(-3/2) n^-1                                -   1        1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  n^-1  depth_mid^(-3/2) n^-1                                -   1        1
+mid.scale+             heads1                  1           1         1     depth_mid^(-3/2) n^-1                                1   1        1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  n^-1  depth_mid^(-3/2) n^-1                                -   1        1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    -   1        1
 mid.up+                ff1 x w1                1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    -   1        1
 mid.gate+              ff1 x w1                1           n^(-1/2)  n^-1  depth_mid^-1 n^-1                                    -   1        1
@@ -3997,13 +3997,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  B^(1/2) D^(
 enc.up+                ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           -                 B D^-1   B D^-1
 enc.gate+              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           -                 B D^-1   B D^-1
 enc.down+              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           -                 B D^-1   B D^-1
-merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1                                                          -                 B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)       B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2)  B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
+merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-1/2) n^-1                                         -                 B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         -                 B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         -                 B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         -                 B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         -                 B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)       B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2)  B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         -                 B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
 mid.up+                ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
 mid.gate+              ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
@@ -4046,13 +4046,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  B^(1/2) D^(
 enc.up+                ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           -                 B D^-1   B D^-1
 enc.gate+              ff0 x w0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           -                 B D^-1   B D^-1
 enc.down+              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_outer^-1 n^-1                                           -                 B D^-1   B D^-1
-merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1                                                          -                 B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)       B^(-1/2) depth_mid^-1 n^-1                                             B^(1/2) D^(-1/2)  B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
+merge+                 w1 x w0x4               1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-1/2) n^-1                                         -                 B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         -                 B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         -                 B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         -                 B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         -                 B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)       B^(-1/2) depth_mid^(-3/2) n^-1                                         B^(1/2) D^(-1/2)  B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^(-3/2) n^-1                                         -                 B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
 mid.up+                ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
 mid.gate+              ff1 x w1                1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) depth_mid^-1 n^-1                                             -                 B D^-1   B D^-1
@@ -4095,13 +4095,13 @@ enc.ff_norm.linear+    w0 x d_map              1           n^(-1/2)  B D^-1 n^-1
 enc.up+                ff0 x w0                1           n^(-1/2)  B D^-1 n^-1  depth_outer^-1 D^(-1/2) n^-1                                           -   B D^-1   B D^-1
 enc.gate+              ff0 x w0                1           n^(-1/2)  B D^-1 n^-1  depth_outer^-1 D^(-1/2) n^-1                                           -   B D^-1   B D^-1
 enc.down+              w0 x ff0                1           n^(-1/2)  B D^-1 n^-1  depth_outer^-1 D^(-1/2) n^-1                                           -   B D^-1   B D^-1
-merge+                 w1 x w0x4               1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1                                                          -   B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             -   B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             -   B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             -   B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             -   B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B D^-1       depth_mid^-1 D^(-1/2) n^-1                                             1   B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             -   B D^-1   B D^-1
+merge+                 w1 x w0x4               1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-1/2) D^(-1/2) n^-1                                         -   B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-3/2) D^(-1/2) n^-1                                         -   B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-3/2) D^(-1/2) n^-1                                         -   B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-3/2) D^(-1/2) n^-1                                         -   B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-3/2) D^(-1/2) n^-1                                         -   B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B D^-1       depth_mid^(-3/2) D^(-1/2) n^-1                                         1   B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 1           n^(-1/2)  B D^-1 n^-1  depth_mid^(-3/2) D^(-1/2) n^-1                                         -   B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             -   B D^-1   B D^-1
 mid.up+                ff1 x w1                1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             -   B D^-1   B D^-1
 mid.gate+              ff1 x w1                1           n^(-1/2)  B D^-1 n^-1  depth_mid^-1 D^(-1/2) n^-1                                             -   B D^-1   B D^-1
@@ -4144,13 +4144,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         n^(-1/2)  d
 enc.up+                ff0 x w0                n^(-1/2)    1         n^(-1/2)  depth_outer^-1 n^(-3/2)                                      -   1        1
 enc.gate+              ff0 x w0                n^(-1/2)    1         n^(-1/2)  depth_outer^-1 n^(-3/2)                                      -   1        1
 enc.down+              w0 x ff0                n^(-1/2)    1         n^(-1/2)  depth_outer^-1 n^(-3/2)                                      -   1        1
-merge+                 w1 x w0x4               n^(-1/2)    1         n^(-1/2)  n^(-3/2)                                                     -   1        1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        -   1        1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        -   1        1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        -   1        1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        -   1        1
-mid.scale+             heads1                  1           1         1         depth_mid^-1 n^-1                                            1   1        1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        -   1        1
+merge+                 w1 x w0x4               n^(-1/2)    1         n^(-1/2)  depth_mid^(-1/2) n^(-3/2)                                    -   1        1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         n^(-1/2)  depth_mid^(-3/2) n^(-3/2)                                    -   1        1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^(-3/2) n^(-3/2)                                    -   1        1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^(-3/2) n^(-3/2)                                    -   1        1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         n^(-1/2)  depth_mid^(-3/2) n^(-3/2)                                    -   1        1
+mid.scale+             heads1                  1           1         1         depth_mid^(-3/2) n^-1                                        1   1        1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         n^(-1/2)  depth_mid^(-3/2) n^(-3/2)                                    -   1        1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        -   1        1
 mid.up+                ff1 x w1                n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        -   1        1
 mid.gate+              ff1 x w1                n^(-1/2)    1         n^(-1/2)  depth_mid^-1 n^(-3/2)                                        -   1        1
@@ -4193,13 +4193,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         B^(1/2) D^(
 enc.up+                ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               -                 B D^-1   B D^-1
 enc.gate+              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               -                 B D^-1   B D^-1
 enc.down+              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               -                 B D^-1   B D^-1
-merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)                                                              -                 B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1 n^-1                                                     B^(1/2) D^(-1/2)  B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
+merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-1/2) n^(-3/2)                                             -                 B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             -                 B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             -                 B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             -                 B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             -                 B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^(-3/2) n^-1                                                 B^(1/2) D^(-1/2)  B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             -                 B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
 mid.up+                ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
 mid.gate+              ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
@@ -4242,13 +4242,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         B^(1/2) D^(
 enc.up+                ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               -                 B D^-1   B D^-1
 enc.gate+              ff0 x w0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               -                 B D^-1   B D^-1
 enc.down+              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_outer^-1 n^(-3/2)                                               -                 B D^-1   B D^-1
-merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-3/2)                                                              -                 B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^-1 n^-1                                                     B^(1/2) D^(-1/2)  B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
+merge+                 w1 x w0x4               n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-1/2) n^(-3/2)                                             -                 B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             -                 B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             -                 B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             -                 B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             -                 B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B^(1/2) D^(-1/2)           B^(-1/2) depth_mid^(-3/2) n^-1                                                 B^(1/2) D^(-1/2)  B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^(-3/2) n^(-3/2)                                             -                 B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
 mid.up+                ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
 mid.gate+              ff1 x w1                n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) depth_mid^-1 n^(-3/2)                                                 -                 B D^-1   B D^-1
@@ -4291,13 +4291,13 @@ enc.ff_norm.linear+    w0 x d_map              n^(-1/2)    1         B D^-1 n^(-
 enc.up+                ff0 x w0                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_outer^-1 D^(-1/2) n^(-3/2)                                               -   B D^-1   B D^-1
 enc.gate+              ff0 x w0                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_outer^-1 D^(-1/2) n^(-3/2)                                               -   B D^-1   B D^-1
 enc.down+              w0 x ff0                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_outer^-1 D^(-1/2) n^(-3/2)                                               -   B D^-1   B D^-1
-merge+                 w1 x w0x4               n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-3/2)                                                              -   B D^-1   B D^-1
-mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 -   B D^-1   B D^-1
-mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 -   B D^-1   B D^-1
-mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 -   B D^-1   B D^-1
-mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 -   B D^-1   B D^-1
-mid.scale+             heads1                  1           1         B D^-1           depth_mid^-1 D^(-1/2) n^-1                                                     1   B D^-1   B D^-1
-mid.out_proj+          w1 x w1                 n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 -   B D^-1   B D^-1
+merge+                 w1 x w0x4               n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-1/2) D^(-1/2) n^(-3/2)                                             -   B D^-1   B D^-1
+mid.attn_norm.linear+  w1 x d_map              n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-3/2) D^(-1/2) n^(-3/2)                                             -   B D^-1   B D^-1
+mid.wq+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-3/2) D^(-1/2) n^(-3/2)                                             -   B D^-1   B D^-1
+mid.wk+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-3/2) D^(-1/2) n^(-3/2)                                             -   B D^-1   B D^-1
+mid.wv+                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-3/2) D^(-1/2) n^(-3/2)                                             -   B D^-1   B D^-1
+mid.scale+             heads1                  1           1         B D^-1           depth_mid^(-3/2) D^(-1/2) n^-1                                                 1   B D^-1   B D^-1
+mid.out_proj+          w1 x w1                 n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^(-3/2) D^(-1/2) n^(-3/2)                                             -   B D^-1   B D^-1
 mid.ff_norm.linear+    w1 x d_map              n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 -   B D^-1   B D^-1
 mid.up+                ff1 x w1                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 -   B D^-1   B D^-1
 mid.gate+              ff1 x w1                n^(-1/2)    1         B D^-1 n^(-1/2)  depth_mid^-1 D^(-1/2) n^(-3/2)                                                 -   B D^-1   B D^-1

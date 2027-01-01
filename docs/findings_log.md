@@ -11,7 +11,8 @@ back to "some position" and P155's coherence never reached the network. Now `ind
 factor (`productFloor`), and a move keeps EVERY's some-position claim. HDiT then proves every read (unproven edges
 171 → 0) and each init reading equals its trained gradient: the zero readout, `out_proj` and AdaRMSNorm gates step
 coherently. Eps moves from `depth_outer^-1/2` below the trained gradient to the trained gradient (the mapping net's,
-n^-1).
+n^-1). The grid's `hdit` (no zero-init parameter) moves the other way: its random mid blocks now sum as CLT at init, so
+eps falls `depth_mid^-1/2` below the trained gradient (`merge`, `mid.*`), where the lost reads had read them coherent.
 
 ## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
 

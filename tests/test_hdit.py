@@ -129,7 +129,7 @@ def test_hdit_traces_and_each_stack_gets_its_own_depth_rules(declared):
         assert r[name].lr == n(-1), name
     assert r["patch_in.proj.weight"].lr == Mono()                     # fixed 3x2x2 fan-in
     assert (r["patch_out.proj.weight"].init_std, r["patch_out.proj.weight"].lr) == (None, n(-1))
-    scale = r["down.0.attn.scale"]          # per-head vector behind the zero out_proj: its init reading is trained
+    scale = r["down.0.attn.scale"]          # behind the zero out_proj: init reading = trained gradient
     assert scale.lr == Mono() and scale.eps == d.params["down.0.attn.scale"].eps_gradient == d.params[
         "down.0.attn.scale"].grad
     assert r["split.fac"].lr == Mono()
