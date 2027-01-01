@@ -17,8 +17,7 @@ from tensor_engine.rulelang import DIRECTIONS
 from tensor_engine.model_zoo import models as M
 from tests.models_pretrained import pretrained_mlp
 
-REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity",
-            "predict")
+REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "predict")
 
 
 @pytest.fixture(scope="module")

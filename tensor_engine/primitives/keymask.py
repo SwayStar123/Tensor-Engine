@@ -240,9 +240,6 @@ class Keymask(Primitive):
     def own_gains(self, op):
         return own_first("it replaces the masked entries")
 
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(*xs)
-
     def lipschitz(self, op, xs, weight, ctx):
         if op.attrs["mode"] == "topk":
             return no_rule(op, "no finite bound: the top-k selection jumps where the selector's scores tie")
