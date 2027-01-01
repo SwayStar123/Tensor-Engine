@@ -43,9 +43,6 @@ class Zero(Primitive):
     def dependence(self, op):
         return Dependence()     # an exact zero
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
     def limit(self, op, model, xs, layer, name):
         from ..tp.series import Scalar
         return model.tape.scale(xs[0], Scalar(0.0), name)
