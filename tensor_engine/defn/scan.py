@@ -25,10 +25,14 @@ class Transition:
         return {slot: op.inputs[x.index] for slot, x in zip(self.slots, rec.args, strict=True)}
 
     def matches(self, op, rec):
-        ins = dict(zip(op.attrs.get("slots", ()), op.inputs))
-        per = None if "decay" not in ins else "channel" if ins["decay"].dims == ins["q"].dims else "head"
-        return (op.attrs.get("slots") == self.slots and op.attrs.get("erase") == self.erase and per == self.per
-                and rec.labels[1].count == op.counts.seq and rec.memory in (op.counts.seq, op.attrs.get("memory")))
+        return (op.attrs.get("slots") == self.slots and op.attrs.get("erase") == self.erase
+                and self._placement(op) == self.per and rec.labels[1].count == op.counts.seq
+                and rec.memory in (op.counts.seq, op.attrs.get("memory")))
+
+    def _placement(self, op):
+        """The decay's placement on ``op``'s own ports (slots equal to this transition's)."""
+        ins = dict(zip(self.slots, op.inputs))
+        return None if "decay" not in ins else "channel" if ins["decay"].dims == ins["q"].dims else "head"
 
 
 @fact
