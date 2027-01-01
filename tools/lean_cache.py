@@ -252,6 +252,9 @@ class Store:
                 return
 
 
+SHUTDOWN_POLL = 0.01       # seconds between the proxy's shutdown checks: `shutdown` waits up to one (default 0.5)
+
+
 @contextlib.contextmanager
 def signing_proxy(store, allowed: set[str]):
     """A localhost endpoint (yields its URL) for Lake's unsigned GETs: only the ``allowed`` keys."""
@@ -281,7 +284,7 @@ def signing_proxy(store, allowed: set[str]):
             pass
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(SHUTDOWN_POLL,), daemon=True).start()
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}"
     finally:

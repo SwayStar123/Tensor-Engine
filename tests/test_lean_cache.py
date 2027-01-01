@@ -1155,21 +1155,29 @@ class FakeS3(http.server.BaseHTTPRequestHandler):
         pass
 
 
-@pytest.fixture
-def s3(tmp_path, monkeypatch):
-    """An https S3 endpoint with a throwaway certificate (trusted through SSL_CERT_FILE); yields a `Store` on it."""
+@pytest.fixture(scope="module")
+def certificate(tmp_path_factory):
+    """A throwaway localhost certificate and its key, made once for the module's S3 endpoints."""
     if shutil.which("openssl") is None:
         pytest.skip("openssl is needed to make the throwaway certificate")
-    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    root = tmp_path_factory.mktemp("certificate")
+    cert, key = root / "cert.pem", root / "key.pem"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2",
                     "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], check=True, capture_output=True)
+    return cert, key
+
+
+@pytest.fixture
+def s3(certificate, monkeypatch):
+    """An https S3 endpoint with the throwaway certificate (trusted through SSL_CERT_FILE); yields a `Store` on it."""
+    cert, key = certificate
     FakeS3.objects, FakeS3.fail, FakeS3.drop_after, FakeS3.transient, FakeS3.requests = {}, False, False, 0, 0
     monkeypatch.setattr(lean_cache, "BACKOFF", 0)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeS3)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
     server.socket = context.wrap_socket(server.socket, server_side=True)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(lean_cache.SHUTDOWN_POLL,), daemon=True).start()
     for name in ("HTTPS_PROXY", "https_proxy"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SSL_CERT_FILE", str(cert))

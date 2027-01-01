@@ -688,9 +688,30 @@ def full_build():
 
 
 @pytest.fixture(scope="session")
-def axiom_scan(full_build):
-    """The build and the axiom lines it printed."""
-    return full_build, _axioms(full_build.stdout)
+def axiom_scan(full_build, tmp_path_factory):
+    """The build and the axioms of the default library's theorems: those the build replayed, the rest from one `lean`
+    run over every area's axiom checks together (a module the artifact cache delivered replays no log; loading the
+    environment once replaces a run per area). A failed joint run leaves `_check_library_proofs` its per-area run."""
+    found = _axioms(full_build.stdout)
+    wanted = {t for area in AREAS for t in claims.theorems(area, DEFAULT_LIBRARY)}
+    if full_build.returncode == 0 and not wanted <= found.keys():
+        joint = tmp_path_factory.mktemp("axioms") / "Axioms.lean"
+        joint.write_text(_joint_axiom_checks([claims.proof_stem(area, DEFAULT_LIBRARY) for area in AREAS]),
+                         encoding="utf-8")
+        run = lean_file(joint)
+        if run.returncode == 0:
+            found |= _axioms(run.stdout)
+    return full_build, found
+
+
+def _joint_axiom_checks(stems: list[str]) -> str:
+    """One file holding the generated `Axioms/<stem>.lean` checks: their imports first, then each file's body."""
+    imports, bodies = {}, []
+    for stem in stems:
+        lines = (FORMAL / "TensorEngine" / "Axioms" / f"{stem}.lean").read_text(encoding="utf-8").splitlines()
+        imports.update(dict.fromkeys(line for line in lines if line.startswith("import ")))
+        bodies += [line for line in lines if not line.startswith("import ")]
+    return "\n".join([*imports, *bodies]) + "\n"
 
 
 @requires_lean
