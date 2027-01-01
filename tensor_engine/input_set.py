@@ -123,8 +123,9 @@ def drifting(graph: Graph) -> set[str]:
 
 
 def further_uses(op: Op) -> list[Dim] | None:
-    """The input dims a single-input matrix use neither contracts nor indexes members by: each a further use of the
-    matrix per position. None where x_u spans several positions (a convolution's window)."""
+    """The input's feature dims a single-input matrix use neither contracts nor indexes members by: each a further use
+    of the matrix per position (a lead dim of its layout is a position, counted with the input's entries). None where
+    x_u spans several positions (a convolution's window)."""
     primitive = of(op)
     if not primitive.applies_matrix(op):
         raise ValueError(f"{op.output.name}: not a matrix use")
@@ -132,9 +133,11 @@ def further_uses(op: Op) -> list[Dim] | None:
         raise ValueError(f"{op.output.name}: a matrix use with {len(op.inputs)} inputs, not a single-input one")
     if position_map(op).rows is None:
         return None
+    from .defn import term
     from .defn.structure import use
     p = use(op)
-    return [l.dim for l in p.source.labels if l.dim is not None and l not in p.weight.labels]
+    return [l.dim for l in p.source.labels
+            if l.sort == term.FEATURE and l.dim is not None and l not in p.weight.labels]
 
 
 def use_terms(op: Op) -> tuple[Tensor, list[Dim]]:
