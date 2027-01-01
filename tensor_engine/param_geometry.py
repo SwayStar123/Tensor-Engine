@@ -241,6 +241,21 @@ def contracted(op) -> Mono:
     return total_size(tuple(d for d, role in zip(op.param.shape, roles) if role == "in"))
 
 
+def casts_param(op) -> bool:
+    """Whether torch autocast casts ``op.param`` to the compute format where this use reads it: summed over a stored
+    axis against a view of an op input, the use runs a matrix product or convolution kernel; read by index,
+    entrywise, in a norm, or against a value the op computes first (an entrywise product, then a sum), it keeps the
+    stored format."""
+    from .defn.structure import use
+    from .defn.term import Input, Move
+    if op.param is None or "in" not in _use_read(op, any(is_lookup_input(t) for t in op.inputs))[0]:
+        return False
+    source = use(op).source
+    while isinstance(source, Move) and len(source.args) == 1:
+        source = source.args[0]
+    return isinstance(source, Input)
+
+
 def _blocks(norm: ParamNorm, members: int, w):
     """``w`` (torch, laid out as the parameter's shape: ``members`` stack axes first) as (members, view rows, view
     cols): the executed view `calculus.Dual` steps."""

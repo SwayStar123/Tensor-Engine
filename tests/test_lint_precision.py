@@ -21,12 +21,13 @@ from tensor_engine.parameterization import UnitInit
 from tensor_engine.precision.accumulation import Rounding, op_errors
 from tensor_engine.precision import lint as precision_lint
 from tensor_engine.precision.lint import AUTOCAST_CAST, _loss_scale, _rays
-from tensor_engine.primitives import of
+from tensor_engine.param_geometry import casts_param
 from tensor_engine.precision.quantity import Open
 from tensor_engine.precision.range import (MEAN_LOSS, ZERO_INIT, Kind, Regime, Stored, at_regime, loss_scale,
                                           stored_tensors)
 from tensor_engine.precision.rounding import rounding_noise
 from tensor_engine.precision.stagnation import DOMINANT_PART
+from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.sde import Undetermined, parameter_schedules
 from tests.cached import cache, copied
@@ -139,16 +140,18 @@ def test_the_cast_reads_are_torchs():
             self.mix = nn.Linear(width, width, bias=False)
             self.free = nn.Parameter(torch.zeros(width))
             self.norm = nn.LayerNorm(width)
+            self.shift = nn.Parameter(torch.zeros(width))
             self.head = nn.Linear(width, 16)
 
         def forward(self, ids):
             x = self.conv(self.embed(ids).transpose(1, 2))[..., :ids.shape[1]].transpose(1, 2)
-            return self.head(self.mix(self.norm(x * self.gain)) + self.free)
+            x = nn.functional.layer_norm(self.mix(self.norm(x * self.gain)) + self.free, (x.shape[-1],), None, self.shift)
+            return self.head(x)
 
     example = lambda _: (torch.randint(0, 16, (2, 4)),)  # noqa: E731
     graph = trace(Kernels, example, (8, 16), {"ids": "BT"}, objective=CROSS_ENTROPY).graph
     declared = {op.param.name for op in graph.ops if op.param is not None
-                and (op.param.kernel_bias or of(op).casts_param(op))}
+                and (op.param.kernel_bias or casts_param(op))}
     model, copied_params = Kernels(8), set()
 
     class Copies(TorchDispatchMode):
@@ -160,6 +163,13 @@ def test_the_cast_reads_are_torchs():
     with torch.autocast("cpu", dtype=torch.float16), Copies():
         model(*example(model))
     assert declared == copied_params == {"conv.weight", "conv.bias", "mix.weight", "head.weight", "head.bias"}
+
+
+def test_a_query_read_against_computed_keys_is_not_cast():
+    """`depth_read` sums its query against normalised keys it computes (`torch_ops`: an entrywise product, then a sum),
+    which autocast runs in the stored format."""
+    graph = attnres_graph(1, zero_init=False)
+    assert [casts_param(op) for op in graph.ops if op.kind == "depth_read"] == [False] * 3
 
 
 def test_eps_against_the_state_format():

@@ -99,7 +99,7 @@ from .graph import (DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, IdMap, Op
                     count_value)
 from .init_law import InitLaw, base_law, matrices
 from .norm_ball import NormBall
-from .param_geometry import contracted
+from .param_geometry import casts_param, contracted
 from . import roundoff
 from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, require_branch,
                                require_factor_branch, rule_for, unit_rules)
@@ -6816,7 +6816,8 @@ class _Builder:
             spatial["groups"] = groups
         convolution.attrs["spatial"] = spatial
         if mod.bias is not None:
-            unbiased, y = y, self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, 1, channel_axis=1)
+            unbiased, y = y, self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, 1, channel_axis=1,
+                                                    kernel=convolution)
             if mod.groups != 1 and unbiased.name in self.traced.internal_nodes:     # the same entries, before the bias
                 self.traced.internal_nodes[grouped.name] = self.traced.internal_nodes[unbiased.name]
         position_axes = []
@@ -7507,27 +7508,22 @@ class _Builder:
         return node if param in self.g.params else param
 
     def param_bias(self, n, y: Tensor, name: str, bias: torch.Tensor, node: str, feature_axis: int | tuple[int, ...],
-                   dims: tuple[Dim, ...] | None = None, channel_axis: int | None = None) -> Tensor:
-        """``y`` plus the bias ``name`` node ``n`` fuses, used once per entry of the traced ``node`` outside its feature
-        axes (times its broadcast); ``y`` is measured on ``n``'s reference path if it has one."""
+                   dims: tuple[Dim, ...] | None = None, channel_axis: int | None = None, kernel: Op | None = None
+                   ) -> Tensor:
+        """``y`` plus the bias ``name`` node ``n`` fuses into ``kernel`` (default: ``y``'s producer), used once per entry
+        of the traced ``node`` outside its feature axes (times its broadcast); ``y`` is measured on ``n``'s reference
+        path if it has one."""
         name = self.parameter_owner(name, bias)
         self.record_param(name, bias)
         if self.dropped(name):
             return y                                    # identically zero: adds nothing
         output = self.g.bias(y, self.use_name(name, f"{y.name}_bias"), dims=dims, zero_init=self.is_zero(name),
                              param_name=name, uses=self.parameter_uses(node, feature_axis), channel_axis=channel_axis)
-        self.mark_kernel_bias(y, name)
+        if casts_param(kernel or y.producer):        # `Param.kernel_bias`
+            self.g.params[name].kernel_bias = True
         if role := op_roles(n, usable_roles(n)[0]).get(y.producer.kind):
             self.traced.internal_nodes[y.name] = (n.name, role)
         return output
-
-    def mark_kernel_bias(self, y: Tensor, name: str) -> None:
-        """Whether the bias ``name`` added to ``y`` is fused into the kernel making ``y`` (`Param.kernel_bias`)."""
-        source = y.producer
-        while source.kind == "reshape":     # a grouped convolution's merged groups
-            source = source.inputs[0].producer
-        if of(source).casts_param(source):
-            self.g.params[name].kernel_bias = True
 
     def parameter_bias(self, n, y: Tensor, value: Value, node: str, feature_axis: int | tuple[int, ...],
                        dims: tuple[Dim, ...] | None = None, channel_axis: int | None = None) -> Tensor:

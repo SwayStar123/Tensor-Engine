@@ -584,11 +584,6 @@ class Primitive:
         """Input plus a linear parameter image: a zero-initialised parameter passes the input at init."""
         return slot_algebra.facts(self, op).adds
 
-    def casts_param(self, op: Op) -> bool:
-        """Whether torch autocast casts the parameter to the compute format where this op reads it: a matrix product or
-        convolution does; an index, elementwise or norm kernel keeps or promotes to the stored format."""
-        return False
-
     def normalisation(self, op):
         """Count and score slots of an exponential normalisation at this site."""
         from ..defn.rows import row

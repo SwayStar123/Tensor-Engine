@@ -20,9 +20,9 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, clock_bound_record, filter_record
-from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_bridge import param_groups, rendered_betas
 from tensor_engine.verification import Level, failed
-from tests.plants import Plant
+from tests.plants import Plant, guards
 from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
 from tests.test_frontend_refusals import TOKENS, _Stacked
@@ -277,6 +277,10 @@ PLANTS = {
         Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError),
         Plant(fault=lambda: _groups(_adam()[1], ADAM, betas=(0.9, 0.0)), clean=lambda: _groups(_adam()[1], ADAM),
               raises=DerivationError)),
+    # a clock factor taking beta below 0 at these ratios
+    "tensor_engine.torch_bridge:rendered_betas": guards(
+        lambda factor: rendered_betas("W", lambda _: factor, {"width": 4.0}, (0.9, 0.99)), (Mono(),),
+        [(Mono.of(width=3),)], DerivationError),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (
