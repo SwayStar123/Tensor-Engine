@@ -9,6 +9,8 @@ arithmetic; a shuffled reduction order, stochastic rounding or (on some CPU kern
 (`EXACT_COPIES`). Stochastic rounding to bf16 and nondeterministic reduction order are emulated on CPU.
 """
 from tensor_engine.objectives import CROSS_ENTROPY
+import math
+
 import numpy as np
 import pytest
 import torch
@@ -16,6 +18,7 @@ import torch
 from experiments.precision_emulation import FORMAT_OF
 from experiments.exact_arithmetic import derived
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint
+from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER,
                                        NORM_EPS_NEGLIGIBLE, ZERO_PRODUCTS, Decision)
@@ -158,6 +161,23 @@ def test_a_path_through_an_activation_at_a_constant_is_dead_only_where_its_deriv
                                               r"not evaluate is not derived"):
         onset(_chain(("sigmoid", 6.0, "relu6")))
     assert onset(_chain(("sigmoid", "relu"))).update == {"embed": 2, "first": 1, "last": 1}
+
+
+@pytest.mark.parametrize("fn", [fn for fn, a in ACTIVATIONS.items() if a.stationary is not None])
+def test_a_declared_stationary_set_misses_no_sign_change_of_the_derivative(fn):
+    """`stationary` with the flat closures and breakpoints is every point phi' may vanish (`bounds.derivative_live`
+    reads an avoided one as live): phi' keeps its sign between consecutive grid points holding none, and is 0 at each."""
+    a = ACTIVATIONS[fn]
+    phi = resolve(a.torch)
+    x = torch.linspace(-12, 12, 24001, dtype=torch.float64, requires_grad=True)
+    (d,) = torch.autograd.grad(phi(x).sum(), x)
+    dead = sorted({*a.breakpoints, *a.stationary, *(e for piece in a.flat for e in piece if math.isfinite(e))})
+    xs, signs = x.detach().tolist(), torch.sign(d).tolist()
+    flips = [(lo, hi) for lo, hi, s, t in zip(xs, xs[1:], signs, signs[1:]) if s * t < 0]
+    assert all(any(lo <= p <= hi for p in dead) for lo, hi in flips), flips
+    if a.stationary:
+        at = torch.tensor(a.stationary, dtype=torch.float64, requires_grad=True)
+        assert not torch.autograd.grad(phi(at).sum(), at)[0].any()
 
 
 def test_an_unknown_input_value_is_not_a_saddle():

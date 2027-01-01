@@ -711,6 +711,11 @@ def join(a: Reads, b: Reads) -> Reads:
     return _Decoder(text, e.named).reads()
 
 
+def _uncertain(r: Reads) -> Reads:
+    """``r``'s possible reads only: nothing proven read, its blocks by their (wider) projections."""
+    return replace(r, must=frozenset(), some=False, missing=frozenset(), blocks=())
+
+
 def _seed_anywhere(least, at) -> tuple[Reads, tuple]:
     return TOP, ()
 
@@ -1086,7 +1091,8 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
     from .onset import feedback_outputs
     from .roles import feedback
     seeds = {t: seed(t) for t in graph.loss_inputs}
-    # The next layer reads a block's last write where it reads the block's start: iterate to that fixpoint.
+    # The next layer reads a block's last write where it reads the block's start: iterate to that fixpoint. Those reads
+    # only widen ``may``: the last layer has no next layer, so what is proven read stays the write's own.
     fed_back = set(feedback_outputs(graph))
     starts: dict = {}
     for s, y in feedback(graph).items():
@@ -1095,18 +1101,15 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
     for y in starts:
         demands.setdefault(y, set()).add("0")
     name = "eventually" if at is EVENTUALLY else f"from {at}"
-    mark = len(thresholds)
-    for rounds in range(len(starts) + 2):
-        del thresholds[mark:]       # the final round's transfers only
+    for rounds in range(len(starts) + 2):       # every round's floors stay: later seeds rest on earlier reads
         values, edges = dataflow.backward(graph, f"index reads {name} varied={varied} fed {rounds}", seeds, pull,
                                           join, NONE, cut)
-        fed = {y: functools.reduce(join, (values[s] for s in ss), values[y]) for y, ss in starts.items()}
+        fed = {y: functools.reduce(join, (_uncertain(values[s]) for s in ss), values[y]) for y, ss in starts.items()}
         if all(fed[y] == values[y] for y in starts):
             break
         seeds |= {y: fed[y] if all(spans[y] == spans[s] for s in ss) else join(values[y], TOP)
                   for y, ss in starts.items()}
     else:
-        del thresholds[mark:]
         seeds |= {y: join(seeds.get(y, NONE), TOP) for y in starts}    # no fixpoint within the bound: any position
         values, edges = dataflow.backward(graph, f"index reads {name} varied={varied} fed top", seeds, pull, join,
                                           NONE, cut)
