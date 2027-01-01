@@ -1,7 +1,8 @@
 """The engine-speed benchmark (not a test): 200 small scheduling units (`tests/schedule.py`), a seeded choice among
 train 13's units under 20 s (`audits/real_unit_seconds_train13.json` at commit `AUDIT`, branch cl-audit-reports), and
-the Kimi K3 HyperP derivation-golden shard, each part run in one pytest process with the Lean tests skipped (they
-time `lake`, not the engine); prints its pytest summary line and wall time.
+the Kimi K3 HyperP derivation-golden shard, each part run in one pytest process with the Lean tests skipped where
+`lake` is missing (they time `lake`, not the engine); prints its pytest summary line and wall time, exits with pytest's
+status.
 
 ``python tools/engine_bench.py units|golden [--profile FILE] [--list]``"""
 from __future__ import annotations
@@ -31,12 +32,15 @@ def units() -> list[str]:
 
 
 def node_ids(chosen: list[str]) -> list[str]:
-    """The test ids of the ``chosen`` units, collected."""
+    """The test ids of the ``chosen`` units, collected; refused unless every unit still has one."""
     files = sorted({unit.split("::", 1)[0] for unit in chosen})
-    collected = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
-                                *files], cwd=ROOT, capture_output=True, text=True).stdout.splitlines()
+    done = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *files],
+                          cwd=ROOT, capture_output=True, text=True)
     wanted = set(chosen)
-    return [nodeid for nodeid in collected if "::" in nodeid and unit_of(nodeid) in wanted]
+    ids = [nodeid for nodeid in done.stdout.splitlines() if "::" in nodeid and unit_of(nodeid) in wanted]
+    if missing := wanted - {unit_of(nodeid) for nodeid in ids}:
+        sys.exit(f"units not collected (pytest exit {done.returncode}): {sorted(missing)}")
+    return ids
 
 
 def main() -> None:
@@ -57,6 +61,7 @@ def main() -> None:
     wall = time.perf_counter() - start
     print(done.stdout.strip().splitlines()[-1] if done.stdout.strip() else done.stderr[-2000:])
     print(f"{args.part}: {wall:.1f} s wall")
+    sys.exit(done.returncode)
 
 
 if __name__ == "__main__":
