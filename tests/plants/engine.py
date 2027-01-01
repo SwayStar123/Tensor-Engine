@@ -567,6 +567,9 @@ SOLVE = {
         Plant(lambda: solve._check_assumed_names(mlp(), Assumptions(
             broadcast_means=(("missing", BroadcastMean(Mono())),))),
               lambda: solve._check_assumed_names(*_assumed_mean()), raises=DerivationError)),
+    "tensor_engine.solve:_check_init": guards(
+        lambda init: solve._check_init(mlp(), init), ({"W_h1": Mono(), "W_out": "zero"},),
+        [({"W_h1": -1},), ({"W_h1": Mono.of(foreign=-1)},)], DerivationError),
     "tensor_engine.solve:_check_coherent_tensors": tuple(
         Plant(lambda fault=fault: _coherent(_two_summed, fault),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError)
