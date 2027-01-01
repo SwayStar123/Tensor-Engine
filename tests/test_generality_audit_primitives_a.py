@@ -4,7 +4,7 @@ import pytest
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.onset import invariant_params
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import SCALE, weight_gradient
@@ -139,10 +139,11 @@ def _gradient(graph, d, param):
 @pytest.mark.parametrize("name", _PARAMETERISED)
 def test_routed_weight_gradient_counts_its_members_share(name):
     """A routed per-expert parameter and W_down[e] read one output gradient (nonzero at k / N of positions), so their
-    gradients sum the B hard terms times k / N = 1 / experts of them (k fixed), and rest on the routing's balance."""
+    gradients sum the B hard terms times k / N = 1 / experts of them (k fixed), at least the selected member's one
+    nonzero term, and rest on the routing's balance."""
     graph = _routed(_PARAMETERISED[name])
     d = derive_for(graph, ADAM)
-    expected = Mono.of(batch=1, experts=-1)
+    expected = mono_max([Mono.of(batch=1, experts=-1), ONE])
     for param in (name, "W_down"):
         gradient = _gradient(graph, d, param)
         assert gradient.length == expected, (param, gradient.length)
@@ -153,12 +154,12 @@ def test_routed_weight_gradient_counts_its_members_share(name):
 @pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
 def test_routed_norm_gain_gradient_counts_its_members_share(kind, opt):
     """A routed gain multiplies every slot its statistic spans (the hard uses); only the nonzero terms, k / N of them,
-    are summed."""
+    are summed, at least the selected member's one."""
     graph = _routed(lambda g, y, dims: g.norm(y, "routed_norm", over=(dims[-1],), gain_dims=dims, kind=kind))
     d = derive_for(graph, opt)
     gain = next(o for o in graph.ops if o.output.name == "routed_norm")
     assert any(a.what == "weight gradient" for a in of(gain).accumulations(gain, d))
-    assert _gradient(graph, d, gain.param.name).length == Mono.of(batch=1, experts=-1)
+    assert _gradient(graph, d, gain.param.name).length == mono_max([Mono.of(batch=1, experts=-1), ONE])
 
 
 def _gram_roundtrip(trained_input: bool) -> Graph:
@@ -232,8 +233,8 @@ def test_a_lookup_routed_to_every_member_keeps_the_lookup_law(normalize):
 def test_weight_gradient_checks_spans_only_where_a_rule_supplies_them():
     """Only a primitive whose rule gives the slots a parameter multiplies at once (a norm gain's statistic) has its
     hard count checked against them: a linear map over shrinking broadcast copies (copies ~ compression^-1) keeps its
-    count, batch x copies. No real graph reaches this: `param_geometry` refuses a shrinking hard use count at build,
-    so the count is set on the derived op, which only the weight-gradient rule reads."""
+    count, batch x copies (at least one term). No real graph reaches this: `param_geometry` refuses a shrinking hard
+    use count at build, so the count is set on the derived op, which only the weight-gradient rule reads."""
     g = Graph()
     g.loss(g.linear(g.input("x", g.dim("d", width=1), encoding="dense"), g.dim("out", width=1), "W",
                         positions=Mono.of(compression=-1)), CROSS_ENTROPY)
@@ -241,6 +242,6 @@ def test_weight_gradient_checks_spans_only_where_a_rule_supplies_them():
     op = next(o for o in g.ops if o.output.name == "W")
     op.attrs["uses"] = Mono.of(compression=-1)
     (gradient,) = [a for a in of(op).accumulations(op, derivation) if a.what == "weight gradient"]
-    assert gradient.length == Mono.of(batch=1, compression=-1)
+    assert gradient.length == mono_max([Mono.of(batch=1, compression=-1), ONE])
     with pytest.raises(ValueError, match="statistic spans"):
         weight_gradient(op, derivation, op.attrs["uses"], spans=(ONE,))
