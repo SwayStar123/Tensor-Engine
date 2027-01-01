@@ -517,10 +517,10 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x_values+x_weights"): "exact",
     **{("mix", "delta", "equicorrelated_sum", 0, role): ALIGNED_ROW
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
-                    "dx_values+factor+gain+x_weights")},
+                    "dx_values+factor+gain+x_weights", "dev_values+dx_weights+factor+gain")},
     **{("mix", "delta", "equicorrelated_sum", 1, role): "exact"
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
-                    "dx_values+factor+gain+x_weights")},
+                    "dx_values+factor+gain+x_weights", "dev_values+dx_weights+factor+gain")},
     # fixed sums: the weights' change on the values' deviation (fixed_sum_annihilation), a term beside the values' change
     ("mix", "delta", "fixed_sum_annihilation", 0, "dev_values+dx_weights+factor+gain"): TIES_CONDITIONAL,
     # the summand: the product's change (mul_delta) under the sum's gain
