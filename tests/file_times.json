@@ -514,7 +514,7 @@
   "tests/test_conformance_coverage.py": [881.4, 68],
   "tests/test_conformance_coverage_replica.py": [2.8, 3],
   "tests/test_conformance_coverage_replica.py::[deepseek_v41]": [518.9, 7],
-  "tests/test_conformance_coverage_replica.py::[kimi_k3]": [189.3, 7],
+  "tests/test_conformance_coverage_replica.py::[kimi_k3]": [151.4, 7],
   "tests/test_conformance_se.py": [33.6, 13],
   "tests/test_constants.py": [102.5, 136],
   "tests/test_constraints.py": [14.7, 41],
