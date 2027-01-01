@@ -1319,6 +1319,14 @@ def _unrefused(rules: Mapping[str, Rule]) -> dict[str, Rule]:
     return {name: replace(rule, refused=()) for name, rule in rules.items()}
 
 
+def _executed_sizes(graph, shape: Shape, seq: int, positions: Mono) -> tuple:
+    """What ``shape`` changes in the executed graph: each dim, stream's blocks, position count and fixed op factor."""
+    return ([shape.size(graph, name) for name in graph.dims], [shape.blocks(graph, s) for s in roles.blocks(graph)],
+            _positions(seq, positions, shape.ratios),
+            [scale.count(shape.ratios, n) for n, scale in graph.counts.position_extents.values() if scale is not None],
+            [f.value(shape.ratios) for op in graph.ops if (f := op.attrs.get("factor")) is not None])
+
+
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
             base_weight_decay: float | None = None, seeds: int = 3, assumptions=None,
@@ -1388,6 +1396,13 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
+    if axis not in graph.scaling_axes:
+        raise ValueError(f"axis {axis!r}: not one of the graph's scaling axes {sorted(graph.scaling_axes)}")
+    low, high = (_executed_sizes(graph, Shape(base, _ratios(axis, r), base_depth), seq, positions)
+                 for r in (min(ratios), max(ratios)))
+    if low == high and min(ratios) != max(ratios):
+        raise UnsupportedMeasurementError(f"axis {axis!r}: no executed size or factor changes over ratios "
+                                          f"{list(ratios)}; every row would read flat")
     first = {s: optimizer if first_step_rows(s, positions, axis) else None for s in steps}
 
     def uses_counted(s: int) -> tuple:
