@@ -937,7 +937,7 @@ def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic, monkeypatc
     if stack:       # a depth read's forward obligation binds per consumer: no certificate (`certificate.emit`)
         with pytest.raises(solve.DerivationError, match="read: no certificate for a context-dependent forward domain"):
             certificate.emit(lambda: derive_for(g, ADAM))
-        r, emitted = derive_for(g, ADAM), []
+        r, emitted = derive_for(g, ADAM), []     # no certificate: the witness checks below are the flat stream's
     else:
         r, emitted = certificate.emit(lambda: derive_for(g, ADAM))
         assert emitted
