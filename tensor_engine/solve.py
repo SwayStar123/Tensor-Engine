@@ -11659,6 +11659,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             continue
         typical = streams.get(stream_of[op]) if op in stream_of else None
         g = mono_max(contributions[op.output] + ([typical] if typical is not None else []))
+        if typical is not None and op.output in positions and positions[op.output].unread:
+            elsewhere.setdefault(op.output, []).append(typical)     # read only through its branches: theirs
         if seeded and total_size(op.output.dims) == ONE:
             # finitely many sums over growing coordinates: their dependence on the seeds' W0 vanishes; a tensor fixed
             # along some axes only keeps it (the conservative reading on every axis)
