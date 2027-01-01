@@ -429,10 +429,10 @@ def reshape_op(attrs, before=(A, B), after=(A, B), layout=None, placement=None):
                            output=SimpleNamespace(name="y", dims=after, physical_layout=None, placement=None))
 
 
-def _sliced(pick):
+def _sliced(pick, select=None):
     g = Graph()
     x = g.input("x", g.dim("a"), encoding="dense")
-    return Reshape.slice(g, x, x.dims, "s", position_index=pick)
+    return Reshape.slice(g, x, x.dims, "s", select, position_index=pick)
 
 
 def _reshaped(width: int, order=None):
@@ -474,7 +474,8 @@ RESHAPE_PLANTS = {
          ({}, None, None, False)], LimitRefusal),
     "tensor_engine.primitives.reshape:Reshape.slice": guards(_sliced, ((1, 0),), [
         (0,), (slice(0, 1),), ([1],), ((1, True),), ((1, [True, False, True, False]),), ((1, [True, 2]),),
-        ((1, np.array([True, False, True, False])),), ((1, torch.tensor([True, False, True, False])),)]),
+        ((1, np.array([True, False, True, False])),), ((1, torch.tensor([True, False, True, False])),),
+        ((1, 0), {"a": (0, 0.5)}), ((1, 0), {1: (0, 0.5)})]),
     "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0, (1, 0)), [(1,), (0, (0, 0))]),
     "tensor_engine.primitives.reshape:_run": guards(_run, ({"physical_shape": (2, 2, 3)},), [
         ({"physical_shape": (2, 5)},), ({"position_index": (1, 0)}, (A,), (B,), (2, 4, 2)),
