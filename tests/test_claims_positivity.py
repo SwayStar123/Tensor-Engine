@@ -441,6 +441,19 @@ def _coherent_sums() -> Graph:
 GRAPHS.append(_coherent_sums)
 
 
+def _fixed_sum_mix() -> Graph:
+    """A mix of copies by fixed-sum weights (an exact Sinkhorn): its change reads claims.FIXED_SUM_ANNIHILATION."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
+    x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    b = g.sinkhorn(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res"), n, n, "B", eps=0)
+    g.loss(g.linear(g.mix(b, x, n, "remix"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+GRAPHS.append(_fixed_sum_mix)
+
+
 def _routed_regression() -> Graph:
     """A top-k group under a loss read on the width-sized residual (no contraction into fixed outputs): its broadcast
     members' gradients are neither identical nor of mean zero (`provenance.copy_sums`), so their sum over the k active

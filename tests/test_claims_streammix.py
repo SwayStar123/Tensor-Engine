@@ -345,22 +345,6 @@ def test_sinkhorn_fixed_sums_reads_executed_claim(monkeypatch):
     assert of(op).fixed_sums(op) == frozenset()
 
 
-def test_a_mix_of_copies_by_fixed_sums_reads_the_annihilation_on_its_tie_premise():
-    """A mix whose weights keep fixed sums reads FIXED_SUM_ANNIHILATION beside the values' change: its ATTAINS row
-    there is the tie row on `change terms not anticorrelated`, the premise the core checks stated where it is read."""
-    from tensor_engine import CROSS_ENTROPY
-    from tensor_engine.claims.attainment import _by_reading, _entries
-    from tensor_engine.claims.positivity import TIES_CONDITIONAL
-    g = Graph()
-    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
-    x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
-    b = g.sinkhorn(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res"), n, n, "B", eps=0)
-    y = g.mix(b, x, n, "remix")
-    g.loss(g.linear(y, vocab, "head"), CROSS_ENTROPY)
-    (rows,) = _entries(_by_reading(), FIXED_SUM_ANNIHILATION.name, (0,), y.producer, "delta").values()
-    assert [tuple(value) for _, value in rows] == [tuple(TIES_CONDITIONAL.split(": ", 1))]
-
-
 def test_hyper_residual_drives_rule(monkeypatch):
     stream, mixing, write, branch = Mono(), Mono(), Mono(), X
     xs = [stream, mixing, write, branch]
