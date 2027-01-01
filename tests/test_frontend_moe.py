@@ -213,8 +213,11 @@ def test_dual_steps_each_traced_member_by_its_own_gradient():
     rules = parameterize(d, still)
     torch.manual_seed(0)
     model = _MoE(16, dispatch="scattered", normalize=False, softmax=True).double()
+    # the routing weights' product broadcasts along width from one operand, a coordinate `step_positions` places as
+    # neither token nor feature, so the target's steps are not derived: both builds run the one step
     groups = {g["name"]: g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=still,
-                                                        base_betas=(0.9, 0.99), reference=traced.bases)}
+                                                        base_betas=(0.9, 0.99), reference=traced.bases,
+                                                        base_steps=(1, 1))}
     model(torch.randint(0, 32, (4, 16))).square().mean().backward()       # 128 slots: every member selected
     for name in ("up", "down"):
         assert param_geometry(traced.graph)[name].norm.kind == "spectral"

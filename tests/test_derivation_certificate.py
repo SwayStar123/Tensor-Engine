@@ -12,8 +12,8 @@ from urllib.parse import quote
 
 import pytest
 
-from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
-                           param_geometry, provenance, rules, solve)
+from tensor_engine import (ADAM, MUON, DerivationError, Graph, Mono, assumptions, certificate, core, derive_for,
+                           measurable, param_geometry, provenance, rules, solve)
 from tensor_engine.assumptions import ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Structure, attained_divisors
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
@@ -1345,7 +1345,9 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     """`Overlap.decide`: attention_block's attend reads its overlap from the graph (P36's shape: rows of a contraction
     of two maps of one norm's output, values a third, distinct fresh draws), so no replay of it is refused as decided
     across overlap; a softmax whose carry is undeclared brings the refusal back (two maps renamed to one parameter are refused); a
-    lookup zero at init (`Node.zero`, `derive`'s init override) leaves the Gram undecided."""
+    lookup zero at init (`Node.zero`, `derive`'s init override) leaves the Gram undecided; a zero map under a key mask
+    is refused: its masked scores (0 where visible, -inf where hidden) are not evaluated, and whether they are
+    identically zero turns on the mask hiding some entry, which no sign rule certifies."""
     lines = plants._attention().text.split("\n")
 
     def refused(edited):
@@ -1363,7 +1365,9 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     decided = lambda g, zero: core.overlaps("\n".join(certificate.overlap_lines(g, zero)))  # noqa: E731
     attention, masked = M.attention_block(), self_masked_attention("blocks", False, grown=False)
     assert decided(attention, frozenset())["attn"][0] == Mono() and "attn" not in decided(attention, {"embed"})
-    assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
+    assert decided(masked, frozenset())["scores"][0] == Mono()
+    with pytest.raises(DerivationError, match="mask: computed from constants at init"):
+        decided(masked, {"W_in"})
 
 
 def _summed_attention(growing: bool = False, dense_values: bool = False, growing_head_dim: bool = False,
