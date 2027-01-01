@@ -635,20 +635,20 @@ def test_a_runner_killed_while_rerunning_a_re_squashed_train_reruns_it_before_la
     assert log(bare)[-3:] == ["work", "other", "init"]
 
 
-@pytest.mark.parametrize("fault", [False, True])
+@pytest.mark.parametrize("fault", [True])       # (clean: the rows test's landing, in the failing-alone test)
 def test_tables_failing_a_test_that_reads_them_refuse_the_landing(toy, fault):
-    """This box is the toy's reference box, so the run's tables carry its measured wall, which ``fault`` fails (and
+    """This box is the toy's reference box, so the run's tables carry its measured wall, which the reader fails (and
     master, with no wall, does not: not one of its failures)."""
     bare, clone, home = toy
     schedule = (ROOT / "tests/schedule.py").read_text().replace(
         "REFERENCE_CORES = 16", f"REFERENCE_CORES = {child_process.cores()}")
     on_master(clone, {"tests/schedule.py": schedule.replace("WORKERS = 14 ", "WORKERS = 1 "),
-                      "tests/test_tables.py": "# FILE_TIMES\n" + TABLES.replace("LIMIT", "0" if fault else "1e9")})
+                      "tests/test_tables.py": "# FILE_TIMES\n" + TABLES.replace("LIMIT", "0")})
     branch(clone, "one", {"a.txt": "a"})
     done = start(clone, home, "one")
-    assert done.returncode == (2 if fault else 0), done.stdout + done.stderr
-    assert ("refused: the run's tables fail tests/test_tables.py::test_wall" in report(home)) == fault
-    assert ("work" in log(bare)) != fault
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "refused: the run's tables fail tests/test_tables.py::test_wall" in report(home)
+    assert "work" not in log(bare)
 
 
 @pytest.mark.parametrize("fault", [False, True])
