@@ -72,9 +72,9 @@ def evaluate(node: Expr, env) -> list:
 
 
 @functools.lru_cache(maxsize=1 << 12)      # bounded: some rules are built per scope (`defn.rules.ProductRules`)
-def _compiled(node: Expr) -> Run:
-    """``node``'s evaluator, compiled once per root expression."""
-    return _evaluator(node)
+def _compiled(node: Expr | Cond) -> Run:
+    """``node``'s evaluator (a condition's: whether it holds), compiled once per root."""
+    return _condition(node) if isinstance(node, Cond) else _evaluator(node)
 
 
 def _evaluator(node: Expr) -> Run:
@@ -731,7 +731,7 @@ def quantity(e: Expr, op, xs=()):
 
 def condition(c: Cond, op) -> bool:
     """Whether a condition of the op alone holds, outside any rule."""
-    return _condition(c)(_op_env(op))
+    return _compiled(c)(_op_env(op))
 
 
 class _Recorder:

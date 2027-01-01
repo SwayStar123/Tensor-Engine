@@ -4,8 +4,8 @@ process (wall seconds; ``--profile OUT`` also writes a cProfile dump). Not a tes
     python tools/engine_bench.py [--profile OUT] [--list]
 
 Units: `COUNT` drawn with seed `SEED` from the units under `SMALL` seconds of train 13's measured unit times (the file
-`TIMES` at commit `TIMES_COMMIT`, fetched with git; files and node ids, not `tests/schedule.py`'s parameter groups), in
-their sorted order, then `SHARD`."""
+`TIMES` at commit `TIMES_COMMIT`, which must be fetched; files and node ids, not `tests/schedule.py`'s parameter
+groups), in their sorted order, then `SHARD`."""
 from __future__ import annotations
 
 import argparse
@@ -25,7 +25,7 @@ SHARD = "tests/test_behaviour_dump.py::test_derivation_behaviour_matches_golden[
 
 def units() -> list[str]:
     times = json.loads(subprocess.run(["git", "show", f"{TIMES_COMMIT}:{TIMES}"], cwd=ROOT, check=True,
-                                      capture_output=True, text=True).stdout)
+                                      stdout=subprocess.PIPE, text=True).stdout)
     small = sorted(unit for unit, seconds in times.items() if seconds < SMALL and "::[" not in unit)    # a node id
     return sorted(random.Random(SEED).sample(small, COUNT)) + [SHARD]
 
@@ -44,6 +44,7 @@ def main():
     done = subprocess.run([sys.executable, *profile, "-m", "pytest", "-q", "-p", "no:xdist", "-p", "no:cacheprovider",
                            *chosen], cwd=ROOT)
     print(f"engine_bench: {len(chosen)} units, {time.perf_counter() - start:.1f} s wall, exit {done.returncode}")
+    sys.exit(done.returncode)
 
 
 if __name__ == "__main__":

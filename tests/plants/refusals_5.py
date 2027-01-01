@@ -500,8 +500,8 @@ RULELANG = {
               lambda: semantics.evaluate(lang.Times(lang.Unit(), lang.Str("route_margin_exponent")),
                                          _env(assumptions=Assumptions)), raises=ValueError),),
     "tensor_engine.rulelang.semantics:_arm": _evaluated(
-        lang.Case(lang.Str("fn"), ((("relu",), lang.Unit()),)), (lang.Case(lang.Str("fn"), ((("tanh",), lang.Unit()),)),),
-        raises=DerivationError),
+        lang.Case(lang.Str("fn"), ((("relu",), lang.Unit()),)),
+        (lang.Case(lang.Str("fn"), ((("tanh",), lang.Unit()),)),), raises=DerivationError),
     "tensor_engine.rulelang.semantics:_regime_operands": _evaluated(
         lang.Regime(0, "input"), (lang.Regime(None, "weight"), lang.Regime(3, "input")), raises=DerivationError,
         ctx=semantics._Recorder()),
