@@ -296,6 +296,7 @@ class Check:
     # exceed (`POOLED_TAILS`); shown in its message only
     pooled: bool = False
     crossings: tuple = ()   # the crossovers an undetermined row was measured across (`Crossover`; the second sweep's)
+    unbiased: bool = False  # its slope carries no finite-size bias by its premise (`_update_checks`)
 
     @property
     def error(self) -> float:
@@ -384,6 +385,17 @@ class Check:
         df = self._df(n)        # the gate's (`margin`): Kish-effective seeds for a pooled check
         return float(stats.nct.sf(t_ppf(self._quantile(level), df), df,
                                   departure / (self.se * math.sqrt(self.seeds / n))))
+
+    def power_against(self, shift: float, allowance: float, level: float, bias: float | None = None) -> float:
+        """Its gate's power against an exponent error ``shift`` on a closed side with a finite-size bias up to ``bias``
+        (default ``allowance``: a correct rule's slope sits within it) opposing it: `power` at what is left beyond the
+        band (``shift`` less the bias and the wider closed edge of `band`); 0 where nothing is left or no standard error
+        exists. The alternative's own finite-size bias is taken within it: a coefficient error that moves the row only
+        past a crossover with an unmoved term (a stream's input against its writes' sum) is seen only past it."""
+        bias = allowance if bias is None else bias
+        low, high = self.band(allowance)
+        departure = shift - bias - max(edge for edge in (-low, high) if edge < math.inf)     # the closed sides
+        return self.power(departure, level) if departure > 0 and self.seeds >= 2 and self.se >= 0 else 0.0
 
     def seeds_for(self, departure: float, power: float, level: float, cap: int) -> int | None:
         """The fewest seeds (at least 2) giving its gate ``power`` against ``departure`` at this spread (power rises with
@@ -636,7 +648,9 @@ def _ratios(axis: str, ratio: float) -> dict:
 # noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
 BASE_EPS = 1e-4
 DEFAULT_RATIOS = (1, 2, 4)
-STACK_RATIOS = (2, 4, 8)        # a stack's ratios of a base depth of 1: from 2 blocks (`module_conformance`)
+# a stack's ratios of a base depth of 1 (`module_conformance`): from 8 blocks, where a residual stream's 1/L terms leave
+# its slopes within `SMALL_SIZES` / 2 (at 2-16 blocks an L^-1/2 fault's stream slope reads 0.05 of its 0.5)
+STACK_RATIOS = (8, 32, 128)
 # a measurement's sequences per step and positions per sequence at the base, unless given
 BATCH, SEQ = 4, 16
 
@@ -4189,7 +4203,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         executed_lr = executed.branches.get((name, "lr"))     # a decided branch executed in its envelope's place
         u = first_update(d, name, optimizer, alpha, g1, None if executed_lr is None else executed_lr.side)
         transform = optimizer.transform_for(r.param, r.geometry)
-        offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
+        offset, why, bound, stated, unbiased = -engine_slope(alpha, axis, ratios), [], None, d.stated, False
         unresolved = set()      # its coverage lost (`Check.unresolved`): kept whatever other reasons stand beside it
         crossings = []          # the crossovers it was measured across (`Check.crossings`)
         if isinstance(u, Undetermined):
@@ -4209,6 +4223,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                        "removing a bounded share of it), not derived at a first step's gradient")
         if not isinstance(u, Undetermined):
             rate = float(step_degree(transform, manifold))
+            unbiased = not rate     # a scale-invariant step: its entries fixed by its law at the first gradient
             if rate:
                 c = by_key.get(("param", name))
                 if c is None or c.undetermined is not None:
@@ -4220,6 +4235,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                     offset = offset + rate * (seed_slopes(x, gradient, _POWER["param"],
                                                           varying=("param", name) in executed.varying) - c.engine)
                     stated = c.stated
+                    unbiased = True     # a gradient-linear step read net of its gradient's measured error
         if crossed := first_step_crossings(d, name, optimizer, axis, ratios, executed.held):
             why.append(f"{Unresolved.FIRST_STEP_CROSSOVER.value}: {'; '.join(map(str, crossed))}")
             unresolved.add(Unresolved.FIRST_STEP_CROSSOVER)
@@ -4260,7 +4276,8 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                              unresolved=frozenset(unresolved), crossings=tuple(crossings)))
             continue
         out.append(Check(*key, engine_slope(u, axis, ratios), f.slope, f.se, len(seeds[0]), bound,
-                         stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
+                         stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying,
+                         unbiased=bound is None and unbiased))     # a bound's eps or retraction: biased
     return out
 
 
