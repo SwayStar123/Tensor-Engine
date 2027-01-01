@@ -78,18 +78,23 @@ def dependent(fn):
     return fact(fn, graph=True)
 
 
-def term_for(primitive, op):
+def derive(primitive, op):
+    """``op``'s term, certified (`rows.certified`)."""
     from .rows import certified
+    return certified(op, primitive.defn(op))
+
+
+def term_for(primitive, op):
     state = _current.get()
     if state is None:
-        return certified(op, primitive.defn(op))
+        return derive(primitive, op)
     found = state.terms.get(op, _ABSENT)
     if found is _ABSENT:
         state.observe(op)
         old, state.binding = state.binding, True
         try:
             # certified's nested term_for stores the term as written; facts memoised there must not read its spelling
-            found = state.terms[op] = certified(op, primitive.defn(op))
+            found = state.terms[op] = derive(primitive, op)
         finally:
             state.binding = old
     return found

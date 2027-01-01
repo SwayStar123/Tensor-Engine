@@ -99,6 +99,7 @@ from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
 from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine import rulecheck_fields as rf
+from tensor_engine.defn import memo as term_memo, rules as term_rules
 from tensor_engine import rulelang
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang import lean as rulelang_lean
@@ -2898,15 +2899,25 @@ def _attribute_accesses(active_reads):
         return read
 
     def snapshot(certificate):
-        # a structural certificate the protocol carries in one field; its source mutations are checked by
-        # tests/test_keymask_diagonal.py::test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it
-        def read(op, assumptions):
+        # structure a rule reads whole, not by attribute; `hidden_diagonal`: a certificate the protocol carries in one
+        # field (tests/test_keymask_diagonal.py::test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it)
+        def read(*args, **kwargs):
             saved, active_reads[0] = active_reads[0], None
             try:
-                return certificate(op, assumptions)
+                return certificate(*args, **kwargs)
             finally:
                 active_reads[0] = saved
         return read
+
+    def binding(instantiate):
+        # a term-sourced rule set bound to its op's term: the declared set or a refusal, never another answer
+        read = snapshot(instantiate)
+
+        def bind(op, out, declared, **kwargs):
+            bound = read(op, out, declared, **kwargs)
+            assert bound is declared, f"{op.kind}: its binding chose another rule set, an answer its reads decide"
+            return bound
+        return bind
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
@@ -2914,6 +2925,10 @@ def _attribute_accesses(active_reads):
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(keymask_module, "hidden_diagonal", snapshot(keymask_module.hidden_diagonal))
+        # an op's certified term: rules read it through its binding and the backward's broadcast pullback, which Lean
+        # does not model (the corpus comparison fails on a call whose pullback sums copies)
+        patch.setattr(term_memo, "derive", snapshot(term_memo.derive))
+        patch.setattr(term_rules, "instantiate", binding(term_rules.instantiate))
         yield
 
 
@@ -2972,8 +2987,8 @@ class _SharedCopies:
 
 
 def _shallow(value):
-    """``value``, a container copied (its items not)."""
-    return type(value)(value) if type(value) in (list, dict, set) else value
+    """``value``, a container copied (its items not), a graph attribute's own list or mapping too (`attributes`)."""
+    return next((base(value) for base in (list, dict, set) if isinstance(value, base)), value)
 
 
 def _fields(obj) -> dict:
@@ -3331,6 +3346,38 @@ def _attribute_reads(active_reads, *, trust_recorded_reads):
 UPSTREAM_FIELDS = {"depth": "stack_depth", "copy_axis": "fixed_sums", "rows": "fixed_sums", "eps": "fixed_sums"}
 
 
+@contextlib.contextmanager
+def _held_structure(owner):
+    """Terms and rule-set bindings derived on ``owner``'s attrs as they are on entry, while a witness varies one of
+    them: the op's certified structure, which a binding refuses to pair with a mutation it was not derived on."""
+    attrs = vars(owner)["attrs"]
+    saved, held = attrs.copy(), {}
+
+    def original(derive):
+        def call(*args, **kwargs):
+            key = (derive, *map(id, args), *((k, id(v)) for k, v in kwargs.items()))
+            if key not in held:
+                mutated = attrs.copy()
+                attrs.clear()
+                attrs.update(saved)
+                try:
+                    held[key] = args, kwargs, derive(*args, **kwargs), None
+                except Exception as error:      # noqa: BLE001  (refused on the op itself: on every mutation too)
+                    held[key] = args, kwargs, None, error
+                finally:
+                    attrs.clear()
+                    attrs.update(mutated)
+            *_, value, error = held[key]
+            if error is not None:
+                raise error
+            return value
+        return call
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(term_memo, "derive", original(term_memo.derive))
+        patch.setattr(term_rules, "instantiate", original(term_rules.instantiate))
+        yield
+
+
 def _encoding_witness(key, args, owner, values, fields):
     """A witness that ``key``'s attribute changes the answer of the call ``args`` (``owner``'s attribute set to each of
     a pair of values), or None where this context has none."""
@@ -3494,10 +3541,13 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
             if only is not None and key != only:
                 continue
             reads[key[0]].add(attr)
-            if key not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields)):
-                witnesses[key] = witness
-            elif key not in witnesses and key not in exempt and _equal_reading_exemption(key, args, owner, values):
-                exempt.add(key)     # owed no differing answer: it only chooses between identical readings
+            if key in witnesses:
+                continue
+            with _held_structure(owner):
+                if witness := _encoding_witness(key, args, owner, values, fields):
+                    witnesses[key] = witness
+                elif key not in exempt and _equal_reading_exemption(key, args, owner, values):
+                    exempt.add(key)     # owed no differing answer: it only chooses between identical readings
     missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys() - exempt
     assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
     return witnesses
@@ -3523,16 +3573,17 @@ def _attribute_encoding_witnesses():
 def _attribute_witness_calls(witnesses):
     for key, (args, owner, attrs, attr, pair, field, encoded) in witnesses.items():
         saved = owner.attrs.copy()
-        owner.attrs.clear()
-        owner.attrs.update(attrs)
         calls = []
-        try:
-            for value in pair:
-                owner.attrs[attr] = value
-                calls.append(_call(*args))
-        finally:
-            owner.attrs.clear()
-            owner.attrs.update(saved)
+        with _held_structure(owner):
+            try:
+                owner.attrs.clear()
+                owner.attrs.update(attrs)
+                for value in pair:
+                    owner.attrs[attr] = value
+                    calls.append(_call(*args))
+            finally:
+                owner.attrs.clear()
+                owner.attrs.update(saved)
         assert calls[0][0] != calls[1][0], key
         for (query, _), value in zip(calls, encoded):
             sent = dict(token.split("=", 1) for token in query.split()[1:])
