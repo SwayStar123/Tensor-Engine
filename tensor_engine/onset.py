@@ -279,44 +279,41 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
             elif changed or previous is _History.MOVING:
                 stated.update((PERSISTENT_SUPPORT, JOINT_MOTION))
                 return _LOST
-        if mixed and not action:
-            # Even without a uniform operand, a moved constant can meet itself on another path.
+        if mixed:
+            # Even without a uniform operand, a moved constant can meet itself on another path. A moved operand
+            # (`action`) already stated JOINT_MOTION where it moved, and that covers its mixed uses too.
             if changed and stated is not None and core.available() and (initial_zero or unknown_value(op) is None):
                 stated.add(JOINT_MOTION)
             return None
-        if not mixed and changed:
+        if changed:
             if stated is None:      # changed_alone only needs proven zeros; unknown means it may change
                 return None
             stated.update((MOVED_VALUES, JOINT_MOTION))
-        law = "joint support at mixed inputs" if mixed else "noncancelling variation at known inputs"
-        if not mixed and _generic(graph, op, initial_zero):
+        law, repeated = "noncancelling variation at known inputs", False
+        if _generic(graph, op, initial_zero):
             if not action:
                 return None
             if not op.param.tied and stated is not None:
                 stated.add(DRAW_ON_MOTION)
                 return _Unevaluated(frozenset({SOME, DEP}), True)
-            law = "conditional support of a repeated draw on moved operands"
-            mixed = True
+            law, repeated = "conditional support of a repeated draw on moved operands", True
         param = _param_signs(op, pz, changed)
-        if not mixed and SOME in (signs := _op_signs(op, known, param)):
+        if not repeated and SOME in (signs := _op_signs(op, known, param)):
             return _Unevaluated(signs, action or changed)
         what = f"{op.kind} of {', '.join(t.name for t in op.inputs)}" + (
             f" and {op.param.name}, of unknown value" if DEP in param else "")
         if _collected(error := _unevaluated(op.output.name, what, step, law), graph, initial):
-            return None if mixed else _Unevaluated(frozenset({SOME}))
+            return None if repeated else _Unevaluated(frozenset({SOME}))
         raise error
 
     def combine(x, previous, start, ops):
         residuals = [previous[r.output.name] for r in ops]
         if x is None or None in residuals or x is _LOST or _LOST in residuals:
-            if not _uses_motion([x, *residuals]):
-                return None
-            reason = "a stream mixing a moved value with unknown data"
-        elif all(r == ZERO_VALUE for r in residuals):
+            return None     # a moved value mixed in rests on the JOINT_MOTION stated where it moved
+        if all(r == ZERO_VALUE for r in residuals):
             return x if x == ZERO_VALUE or isinstance(x, _Unevaluated) else _Unevaluated(_leaf(x))
-        else:
-            reason = "a stream of known residual outputs"
-        error = _unevaluated(start.output.name, reason, step, "noncancellation across stream writes")
+        error = _unevaluated(start.output.name, "a stream of known residual outputs", step,
+                             "noncancellation across stream writes")
         if _collected(error, graph, initial):
             return _Unevaluated(frozenset({SOME}))
         raise error
@@ -342,7 +339,7 @@ def _exported(v: _Unevaluated) -> Unevaluated | None:
 
 
 def _uses_motion(values) -> bool:
-    """A moved action need not stay nonzero when combined with unknown data, even if it varies itself."""
+    """Whether an operand's reading rests on a moved value (`MOVED_VALUES`, `JOINT_MOTION`), not an unrestricted draw."""
     return any(isinstance(v, _Unevaluated) and v.moved for v in values)
 
 
