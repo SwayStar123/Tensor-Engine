@@ -56,6 +56,7 @@ def test_imposed_depth_scaling_conflicts_and_is_lazy():
     assert vanishing.scaling == "the read is L^(-1/2), vanishing on the ray depth=1"
     (lazy,) = [f for f in found if f.kind == "lazy"]
     assert lazy.scaling == "changes like L^(-1/2) per step" and {"W_up", "W_down", "W_v"} <= set(lazy.params)
+    assert " do not learn: " in lazy.reason
 
 
 def _fading(graph, **kwargs):
@@ -85,15 +86,19 @@ def _deep_fading_derivation(tied):
     return derive_for(deep_transformer(branch_scale=L32, tied_depth=tied), ADAM)
 
 
-def test_a_tensor_with_no_attained_change_is_not_shown_to_learn():
-    """An attained-compared tensor with no attained change (`Derivation.lazy`'s None) is named not shown to learn,
-    not given a change scale."""
+@pytest.mark.parametrize("witness", [None, Mono.of(width=Fraction(-1, 2))])
+def test_a_tensor_short_of_its_witness_is_not_shown_to_learn(witness):
+    """An attained-compared tensor whose attained change is none or below its scale, its whole and own changes reaching
+    it (`Derivation.lazy`, not `proved_lazy`), is named not shown to learn: a witness shortfall proves no laziness."""
     d = derive_for(mlp(), ADAM)
-    d = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": None},
-                            attained_delta={**d.attained_delta, "W_h1": None})
+    d = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": witness},
+                            attained_delta={**d.attained_delta, "W_h1": witness})
     (found,) = linting._lazy(d.graph, d)
-    assert (found.params, found.scaling) == (("W_h1",), "no attained change per step")
-    assert found.reason == "W_h1 are not shown to learn: no part of their per-step change is attained"
+    assert d.proved_lazy() == {}
+    scaling = "no attained change per step" if witness is None else "attains n^(-1/2) per step"
+    short = ("no part of their per-step change is attained" if witness is None else
+             "their attained per-step change is below their scale (the whole may reach it)")
+    assert (found.params, found.scaling, found.reason) == (("W_h1",), scaling, f"W_h1 are not shown to learn: {short}")
 
 
 def test_blocks_fading_with_depth():
