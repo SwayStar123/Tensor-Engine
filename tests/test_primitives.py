@@ -417,6 +417,8 @@ KINK_ROWS = ("the kink premise's rows: at training scale `solve.rests_on` lets g
 KINK_FLAG = ("a conservative kink flag: no init law propagates through the add whose summand pos_embed is zero-init, so "
              "`onset._singular_kinks` flags W_h's relu and states INIT_KINK_DENSITY on every param (ec0afb0a); sound")
 BROAD = "broad export: an op premise no row logs sits on all its op's rows (`BROAD_PREMISE_EXPORT`)"
+ZERO_SUMMAND = ("the sum's init reading states INIT_SUM_SEPARATION (`defn.rules.SumRules`, 06cdb37) whatever its "
+                "summands' laws: with pos_embed zero at init the sum is the embedding itself and cannot cancel; sound")
 OVER_CARRIES = {
     **{("attention", case, "contract"): ({"R", "W_v"}, EPS_EDGE)
        for case in ("self_attention", "causal", "growing_window", "blocks", "growing_topk")},
@@ -438,6 +440,7 @@ OVER_CARRIES = {
     # premises (not parameters) on the embedding beyond the position table's sum: W_h's forward premises
     ("position table", "embed"): ({"random forward independence", "vanishing Z-dot"}, BROAD),
     ("position table", "embed", "kink"): ({"init kinks at bounded density"}, KINK_FLAG),
+    ("position table", "embed", "init sum"): ({"init sum separation"}, ZERO_SUMMAND),
     ("carried relu", "u"): ({"R", "W", "n"}, EPS_EDGE),
     ("carried relu", "w"): ({"R", "U", "n"}, EPS_EDGE),
     ("carried relu", "kink", "u"): ({"R", "W", "n"}, KINK_ROWS),
