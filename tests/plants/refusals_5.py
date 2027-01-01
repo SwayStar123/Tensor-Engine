@@ -66,8 +66,8 @@ NOT_CHECKS = {
                                                             "limit of Newton-Schulz of Sign(M)), every call raises",
     "tensor_engine.tp.tape:Node.__init__.<locals>.unset": "unplantable clean case: the noise sentinel of a node whose "
                                                           "producer set none, every call raises",
-    "tensor_engine.rulelang.semantics:_eval_Fail": "unplantable clean case: a `Fail` node's evaluation is its "
-                                                   "refusal, every call raises",
+    "tensor_engine.rulelang.semantics:_fail": "unplantable clean case: a `Fail` node's evaluation is its refusal, "
+                                              "every call raises",
     **{f"tensor_engine.rulelang.semantics:_Recorder.{name}": f"unplantable clean case: a regime declaration's "
                                                              f"recorder has no {name}, every read raises"
        for name in ("assumptions", "channel")},
@@ -474,10 +474,10 @@ def _env(**change):
     return replace(_op_env(_act(), [ONE]), **change)
 
 
-def _evaluated(evaluator, clean, faults, raises=ValueError, **env) -> tuple[Plant, ...]:
-    """``evaluator(node, env)`` on the relu op, per fault node, against the ``clean`` node."""
-    return tuple(Plant(lambda node=node: evaluator(node, _env(**env)), lambda: evaluator(clean, _env(**env)),
-                       raises=raises) for node in faults)
+def _evaluated(clean, faults, raises=ValueError, **env) -> tuple[Plant, ...]:
+    """The evaluation of each fault node on the relu op, against the ``clean`` node."""
+    return tuple(Plant(lambda node=node: semantics.evaluate(node, _env(**env)),
+                       lambda: semantics.evaluate(clean, _env(**env)), raises=raises) for node in faults)
 
 
 def _regime_rules(forward):
@@ -490,22 +490,21 @@ RULELANG = {
         semantics._scaled, ([ONE], claims.BLOCK_SOFTMAX_WEIGHTS, "size", 0),
         (([ONE, ONE], claims.BLOCK_SOFTMAX_WEIGHTS, "size", 0),)),
     "tensor_engine.rulelang.semantics:_claim_combinations": _evaluated(
-        semantics._claim_combinations, lang.claim("BLOCK_SOFTMAX_WEIGHTS", size=lang.Unit()),
+        lang.claim("BLOCK_SOFTMAX_WEIGHTS", size=lang.Unit()),
         (lang.claim("BLOCK_SOFTMAX_WEIGHTS", size=lang.Cat(lang.Unit(), lang.Unit())),)),
-    "tensor_engine.rulelang.semantics:_components": _evaluated(semantics._components, lang.Cat(lang.Unit()),
-                                                               (lang.claim("ATTEND_MEAN_PLUS_NOISE"),)),
-    "tensor_engine.rulelang.semantics:_eval_Term": _evaluated(semantics._eval_Term, lang.Term(lang.Unit(), 0),
-                                                              (lang.Term(lang.Unit(), 1),)),
-    "tensor_engine.rulelang.semantics:_eval_Times": (
-        Plant(lambda: semantics._eval_Times(lang.Times(lang.Unit(), lang.Str("fn")), _env()),
-              lambda: semantics._eval_Times(lang.Times(lang.Unit(), lang.Str("route_margin_exponent")),
-                                            _env(assumptions=Assumptions)), raises=ValueError),),
-    "tensor_engine.rulelang.semantics:_eval_Case": _evaluated(
-        semantics._eval_Case, lang.Case(lang.Str("fn"), ((("relu",), lang.Unit()),)),
-        (lang.Case(lang.Str("fn"), ((("tanh",), lang.Unit()),)),), raises=DerivationError),
-    "tensor_engine.rulelang.semantics:_eval_Regime": _evaluated(
-        semantics._eval_Regime, lang.Regime(0, "input"), (lang.Regime(None, "weight"), lang.Regime(3, "input")),
-        raises=DerivationError, ctx=semantics._Recorder()),
+    "tensor_engine.rulelang.semantics:_claim_components": guards(
+        semantics._claim_components, (claims.BLOCK_SOFTMAX_WEIGHTS, [{}]), ((claims.ATTEND_MEAN_PLUS_NOISE, [{}]),)),
+    "tensor_engine.rulelang.semantics:_term": _evaluated(lang.Term(lang.Unit(), 0), (lang.Term(lang.Unit(), 1),)),
+    "tensor_engine.rulelang.semantics:_positive": (
+        Plant(lambda: semantics.evaluate(lang.Times(lang.Unit(), lang.Str("fn")), _env()),
+              lambda: semantics.evaluate(lang.Times(lang.Unit(), lang.Str("route_margin_exponent")),
+                                         _env(assumptions=Assumptions)), raises=ValueError),),
+    "tensor_engine.rulelang.semantics:_arm": _evaluated(
+        lang.Case(lang.Str("fn"), ((("relu",), lang.Unit()),)), (lang.Case(lang.Str("fn"), ((("tanh",), lang.Unit()),)),),
+        raises=DerivationError),
+    "tensor_engine.rulelang.semantics:_regime_operands": _evaluated(
+        lang.Regime(0, "input"), (lang.Regime(None, "weight"), lang.Regime(3, "input")), raises=DerivationError,
+        ctx=semantics._Recorder()),
     "tensor_engine.rulelang.semantics:_regime_effects": Plant(
         lambda: _regime_rules(lambda: lang.Regime(0, "input")),
         lambda: _regime_rules(lambda: lang.Do(lang.Regime(0, "input"), lang.Unit())), raises=ValueError),

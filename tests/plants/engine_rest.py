@@ -57,7 +57,6 @@ NOT_CHECKS = {
     "tensor_engine.claims.recurrence:_variant": "a delta-rule role name's variant, or None where it has none",
     "tensor_engine.claims.recurrence:_without_beta": "a delta-rule role name at beta = 1, or None where it vanishes",
     "tensor_engine.claim_readers:_imports.<locals>.engine": "the engine module a dotted import names, or None",
-    "tensor_engine.rulelang.semantics:_str": "evaluates a rule-language string term, or passes a literal through",
     "tensor_engine.fused_reference:operand_role": "the role of a fused op's shared operand, a name lookup",
     "tensor_engine.fx_ops:op_key": "an fx node's op name, a name lookup",
     "tensor_engine.linting:_unused": "lint finding (advice): parameters the traced forward never reads",

@@ -14,7 +14,7 @@ from tensor_engine.model_zoo.models import prenorm_mlp_stack, readout_into_stack
 from tensor_engine.primitives import depth_read, residual
 from tensor_engine.primitives.base import derived_factor
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.rulelang import Change, Require, semantics
+from tensor_engine.rulelang import Change, semantics
 from tests.patching import patch_claim, patch_depth_coherence
 
 WIDTH_RAYS = ((), ("inner",), ("outer",), ("inner", "outer"))
@@ -134,14 +134,14 @@ def test_a_near_identity_check_skipped_by_an_unaligned_grown_sum_is_stated_unche
     reading (a counterfactual policy) the row does not fire, so the update states its grown response unchecked."""
     patch_depth_coherence(monkeypatch, prop_grown=Coherence.INDEPENDENT)
     fired = []
-    require = semantics._EVALUATORS[Require]
+    require = semantics._require
 
-    def record(node, env):        # the representative layer's: the earliest one sums one block (`solve.earliest_layer`)
+    def record(node, env, *parts):        # the representative layer's: the earliest one sums one block (`solve.earliest_layer`)
         if isinstance(node.bound, Change) and node.bound.index == 0 and not env.a.earliest:
             fired.append(node)
-        return require(node, env)
+        return require(node, env, *parts)
 
-    monkeypatch.setitem(semantics._EVALUATORS, Require, record)
+    monkeypatch.setattr(semantics, "_require", record)
     g = graph()
     init = {"W_b": "zero"} if "W_b" in g.params else None
     derivation = derive_for(g, ADAM, init_independent_of=("depth",), init=init)
@@ -161,9 +161,9 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
     fails it. A depth stack's push is a residual onto the stack's state and has the same row
     (`residual.grown_response`)."""
     checked, excessive, stored = [], [], []
-    require = semantics._EVALUATORS[Require]
+    require = semantics._require
 
-    def record(node, env):        # the representative layer's: the earliest one sums one block (`solve.earliest_layer`)
+    def record(node, env, *parts):        # the representative layer's: the earliest one sums one block (`solve.earliest_layer`)
         if isinstance(node.bound, Change) and node.bound.index == 0 and not env.a.earliest:
             (stream,) = semantics.evaluate(node.bound, env)
             pairs = [(t, stream) for t in semantics.evaluate(node.e, env)
@@ -171,9 +171,9 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
             (excessive if stored and stored[-1] is None else checked).extend(pairs)
             if pairs and (not stored or stored[-1] is not None):      # an evaluation's, at exact scales
                 stored.append(replace(env, dxs=list(env.dxs), bound={}, held={}))
-        return require(node, env)
+        return require(node, env, *parts)
 
-    monkeypatch.setitem(semantics._EVALUATORS, Require, record)
+    monkeypatch.setattr(semantics, "_require", record)
     g = graph()
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     unchecked = [s for s in derivation.stated if s.name == "grown response unchecked"]
@@ -266,16 +266,16 @@ def test_grown_response_rejects_per_block_action_above_inverse_depth():
 @pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(1)])
 def test_prenorm_zero_init_grown_map_satisfies_inverse_depth_row(monkeypatch, alpha):
     checked = []
-    require = semantics._EVALUATORS[Require]
+    require = semantics._require
 
-    def record(node, env):          # the near-identity row: per_block + depth <= stream
+    def record(node, env, *parts):          # the near-identity row: per_block + depth <= stream
         if node is residual.GROWN_RESPONSE.body.effect:
             (stream,) = semantics.evaluate(node.bound, env)
             checked.extend((t, stream) for t in semantics.evaluate(node.e, env)
                            if isinstance(t, Mono) and isinstance(stream, Mono))
-        return require(node, env)
+        return require(node, env, *parts)
 
-    monkeypatch.setitem(semantics._EVALUATORS, Require, record)
+    monkeypatch.setattr(semantics, "_require", record)
     derivation = derive_for(
         prenorm_mlp_stack(Mono.of(depth=-alpha)),
         ADAM,

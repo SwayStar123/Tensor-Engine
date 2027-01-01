@@ -317,14 +317,19 @@ def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
     monkeypatch.setattr(memo._Scope, "observe", observe_new)
     y = g.define(t.Defn(x), inputs, "diamond")
     assert not seen
-    evaluate = semantics.evaluate
+    evaluator = semantics._evaluator
     visits = []
 
-    def count(node, env):
-        visits.append(node)
-        return evaluate(node, env)
+    def count(node):        # every node's evaluator counts its runs (uncached: compiled in this test)
+        run = evaluator(node)
 
-    monkeypatch.setattr(semantics, "evaluate", count)
+        def visit(env):
+            visits.append(node)
+            return run(env)
+        return visit
+
+    monkeypatch.setattr(semantics, "_evaluator", count)
+    monkeypatch.setattr(semantics, "_compiled", count)
     ctx = SimpleNamespace(assumptions=Assumptions())
     values = dict.fromkeys(inputs, Mono())
     for op in g.ops[before:]:
