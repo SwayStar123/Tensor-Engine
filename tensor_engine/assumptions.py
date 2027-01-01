@@ -808,8 +808,9 @@ SMOOTH_ZDOT_INPUT = Stated(
     "The input x of a use of W after its other side is a continuous function of h = k' W u (and of parts independent "
     "of W), with dx_i/dh_i existing off a countable set of each line (relu's kink included), x and dx_i/dh_i "
     "polynomially bounded: Stein's lemma in each entry of W gives its Z-dot term's mean (claims.TRANSPOSE_REUSE_STEIN). "
-    "Read as y's u-component to Theta it also needs sum_i E[dx_i/dh_i] not to cancel and <h, x> to concentrate on "
-    "its mean: proved for x coordinatewise in h (independent rows), premised where x reads h through other layers.",
+    "Read as y's u-component to Theta it also needs sum_i E[dx_i/dh_i] not to cancel (at least p d in magnitude, "
+    "each row's at most M d, M fixed) and <h, x> to concentrate on its mean: proved for x coordinatewise in h "
+    "(independent rows), premised where x reads h through other layers.",
 )
 
 ZDOT_OWN_TERM = Stated(

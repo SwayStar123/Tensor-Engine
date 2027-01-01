@@ -4,7 +4,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 from .positivity import ALIGNED_ROW, COMMON_PART, TIES_CONDITIONAL
 from ..assumptions import (BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE, ORTHOGONAL_TERMS,
-                          STREAM_GRADIENT_INDEPENDENCE)
+                          PRODUCT_CHANGE_MOMENTS, STREAM_GRADIENT_INDEPENDENCE)
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -306,13 +306,29 @@ FIXED_SUM_ANNIHILATION = Claim(
                "m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values "
                "equal along it, and the change moves the output only through the values' deviation from their mean. "
                "Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + "
-               "deviation (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`)."),
+               "deviation, the scale of each summand D_jk E_jr of the change's action on values m + E (the sum over "
+               "the index is the rule's gain; the sums' part is `hyper_stream_deviation`): the summands' mean square "
+               "within the factors kappa, K of ms(D) ms(E) is `product change moments`, which the reading ops "
+               "state."),
     terms=((("change", F(1)), ("deviation", F(1))),),
     lean_identity="""
-∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+(∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
   (∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r) ∧
-    (∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0), ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))
+    (∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0), ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))) ∧
+  ∀ (κ K : ℝ) (hp_product_change_moments : 0 < κ) (hp_product_change_moments : 0 < K) (n d : ℕ)
+    (D : Fin n → Fin n → ℝ) (E : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+  ∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0),
+  ∀ (hp_product_change_moments : κ * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n))
+      * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d)) ≤ (∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d)),
+  ∀ (hp_product_change_moments : (∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d)
+      ≤ K * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n)) * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d))),
+  (∀ k r, ∑ j, D j k * (m r + E j r) = ∑ j, D j k * E j r) ∧
+    κ * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n)) * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d))
+      ≤ ⟪(∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d)⟫ ∧
+    ⟪(∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d)⟫
+      ≤ K * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n)) * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d))
 """,
+    rests=(PRODUCT_CHANGE_MOMENTS,),
     lean_scaling="""
 ∀ (N c v : ℝ), 0 < N →
   (N ^ c * N ^ v) ^ 2 = (N ^ ({c0_change} * c + {c0_deviation} * v)) ^ 2

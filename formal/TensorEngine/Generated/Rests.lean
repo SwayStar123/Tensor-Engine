@@ -69,6 +69,7 @@ def rests : List (String × String) := [
   ("dropout_fresh_pair", "fresh masks"),
   ("dropout_noise", "fresh masks"),
   ("exact_law_level", "Gaussian gate seeds"),
+  ("fixed_sum_annihilation", "product change moments"),
   ("flat_singular_value", "flat_gradient_spectrum"),
   ("flat_singular_value", "spectrum_sized_eps"),
   ("forced_response_near_identity", "grown-map near identity"),
