@@ -18,7 +18,7 @@ recorded too.
   that is not the run's machinery (`premerge.FULL`: it relays for its caller), the module doing them; a child started
   outside any unit, to the module starting it; the machinery's own (the scheduler's tables) are not recorded.
 - Forks: a unit or fixture whose process forked is marked ``*`` (its child's code and reads are lost). Own rows
-  (`validate._own_rows`) are read serially, as without fork (the same rows), so no conformance run forks.
+  are read serially (`validate._forks_fitting` is 1: the same rows), so no conformance run forks.
 - Fixtures: the users of a wider fixture whose value can hold state (not an atom, nor an object bound at a module's
   top level, which the reset below covers) share their dependencies: one may compute lazily what another reads.
   Installed packages' fixtures (pytest's config, its temporary-path factory) are assumed to carry no unit's results.
@@ -422,7 +422,7 @@ def pytest_configure(config):
     import tensor_engine
     for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
         importlib.import_module(module.name)
-    sys.modules["tensor_engine.validate"]._own_rows = lambda *args, **kwargs: {}
+    sys.modules["tensor_engine.validate"]._forks_fitting = lambda: 1    # own rows read serially (the same rows)
 
 
 @pytest.hookimpl(wrapper=True)

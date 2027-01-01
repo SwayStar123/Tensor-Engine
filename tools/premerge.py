@@ -14,9 +14,9 @@ only break a test that executes code or reads data it changed (the tests are det
   - any other Python change: the units that executed a module reading a name it rebinds (`changed_code`,
     `Index.readers`);
   - a data file: the units that read it; one read outside any unit counts as a change of its reader's whole module;
-  - an added file: also the units that listed its directory; a `formal/` path: the units running Lean (the core's
-    library is reached through its sources, which `core_sources` reads); any change: every unit with a forked process
-    (``*``: its child's reads and code are lost).
+  - an added file: also the units that listed its directory; a `formal/` path: the units running Lean, and those
+    running the core's library if the path is one it is built from (`core_inputs`); any change: every unit with a
+    forked process (``*``: its child's reads and code are lost).
 - FULL: a path deciding how tests run or are recorded (`FULL`), a deleted module, a read outside any unit by no
   repository module, no map of this `FORMAT` within `MAX_CHURN` commits of the base.
 
@@ -49,6 +49,7 @@ from __future__ import annotations
 import argparse
 import ast
 import gzip
+import importlib.util
 import json
 import os
 import re
@@ -844,6 +845,19 @@ def lean_runners(tree: Path) -> set[str]:
             if re.search(r"[\"'/](lake|lean)[\"']", module.read_text(encoding="utf-8", errors="replace"))}
 
 
+def core_inputs(tree: Path) -> set[str]:
+    """The paths the core's library is built from (`tensor_engine/core_sources.py`, loaded by path as the build does:
+    its entry's import closure, the C shim, the toolchain pin) and its package's build files."""
+    spec = importlib.util.spec_from_file_location("core_sources", tree / "tensor_engine" / "core_sources.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    formal = tree / "formal"
+    names = module.sources(module.ENTRY, formal)
+    paths = {f"formal/{name.replace('.', '/')}.lean" for name in names} | {"formal/lean-toolchain"}
+    paths.add(module.SHIM.relative_to(module.FORMAL.parent).as_posix())
+    return paths | {path.relative_to(tree).as_posix() for path in (formal / "core").rglob("*") if path.is_file()}
+
+
 def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Selection:
     """The units to run on ``head`` (a commit of ``repo``, checked out) from the map ``data``."""
     chosen = Selection()
@@ -871,7 +885,7 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
     import_keys = at_import(data["import_code"])
     mapped_files = {schedule.file_of(unit) for unit in units}
     suite = sorted(path.relative_to(tree).as_posix() for path in (tree / "tests").glob("test_*.py"))
-    index = bodies = None
+    index = bodies = core = None
     for kind, path in status:
         reached: set[str] = set()
         if FULL.search(path):
@@ -905,8 +919,9 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
                             for unit in executed}
         elif path.endswith(".py"):
             modules.add(path)
-        if path.startswith("formal/"):     # a Lean build (the core's library: by the reads of its sources)
-            modules |= lean_runners(tree)
+        if path.startswith("formal/"):     # a Lean build; the core's library where it is of the path
+            core = core if core is not None else core_inputs(tree)
+            modules |= lean_runners(tree) | ({"tensor_engine/core.py"} if path in core else set())
         if modules:
             index = index if index is not None else Index(tree)
             modules = index.closure(modules)
