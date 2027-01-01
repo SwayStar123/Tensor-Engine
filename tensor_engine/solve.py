@@ -1370,11 +1370,9 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
     return needed
 
 
-def _unattained(graph: Graph, zero: set[str], a: Assumptions, structure: InitStructure | None = None) -> Unattained:
-    """`attainment.Unattained` on ``structure``, else the init structure at ``zero``, built where a gate reads it (one
-    per graph, zero set and assumptions within a `rule_memo` scope)."""
-    if structure is not None:
-        return Unattained(graph, lambda: structure)
+def _unattained(graph: Graph, zero: set[str], a: Assumptions) -> Unattained:
+    """`attainment.Unattained` on the init structure at ``zero``, built where a gate reads it (one per graph, zero set
+    and assumptions within a `rule_memo` scope: an `InitStructure` is a function of them, its methods' memos shared)."""
     held, frozen = rule_memo.token(a), frozenset(zero)
     return rule_memo.once(("unattained", graph, frozen, id(held)), (graph, held),
                           lambda: Unattained(graph, cache(lambda: _init_structure(graph, frozen, a))))
@@ -1980,14 +1978,14 @@ def _init_structure(graph: Graph, zero: set[str], a: Assumptions) -> InitStructu
 
 
 def build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
-          with_desiderata: bool = False, structure: InitStructure | None = None) -> Build:
+          with_desiderata: bool = False) -> Build:
     """`_build_rows`, its rows' provenance logged where a `row_log` is live."""
     log = _row_log.get()
     if log is None:
-        return _build_rows(graph, a, known, zero, grown, with_desiderata, structure)
+        return _build_rows(graph, a, known, zero, grown, with_desiderata)
     log.begin()
     try:
-        built = _build_rows(graph, a, known, zero, grown, with_desiderata, structure)
+        built = _build_rows(graph, a, known, zero, grown, with_desiderata)
     finally:
         log.building = False
     log.keep(built)
@@ -1995,7 +1993,7 @@ def build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], 
 
 
 def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
-                with_desiderata: bool = False, structure: InitStructure | None = None) -> Build:
+                with_desiderata: bool = False) -> Build:
     """Build the LP rows and metadata, including negatively read forward tensors and each output's classified
     forward alternatives.
 
@@ -2030,7 +2028,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # (`_carry`, its noncancellation stated) still passes, being no part of the stream's variables
     streamed: set[Tensor] = set()
     weak_params, unattained = unattained_gradients(graph, a, zero)
-    readings = _unattained(graph, zero, a, structure)
+    readings = _unattained(graph, zero, a)
     interior = graph.factor_interior()
     gauged = {t for _, t in graph.factor_absorbers(zero).values()}
     from .roles import identity_streams, stream_maps
@@ -2490,20 +2488,20 @@ _BUILD_ROW_KEYS = "build row keys"
 
 
 def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
-           with_desiderata: bool = False, structure: InitStructure | None = None) -> Build:
+           with_desiderata: bool = False) -> Build:
     """`build`, once per equal inputs within a `derive` call (`_solve_memo`), a hit replaying the logs the build
     wrote. The key is every input `build` reads; nothing mutates a `Build`."""
     memo = _solve_memo.get()
     if memo is None:
-        return build(graph, a, known, zero, grown, with_desiderata, structure)
+        return build(graph, a, known, zero, grown, with_desiderata)
     # the graph hashes by identity; ``a`` by its `rule_memo.token`'s (its propagation shares can be equal
     # `Envelope`s that print differently), both kept alive by the entry; scales by representation (`Envelope` equality
-    # is semantic); ``structure`` is not keyed: it is a function of the graph and ``zero``
+    # is semantic)
     same = rule_memo.token(a)
     key = ("build", graph, id(same), tuple((n, exact_key(v)) for n, v in known.items()), frozenset(zero),
            tuple((n, exact_key(v)) for n, v in grown.items()), with_desiderata)
     if key not in memo:
-        made, logs = rule_memo.recorded(lambda: build(graph, a, known, zero, grown, with_desiderata, structure))
+        made, logs = rule_memo.recorded(lambda: build(graph, a, known, zero, grown, with_desiderata))
         memo[key] = (same, made, logs)
         # Hold the read-only row list while its identity indexes the expression tuple.
         memo.setdefault(_BUILD_ROW_KEYS, {})[id(made.rows)] = (made.rows, tuple(expr for expr, _ in made.rows))
@@ -3092,7 +3090,7 @@ def forward_premises(d: Derivation, name: str) -> tuple[Stated, ...]:
     cone = upstream_ops([d.graph.tensors[name]])
     with scoped(zero_set(d)):
         zero = {p for p, s in d.scales.items() if s.sigma is None}
-        own, closure = _row_premises(d, _init_structure(d.graph, zero, d.assumptions), d.gradient_sized)
+        own, closure = _row_premises(d, _unattained(d.graph, zero, d.assumptions).structure(), d.gradient_sized)
     rows = [row for op in cone for row in (("forward", op.output.name), *(("grad", t.name) for t in op.inputs))]
     met = [c for c in correlated_operands(d.graph)[0]
            if c.op in {op.output.name for op in cone} and c.premised]
@@ -3188,7 +3186,7 @@ def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozens
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     with scoped(zero_set(d) if zero is None else zero):
         zero = {name for name, s in d.scales.items() if s.sigma is None}
-        structure = _init_structure(d.graph, zero, d.assumptions)
+        structure = _unattained(d.graph, zero, d.assumptions).structure()
         placed: dict[int, list[Stated]] = {}
         by_rule = _premises_by_rule(d, structure, gradient_sized, decided, placed)
         outputs = {id(op): op.output.name for op in d.graph.ops}
@@ -5050,7 +5048,8 @@ def _state_consumer_sums(d: Derivation) -> None:
                 continue
             lo = typed.lo.get(i) if attained and (id(op), i) not in cut else None
             found.setdefault(t, []).append((op, gx, mono_max(lo) if lo else None))
-    structure = _init_structure(graph, {name for name, s in d.scales.items() if s.sigma is None}, a) if init else None
+    at_init = {name for name, s in d.scales.items() if s.sigma is None}
+    structure = _unattained(graph, at_init, a).structure() if init else None
 
     def witness(parts) -> str | None:
         """How the sum of ``parts`` is shown attained: "dominance", "fresh", or None."""
@@ -6601,8 +6600,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     call (`_exchanged_levels`); `_derive_with`'s final coupled solves check every one (an exact exchange moves no
     stream, so the propagation steps before them need not). ``unproved``: why the held inits floated would prove
     nothing (`HeldCheck.unchecked`). ``builds`` gets the build solved."""
-    structure = _init_structure(graph, zero, assumptions)
-    built = _built(graph, assumptions, known, zero, grown, structure=structure)
+    structure = _unattained(graph, zero, assumptions).structure()
+    built = _built(graph, assumptions, known, zero, grown)
     if builds is not None:
         builds.append(built)
     rows, stability = built.rows, built.stability
@@ -6685,7 +6684,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
 
     def desiderata_build() -> Build:
         if not final:
-            final.append(_built(graph, assumptions, known, zero, grown, True, structure))
+            final.append(_built(graph, assumptions, known, zero, grown, True))
         return final[0]
 
     def enforced() -> tuple[Desideratum, ...]:
@@ -6985,7 +6984,7 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies, 
     grown = {name: scale for name, (_, scale) in d.pretraining.items()}
     grown.update({c: grown[name] for c, name in origin.items() if name in grown})
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(origin.get(name, name)) == "zero"}
-    built = _built(graph, assumptions, known, zero, grown, structure=_init_structure(graph, zero, assumptions))
+    built = _built(graph, assumptions, known, zero, grown)
     exprs = [*(e for e, _ in built.rows), *(x for s in built.stability for x in s.alternatives)]
     variables = sorted({v for expr in exprs for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = [v for v in _objective_order(graph, zero) if v.kind in ("sigma", "mu", "alpha")]

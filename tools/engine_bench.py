@@ -1,13 +1,14 @@
 """The engine-speed benchmark (not a test): 200 small scheduling units (`tests/schedule.py`), a seeded choice among
 train 13's units under 20 s (`audits/real_unit_seconds_train13.json` at commit `AUDIT`, branch cl-audit-reports), and
-the Kimi K3 HyperP derivation-golden shard, each part run in one pytest process; prints its pytest summary line and
-wall time.
+the Kimi K3 HyperP derivation-golden shard, each part run in one pytest process with the Lean tests skipped (they
+time `lake`, not the engine); prints its pytest summary line and wall time.
 
 ``python tools/engine_bench.py units|golden [--profile FILE] [--list]``"""
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import subprocess
 import sys
@@ -51,7 +52,8 @@ def main() -> None:
     profile = ["-m", "cProfile", "-o", args.profile] if args.profile else []
     start = time.perf_counter()
     done = subprocess.run([sys.executable, *profile, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p",
-                           "no:randomly", *ids], cwd=ROOT, capture_output=True, text=True)
+                           "no:randomly", *ids], cwd=ROOT, capture_output=True, text=True,
+                          env={**os.environ, "TE_REQUIRE_LEAN": "0"})
     wall = time.perf_counter() - start
     print(done.stdout.strip().splitlines()[-1] if done.stdout.strip() else done.stderr[-2000:])
     print(f"{args.part}: {wall:.1f} s wall")
