@@ -416,12 +416,10 @@ def test_a_bias_derive_zeroes_is_deterministic():
     assert init_provenance(graph, {"b": "zero"}).deterministic == {"W_in", "b", "g", "t", "W_out"}
 
 
-def test_a_pretrained_bias_on_a_zero_map_is_refused():
-    """A pretrained bias of unknown value may be 0, so whether 0 + b is zero at init is not derived: refused."""
+def test_a_pretrained_bias_is_not_deterministic():
     graph = _biased_zero_map(bias_zero=True)
     graph.freeze("b", pretrained=True)
-    with pytest.raises(DerivationError, match="b: computed from constants at init .* of unknown value"):
-        init_provenance(graph)
+    assert init_provenance(graph).deterministic == {"W_in"}
 
 
 def test_weight_reuse_makes_init_contractions_coherent():

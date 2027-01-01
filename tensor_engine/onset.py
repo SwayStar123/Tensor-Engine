@@ -376,8 +376,7 @@ def _op_signs(op: Op, known: list, param: frozenset[str]) -> frozenset[str]:
     defn = term_for(of(op), op)
     factor = op.attrs.get("base_factor", 1.0)          # the multiplier: its base value times a positive power
     leaves = {"param": param, "factor": _closed({POS} if factor > 0 else {NONZERO} if factor else set()),
-              "divisor": _closed({NONZERO} if of(op).divisor_nonzero(op, [_zero(v) for v in known]) else set()),
-              "values": known}
+              "divisor": _closed({NONZERO} if of(op).divisor_nonzero(op, [_zero(v) for v in known]) else set())}
     if defn is None:
         return frozenset()
     inputs = [_leaf(v) for v in known]
@@ -434,20 +433,19 @@ def _closed(signs: set[str]) -> frozenset[str]:
     return frozenset(signs)
 
 
-def _signs(t, inputs: list[frozenset[str]], leaves: dict, memo: dict | None = None
+def _signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]], memo: dict | None = None
            ) -> frozenset[str]:
     """The signs every entry of term ``t`` certainly has: an exact-arithmetic rule per node (none for an unlisted one),
-    so an output certified `SOME` is not identically zero. ``leaves``: the parameter's and the multiplier's signs, the
-    op's input values; ``memo``: by node, its signs (a term shares subterms)."""
+    so an output certified `SOME` is not identically zero. ``leaves``: the parameter's and the multiplier's; ``memo``:
+    by node, its signs (a term shares subterms)."""
     memo = {} if memo is None else memo
     if id(t) not in memo:
         memo[id(t)] = _node_signs(t, inputs, leaves, memo)
     return memo[id(t)]
 
 
-def _node_signs(t, inputs: list[frozenset[str]], leaves: dict, memo: dict) -> frozenset[str]:
+def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]], memo: dict) -> frozenset[str]:
     from .defn import term
-    from .defn.bounds import CountRatio, NominalCount
     if isinstance(t, term.Input):
         return inputs[t.index]
     if isinstance(t, term.Param):
@@ -458,8 +456,6 @@ def _node_signs(t, inputs: list[frozenset[str]], leaves: dict, memo: dict) -> fr
         mean, second = t.law.moments(_BASE_STEP)
         return _closed({FINITE, POS}) if second == mean ** 2 and mean > 0 else frozenset()    # no variance: its mean
     if isinstance(t, term.Const):
-        if isinstance(t.value, (CountRatio, NominalCount)):      # a ratio of counts, positive at every build
-            return _closed({POS, FINITE})
         try:
             v = t.resolve(_BASE_STEP)
         except (AttributeError, KeyError, TypeError):      # it reads more of a step than the base gives: no sign
@@ -491,7 +487,7 @@ def _varying(t, args: list[frozenset[str]]) -> set[str]:
     return {DEP} | ({GEN} if varies else set())
 
 
-def _arith(t, args: list[frozenset[str]], leaves: dict) -> frozenset[str]:
+def _arith(t, args: list[frozenset[str]], leaves: dict[str, frozenset[str]]) -> frozenset[str]:
     """The exact signs of an arithmetic node from its operands'."""
     from .activations import ACTIVATIONS
     from .defn import term
@@ -526,25 +522,9 @@ def _arith(t, args: list[frozenset[str]], leaves: dict) -> frozenset[str]:
     if fn == "rsqrt":
         return _closed({POS, FINITE} if POS in args[0] and FINITE in args[0] else set())
     a = ACTIVATIONS.get(fn.partition("@")[0])
-    if a is None:
-        return frozenset()
-    finite = {FINITE} if FINITE in args[0] and not a.floored else set()      # a real function on all of R
-    if a.strictly_positive and FINITE in args[0]:
-        return _closed({POS} | finite)                      # its finite outputs are positive
-    nonzero = _off_zeros(a, args[0], leaves["values"][t.args[0].index] if isinstance(t.args[0], term.Input) else None)
-    return _closed(finite | ({NONNEG} if a.nonnegative else set()) | ({NONZERO} if nonzero else set()))
-
-
-def _off_zeros(a, x: frozenset[str], value) -> bool:
-    """Whether activation ``a`` is exactly nonzero at every entry of an operand with signs ``x``, at a known value's
-    points (`Uniform.points`: rounding onto a zero counts) where known (`Activation.zero_at`)."""
-    if a.zeros is None:
-        return False
-    if value is not None and not isinstance(value, _Unevaluated):
-        return not any(a.zero_at(p) for p, _ in value.points())
-    ends = {*a.zeros, *(high for _, high in a.zero_pieces)}      # isolated zeros, zero pieces' right ends
-    at_most_origin = not a.zero_pieces and ends <= {0}
-    return FINITE in x and (NONZERO in x and at_most_origin or POS in x and max(ends, default=0) <= 0)
+    if a is not None and a.strictly_positive and FINITE in args[0]:
+        return _closed({POS})                               # its finite outputs are positive
+    return frozenset()
 
 
 def _number_signs(v) -> frozenset[str]:
