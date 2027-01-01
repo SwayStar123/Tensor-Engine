@@ -25,8 +25,10 @@ class Transition:
         return {slot: op.inputs[x.index] for slot, x in zip(self.slots, rec.args, strict=True)}
 
     def matches(self, op, rec):
-        return (op.attrs.get("slots") == self.slots and op.attrs.get("erase") == self.erase
-                and rec.memory in (op.counts.seq, op.attrs.get("memory")))
+        ins = dict(zip(op.attrs.get("slots", ()), op.inputs))
+        per = None if "decay" not in ins else "channel" if ins["decay"].dims == ins["q"].dims else "head"
+        return (op.attrs.get("slots") == self.slots and op.attrs.get("erase") == self.erase and per == self.per
+                and rec.labels[1].count == op.counts.seq and rec.memory in (op.counts.seq, op.attrs.get("memory")))
 
 
 @fact
@@ -71,8 +73,9 @@ def rank_one(t) -> Transition | None:
         case term.Co(fn="mul", args=(decay, old)) if gates == [decay] and decay.labels in (q.labels, q.labels[:-1]):
             names[decay] = "decay"
             per = "channel" if decay.labels == q.labels else "head"
+            gates.remove(decay)
             carried = old
-    if gates != [] and per is None or carried is not t.state:
+    if gates or carried is not t.state:
         return None
     return Transition(("q", "k", "v", *(names[x] for x in t.at[3:])), erase, per)
 
@@ -182,6 +185,8 @@ def _paths(name: str, **args) -> Under:
 
 _GRADIENT = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, g=G, key_sum=Ref("key"), value_sum=Ref("value"),
                  memory_sum=Ref("memory"))
+
+
 def _key_gain(size: Expr) -> If:
     """A sum over key channels: aligned at every gradient scale when q and k are one tensor (or coherent at init), as
     in the forward (the score of a position's own key is |k|^2, claims.DELTA_RULE_SELF_READ)."""

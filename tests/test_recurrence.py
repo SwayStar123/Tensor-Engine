@@ -1992,3 +1992,21 @@ def test_a_write_strength_past_two_breaks_the_contraction_through_the_shipped_op
     assert bool(read[-1] > 1e6) is grows and bool(read.max() <= c + 1e-9) is not grows
     _, op = _premise_graph(beta=_times(c, "b2"))
     assert PREMISE in [s.name for s in of(op).stated(op)]
+
+
+@pytest.mark.parametrize("per_channel", (True, False))
+def test_a_scan_reading_applies_only_to_an_op_of_its_decay_placement(per_channel):
+    """A transition's domain ties its term to the op: a per-head reading refuses a per-channel op and vice versa."""
+    from tensor_engine.defn import memo, rules
+
+    def scan(per_channel):
+        g = Graph(seq=Mono.of(width=1))
+        heads, key, value = g.dim("heads"), g.dim("key", width=1), g.dim("value", width=1)
+        q, k = g.input("q", (heads, key)), g.input("k", (heads, key))
+        gate = g.input("decay", (heads, key) if per_channel else heads)
+        out = g.delta_rule(q, k, g.input("v", (heads, value)), gate, g.input("beta", heads), "scan")
+        return out.producer
+
+    own, other = scan(per_channel), scan(not per_channel)
+    cell = rules.read(memo.term_for(of(own), own).out, local=True, declared=of(own).rule_set)
+    assert cell.domain(own) and not cell.domain(other)
