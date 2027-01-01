@@ -199,9 +199,10 @@ def _joined(key, shared):
 
 
 def _latent_rules(join, split_first=False):
-    from tensor_engine import ADAM, parameterize
+    from tensor_engine import ADAM, derive_for, parameterize
     traced = trace(lambda width: _Latent(width, join, split_first), TOKENS, (16, 32), {"x": "BTF"})
-    rules = {name: (r.init_std, r.lr, r.eps) for name, r in parameterize(derive(traced.graph), ADAM).items()}
+    # Adam's row-slice steps carry the consumer sums' premises: derived for it, not without an optimizer
+    rules = {name: (r.init_std, r.lr, r.eps) for name, r in parameterize(derive_for(traced.graph, ADAM), ADAM).items()}
     return _kinds(traced), rules
 
 

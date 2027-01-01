@@ -69,7 +69,7 @@ from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
-from . import aten_lowering, certified
+from . import aten_lowering, certified, core
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
@@ -472,8 +472,8 @@ POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_
 LAYOUT_NAMES = frozenset({
     "reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute", "transpose",
     "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold", "matmul", "expand", "repeat",
-    "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE, "chunk", "split", "tensor_split", "unbind", "cos",
-    "neg", "clone", "detach", "pow", "square", "rsqrt", "log", "index_select", "masked_fill", "where", "unflatten"})
+    "repeat_interleave", "roll", "flip", "cumsum", "cumprod", *VALUE_FREE, "chunk", "split", "tensor_split", "unbind",
+    "cos", "neg", "clone", "detach", "pow", "square", "rsqrt", "log", "index_select", "masked_fill", "where", "unflatten"})
 LAYOUT_TARGETS = (*POOL_FUNCTIONS, F.group_norm, F.scaled_dot_product_attention, torch.cat)
 LAYOUT_KEYS = frozenset({*ARITHMETIC, *SEGMENT_SUMS})
 TRAILING_FEATURE_TARGETS = (F.layer_norm, F.rms_norm, F.normalize, F.linear, torch.lerp)     # need features last
@@ -7714,6 +7714,8 @@ class _Builder:
             return self.spatial_interpolate(n1, args[0])
         if t in (torch.roll, "roll"):
             return self.roll(n1, args[0])
+        if t in (torch.flip, "flip") and core.available():       # a reversed read is decided only by the core
+            return self.flip(n1)
         if t in (torch.cumsum, torch.cumprod, "cumsum", "cumprod"):
             return self.scan(n1, args[0], getattr(t, "__name__", t)[3:])
         if n1.op == "call_method" and t == "movedim" or t is torch.movedim:
@@ -8205,6 +8207,23 @@ class _Builder:
             raise FrontendError(f"{n.name}: roll of a {x.kind} value ({x.encoding} encoding for ids) is not "
                                 "supported")
         return self.rolled_entries(n, n.args[0], x, shifts, dims, n.name)
+
+    def flip(self, n) -> Value:
+        """torch.flip: a fixed reversal of entries along position or feature axes (a roll component of shift None)."""
+        source = node_argument(n, "input", 0)
+        x = self.val(source)
+
+        def axes(call, record):
+            raw = call.kwargs.get("dims", call.args[1] if len(call.args) == 2 else call.args[1:])
+            self.reject_runtime_literal(raw, n.name)
+            value = fx.map_arg(raw, lambda arg: record[arg.name])
+            return tuple(value) if isinstance(value, (tuple, list)) else (value,)
+
+        options = [axes(call, record) for call, record in zip(self.groups[n.name], self.records, strict=True)]
+        if not isinstance(x, Value) or x.kind != "float" or any(v != options[0] for v in options):
+            raise FrontendError(f"{n.name}: flip requires floating entries and fixed axes")
+        dims = tuple(self.along(n, x, dim, "flip") for dim in options[0])
+        return self.rolled_entries(n, source, x, (None,) * len(dims), dims, n.name)
 
     def rolled_entries(self, n, source, x: Value, shifts: tuple, dims: tuple, name: str) -> Value:
         """``x`` (the value of FX node ``source``) rolled by ``shifts`` along its axes ``dims``."""
