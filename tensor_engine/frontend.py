@@ -1630,18 +1630,12 @@ class Traced:
         set_multiplier_values({name: moved(factors[name], ratios, name) for name in names}, ratios)
 
 
-def _manual_seed(seed: int) -> None:
-    """Seed torch's default CPU generator and, where CUDA is present, its generators (`torch.manual_seed`, which on a
-    machine without CUDA also formats and queues a stack per absent device on every call). No other library's RNG."""
-    (torch.manual_seed if torch.cuda.device_count() else torch.default_generator.manual_seed)(seed)
-
-
 @contextlib.contextmanager
 def _fixed_rng(seed: int):
     """Torch's CPU and CUDA RNGs seeded with ``seed`` inside, the caller's state restored after (no other library's
     RNG)."""
     with torch.random.fork_rng(devices=list(range(torch.cuda.device_count()))):
-        _manual_seed(seed)
+        ops.manual_seed(seed)
         yield
 
 
@@ -2339,7 +2333,7 @@ class _CheckRun:
 
         def seeded(outputs):
             with torch.random.fork_rng(devices=self.devices):
-                _manual_seed(CHECK_SEED)
+                ops.manual_seed(CHECK_SEED)
                 return outputs()
 
         module_gradients = roundoff.emulated_gradients(
@@ -2620,7 +2614,7 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
             engine, parameters = _build_check_graph(traced, check_model, ratios, gm)
             engine.train()
             start = copy.deepcopy((check_model, engine))
-            _manual_seed(CHECK_SEED)
+            ops.manual_seed(CHECK_SEED)
             module_outputs, engine_outputs = _run_check_graph(
                 traced, check_model, engine, check_inputs, gm, check_recorded)
             _compare_check_outputs(module_outputs, engine_outputs)

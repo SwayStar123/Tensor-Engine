@@ -27,6 +27,7 @@ from .physical_layout import holds_features
 from .primitives import of
 from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, backward_cuts, entry_ceiling,
                               entry_floor, kept_inputs, laid_out_pairwise, visible_keys)
+from .torch_ops import manual_seed
 from .uniform_value import DTYPES, Uniform
 
 # float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
@@ -67,7 +68,7 @@ class Site:
         xs = self.xs if xs is None else xs
         w = self.w if w is ... else w
         with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(seed)
+            manual_seed(seed)
             return of(self.op).run(self.op, list(xs), w, self.ctx(dtype))
 
     @property

@@ -211,6 +211,12 @@ def select(draw):
     return draw() if choose is None else choose(draw)
 
 
+def manual_seed(seed: int) -> None:
+    """Seed torch's default CPU generator and, where CUDA is present, its generators (`torch.manual_seed`, which on a
+    machine without CUDA also formats and queues a stack per absent device on every call). No other library's RNG."""
+    (torch.manual_seed if torch.cuda.device_count() else torch.default_generator.manual_seed)(seed)
+
+
 def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = True, scale: float = 1.0,
           bias: torch.Tensor | None = None, index: torch.Tensor | None = None, eps: float = 0.0) -> torch.Tensor:
     """Top-k routing: scores (..., N), values (..., N, *d). Per position the k members with the largest

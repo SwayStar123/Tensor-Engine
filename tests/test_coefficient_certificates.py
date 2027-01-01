@@ -21,7 +21,7 @@ from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterization import parameterize
 from tests import bands
 from tests.cached import cache
-from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
+from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, optimizers
 
 Q = Fraction
 READOUT = {"sigma[W_out]", "sigma[unembed]"}
@@ -214,7 +214,8 @@ def test_entirely_undetermined_derivation_renders_its_report_without_negative_co
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certificate_files_are_current(name):
     path = cc.CERT_DIR / f"{name}.lean"
-    assert path.exists() and path.read_text(encoding="utf-8") == lean_file(name), \
+    description, _, tgts, cert = _certified(name)       # `lean_file`'s certificate, certified once per process
+    assert path.exists() and path.read_text(encoding="utf-8") == cc.render_lean_file(name, description, tgts, cert), \
         f"{path.name} is stale: run `python -m tensor_engine.claims.coefficient_certificates --write`"
 
 
