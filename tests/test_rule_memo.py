@@ -888,3 +888,55 @@ def test_a_scope_shares_entry_floors_and_sees_an_edit_between_readings():
         out.producer.attrs["fn"] = "tanh"
         assert entry_floor(out) is None and first is not None
 
+
+def test_resolving_assumptions_shares_terms_but_not_between_graphs(monkeypatch):
+    """The attention branches share the embedding's term; only tied projections give a coherent score sum."""
+    from tensor_engine.defn import rows
+    from tests.tp_models import attention_graph
+    bound = []
+    certify = rows.certified
+
+    def watched(op, term):
+        bound.append(op)
+        return certify(op, term)
+
+    monkeypatch.setattr(rows, "certified", watched)
+    for tied in (False, True):
+        graph = attention_graph(shared_qk=tied, scale_heads=False)
+        with solve._scoped({}):
+            fresh = solve._fill_derived(graph, Assumptions())  # without structural sharing
+        expected = ("head_dim",) if tied else ()
+        for _ in range(2):  # a fresh standalone reading, even on the same graph
+            bound.clear()
+            resolved = solve.resolve_assumptions(graph, Assumptions())
+            assert resolved == fresh
+            assert dict(resolved.init_coherent).get(graph.tensors["scores"], ()) == expected
+            assert bound.count(graph.tensors["embed"].producer) == 1
+
+
+def test_late_stream_product_keeps_the_executed_average_coherent():
+    """The late read uses e = s + s*z, not s: (s*z)*(e*z) can be -1, cancelling the route's epsilon."""
+    from tensor_engine.graph import AVERAGED
+
+    g = Graph()
+    n = g.dim("n", base_size=4)
+    d = g.dim("d", base_size=4, width=1)
+    f = g.dim("f", base_size=2)
+    x = g.input("x", n, encoding="dense")
+    z = g.input("z", n, encoding="dense")
+    v = g.input("v", (n, d), encoding="dense")
+    s = g.stream(x, "s", depth=L)
+    q = g.mul(s, z, "q")
+    g.residual(s, q, "e", scale=ONE)
+    r = g.mul(s, z, "r")
+    scores = g.mul(q, r, "scores")
+    o = g.route(scores, g.zero(v), n, ONE, "route", eps=1., top_base_size=1)
+    b = g.expand(o, (d, f), "b", new=(1,))
+    second = g.route(o, b, d, d, "second", normalize=False)
+    g.loss(second)
+
+    assumptions = Assumptions(depth_tied=())
+    resolved = solve.resolve_assumptions(g, assumptions)
+    with solve._scoped({}):
+        fresh = solve._fill_derived(g, assumptions)
+    assert resolved.init_coherent == fresh.init_coherent == ((second, (AVERAGED,)),)
