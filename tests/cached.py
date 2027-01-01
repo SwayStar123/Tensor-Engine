@@ -19,6 +19,7 @@ def cache(fn):
     variadic = [p.name for p in signature.parameters.values() if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
     if variadic:
         raise TypeError(f"{fn.__qualname__} takes {variadic}: a cached function needs named parameters to key on")
+    @functools.wraps(fn)        # (map mode tracks the cache as ``fn``'s module's)
     def filled(key):
         value = fn(**dict(key))
         if freezing:

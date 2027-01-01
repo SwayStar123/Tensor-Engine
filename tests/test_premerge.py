@@ -247,13 +247,42 @@ def test_a_stale_missing_or_other_format_map_runs_the_whole_suite(repo, tmp_path
 
 
 def test_a_unit_without_a_record_is_always_selected(tmp_path):
-    """A unit the run finished but no worker's record holds (its worker died) is unmapped."""
-    units = {"tests/test_premerge.py": ["tensor_engine/a.py::f", "tests/test_premerge.py::test_f"]}
-    record = {"units": units, "fixtures": {}, "users": {}, "import_code": [], "import_reads": {}}
-    (tmp_path / "gw0-1.json").write_text(json.dumps(record))
-    data = premerge.build(tmp_path, "sha", finished={*units, "tests/test_schedule.py"})
-    assert data["unmapped"] == ["tests/test_schedule.py"]
-    assert list(data["units"]) == ["tests/test_premerge.py"]
+    """A unit the run finished but no worker's record holds (its worker died, its line cut short) is unmapped."""
+    line = {"unit": "tests/test_premerge.py", "deps": ["tensor_engine/a.py::f"], "hits": [], "fills": [],
+            "span": [1, 2], "fixtures": []}
+    cut = json.dumps({**line, "unit": "tests/test_train.py"})[:-9]
+    (tmp_path / "gw0-1.jsonl").write_text(json.dumps({"import_code": ["tensor_engine/a.py"]}) + "\n" +
+                                          json.dumps(line) + "\n" + cut)
+    data = premerge.build(tmp_path, "sha", finished={"tests/test_premerge.py", "tests/test_train.py"})
+    assert data["unmapped"] == ["tests/test_train.py"] and data["import_code"] == ["tensor_engine/a.py"]
+    assert data["units"] == {"tests/test_premerge.py": ["tensor_engine/a.py::f"]}
+
+
+def bucket(name, deps, span, hits=(), fixtures=(), kind="unit", carrier=False):
+    extra = {"fixture": {"carrier": carrier}, "fill": {}, "unit": {"fixtures": list(fixtures)}}[kind]
+    return {kind: name, **extra, "deps": list(deps), "hits": list(hits), "span": list(span)}
+
+
+def test_a_unit_shares_the_fills_of_a_cache_before_it_closed_and_what_its_fixtures_hold():
+    """A hitter gets the fills of its caches that opened before it closed (transitively: a fill hitting another cache),
+    not a later one nor the rest of the filling unit; a fixture's users get its setup, and each other's code when it
+    holds state; a fixture set up again (a module fixture in the next module) reaches only its own users."""
+    buckets = [bucket("f@m", ["f"], (1, 2), kind="fixture"),
+               bucket(8, ["inner"], (4, 5), kind="fill"),
+               bucket(7, ["outer"], (3, 6), hits=[8], kind="fill"),
+               bucket("fill", ["fill"], (2, 7), hits=[7, 8], fixtures=["f@m"]),
+               bucket("hit", ["hit"], (8, 11), hits=[7]),
+               bucket("s@", ["s"], (12, 13), kind="fixture", carrier=True),
+               bucket("one", ["one"], (14, 15), fixtures=["s@"]),
+               bucket("two", ["two"], (16, 17), fixtures=["s@"]),
+               bucket("f@m", ["f2"], (18, 19), kind="fixture"),
+               bucket("three", ["three"], (20, 21), fixtures=["f@m"]),
+               bucket(7, ["late"], (22, 23), kind="fill")]
+    found = premerge.shared(buckets)
+    assert found["hit"] == {"hit", "outer", "inner"}
+    assert found["fill"] == {"fill", "f", "outer", "inner"}
+    assert found["one"] == found["two"] == {"s", "one", "two"}
+    assert found["three"] == {"three", "f2"}
 
 
 def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path):
@@ -268,9 +297,9 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     `weakref.proxy` on the heap (whose ``__class__`` raises) does not stop the recorder."""
     suite = tmp_path / "suite"
     (suite / "tests").mkdir(parents=True)
-    (suite / "memo.py").write_text("import functools\nfrom tests import cached, slope_null, sweep_context\n\n"
+    (suite / "memo.py").write_text("import functools\nfrom tests import cached, defn_corpus, slope_null\n\n"
                                    "slope = functools.cache(slope_null.log_slope)\n"
-                                   "context = cached.cache(lambda: sweep_context.SweepContext())\n"
+                                   "context = cached.cache(defn_corpus.scans)\n"
                                    "import weakref\n\n\nclass Gone:\n    pass\n\n\ndead = weakref.proxy(Gone())\n"
                                    "from tests import schedule\n\n\nclass Lazy:\n    @functools.cached_property\n"
                                    "    def value(self):\n        return schedule.file_of('a::b')\n\n\nlazy = Lazy()\n")
@@ -321,9 +350,29 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         assert at_import in data["import_code"]
     assert "tests/slope_null.py::log_slope" not in data["import_code"]
     assert "tests/schedule.py::file_of" in units["test_b_read.py"]
-    context = "tests/sweep_context.py::SweepContext.__init__"
+    context = "tests/defn_corpus.py::scans"
     assert context not in one + units["tests/test_lineage.py::test_last"]
     assert context in units["tests/test_lineage.py::test_hit"]
+
+
+def test_map_mode_records_each_fill_of_a_recursive_cache(monkeypatch):
+    """A repository cache's miss inside a unit is a fill of its own, one within another of the same cache (recursion)
+    too; the cache's ``__wrapped__`` is its function."""
+    from tests import map_mode
+    monkeypatch.setattr(map_mode, "_stack", [("import", set()), ("unit:u", set())])
+    monkeypatch.setattr(map_mode, "_counts", [{}, {}])
+    monkeypatch.setattr(map_mode, "_opened", [1, 2])
+    monkeypatch.setattr(map_mode, "_files", {"unit:u": set()})
+    monkeypatch.setattr(map_mode, "_fills", [])
+    monkeypatch.setattr(map_mode, "_caches", {})
+    monkeypatch.setattr(map_mode, "_watching", True)
+    namespace = {"__name__": "tensor_engine.fake"}
+    exec("def down(n):\n    return n and down(n - 1)\n", namespace)
+    down = namespace["down"] = map_mode._tracked(map_mode._lru_cache(None), namespace["down"])
+    assert down(2) == 0 and down.__wrapped__.__name__ == "down"
+    assert [fill["fill"] for fill in map_mode._fills] == [id(down)] * 3
+    spans = [fill["span"] for fill in map_mode._fills]      # innermost first, each within the next
+    assert all(a[0] < b[0] < b[1] < a[1] for b, a in zip(spans, spans[1:]))
 
 
 def test_map_mode_keys_a_code_object_only_by_a_scope_of_its_file():

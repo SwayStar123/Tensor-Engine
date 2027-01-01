@@ -48,9 +48,13 @@ from __future__ import annotations
 
 import argparse
 import ast
+import bisect
+import functools
 import gzip
 import importlib.util
+import itertools
 import json
+import operator
 import os
 import re
 import subprocess
@@ -102,32 +106,68 @@ class Selection:
 # the map
 
 def build(records: Path, sha: str, unmapped: set[str] = frozenset(), finished: set[str] = frozenset()) -> dict:
-    """The map from the `tests.map_mode` records of a run: per unit its dependencies (with those of the wider fixtures
-    it uses), the code run outside any unit, per data file the modules that read it outside any unit; ``unmapped``,
+    """The map from the `tests.map_mode` records of a run (`shared` within each worker process): per unit its
+    dependencies, the code run outside any unit, per data file the modules that read it outside any unit; ``unmapped``,
     always selected: units that failed under map mode alone (their record is not their normal run's) and those of
-    ``finished`` (the run's units) without a record (their worker died; a record holds only whole units)."""
+    ``finished`` (the run's units) without a record (their worker died; a record's last line may be cut short)."""
     units: dict[str, set[str]] = defaultdict(set)
-    fixtures: dict[str, set[str]] = defaultdict(set)
-    users: dict[str, set[str]] = defaultdict(set)
     import_code: set[str] = set()
     import_reads: dict[str, set[str]] = defaultdict(set)
-    for record in sorted(records.glob("*.json")):
-        data = json.loads(record.read_text(encoding="utf-8"))
-        for table, rows in ((units, data["units"]), (fixtures, data["fixtures"]), (users, data["users"])):
-            for key, values in rows.items():
-                table[key].update(values)
-        import_code.update(data["import_code"])
-        for module, files in data["import_reads"].items():
-            for path in files:
+    for record in sorted(records.glob("*.jsonl")):
+        buckets = []
+        for text in record.read_text(encoding="utf-8").splitlines():
+            try:
+                line = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            import_code.update(line.get("import_code", ()))
+            for module, path in line.get("import_reads", ()):
                 import_reads[path].add(module)
-    for fixture, using in users.items():
-        for unit in using:
-            units[unit] |= fixtures[fixture]
+            if "unit" in line or "fixture" in line or "fill" in line:
+                buckets.append(line)
+        for unit, deps in shared(buckets).items():
+            units[unit] |= deps
     unmapped = set(unmapped) | set(finished) - units.keys()
     return {"format": FORMAT, "sha": sha, "unmapped": sorted(unmapped),
             "units": {unit: sorted(files) for unit, files in units.items() if unit not in unmapped},
             "import_code": sorted(import_code),
             "import_reads": {path: sorted(modules) for path, modules in import_reads.items()}}
+
+
+def shared(buckets: list[dict]) -> dict[str, set[str]]:
+    """Each unit's dependencies from one worker process's records (units, fixtures and fills, in closing order), with
+    those of: the wider fixtures it used, the other users of a fixture holding state (one may compute lazily what
+    another reads), and the fills of each cache it (or one of those) hit that opened before it closed (an entry hit was
+    added earlier), transitively."""
+    keys: dict[str, int] = {}
+    deps = [functools.reduce(operator.or_, (1 << keys.setdefault(k, len(keys)) for k in b["deps"]), 0) for b in buckets]
+    sources: list[list[int]] = [[] for _ in buckets]
+    fixture: dict[str, int] = {}        # a fixture: its latest setup
+    for n, b in enumerate(buckets):
+        if "fixture" in b:
+            fixture[b["fixture"]] = n
+        for setup in (fixture[f] for f in b.get("fixtures", ()) if f in fixture):
+            sources[n].append(setup)
+            if buckets[setup]["carrier"]:
+                sources[setup].append(n)        # its users' own, to each user through the fixture
+    fills: dict[int, list[int]] = defaultdict(list)     # a cache: its fills in opening order
+    for n in sorted((n for n, b in enumerate(buckets) if "fill" in b), key=lambda n: buckets[n]["span"][0]):
+        fills[buckets[n]["fill"]].append(n)
+    opened = {cache: [buckets[n]["span"][0] for n in found] for cache, found in fills.items()}
+    grown = True
+    while grown:
+        grown = False
+        before = {cache: list(itertools.accumulate((deps[n] for n in found), operator.or_))
+                  for cache, found in fills.items()}     # a cache: what its first k fills depend on
+        for n, b in enumerate(buckets):
+            reached = [before[cache][k - 1] for cache in b["hits"] if cache in fills
+                       and (k := bisect.bisect_left(opened[cache], b["span"][1]))]
+            merged = functools.reduce(operator.or_, [deps[m] for m in sources[n]] + reached, deps[n])
+            if merged != deps[n]:
+                deps[n], grown = merged, True
+    names = list(keys)
+    return {b["unit"]: {names[k] for k, bit in enumerate(reversed(bin(deps[n]))) if bit == "1"}
+            for n, b in enumerate(buckets) if "unit" in b}
 
 
 def store(data: dict) -> Path:
