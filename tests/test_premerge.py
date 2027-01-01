@@ -225,8 +225,8 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         "def test_hit():\n    assert context() is not None\n\n\ndef test_last():\n    pass\n\n\n"
         "def test_crash():\n    import os\n    os._exit(3)\n")     # the worker dies: what it finished stays recorded
     records = tmp_path / "records"
-    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.conftest",
-                           "-p", "tests.map_mode", "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO,
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
+                           "-p", "tests.conftest", "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO,
                           text=True, capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
     assert done.returncode == 3, done.stdout + done.stderr
     units = premerge.build(records, "sha")["units"]
