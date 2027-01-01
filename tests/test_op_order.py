@@ -571,10 +571,12 @@ def test_held_for_reads_every_field_its_classes_declare(monkeypatch):
     names that differ only there alike."""
     from tensor_engine import assumptions as declared
     from tensor_engine.assumptions import BroadcastMean
-    held = Assumptions(broadcast_means=(("U", BroadcastMean(statistic="its mean", exponent=Mono.of(width=-1))),))
+    means = (("U", BroadcastMean(statistic="its mean", exponent=Mono.of(width=-1))),)
+    held = Assumptions(broadcast_means=means)
     assert held.held_for("U") != held.held_for("W")
     every = declared.name_fields()
     monkeypatch.setattr(declared, "name_fields", lambda: tuple(n for n in every if n.path != ("broadcast_means",)))
+    held = Assumptions(broadcast_means=means)          # a fresh instance: each builds its name tables once
     assert held.held_for("U") == held.held_for("W")
 
 

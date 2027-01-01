@@ -3147,14 +3147,19 @@ class Assumptions:
     def held_for(self, name: str) -> tuple:
         """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated
         default is no difference): equal for two names they treat alike."""
-        def read(named: NamedField):
+        return tuple(None if table is None else table[0].get(name, table[1]) for table in self._named_tables)
+
+    @functools.cached_property
+    def _named_tables(self) -> tuple:
+        """Per `name_fields` entry, (name -> its value, the unlisted names' fallback), or None where it is absent."""
+        def table(named: NamedField):
             value = held(self, named.path)
             if value is None:
                 return None
             fallback = None if named.fallback is None else getattr(held(self, named.path[:-1]), named.fallback)
-            return {entry_name(e): e[1] if isinstance(e, tuple) else True for e in value}.get(name, fallback)
+            return {entry_name(e): e[1] if isinstance(e, tuple) else True for e in value}, fallback
 
-        return tuple(read(named) for named in name_fields())
+        return tuple(table(named) for named in name_fields())
 
 
 class NamedField(NamedTuple):

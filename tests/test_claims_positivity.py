@@ -19,6 +19,7 @@ import typing
 from collections import Counter
 from contextlib import contextmanager
 from fractions import Fraction
+import functools
 from functools import partial
 from typing import Callable, NamedTuple
 from unittest import mock
@@ -270,13 +271,25 @@ def _default_assumptions(graph, defaults):
     return defaults[graph]
 
 
-def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
-    """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
-    the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
-    (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
-    (`attainment.settled`). ``copy``: the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone."""
+def rule_keys(ops, defaults=None) -> tuple[dict, dict]:
+    """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op,
+    and the same of the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone, each from its own
+    `Symbolic`; the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted
+    key (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
+    (`attainment.settled`)."""
     defaults = {} if defaults is None else defaults
-    keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
+    found_keys, copy_keys, resolved, table = {}, {}, {}, attainment.attains_table()
+    symbolic, copy_symbolic = attainment.Symbolic(), attainment.Symbolic()
+
+    def record(keys, runs, op, direction):
+        for found in runs:
+            for f in found:
+                factors = [tuple(attainment.Key(op.kind, direction, source, index, f.role)
+                                 for source, index in factor) for factor in f.factors]
+                factors = [factor for factor in factors if all(map(table.defaulted, factor))] or factors
+                for key in (key for factor in factors for key in factor):
+                    keys.setdefault(tuple(key), op.output.name)
+
     for op, graph in ops:
         if graph not in resolved:
             with memoized({}):
@@ -304,19 +317,15 @@ def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
                     noisy = channel in rules.NOISE_CHANNELS
                     a_call = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
                     call = (direction, channel, sign, present, a_call, p)
-                    if call in calls or (copy and direction != "backward"):
+                    if call in calls:
                         continue
                     calls.add(call)
-                    runs = ([symbolic.run(op, direction, channel, a_call, p, present, sign, copy=True) or []] if copy
-                            else _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign))
-                    for found in runs:
-                        for f in found:
-                            factors = [tuple(attainment.Key(op.kind, direction, source, index, f.role)
-                                             for source, index in factor) for factor in f.factors]
-                            factors = [factor for factor in factors if all(map(table.defaulted, factor))] or factors
-                            for key in (key for factor in factors for key in factor):
-                                keys.setdefault(tuple(key), op.output.name)
-    return keys
+                    record(found_keys, _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign),
+                           op, direction)
+                    if direction == "backward":
+                        record(copy_keys, [copy_symbolic.run(op, direction, channel, a_call, p, present, sign,
+                                                             copy=True) or []], op, direction)
+    return found_keys, copy_keys
 
 
 def _structural() -> Graph:
@@ -805,18 +814,22 @@ def _instrumented() -> list[Graph]:
     return graphs
 
 
-@pytest.fixture(scope="module")
-def returned():
+@functools.cache
+def _returned_keys() -> tuple[dict, dict]:
+    """`rule_keys` of the instrumented GRAPHS' distinct ops: the graphs built, refreshed and resolved once for both."""
     defaults = {}
     ops = ((op, graph) for graph in _instrumented() for op in graph.ops)
     return rule_keys(distinct_ops(ops, defaults), defaults)
 
 
 @pytest.fixture(scope="module")
+def returned():
+    return _returned_keys()[0]
+
+
+@pytest.fixture(scope="module")
 def copy_returned():
-    defaults = {}
-    ops = ((op, graph) for graph in _instrumented() for op in graph.ops)
-    return rule_keys(distinct_ops(ops, defaults), defaults, copy=True)
+    return _returned_keys()[1]
 
 
 def test_every_upper_claim_term_a_copy_rule_reads_has_an_entry(copy_returned):
@@ -1405,7 +1418,7 @@ def test_exp_terms_read_the_claims_of_its_input_law(bounded):
     h = g.linear(g.input("x", d_in), n, "W")
     e = g.act(g.act(h, "tanh", name="t") if bounded else h, "exp", name="e")
     g.loss(g.linear(e, d_in, "W_out"))
-    keys = {key for key in rule_keys([(e.producer, g)])}
+    keys = set(rule_keys([(e.producer, g)])[0])
     claims = (("act_exp_forward", "act_exp_lipschitz", "act_exp_backward") if bounded else
               ("act_exp_subgaussian_forward", "act_exp_subgaussian_change", "act_exp_subgaussian_backward"))
     table = attainment.attains_table()
