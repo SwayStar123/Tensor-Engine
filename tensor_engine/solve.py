@@ -626,7 +626,7 @@ class Derivation(DesiderataReport):
         """The parameters with a step (mu is not None): neither frozen nor unstepped."""
         return frozenset(name for name, r in self.params.items() if r.mu is not None)
 
-    @property
+    @cached_property
     def copy_sites(self) -> tuple[frozenset[str], frozenset[str]]:
         """`provenance.copy_sum_sites` at its graph, assumptions and zero set."""
         from .provenance import copy_sum_sites, zero_set     # cycle: provenance imports solve

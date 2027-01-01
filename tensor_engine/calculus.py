@@ -3374,21 +3374,30 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
     """Refuse ``betas`` outside any interval of `Transform.beta_domain`, naming the claim and its hypothesis, and where
     the core proves a step of gradient degree 0 unbounded over the run (claim `step_bound` (e); for bias-corrected Adam
     on its executed step, `Core.Time.stepBound_adam_unbounded`), naming the witness."""
+    if (refusal := _beta_refusal(transform, tuple(betas), core.available())) is not None:
+        error, why = refusal
+        raise error(f"param group {name!r}: {why}")
+
+
+@functools.cache
+def _beta_refusal(transform: Transform, betas: tuple[float, float], cored: bool) -> tuple[type, str] | None:
+    """`check_betas`' refusal (its error class and reason), once per transform (a frozen value), betas and whether the
+    core decides (``cored``, `core.available`)."""
     for claim, hypotheses in transform.beta_domain().items():
         for r in hypotheses:
             if not r.holds(betas):
-                raise ValueError(f"param group {name!r}: betas {tuple(betas)} are outside claim {claim}'s hypothesis "
-                                 f"{r.describe(betas)} (a step reading {transform.name} rests on holds only there)")
+                return ValueError, (f"betas {betas} are outside claim {claim}'s hypothesis {r.describe(betas)} (a step "
+                                    f"reading {transform.name} rests on holds only there)")
     if not all(0 <= b < 1 for b in betas):
-        return      # the range is the beta-domain claims' (above); the core decides at betas in [0, 1)
+        return None     # the range is the beta-domain claims' (above); the core decides at betas in [0, 1)
     bounds = () if transform.step_size_fixed else transform.step_bounds(Gaps.betas())
     if bounds and step_degree(transform, None) != 0:
-        return      # a step of gradient degree d != 0 is bounded against the history's scale M^d: its beta domain carries it
+        return None     # a step of gradient degree d != 0 is bounded against the history's scale M^d: its beta domain carries it
     for numerator, denominator in bounds:
-        bound = core.step_bound(tuple(betas), numerator, denominator)
+        bound = core.step_bound(betas, numerator, denominator)
         if bound.verdict == "unavailable":
-            raise DerivationError(f"param group {name!r}: {core.UNAVAILABLE.name}: {transform.name}'s step bound "
-                                  f"(claim {STEP_BOUND.name}) is decided {core.NOT_BUILT}")
+            return DerivationError, (f"{core.UNAVAILABLE.name}: {transform.name}'s step bound (claim {STEP_BOUND.name}) "
+                                     f"is decided {core.NOT_BUILT}")
         if bound.verdict == "unsupported":
             witness = f"its numerator weighs lag {bound.lag}, which its second moment does not (a large gradient there, a unit one at a supported lag)"
         elif bound.verdict == "growing":
@@ -3401,8 +3410,9 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
         factor = (f", times a positive factor (stated: {', '.join(a.name for a in transform.own_assumptions)})"
                   if isinstance(transform, Wrapper) and transform.scalar_multiple and transform.own_assumptions else "")
         proof = ", proved on its executed step by `Core.Time.stepBound_adam_unbounded`" if transform.stock == "AdamW" else ""
-        raise ValueError(f"param group {name!r}: betas {tuple(betas)}: {transform.name}'s step is unbounded over the "
-                         f"run (claim {STEP_BOUND.name} (e){reading}{factor}{proof}): {witness}")
+        return ValueError, (f"betas {betas}: {transform.name}'s step is unbounded over the run (claim "
+                            f"{STEP_BOUND.name} (e){reading}{factor}{proof}): {witness}")
+    return None
 
 
 def executed_transforms() -> tuple[Transform, ...]:

@@ -43,7 +43,6 @@ PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("--deselect", "de
 PER_TEST = frozenset({
     "tests/test_behaviour_dump.py",
     "tests/test_conformance.py",
-    "tests/test_conformance_coverage_replica.py",
     "tests/test_damped.py",
     "tests/test_generality_audit_lean.py",
     "tests/test_lineage.py",
@@ -53,9 +52,9 @@ PER_TEST = frozenset({
     "tests/test_rulecheck_differential_corpus.py",
     "tests/test_train.py",
 })
-# files whose tests share process state by their first parameter (a conformance case's runs): a unit per first
-# parameter id (up to its first "-"), and one for the tests without parameters
-BY_FIRST_PARAMETER = frozenset({"tests/test_conformance_cases.py"})
+# files whose tests share process state by their first parameter (a conformance case's runs, a replica's derivation):
+# a unit per first parameter id (up to its first "-"), and one for the tests without parameters
+BY_FIRST_PARAMETER = frozenset({"tests/test_conformance_cases.py", "tests/test_conformance_coverage_replica.py"})
 # files whose units each build a run's shared entry (`tests.disk_cache`) that other units read: handed out first, so
 # the entries build in parallel, each charged to its own unit
 FIRST = frozenset({"tests/test_rulecheck_differential_corpus.py"})

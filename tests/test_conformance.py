@@ -23,7 +23,7 @@ from scipy import stats
 from torch import nn
 
 from tests.beta_domains import domain_betas
-from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
+from tensor_engine import DUAL, Graph, Mono, derive, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine import measurable, solve, validate
@@ -84,11 +84,11 @@ from tests.test_exchange import points
 from tests.test_lineage import _coherent, _correlated, _mla
 from tests.test_lipschitz import TOL as LIPSCHITZ_TOL, made, survey
 from tests.test_recurrence import _ids_graph, _kda_graph
+from tests.transformer_width import TRANSFORMER, WIDTH_OPTIMIZERS, reading
 from tests.test_routing import INIT as GRANULARITY_INIT, LEVEL as GRANULARITY_LEVEL, _row
 from tests.test_routing import _measured as _granularity_measured
 from tests.tp_models import attention_graph, unit
 
-TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
 MLP_SIZES = 0.15            # hidden widths 64-1024, fixed in / out: a one-hidden map's subleading 1/sqrt(n) terms
 TRANSFORMER_SIZES = 0.3     # d_model 32-256, two heads: a pre-norm block's subleading terms (norms, softmax rows)
@@ -110,7 +110,6 @@ GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrat
 # below the allowance (seeds 0's 0.154 is noise about it); `Check.failure` passes up to the allowance plus k se (0.06)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS = powered_seeds(29)       # 29 needed at 14 seeds (a relative Adafactor's damped W_in, of degree 2)
-TRANSFORMER_SEEDS = powered_seeds(18)    # 18 needed at 16 seeds (the damped q / k norm gains under the uniform law)
 DEPTH_SEEDS = powered_seeds(13)     # 13 needed at 12 seeds (the damped q norm gain)
 CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
@@ -230,12 +229,6 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     assert of(op).backward(op, [Mono()], Mono(), None, op.attrs["factor"], None) == [expected]
 
 
-def _reading(opt):
-    """``opt`` with every rank-reading transform at rank "auto": read at the measurement's counts
-    (`validate.at_measurement`), not the default full rank a training run's batch x positions above the widths has."""
-    return opt.with_settings(rank="auto")
-
-
 MLP_KWARGS = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=MLP_SEEDS)
 
 
@@ -254,9 +247,9 @@ def _seen_above(checks, allowance) -> set[tuple[str, str]]:
     return {(c.quantity, c.name) for c in checks if c.error > 0 and replace(c, bound=None).failure(allowance, level)}
 
 
-@pytest.mark.parametrize("opt, init_law", [(_reading(Chain(t)), "gaussian") for t in executed_transforms()]
-                         + [(_reading(DUAL), "gaussian"), (ADAM, "orthogonal"), (_reading(MUON), "orthogonal"),
-                            (_reading(Chain(Orthogonal(orthogonaliser="exact_polar"), "muon_exact_polar")),
+@pytest.mark.parametrize("opt, init_law", [(reading(Chain(t)), "gaussian") for t in executed_transforms()]
+                         + [(reading(DUAL), "gaussian"), (ADAM, "orthogonal"), (reading(MUON), "orthogonal"),
+                            (reading(Chain(Orthogonal(orthogonaliser="exact_polar"), "muon_exact_polar")),
                              "gaussian"),
                             (ADAM, "uniform"), (SGD, "uniform")],
                          ids=lambda v: getattr(v, "name", v))
@@ -426,7 +419,7 @@ def test_a_row_measured_past_its_rank_crossover_is_undetermined():
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
     g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     base, ratios = {"in": 32, "hidden": 32, "out": 32}, (1, 2, 4)
-    muon = _reading(MUON)
+    muon = reading(MUON)
     measured_graph = validate.at_measurement(g, base, {}, batch=64, seq=1)
     crossed = derive_for(measured_graph, muon).crossed_along("width", ratios, step=1)     # conformance measures step 1
     assert crossed
@@ -443,7 +436,7 @@ def test_a_row_measured_past_a_fixed_fan_out_crossover_is_undetermined():
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
     g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     base, ratios = {"in": 32, "hidden": 32, "out": 128}, (1, 2, 4, 8)
-    muon = _reading(MUON)
+    muon = reading(MUON)
     crossed = derive_for(validate.at_measurement(g, base, {}, batch=256, seq=1), muon).crossed_along("width", ratios,
                                                                                                      step=1)
     assert any(c.holds == "above" and min(ratios) < c.crossover < max(ratios) for found in crossed.values()
@@ -461,7 +454,7 @@ def test_a_later_step_is_bounded_by_the_lifted_crossover_only():
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
     g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     base, ratios = {"in": 64, "hidden": 64, "out": 64}, (1, 2, 4)
-    muon = _reading(MUON)
+    muon = reading(MUON)
     d = derive_for(validate.at_measurement(g, base, {}, batch=16, seq=1), muon)
     later = d.crossed_along("width", ratios, step=2)
     assert later and all(c.regime == "past step one" for found in later.values() for c in found)
@@ -613,7 +606,7 @@ def test_an_uncounted_use_refuses_only_a_read_rank():
     _, _, out, _ = validate.measure(g, ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
     assert set(out) == {1, 2} and all(math.isfinite(v) for row in out.values() for seeds in row.values() for v in seeds)
     with pytest.raises(DerivationError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
-        validate.measure(g, _reading(MUON), "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
+        validate.measure(g, reading(MUON), "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
 
 
 def test_a_dim_lead_axis_counts_its_base_size():
@@ -909,20 +902,10 @@ def test_a_diagnosed_miss_excuses_its_rows_alone():
 
 
 INIT_LAWS = ("gaussian", "uniform", "orthogonal")
-WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON)))}
-
-
-def build_transformer_width(opt, init_law) -> bytes:
-    """One width run of the transformer, pickled."""
-    return pickle.dumps(conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
-                                    base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4,
-                                    seeds=TRANSFORMER_SEEDS, gradient_scale="init", init_law=init_law))
-
-
 @cache
 def _transformer_width(opt, init_law):
     """One width run of the transformer (the head's deviation attached), built once per run for its readers."""
-    checks = pickle.loads(disk_cache.payload("transformer-width", f"{__name__}:build_transformer_width",
+    checks = pickle.loads(disk_cache.payload("transformer-width", "tests.transformer_width:build",
                                              (opt, init_law)))
     assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return tuple(expect(checks, HEAD, "width"))
@@ -1325,7 +1308,7 @@ def test_muon_rank_reading_crosses_where_the_width_meets_the_rows_read():
     them, 4x (the engine read one column per step, rank one, and recorded no crossover)."""
     from tensor_engine.primitives.grouped import GROUPED_BASE, grouped_block
     g = validate.at_measurement(grouped_block(), {**GROUPED_BASE, "vocab": 128}, {}, batch=2, seq=64)
-    d = derive_for(g, _reading(MUON))
+    d = derive_for(g, reading(MUON))
     rows = [c for c in d.crossovers[("delta", "embed")] if c.tensor == "embed" and c.axis == "width"]
     assert rows and all(c.crossover == pytest.approx(128 / GROUPED_BASE["d_model"]) and c.holds == "above"
                         for c in rows)

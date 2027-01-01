@@ -103,6 +103,8 @@ from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
                     Unsettled, check_ray_domain, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
+from .setup_runtime import parameters
+from .torch_bridge import rebound
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -1455,6 +1457,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
         accs: dict[int, dict[tuple[str, str], list[float]]] = {s: {} for s in steps}
+        grouped = None      # the ratio's groups, rendered once: each seed's model rebinds them (`rebound`)
         for seed in range(seed_offset, seed_offset + seeds):
             single = (len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
                       and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
@@ -1471,8 +1474,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                               else bisect_left(live, update)):
                     torch.manual_seed(seed)         # drawn in float32, then cast: the same init
                     model = GraphModel(graph, d, _unrefused(rules), shape, init_law=init_law).to(dtype)
-                    groups = _measuring_param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
-                                                     base_weight_decay=base_weight_decay, base_betas=base_betas)
+                    if grouped is None:
+                        grouped = _measuring_param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
+                                                          base_weight_decay=base_weight_decay, base_betas=base_betas)
+                    groups = rebound(grouped, model.params)
                     opt = EngineOptimizer(groups, record_damping=True)
                     trained = widened if again else []
                     for update in range(1, (wide if again else live)[-1] + 1):
@@ -2024,28 +2029,32 @@ def _evidence(graph, recorded: Mapping[str, list]) -> Evidence:
     cannot read, no evidence either way; strays: a row off that side or non-finite, not shown on its branch row by
     row)."""
     off, below, unread, strays = set(), set(), set(), set()
-    for op in graph.ops:
-        if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is None:
-            continue
+    for op, floor in _floor_sides(graph):
         found = _moments(op, recorded)
         if found is None:
             unread.add(op.output.name)
             continue
         mean = sum(float(m.sum()) for m, *_ in found) / sum(m.numel() for m, *_ in found)
-        if (mean > found[0][1]) if floor_bound(op) else (mean <= found[0][1]):
+        if (mean > found[0][1]) if floor else (mean <= found[0][1]):
             off.add(op.output.name)
         if any(bool(((m <= max(eps, traced)) | ~m.isfinite()).any()) for m, eps, traced in found):
             below.add(op.output.name)
-        if any(bool((((m > eps) if floor_bound(op) else (m <= max(eps, traced))) | ~m.isfinite()).any())
+        if any(bool((((m > eps) if floor else (m <= max(eps, traced))) | ~m.isfinite()).any())
                for m, eps, traced in found):
             strays.add(op.output.name)
     return Evidence(off, below, unread, strays)
 
 
+@structural.dependent
+def _floor_sides(graph) -> tuple[tuple[Op, bool], ...]:
+    """``graph``'s floored divisors (an eps moment), each with whether its rules read it at eps (`floor_bound`)."""
+    return tuple((op, floor_bound(op)) for op in graph.ops
+                 if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None)
+
+
 def _floored(graph) -> frozenset[str]:
     """The outputs of ``graph``'s floored divisors (an eps moment)."""
-    return frozenset(op.output.name for op in graph.ops
-                     if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None)
+    return frozenset(op.output.name for op, _ in _floor_sides(graph))
 
 
 def _evidenced(d: Derivation, executed: "Executed") -> Derivation:
@@ -3562,6 +3571,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
             values[axis] = round(values[axis])
             acc: dict[tuple[str, str], list[float]] = {}
             carrier = _Carrier(traced, base_structure)
+            grouped = decay_grouped = None  # the ratio's groups, rendered once: each seed's model rebinds them
             for seed in range(first_seed, first_seed + seeds):
                 torch.manual_seed(seed)
                 scale = {**fixed_scale, **values}
@@ -3597,10 +3607,13 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                     del recorder, recorded      # every node's value and gradient, read: not held through the steps
                     traced.hold_modes(model.train())        # set up in the mode it steps in
                     # past the first step every row rests on every class's steps: an open coefficient is refused
-                    moving = (_open_at_base(opened, finite_width.moving(d, axis, branched, (min(ratios), max(ratios))),
-                                            pasts, d, axis) if steps == 1 else joint)
-                    groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                 base_betas=base_betas, reference=traced.bases, moving=moving)
+                    if grouped is None:
+                        moving = (_open_at_base(opened, finite_width.moving(d, axis, branched,
+                                                                            (min(ratios), max(ratios))),
+                                                pasts, d, axis) if steps == 1 else joint)
+                        grouped = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                      base_betas=base_betas, reference=traced.bases, moving=moving)
+                    groups = rebound(grouped, parameters(model))
                     opt = EngineOptimizer(groups, record_damping=True)
                     damped = []
                     held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
@@ -3664,9 +3677,11 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                             for name, found in (found_signal or {}).items():
                                 signal.setdefault(ratio, {})[name] = tuple(map(max, signal.get(ratio, {}).get(
                                     name, (0.0, 0.0)), found))      # residue at every seed
-                            decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                          base_betas=base_betas, base_weight_decay=DECAY_PROBE,
-                                                          reference=traced.bases, moving=moving)
+                            if decay_grouped is None:
+                                decay_grouped = traced.param_groups(
+                                    model, rules, scale, base_lr, eps, optimizer=optimizer, base_betas=base_betas,
+                                    base_weight_decay=DECAY_PROBE, reference=traced.bases, moving=moving)
+                            decayed = rebound(decay_grouped, parameters(model))
 
                             def probe() -> tuple:    # every probe pass on one path: the measured passes', eval mode
                                 held.rewind()

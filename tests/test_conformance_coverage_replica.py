@@ -99,25 +99,30 @@ def _run_readings(target) -> dict:
 
 
 @functools.cache
-def _evidence(model: str, ratio: int, planted: str | None = None) -> tuple[dict, frozenset, frozenset]:
+def _evidence(model: str, ratio: int) -> tuple[dict, frozenset, frozenset]:
     """``model``'s premise readings at ``ratio`` x the base width through a run's own reader (`_run_readings`, a base
     value's also at the base build, `transferable`; the example's ids declared the data): a test of that machinery,
     not evidence for a release run. The premises they hold, and each divisor's own rows held there (`divisor_rows`:
-    evidence placing the build on a branch without its location). ``planted``: that check's reading refuting its
-    first site (margins 0)."""
-    from tensor_engine.validate import CheckReading, UserModule, divisor_rows, transferable
+    evidence placing the build on a branch without its location)."""
+    from tensor_engine.validate import UserModule, divisor_rows, transferable
     from tests.coverage_replica import _example_of, _replicas
     traced, derivation, rules = derived(model)
     target = UserModule(_replicas()[model].build, _example_of(model), traced, derivation, rules,
                         inputs_are_data=True, scale={"width": traced.bases["width"] * ratio})
     readings = transferable(_run_readings(target), _run_readings(dataclasses.replace(target, scale=None)), True)
-    if planted is not None:
-        reading = readings[planted]
-        site = min(reading.margins)
-        readings[planted] = CheckReading({**reading.margins, site: (0.0,)}, reading.unmeasured, reading.partial)
-        assert readings[planted].refuted == (site,)
-        return readings, frozenset().union(*(r.held for r in readings.values())), frozenset()
     return readings, frozenset().union(*(r.held for r in readings.values())), divisor_rows(target).held
+
+
+def _planted(model: str, ratio: int, check: str) -> tuple[dict, frozenset]:
+    """`_evidence`'s readings with ``check``'s reading refuting its first site (margins 0), and the premises they
+    hold."""
+    from tensor_engine.validate import CheckReading
+    readings = dict(_evidence(model, ratio)[0])
+    reading = readings[check]
+    site = min(reading.margins)
+    readings[check] = CheckReading({**reading.margins, site: (0.0,)}, reading.unmeasured, reading.partial)
+    assert readings[check].refuted == (site,)
+    return readings, frozenset().union(*(r.held for r in readings.values()))
 
 
 def _refusals(model: str, ratio: int, held: frozenset) -> dict[str, str]:
@@ -135,8 +140,8 @@ def _refusals(model: str, ratio: int, held: frozenset) -> dict[str, str]:
     return found
 
 
-@pytest.mark.parametrize("model", MODELS)
 @pytest.mark.parametrize("ratio", WIDTH_TARGETS)
+@pytest.mark.parametrize("model", MODELS)
 def test_width_targets_apply_once_their_premises_hold(model, ratio):
     """At ``ratio`` x the base width (every other axis at its base) each premise check the derivation's located
     crossovers name holds (`_evidence`, on the example's ids declared the data), and with that evidence and each
@@ -161,7 +166,7 @@ def test_a_refuted_premise_refuses_the_locations_resting_on_it(model):
     assert set().union(*(r.margins for r in readings.values())) == resting
     clean = set(_refusals(model, ratio, premises))
     for check in readings:
-        planted, held, _ = _evidence(model, ratio, check)
+        planted, held = _planted(model, ratio, check)
         (site,) = planted[check].refuted
         expected = {name for name, rule in rules.items() if any(site in c.premise for c in rule.past_crossover)}
         assert expected and set(_refusals(model, ratio, held)) - clean == expected - clean == expected, (check, site)
