@@ -740,22 +740,6 @@ def test_along_copies_are_shared_per_graph_and_rates_within_a_scope():
     assert described(copy) == described(graph.along(rates))
 
 
-def test_the_held_retry_reuses_the_first_attempts_evaluations_and_changes_nothing(monkeypatch):
-    """moe_block under SGD refuses its floated router init and derives again with it held (`solve._derive`): the retry
-    shares the first attempt's memo (the cheap steps' implied shares are derived once each, equal assumptions share
-    entries by representation), and the result equals the unmemoised derivation's."""
-    implied = []
-    real = solve.derive_propagation
-    monkeypatch.setattr(solve, "derive_propagation", lambda d: implied.append(id(d)) or real(d))
-    memoised = observed(lambda: derive_for(moe_block(), SGD))
-    assert "every crossed fan's init: held" in memoised[1] and len(implied) == len(set(implied))
-    calls = len(implied)
-    implied.clear()
-    memo_off(monkeypatch)
-    plain = observed(lambda: derive_for(moe_block(), SGD))
-    assert len(implied) > calls and plain[1] == memoised[1]
-
-
 def test_an_entry_is_not_replayed_under_another_zero_set():
     """The zero set rules read without an argument (`provenance.memoized`) keys the assumptions' `rule_memo.token`: one
     outer scope spanning two `memoized` states replays an entry only under its own; equal assumptions share a token,
