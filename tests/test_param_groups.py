@@ -281,9 +281,9 @@ def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
     """``base_weight_decay`` x the rule's `Rule.weight_decay` per group (0 without it); a sphere's rule has none,
     so EngineOptimizer (which refuses decay on a sphere) takes the groups."""
     t, rules = traced_gpt(ADAM)
-    model = GPT(32, n_layer=2)
-    ratios = t.ratios({"width": 32, "depth": 2})
-    groups = t.param_groups(model, rules, {"width": 32, "depth": 2}, 1e-2, 1e-8, optimizer=ADAM, base_weight_decay=0.1,
+    model = GPT(64, n_layer=2)
+    ratios = t.ratios({"width": 64, "depth": 2})
+    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=ADAM, base_weight_decay=0.1,
                             base_betas=(0.9, 0.99), reference=t.bases)
     for g in groups:
         assert g["weight_decay"] == 0.1 * rules[t.engine_name(g["name"])].weight_decay.value(ratios), g["name"]
@@ -293,7 +293,7 @@ def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
 
     hyperp = PRESETS["hyperp"].optimizer
     t, rules = traced_gpt(hyperp)
-    groups = t.param_groups(model, rules, {"width": 32, "depth": 2}, 1e-2, 1e-8, optimizer=hyperp,
+    groups = t.param_groups(GPT(32, n_layer=2), rules, {"width": 32, "depth": 2}, 1e-2, 1e-8, optimizer=hyperp,
                             base_weight_decay=0.1, base_betas=(0.9, 0.99), reference=t.bases)
     assert all(g["weight_decay"] == 0.0 for g in groups if g["sphere"])
     assert any(g["weight_decay"] > 0 for g in groups if not g["sphere"])
