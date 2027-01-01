@@ -1,5 +1,5 @@
 /- A term natural in a label (`Core/TermNatural.lean`'s `natural`, the decider `TermBind.extentFault` uses to witness a
-   fixed label off its literal) computes one program at every extent of it: over ℝ, permuting the label's coordinates
+   fixed label off its literal) is equivariant in it at each extent: over ℝ, permuting the label's coordinates
    in everything the environment supplies (inputs, supplied leaves, draws) permutes every node's value
    (`values_natural`, `eval_natural`) and every node's cotangent from a permuted root cotangent (`cotangents_natural`)
    the same way, so the term reads no coordinate of the label as a value and holds no constant specific to one of its

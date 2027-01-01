@@ -1,6 +1,5 @@
 /- A term natural in a label: built only of box operations (contractions, sums, means and maxima, pointwise functions),
-   it reads no coordinate as a value, so one program computes it at every extent and holds no constant specific to
-   one. `TermBind.extentFault` witnesses a fixed label natural in its op's term off its literal
+   it reads no coordinate of the label as a value (a mean reads its extent as a count). `TermBind.extentFault` witnesses a fixed label natural in its op's term off its literal
    (`Proofs/Core/TermNatural.lean`). -/
 import TensorEngine.Core.TermEval
 

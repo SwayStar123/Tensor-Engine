@@ -3340,7 +3340,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   that parameter's rows (`cut`; `decide_false`: invariance on the cut graph). A transposed tied use behind a random
   layer (`test_transpose_swaps_base_sizes_even_when_both_powers_are_equal`) now reads `tall_backward_scale`.
 - **Rope rows finite, vocab witnessed moved, witnesses shared (2027-01-01).** `Scalar.analyze` shows rope finite:
-  `cos` in the activation contract beside `sin`, a positive base to a finite power (`power`, `power_sound`), and
+  `cos` in the activation contract beside `sin`, a positive base to a finite power nonnegative (`power_sound`), and
   extent/coordinate leaves signed positive/nonnegative, a sign `TermBind.ofProgram` holds to its expression (`ixSign`).
   A fixed dim above `FIXED_MAX` is witnessed at a prime where the term and program are natural in it (`Term.natural`:
   box operations only; `values_natural`, `cotangents_natural`), its table unpadded and its extent no dim's. Repeated

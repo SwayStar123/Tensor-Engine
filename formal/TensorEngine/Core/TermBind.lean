@@ -2,9 +2,10 @@
    writes the certificate's `wit` lines; `vtBinding`, `progBinding`).
 
    Soundness statement. An op's valued term (`vt`) is bound when, at its witness: every label holds extent ≥ 2, a
-   label on a dim the dim's one extent (distinct dims distinct extents, across the solve's ops too) and a fixed label
-   its literal, or one extent of its own where the term and program are natural in it (`Term.natural`: one program
-   at every extent, reading no coordinate or size of it; its literal's value then rests on the trace); `Valued.eval`
+   label on a dim the dim's one extent (distinct dims distinct extents) and a fixed label its literal, or one extent
+   of its own, no dim's in the solve, where the term and program are natural in it (`Term.natural`: box operations
+   only, reading no coordinate of it as a value). That the kernel computes the same at the literal (as at a dim's
+   own sizes) and the literal's value rest on the trace; `Valued.eval`
    (`Core/TermEval`, Float) equals the executed output and `Valued.vjp` at the fixed `cotangent` equals each input's
    and the parameter's witnessed gradient (one with no autograd path: exactly zero), each entry finite and within
    `tol · max(m, tiny)`, `m` the largest witnessed magnitude of that tensor; the output, every gradient
@@ -386,12 +387,12 @@ def floorFault (p : Scalar.Program) (w : Witness) : Option String :=
   else none
 
 /-- Whether ops `g` and `h` run one kernel as far as the certificate tells: one kind, term, program, input encodings,
-    factor, padding and fused literals (`adUse`, `adFactor`): every binding check but `foldFault` reads only these. That their kernels agree past these (the op attributes the term does not
-    read) is the trace's claim, as each witness's values are. -/
+    fixed factor, padding and fused literals (`adUse`, `adFactor`), all a binding check but `foldFault` reads. A free
+    factor is bound per op (`freeLeaf`), so never shared. Agreement past these is the trace's claim. -/
 def sameKernel (g h : GOp) : Bool :=
   let f := fun (g : GOp) => (g.prog, g.encs, g.param.isSome, g.factor,
     ["kind", "vt", "adUse", "adFactor", "pad"].map (Rules.Protocol.str g.fields · "-"))
-  f g == f h
+  g.factor != some none && f g == f h
 
 /-- `ws` with op `k`'s own witness line (`fields`) read in: two lines for one op are refused. -/
 def readOwn (ws : Array (Except String Witness)) (k : Nat) (fields : List String) : Array (Except String Witness) :=

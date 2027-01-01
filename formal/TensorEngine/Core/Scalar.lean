@@ -173,10 +173,11 @@ def reciprocalRoot (x : Fact) (statZero : Bool) : Fact :=
     form, floor, safe := x.safe && x.sign.pos, dominated := statZero && floor == some true,
     raw := false, range := { sign := positive, finite := x.range.finite && x.sign.pos } }
 
-/-- A positive base to a finite power: positive and finite over the reals. -/
+/-- A positive base to a finite power: nonnegative (it may underflow to 0) and finite; a function of its operands,
+    it keeps no floor. -/
 def power (x y : Fact) : Fact :=
   let safe := x.safe && y.safe && x.sign.pos && x.range.finite && y.range.finite
-  if safe then { combine x y with range := { sign := positive } } else top
+  if safe then { combine x y with range := { sign := { nn := true } }, floor := none } else top
 
 def divide (x y : Fact) : Fact :=
   let safe := x.safe && y.safe && y.sign.nonzero

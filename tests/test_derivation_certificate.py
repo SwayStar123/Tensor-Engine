@@ -1636,6 +1636,20 @@ def test_rope_rows_are_visible_by_their_leaves_signs():
 
 
 @needs_core
+def test_rows_not_shown_finite_carry_nothing():
+    """A softmax's rows carry (`Overlap.carries`) only where the core shows its row finite (`hidden`): with rope's extent
+    leaf unsigned, the rotated heads' attend is no longer decided past its overlap."""
+    e = _heads_split_emitted(True)
+    unsigned = [line.replace(quote("leaf 1 0 1 0 1"), quote("leaf 0 0 0 0 1")) if line.startswith("op ") else line
+                for line in e.text.splitlines()]
+
+    def across(emitted):
+        report, = certificate.check([emitted], certificate.TRUSTED)
+        return [v for v in [*report.steps.values(), *report.verdicts.values()] if "reads across overlap" in v]
+    assert not across(e) and across(certificate.rebound(e, unsigned))
+
+
+@needs_core
 def test_product_law_after_a_shared_use_cannot_be_substituted_by_a_statement():
     """Make the query path read the key draw too. The query draw still provides
     pair flips. Even stating the product law cannot restore the extra witness."""
@@ -3898,26 +3912,48 @@ def test_an_op_with_a_fixed_dim_above_the_first_runs_is_witnessed_at_its_extent_
     assert term_witness.bindings(emitted.text)["vt"][0] == "ok"
 
 
+@cache
+def _moved_head():
+    """A map into a fixed dim of 64 (within `FIXED_MAX`: witnessed at its literal) and one from it into a fixed dim of
+    200 (above: witnessed moved)."""
+    g = Graph()
+    d, a, f = g.dim("d", width=1), g.dim("a", base_size=64), g.dim("f", base_size=200)
+    g.loss(g.linear(g.linear(g.input("x", d, encoding=DENSE), a, "A"), f, "W"), MSE)
+    return certificate.emit(lambda: derive_for(g, ADAM))[1][0]
+
+
 @needs_core
 def test_a_fixed_dim_above_the_second_runs_binds_moved_where_the_term_is_natural_in_it():
-    """A fixed dim of 200 (above `FIXED_MAX`) is witnessed moved, at a prime: the linear's term is natural in it
-    (`Term.natural`), so it binds (`TermBind.extentFault`); its table declared with a padding row (`pad`), or the
-    moved literal at the growing dim's extent, is refused."""
-    _, (emitted, *_) = certificate.emit(lambda: derive_for(_fixed_head(200), ADAM))
+    """`TermBind.extentFault`: the fixed dim of 200 is witnessed at a prime, the map's term and program natural in it
+    (`Term.natural`), so both bind. Refused: its table declared with a padding row (`pad`); its moved extent the
+    literal's of 64 or a dim's of the solve (`extents`); a program label at it that is no moved term label's
+    (`movedFault`: the program's node map cut), which the unmoved map shrugs off."""
+    emitted = _moved_head()
     lines = emitted.text.split("\n")
-    wit = next(l for l in lines if l.startswith("wit 0 "))
-    extents = re.search(r" ve=(\S+)", wit).group(1)
-    assert "200" not in extents.split(";")
-    assert term_witness.bindings(emitted.text)["vt"][0] == "ok"
+    ve = {i: re.search(r" ve=(\S+)", l)[1] for i in (0, 1) for l in lines if l.startswith(f"wit {i} ")}
+    *_, d, lit = ve[0].split(";")
+    *head, moved = ve[1].split(";")
+    assert lit == "64" and head[-1] == "64" and moved != "200"
+    assert term_witness.bindings(emitted.text)["vt"] == {0: "ok", 1: "ok"}
 
-    def verdict(old, new, start):
-        edited = [l.replace(old, new) if l.startswith(start) else l for l in lines]
-        assert edited != lines
-        return term_witness.bindings("\n".join(edited))["vt"][0]
+    def bound(*edits, key="vt"):
+        edited = list(lines)
+        for start, old, new in edits:
+            k = next(j for j, l in enumerate(edited) if l.startswith(start))
+            assert old in edited[k], old
+            edited[k] = edited[k].replace(old, new)
+        return term_witness.bindings("\n".join(edited))[key]
 
-    assert verdict(" pad=0 ", " pad=1 ", "op 0 ") == f"a fixed label of extent 200 witnessed at {extents.split(';')[-1]}"
-    d, f = extents.split(";")[-2:]
-    assert verdict(f" ve={extents} ", f" ve={extents[:-len(f)]}{d} ", "wit 0 ") == "its extents do not tell its dims apart"
+    moved_to = lambda e: ("wit 1 ", f" ve={ve[1]} ", f" ve={';'.join([*head, e])} ")  # noqa: E731
+    assert bound(("op 1 ", " pad=0 ", " pad=1 "))[1] == f"a fixed label of extent 200 witnessed at {moved}"
+    assert bound(moved_to("64"))[1] == "a moved fixed label at another's extent"
+    other = ("wit 0 ", f" ve={ve[0]} ", f" ve={ve[0][:-len(d + ';' + lit)]}5;{lit} ")
+    assert bound(other, moved_to("5"))[1] == "a moved fixed label at a dim's extent in the solve"
+    for i in (0, 1):
+        pm = re.search(r" pm=(\S+)", next(l for l in lines if l.startswith(f"wit {i} ")))[1]
+        cut = ";".join(n if k in (0, 3) else "_" for k, n in enumerate(pm.split(";")))   # no shared node holds the output
+        dropped = bound((f"wit {i} ", f" pm={pm} ", f" pm={cut} "), key="prog")[i]
+        assert dropped == ("ok" if i == 0 else "a moved fixed label its program reads off its box")
 
 
 def test_a_second_run_that_fails_gives_its_reason_in_place_of_the_moved_one():

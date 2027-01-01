@@ -54,12 +54,12 @@ theorem Carries.combine (a : Carries P x) (b : Carries P y) : Carries P (Scalar.
       exact a.floor _ e
   · exact fun h => (Bool.or_eq_true_iff.mp h).elim a.dominated b.dominated
 
-/-- A power (`power`) carries its operands' signals: their combination, or none (`top`). -/
+/-- A power (`power`) carries its operands' signals: their combination without a floor, or none (`top`). -/
 theorem Carries.power (a : Carries P x) (b : Carries P y) : Backed P (Scalar.power x y) := by
   unfold Scalar.power
   by_cases hs : (x.safe && y.safe && x.sign.pos && x.range.finite && y.range.finite) = true
   · simp only [hs, ite_true]
-    exact ⟨⟨(a.combine b).floor, (a.combine b).dominated⟩, by simp [Scalar.combine]⟩
+    exact ⟨⟨by simp, (a.combine b).dominated⟩, by simp [Scalar.combine]⟩
   · simp only [hs, ite_false, Bool.false_eq_true]
     exact ⟨⟨by simp [top], by simp [top]⟩, by simp [top]⟩
 
