@@ -2922,6 +2922,22 @@ def _attribute_accesses(active_reads):
                 violations.append(f"{op.kind} {op.output.name}: {broken}")
             return result
         return call
+
+    consumers = [0]     # open calls of the term's consumers below: an op's term is read whole only inside one
+
+    def consumer(fn):
+        # a query field computed from its op's term (and attributes it reads by name, recorded)
+        def call(*args, **kwargs):
+            consumers[0] += 1
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                consumers[0] -= 1
+        return call
+
+    def term(derive):
+        quiet = snapshot(derive)
+        return lambda primitive, op: (quiet if consumers[0] else derive)(primitive, op)
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
@@ -2929,10 +2945,16 @@ def _attribute_accesses(active_reads):
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(keymask_module, "hidden_diagonal", snapshot(keymask_module.hidden_diagonal))
+        # an op's term: read whole inside the consumers below, elsewhere by attribute (each read owes a witness)
+        patch.setattr(term_memo, "derive", term(term_memo.derive))
         # the profile the query's chart fields carry (`rulecheck_fields._chart_fields`; both arms: `chart_graph`)
         patch.setattr(vocabulary, "_chart", snapshot(vocabulary._chart))
-        # an op's term, read by its rule set's binding (the declared set or a refusal) and by the backward's broadcast
-        # pullback, which Lean does not model: each must leave the answer as the rule set gives it
+        # the copy sums and coherent entries the query carries (`fixed_sums`, `ic`)
+        patch.setattr(semantics, "fixes_sums", consumer(semantics.fixes_sums))
+        patch.setattr(rules, "coherent_entry", consumer(rules.coherent_entry))
+        # certificate checks that only refuse: a certified forward's linkage, a rule set's binding (the declared set)
+        patch.setattr(primitives, "forward_homogeneity_theorem", snapshot(primitives.forward_homogeneity_theorem))
+        # and the backward's broadcast pullback, which Lean does not model: it must leave the rule set's gradients
         patch.setattr(term_rules, "instantiate", checked(
             term_rules.instantiate, lambda bound, out, declared, **_: bound is declared, "its binding chose a rule set"))
         patch.setattr(pointwise_defn, "pullback", checked(
