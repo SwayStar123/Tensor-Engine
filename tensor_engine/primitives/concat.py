@@ -153,7 +153,7 @@ class Concat(Gather, Primitive):
             return IndexMap((Map(keys="part", passes=True, row_use="partition" if axis == 2 else ""),) * n, None)
         placed = _placed(self, op)
         if placed is None:
-            return IndexMap((Map(unsure=True),) * n)      # where each part sits is not known: no read is certain
+            return IndexMap((Map(unsure=True, blind=True),) * n)      # where each part sits is not known: no read is certain
         return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed), uniform=True,
                         origins=tuple(range(n)))
 
