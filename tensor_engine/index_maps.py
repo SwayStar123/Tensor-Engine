@@ -115,7 +115,7 @@ class Map:
     ``regroups``: row-major merges and splits of adjacent feature dims, which keep a part of a dim and `every`.
     ``covers``: with ``moves``, every input point is read by some output point (a bijective fold).
     ``moves``: the position an entry reads depends on its other coordinates (a fold or unfold between positions and
-    features): no position is certain. ``detached``: its value flows, no gradient reads it (a stop-gradient, a
+    features): no position is certain, though each read point is read at some position. ``detached``: its value flows, no gradient reads it (a stop-gradient, a
     constant zero). ``lag``: none of its
     positions before it is read (a constant first row, a state's factor before the state exists). ``unsure``: no read
     through it is certain (a row may show no key); ``blind``: unsure for a reason a row analysis cannot clear (a
@@ -475,7 +475,8 @@ class _Count:
 
 @dataclass(frozen=True)
 class _Bound:
-    """A span's lower bound at every shape (`Core.Reads.bound`: the span where the class certifies it, else 0)."""
+    """A span's lower bound at every shape (`Core.Reads.lower`: the span where the class certifies it, a product its
+    least free factor, else 0)."""
     extent: object
 
 

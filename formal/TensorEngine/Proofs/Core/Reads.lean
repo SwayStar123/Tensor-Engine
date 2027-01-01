@@ -236,11 +236,10 @@ def Declared (ins : List Input) (ns : List Nat) (nOut : Nat) (yDims : List Strin
     (∀ o i, D o i → ∀ eo, vo o eo → ∃ ei, vi i ei ∧ R eo.1 ei.1 ∧ x.map.lag ≤ ei.1 ∧
       x.map.Feat x.dims yDims eo.1 eo.2 ei.2 ∧ x.map.Regrouped x.dims yDims c eo.2 ei.2) ∧
     (x.map.rel ≠ .top → x.map.unsure = false → ∀ o, shown o → ∀ eo, vo o eo →
-      if x.map.moves then (∃ q y, R eo.1 q ∧ x.map.lag ≤ q ∧ (∀ d ∈ x.dims, 0 ≤ y d ∧ y d < 1) ∧
-        x.map.Feat x.dims yDims eo.1 eo.2 y ∧ x.map.Regrouped x.dims yDims c eo.2 y) → ∃ i, D o i else
       ∀ q, R eo.1 q → x.map.lag ≤ q → ∀ y, (∀ d ∈ x.dims, 0 ≤ y d ∧ y d < 1) →
         x.map.Feat x.dims yDims eo.1 eo.2 y → x.map.Regrouped x.dims yDims c eo.2 y →
-          ∃ i, D o i ∧ ∃ y', vi i (q, y') ∧ ∀ d ∈ x.dims, x.map.placed x.dims yDims d = true → y' d = y d)
+          ∃ i, D o i ∧ ∃ q', (x.map.moves = false → q' = q) ∧ ∃ y', vi i (q', y') ∧
+            ∀ d ∈ x.dims, x.map.placed x.dims yDims d = true → y' d = y d)
 
 /-- Every read output entry at a position from `lag` on shares each of its points with a shown read entry. -/
 def Shows {β : Type} {yDims : List String} {nOut : Nat} (vo : View β yDims nOut) (A : Set β) (shown : β → Prop)

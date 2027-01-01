@@ -168,14 +168,23 @@ def limit (e : CExpr) : Lim :=
 
 end CExpr
 
+/-- A product of in-class factors, more than one free and each fixed one at least 1: at least its least free factor
+    at every shape (integers at least 1 multiply to at least each; one at most 0 puts the least below the extent). -/
+def productFloor (as : List CExpr) : Option CExpr :=
+  let fs := as.filter (·.free)
+  if 2 ≤ fs.length && fs.all (·.inClass) && as.all fun a => a.free || (a.exact.map fun v => decide (1 ≤ v)).getD false then
+    some (.min fs)
+  else none
+
 /-- `_bound`: a lower bound at every shape, itself where in the class, else 0. -/
 def bound (e : CExpr) : CExpr := if e.inClass then e else .const 0
 
-/-- What `_at_least` compares: a max / min of lower bounds, else its `bound` (a max / min `_floors` builds is of
-    bounds already, so this is `_at_least`'s expression there). -/
+/-- What `_at_least` compares: a max / min of lower bounds, a product's `productFloor`, else its `bound` (a max /
+    min `_floors` builds is of bounds already, so this is `_at_least`'s expression there). -/
 def lower : CExpr → CExpr
   | .max as => .max (as.map lower)
   | .min as => .min (as.map lower)
+  | .mul as => (productFloor as).getD (bound (.mul as))
   | e => bound e
 
 /-- `_from`: the least floor from which `value` reaches `c` (doubling, then bisection; untrusted). -/
@@ -809,15 +818,15 @@ def Flat.full (r : Flat) : Bool :=
   r.every && r.must.isNone && r.missing.isEmpty && r.features.all fun dp => merged dp.2 == [(0, 1)]
 
 /-- A covering move pulls a full output back to the full input, keeping the proven existence flag.
-    Other moves lose EVERY. For stationary maps EVERY needs density or an EVERY output, each input dim
-    placed and each regroup exact. Empty parts and unlocated reads clear the lower claims. -/
+    EVERY needs density or an EVERY output, each input dim placed and each regroup exact; after another
+    move no position is certain, so it claims only each point read at some position. Empty parts and unlocated reads clear the lower claims. -/
 def leveled (mp : Map) (out read : Flat) (xDims yDims : List String) : Flat :=
   if read.unread then read else
   if mp.moves && mp.covers && out.full then { ALL with anyRead := read.anyRead } else
   let read := { read with
     features := features mp out xDims yDims ++ (mp.regrouped xDims yDims).flatMap fun (g : Regroup) => (g.read out).1 }
   if read.unread || mp.unlocated out xDims yDims then { read with must := some [], anyRead := false, missing := [] }
-  else { read with every := !mp.moves && (mp.dense xDims yDims || out.every && xDims.all (mp.placed xDims yDims) &&
+  else { read with every := (mp.dense xDims yDims || out.every && xDims.all (mp.placed xDims yDims) &&
     (mp.regrouped xDims yDims).all fun (g : Regroup) => (g.read out).2) }
 
 /-- `_proven`: `read` claiming some position only where one is proven (a position-free tensor's one position). -/

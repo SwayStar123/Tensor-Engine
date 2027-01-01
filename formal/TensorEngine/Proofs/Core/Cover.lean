@@ -310,22 +310,71 @@ private theorem groups_cover (ρ : String → Int) : ∀ (gs : List (List Axis �
     · rw [hXa, agree_append hla (by simpa [extents] using valid_length hi1')]
       exact ⟨ha1, ha2⟩
 
-/-- `foldCovers` is sound: where it holds of a row-major fold of the axes `xs` into `ys` (extents positive at the
-    shape `ρ` on the output side), every input entry `i` has an output entry `j` (its image) such that every output entry `j'` agreeing
-    with `j` on the seen output axes is the image of an input entry agreeing with `i` on the seen input axes. -/
+/-- The fold keeps its first axis and sees every other output axis: it covers, at equal totals. -/
+theorem headKept_cover (ρ : String → Int) {xs ys : List Axis} (h : headKept xs ys = true)
+    (htot : (extents ρ xs).prod = (extents ρ ys).prod) (hpos : ∀ e ∈ extents ρ ys, 0 < e) :
+    ∀ i, Valid i (extents ρ xs) → ∃ j, Valid j (extents ρ ys) ∧ flat (extents ρ ys) j = flat (extents ρ xs) i ∧
+      ∀ j', Valid j' (extents ρ ys) → Agree ys j j' →
+        ∃ i', Valid i' (extents ρ xs) ∧ flat (extents ρ xs) i' = flat (extents ρ ys) j' ∧ Agree xs i i' := by
+  match xs, ys, h with
+  | x :: xs', y :: ys', h =>
+    simp only [headKept, Bool.and_eq_true, List.all_eq_true] at h
+    obtain ⟨⟨hxy, hs⟩, hall⟩ := h
+    have he : x.extent.valueWith ρ = y.extent.valueWith ρ := by rw [CExpr.beq_eq _ _ hxy]
+    have hy : 0 < y.extent.valueWith ρ := hpos _ (by simp [extents])
+    have hpos' : ∀ e ∈ extents ρ ys', 0 < e := fun e he' => hpos e (List.mem_cons_of_mem _ he')
+    have htail : (extents ρ xs').prod = (extents ρ ys').prod := by
+      simp only [extents, List.map_cons, List.prod_cons] at htot
+      rw [he] at htot
+      exact Int.eq_of_mul_eq_mul_left hy.ne' htot
+    have hlt : ∀ c : Nat, (c : Int) < x.extent.valueWith ρ → (c : Int) < y.extent.valueWith ρ := fun c hc => he ▸ hc
+    simp only [extents] at htail
+    intro i hi
+    obtain ⟨a, i', rfl, ha, hi'⟩ : ∃ a i', i = a :: i' ∧ (a : Int) < x.extent.valueWith ρ ∧
+        Valid i' (extents ρ xs') := by
+      cases hi with
+      | cons ha hr => exact ⟨_, _, rfl, ha, hr⟩
+    obtain ⟨b0, b1⟩ := flat_bounds hi'
+    obtain ⟨j', hj', hf⟩ := flat_surj (extents ρ ys') (flat (extents ρ xs') i') hpos' b0 (htail ▸ b1)
+    refine ⟨a :: j', List.Forall₂.cons (hlt a ha) hj', ?_, ?_⟩
+    · simp only [extents, List.map_cons, flat_cons] at hf ⊢
+      rw [hf, htail]
+    intro k hk hag
+    cases hk with
+    | cons hb hk' =>
+      rename_i b k'
+      obtain ⟨hab, hag'⟩ := hag
+      have hk : j' = k' := agree_seen (by simpa [extents] using valid_length hj')
+        (by simpa [extents] using valid_length hk') (fun z hz => by simpa using hall z hz) hag'
+      subst hk
+      refine ⟨b :: i', List.Forall₂.cons (he ▸ hb : (b : Int) < x.extent.valueWith ρ) hi', ?_, ?_⟩
+      · simp only [extents, List.map_cons, flat_cons] at hf ⊢
+        rw [hf, htail]
+      · refine ⟨fun hx => hab ?_, agree_refl (by simpa [extents] using valid_length hi')⟩
+        simpa [hx] using hs
+  | [], _, h => simp [headKept] at h
+  | _ :: _, [], h => simp [headKept] at h
+
+/-- `foldCovers` is sound: where it holds of a row-major fold of the axes `xs` into `ys` of equal totals (output
+    extents positive at the shape `ρ`), every input entry `i` has an output entry `j` (its image) such that every
+    output entry `j'` agreeing with `j` on the seen output axes is the image of an input entry agreeing with `i` on the
+    seen input axes. -/
 theorem foldCovers_sound (ρ : String → Int) {xs ys : List Axis} (h : foldCovers xs ys = true)
-    (hpos : ∀ e ∈ extents ρ ys, 0 < e) :
-    (extents ρ xs).prod = (extents ρ ys).prod ∧
+    (htot : (extents ρ xs).prod = (extents ρ ys).prod) (hpos : ∀ e ∈ extents ρ ys, 0 < e) :
     ∀ i, Valid i (extents ρ xs) → ∃ j, Valid j (extents ρ ys) ∧ flat (extents ρ ys) j = flat (extents ρ xs) i ∧
       ∀ j', Valid j' (extents ρ ys) → Agree ys j j' →
         ∃ i', Valid i' (extents ρ xs) ∧ flat (extents ρ xs) i' = flat (extents ρ ys) j' ∧ Agree xs i i' := by
   unfold foldCovers at h
+  by_cases hk : headKept xs ys = true
+  · exact headKept_cover ρ hk htot hpos
+  simp only [hk, Bool.false_or] at h
   split at h
   · rename_i gs hg
     obtain ⟨h1, h2, h3⟩ := groups_sound xs ys [] [] hg
     simp only [List.nil_append] at h1 h2
     rw [← h1, ← h2]
-    exact groups_cover ρ gs (fun g hg => same_prod ρ (h3 g hg)) (List.all_eq_true.mp h) (by rw [h2]; exact hpos)
+    exact (groups_cover ρ gs (fun g hg => same_prod ρ (h3 g hg)) (List.all_eq_true.mp h)
+      (by rw [h2]; exact hpos)).2
   · simp at h
 
 end TensorEngine.Core.Reads

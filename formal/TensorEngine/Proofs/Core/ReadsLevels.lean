@@ -335,11 +335,10 @@ private theorem leveled_holds (hA : out.Holds vo A) (hS : Shows vo A shown mp.la
     (hdu : ∀ o i, D o i → ∀ eo, vo.V o eo → ∃ ei, vi.V i ei ∧ R eo.1 ei.1 ∧ mp.lag ≤ ei.1 ∧
       mp.Feat xd yd eo.1 eo.2 ei.2 ∧ mp.Regrouped xd yd c eo.2 ei.2)
     (hdl : mp.rel ≠ .top → mp.unsure = false → ∀ o, shown o → ∀ eo, vo.V o eo →
-      if mp.moves then (∃ q y, R eo.1 q ∧ mp.lag ≤ q ∧ (∀ d ∈ xd, 0 ≤ y d ∧ y d < 1) ∧
-        mp.Feat xd yd eo.1 eo.2 y ∧ mp.Regrouped xd yd c eo.2 y) → ∃ i, D o i else
-        ∀ q, R eo.1 q → mp.lag ≤ q → ∀ y, (∀ d ∈ xd, 0 ≤ y d ∧ y d < 1) →
-          mp.Feat xd yd eo.1 eo.2 y → mp.Regrouped xd yd c eo.2 y →
-          ∃ i, D o i ∧ ∃ y', vi.V i (q, y') ∧ ∀ d ∈ xd, mp.placed xd yd d = true → y' d = y d) :
+      ∀ q, R eo.1 q → mp.lag ≤ q → ∀ y, (∀ d ∈ xd, 0 ≤ y d ∧ y d < 1) →
+        mp.Feat xd yd eo.1 eo.2 y → mp.Regrouped xd yd c eo.2 y →
+          ∃ i, D o i ∧ ∃ q', (mp.moves = false → q' = q) ∧ ∃ y', vi.V i (q', y') ∧
+            ∀ d ∈ xd, mp.placed xd yd d = true → y' d = y d) :
     (leveled mp out r xd yd).Holds vi (readBy D A) := by
   let b := { r with features := features mp out xd yd ++
     (mp.regrouped xd yd).flatMap fun (g : Regroup) => (g.read out).1 }
@@ -385,37 +384,33 @@ private theorem leveled_holds (hA : out.Holds vo A) (hS : Shows vo A shown mp.la
     refine ⟨meet, ?_⟩
     split
     · rename_i he
-      simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true, List.all_eq_true] at he
+      simp only [Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at he
       have atPoint (y : String → Rat) (hy : b.InBox xd y) :
-          ∃ ps, PosCovers out nOut ps ∧ ∀ q, Source mp out R ps q → vi.ReadAt (readBy D A) q y := by
-        obtain ⟨hpl, ps, hp, hsrc⟩ := every_sources hA hS hw hkeys hv hc rfl hcross he.2 hy
+          ∃ ps, PosCovers out nOut ps ∧ ∀ q, Source mp out R ps q →
+            ∃ q', (mp.moves = false → q' = q) ∧ vi.ReadAt (readBy D A) q' y := by
+        obtain ⟨hpl, ps, hp, hsrc⟩ := every_sources hA hS hw hkeys hv hc rfl hcross he hy
         refine ⟨ps, hp, ?_⟩
         rintro q ⟨p, hmem, hR, hl, hlp, hr⟩
         obtain ⟨o, ho, hsh, x, hV, hf, hg⟩ := hsrc p hmem hlp hr
-        have hread := lower o hsh _ hV
-        simp only [he.1, Bool.false_eq_true, ite_false] at hread
-        obtain ⟨i, hi, y', hvi, heq⟩ := hread q hR hl y hy.1 hf hg
-        exact ⟨i, ⟨o, ho, hi⟩, y', fun d hd => heq d hd (hpl d hd), hvi⟩
+        obtain ⟨i, hi, q', hq', y', hvi, heq⟩ := lower o hsh _ hV q hR hl y hy.1 hf hg
+        exact ⟨q', hq', i, ⟨o, ho, hi⟩, y', fun d hd => heq d hd (hpl d hd), hvi⟩
       constructor
       · intro q hq y hy
         obtain ⟨ps, hp, hs⟩ := atPoint y hy
-        exact hs q (hpos.certain q hq ps hp)
+        obtain ⟨q', hq', hr⟩ := hs q (hpos.certain q hq ps hp)
+        exact hq' (hmove q hq) ▸ hr
       · intro ha _ y hy
         obtain ⟨ps, hp, hs⟩ := atPoint y hy
         obtain ⟨q, hq⟩ := hpos.someRead ha hu ps hp
-        exact ⟨q, hs q hq⟩
+        obtain ⟨q', -, hr⟩ := hs q hq
+        exact ⟨q', hr⟩
     · obtain ⟨ps, hp, hsrc⟩ := somewhere_sources hA hS hw hkeys hv hc rfl hloc.1 hloc.2
       have someAt (q : Nat) (hq : Source mp out R ps q) :
           ∃ i ∈ readBy D A, mp.moves = false → vi.pos i = q := by
         obtain ⟨p, hmem, hR, hl, hlp, hr⟩ := hq
         obtain ⟨o, ho, hsh, x, hV, y, hy, hf, hg⟩ := hsrc p hmem hlp hr
-        have hread := lower o hsh _ hV
-        split at hread
-        · rename_i hm
-          obtain ⟨i, hi⟩ := hread ⟨q, y, hR, hl, hy, hf, hg⟩
-          exact ⟨i, ⟨o, ho, hi⟩, by simp [hm]⟩
-        · obtain ⟨i, hi, y', hvi, -⟩ := hread q hR hl y hy hf hg
-          exact ⟨i, ⟨o, ho, hi⟩, fun _ => (vi.at_pos i _ hvi).symm⟩
+        obtain ⟨i, hi, q', hq', y', hvi, -⟩ := lower o hsh _ hV q hR hl y hy hf hg
+        exact ⟨i, ⟨o, ho, hi⟩, fun hm => (vi.at_pos i _ hvi).symm.trans (hq' hm)⟩
       constructor
       · intro q hq
         obtain ⟨i, hi, hpi⟩ := someAt q (hpos.certain q hq ps hp)

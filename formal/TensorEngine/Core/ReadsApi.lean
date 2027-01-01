@@ -3,7 +3,7 @@
    Tokens: an int is decimal; a rational `<num> <den>`; an optional int `_` or an int; ids (leaves, dims) are tokens
    without whitespace. A count expression is `c <n>`, `d <id> <extent>`, `l <id>`, `+ <k> e…`, `* <k> e…`, `/ e e`,
    `s e <start> <stop> <step>`, `M <k> e…` (max), `m <k> e…` (min), `o <kind> <exact> <k> e…`, and in a floor
-   `B e` for `bound e`. An extent is a count expression not topped by `M` / `m`; a span is `F` (free), `N` (not
+   `B e` for `lower e`. An extent is a count expression not topped by `M` / `m`; a span is `F` (free), `N` (not
    derived) or `E <extent>`. A floor is `_` or a count expression.
    A flat read is `<must> <may> <anyRead 0|1> <every 0|1> <k>
    (<dim> <j> (<lo> <hi>)…)… <missing>`, a position set `_` (every one) or `<k> <int>…`; a read is a flat read then
@@ -65,7 +65,7 @@ def cexprF : Nat → Parser CExpr
     | "M" => .max <$> (repeatP (cexprF fuel) (← nat))
     | "m" => .min <$> (repeatP (cexprF fuel) (← nat))
     | "o" => do let k ← token; let v ← optInt; .other k v <$> (repeatP (cexprF fuel) (← nat))
-    | "B" => bound <$> cexprF fuel
+    | "B" => lower <$> cexprF fuel
     | t => throw s!"expected a count expression, got '{t}'"
 
 def cexpr : Parser CExpr := do cexprF (← get).length

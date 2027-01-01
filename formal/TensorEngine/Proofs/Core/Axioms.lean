@@ -694,6 +694,7 @@ namespace TensorEngine.Core.Reads
 
 #print axioms same_prod
 #print axioms groups_sound
+#print axioms headKept_cover
 #print axioms foldCovers_sound
 
 #print axioms eval_of_inClass

@@ -3,8 +3,8 @@
    analysis' view (the position axis, a feature dim named once; an input recording no position axis, every lead axis
    but the first) or hidden in the entry (the batch, other lead axes, repeated dims). The axes split into consecutive
    groups whose extent products are equal at every shape; the fold covers where every group holding a seen input axis
-   holds only seen output axes, so an output entry's seen coordinates fix its input entry's. Soundness:
-   `Proofs/Core/Cover.lean`. -/
+   holds only seen output axes, so an output entry's seen coordinates fix its input entry's, or where the first axis
+   is kept and every other output axis is seen. Soundness: `Proofs/Core/Cover.lean`. -/
 import TensorEngine.Core.Reads
 
 namespace TensorEngine.Core.Reads
@@ -72,10 +72,17 @@ def groups (xs ys gx gy : List Axis) : Option (List (List Axis × List Axis)) :=
     else groups [] ys' gx gy'
 termination_by xs.length + ys.length
 
+/-- The first axis kept as its own group (the same extent on both sides, seen on the output where on the input) and
+    every other output axis seen: an output entry's seen coordinates then fix its offset within the first axis, so
+    its input entry's, whatever the extents (the fold is a bijection of equal totals). -/
+def headKept : List Axis → List Axis → Bool
+  | x :: _, y :: ys => x.extent.beq y.extent && (!x.seen || y.seen) && ys.all (·.seen)
+  | _, _ => false
+
 /-- A row-major fold of the axes `xs` into `ys` covers: every group with a seen input axis has only seen output
-    axes. -/
+    axes, or `headKept`. -/
 def foldCovers (xs ys : List Axis) : Bool :=
-  match groups xs ys [] [] with
+  headKept xs ys || match groups xs ys [] [] with
   | some gs => gs.all fun (gx, gy) => !gx.any (·.seen) || gy.all (·.seen)
   | none => false
 

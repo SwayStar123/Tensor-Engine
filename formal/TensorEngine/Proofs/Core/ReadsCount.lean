@@ -354,6 +354,80 @@ private theorem foldl_map_mono {α : Type} (op : Int → Int → Int)
     simp only [List.map_cons, List.foldl_cons]
     exact ih (hop hxy (h a (by simp))) (fun b hb => h b (by simp [hb]))
 
+private theorem productFloor_spec {as : List CExpr} {m : CExpr} (h : productFloor as = some m) :
+    m = .min (as.filter (·.free)) ∧ (∃ a ∈ as, a.free = true) ∧ (∀ a ∈ as, a.free = true → a.inClass = true) ∧
+      ∀ a ∈ as, a.free = false → ∃ v, a.exact = some v ∧ 1 ≤ v := by
+  unfold productFloor at h
+  dsimp only at h
+  split at h
+  · rename_i hc
+    simp only [Option.some.injEq] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Bool.or_eq_true] at hc
+    obtain ⟨⟨hlen, hcls⟩, hfix⟩ := hc
+    refine ⟨h.symm, ?_, fun a ha hf => hcls a (List.mem_filter.2 ⟨ha, hf⟩), fun a ha hf => ?_⟩
+    · obtain ⟨a, ha⟩ := List.exists_mem_of_length_pos (show 0 < (as.filter (·.free)).length by omega)
+      exact ⟨a, (List.mem_filter.1 ha).1, (List.mem_filter.1 ha).2⟩
+    · rcases hfix a ha with h1 | h1
+      · simp [hf] at h1
+      · cases hx : a.exact with
+        | none => simp [hx] at h1
+        | some v => exact ⟨v, rfl, by simpa [hx] using h1⟩
+  · simp at h
+
+private theorem foldl_min_le {l : List Int} {x : Int} : l.foldl min x ≤ x ∧ ∀ y ∈ l, l.foldl min x ≤ y := by
+  induction l generalizing x with
+  | nil => simp
+  | cons b l ih =>
+    obtain ⟨h1, h2⟩ := ih (x := min x b)
+    exact ⟨h1.trans (min_le_left _ _), fun y hy => by
+      rcases List.mem_cons.1 hy with rfl | hy
+      · exact h1.trans (min_le_right _ _)
+      · exact h2 y hy⟩
+
+private theorem valueWith_min_le {fs : List CExpr} {ρ : String → Int} {a : CExpr} (ha : a ∈ fs) :
+    (CExpr.min fs).valueWith ρ ≤ a.valueWith ρ := by
+  cases fs with
+  | nil => simp at ha
+  | cons b fs =>
+    simp only [CExpr.valueWith, List.map_cons]
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact foldl_min_le.1
+    · exact foldl_min_le.2 _ (List.mem_map_of_mem ha)
+
+private theorem foldl_mul_prod (l : List Int) (x : Int) : l.foldl (· * ·) x = x * l.prod := by
+  induction l generalizing x with
+  | nil => simp
+  | cons b l ih => simp [ih, mul_assoc]
+
+private theorem le_prod_of_one_le {l : List Int} (h : ∀ y ∈ l, 1 ≤ y) : 1 ≤ l.prod ∧ ∀ y ∈ l, y ≤ l.prod := by
+  induction l with
+  | nil => simp
+  | cons b l ih =>
+    obtain ⟨h1, h2⟩ := ih fun y hy => h y (List.mem_cons_of_mem _ hy)
+    have hb := h b List.mem_cons_self
+    simp only [List.prod_cons]
+    refine ⟨one_le_mul_of_one_le_of_one_le hb h1, fun y hy => ?_⟩
+    rcases List.mem_cons.1 hy with rfl | hy
+    · exact le_mul_of_one_le_right (by omega) h1
+    · exact (h2 y hy).trans (le_mul_of_one_le_left (by omega) hb)
+
+/-- A nonnegative product whose fixed factors are at least 1 is at least one of its free factors. -/
+private theorem free_le_prod {as : List CExpr} {f : CExpr → Int} (h0 : ∃ a ∈ as, a.free = true)
+    (hfix : ∀ a ∈ as, a.free = false → 1 ≤ f a) (hP : 0 ≤ (as.map f).prod) :
+    ∃ a ∈ as, a.free = true ∧ f a ≤ (as.map f).prod := by
+  by_cases hz : ∃ a ∈ as, a.free = true ∧ f a ≤ 0
+  · obtain ⟨a, ha, hf, hle⟩ := hz
+    exact ⟨a, ha, hf, hle.trans hP⟩
+  · obtain ⟨a, ha, hf⟩ := h0
+    have hall : ∀ y ∈ as.map f, 1 ≤ y := by
+      intro y hy
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hy
+      cases hbf : b.free
+      · exact hfix b hb hbf
+      · by_contra hlt
+        exact hz ⟨b, hb, hbf, by omega⟩
+    exact ⟨a, ha, hf, (le_prod_of_one_le hall).2 _ (List.mem_map_of_mem ha)⟩
+
 /-- `lower` of any expression is nondecreasing in every free count. -/
 theorem lower_mono (e : CExpr) {ρ ρ' : String → Int} (hle : ∀ i, ρ i ≤ ρ' i) :
     (lower e).valueWith ρ ≤ (lower e).valueWith ρ' := by
@@ -377,7 +451,22 @@ theorem lower_mono (e : CExpr) {ρ ρ' : String → Int} (hle : ∀ i, ρ i ≤ 
           have := List.sizeOf_lt_of_mem hmem
           simp
           omega
-    | const | dim | leaf | add | mul | floordiv | slice | other => simpa [lower] using hb _
+    | mul as =>
+      cases hp : productFloor as with
+      | none => simpa [lower, hp] using hb _
+      | some m =>
+        obtain ⟨rfl, -, hcls, -⟩ := productFloor_spec hp
+        simp only [lower, hp, Option.getD_some]
+        have hmono : ∀ a ∈ as.filter (·.free), a.valueWith ρ ≤ a.valueWith ρ' := fun a ha =>
+          valueWith_mono (hcls a (List.mem_filter.1 ha).1 (List.mem_filter.1 ha).2) hle
+        cases hfs : as.filter (·.free) with
+        | nil => simp [CExpr.valueWith]
+        | cons a fs =>
+          rw [hfs] at hmono
+          simp only [CExpr.valueWith, List.map_cons]
+          exact foldl_map_mono _ (fun h1 h2 => min_le_min h1 h2) (hmono a List.mem_cons_self)
+            (fun b hb => hmono b (List.mem_cons_of_mem _ hb))
+    | const | dim | leaf | add | floordiv | slice | other => simpa [lower] using hb _
 
 /-- `lower` of a span is at most the extent it stands for. -/
 theorem lower_le_extent {sh : Shape} {e : CExpr} (he : (Span.expr e).Plain) {n : Nat} (h : sh.Has (.expr e) n) :
@@ -390,7 +479,31 @@ theorem lower_le_extent {sh : Shape} {e : CExpr} (he : (Span.expr e).Plain) {n :
     · simp [CExpr.valueWith]
   cases e with
   | max | min => simp [Span.Plain, Span.plain] at he
-  | const | dim | leaf | add | mul | floordiv | slice | other => simpa [lower] using hb
+  | mul as =>
+    cases hp : productFloor as with
+    | none => simpa [lower, hp] using hb
+    | some m =>
+      obtain ⟨rfl, hfree, hcls, hfix⟩ := productFloor_spec hp
+      simp only [lower, hp, Option.getD_some]
+      have hev : ∀ a ∈ as, a.eval sh.ρ = some (a.valueWith sh.ρ) := fun a ha => by
+        cases hf : a.free
+        · obtain ⟨v, hv, -⟩ := hfix a ha hf
+          unfold CExpr.eval
+          simp [hf, hv, exact_value hv]
+        · exact eval_of_inClass (hcls a ha hf) _
+      have hmfree : (CExpr.mul as).free = true := by
+        obtain ⟨a, ha, hf⟩ := hfree
+        cases hm : (CExpr.mul as).free
+        · simp [(mul_not_free as).1 hm a ha] at hf
+        · rfl
+      have hval : (CExpr.mul as).eval sh.ρ = some (as.map (CExpr.valueWith sh.ρ)).prod := by
+        simp [CExpr.eval, hmfree, mapM_some_map hev, foldl_mul_prod]
+      have hn : (n : Int) = (as.map (CExpr.valueWith sh.ρ)).prod := h.trans (sh.agrees _ _ hval)
+      obtain ⟨a, ha, hf, hle⟩ := free_le_prod hfree (fun a ha hf => by
+        obtain ⟨v, hv, h1⟩ := hfix a ha hf
+        rwa [exact_value hv]) (hn ▸ Int.natCast_nonneg n)
+      exact (valueWith_min_le (List.mem_filter.2 ⟨ha, hf⟩)).trans (hle.trans hn.symm.le)
+  | const | dim | leaf | add | floordiv | slice | other => simpa [lower] using hb
 
 private theorem sliceGap_stable {a b : Option Int} {N n : Int}
     (hN : 0 ≤ N) (hn : N ≤ n)

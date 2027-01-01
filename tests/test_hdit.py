@@ -129,8 +129,8 @@ def test_hdit_traces_and_each_stack_gets_its_own_depth_rules(declared):
         assert r[name].lr == n(-1), name
     assert r["patch_in.proj.weight"].lr == Mono()                     # fixed 3x2x2 fan-in
     assert (r["patch_out.proj.weight"].init_std, r["patch_out.proj.weight"].lr) == (None, n(-1))
-    scale = r["down.0.attn.scale"]          # per-head vector; the declared outer stack adds its depth factor to eps
-    assert scale.lr == Mono() and scale.eps == n(-1) + Mono.of(depth_outer="-3/2")
+    scale = r["down.0.attn.scale"]          # per-head vector behind the zero out_proj: eps is its trained gradient (P155)
+    assert scale.lr == Mono() and scale.eps == d.params["down.0.attn.scale"].grad
     assert r["split.fac"].lr == Mono()
 
 
