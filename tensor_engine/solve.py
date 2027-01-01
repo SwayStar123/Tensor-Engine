@@ -1982,7 +1982,7 @@ def build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], 
     """`_build_rows`, its rows' provenance logged where a `row_log` is live; a standalone build in a derivation's memo
     scopes (`_standalone`)."""
     log = _row_log.get()
-    with _standalone():
+    with _standalone({}):
         if log is None:
             return _build_rows(graph, a, known, zero, grown, with_desiderata)
         log.begin()
@@ -8011,14 +8011,14 @@ def _scoped(init: dict):
 
 
 @contextmanager
-def _standalone():
-    """Outside a derivation (no init provenance scope open), the scopes `derive_for` opens, at the declared zero set:
-    each reading then runs once, as inside one. Inside one, nothing: a suspended rule memo stays suspended."""
+def _standalone(init: dict):
+    """Outside a derivation (no init provenance scope open), the scopes `derive_for` opens, at zero set ``init``: each
+    reading then runs once, as inside one. Inside one, nothing: a suspended rule memo stays suspended."""
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
     if memoized_state() is not None:
         yield
         return
-    with memoized({}), rule_memo.scope():
+    with memoized(init), rule_memo.scope():
         yield
 
 
@@ -8395,8 +8395,10 @@ def _swept_row_regimes(contexts: list) -> dict[tuple[str, str], tuple]:
 
 
 def _sweep(*args, **kwargs):
-    """`_swept`, its context handed to the open `_swept_contexts`."""
-    out = _swept(*args, **kwargs)
+    """`_swept` (standalone in a derivation's memo scopes, `_standalone`), its context handed to the open
+    `_swept_contexts`."""
+    with _standalone({}):
+        out = _swept(*args, **kwargs)
     if (contexts := _SWEPT.get()) is not None:
         contexts.append(out[0])
     return out
@@ -8787,7 +8789,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``. ``limit``: the limit the gradients' attainment is read in (`_attained_by_order`)."""
     # the zero inits the scales hold; within a derivation, its own (the one its scales were solved at)
-    with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}), _swept_contexts() as swept:
+    with _standalone({p: "zero" for p, s in scales.items() if s.sigma is None}), _swept_contexts() as swept:
         return _resolved(graph, scales, assumptions, factors, unsettled, limit, swept)
 
 
