@@ -47,11 +47,13 @@ import gc
 import importlib
 import json
 import linecache
+import numbers
 import os
 import pkgutil
 import sys
 import sysconfig
 import tempfile
+import threading
 import weakref
 from collections.abc import Mapping
 from pathlib import Path, PurePath
@@ -90,6 +92,7 @@ _hits: dict[str, set[int]] = {}         # a bucket: the caches it hit
 _fills: list[dict] = []                 # the fills finished since the last record line (`_filled`)
 _labels: dict[int, str] = {}            # a cache: its function's qualified name, for reading a record
 LRU = functools._lru_cache_wrapper
+MAIN = threading.get_ident()
 _lru_cache = functools.lru_cache
 _namespaces: dict[str, tuple[dict, dict]] = {}  # engine module: (its namespace, copies of its containers) after import
 _properties: list[tuple[object, str]] = []  # (instance, attribute) of each `cached_property` filled since the snapshot
@@ -316,7 +319,7 @@ def _keys(codes: set[Code]) -> set[str]:
 
 
 def _record(bucket: str, before: dict[int, tuple[int, int]], now: dict[int, tuple[int, int]]) -> None:
-    """The caches a bucket hit between two tallies; a count that fell (a clear) counts as a hit too (it may hide one)."""
+    """The caches a bucket hit between two tallies; a count that fell (a clear) is a hit too (it may hide one)."""
     if bucket == "import":
         return
     for cache, (hits, misses) in now.items():
@@ -333,10 +336,11 @@ def _making(maxsize=128, typed=False):
 
 
 def _tracked(decorate, function):
-    """``decorate(function)``, a cache; a repository function's (not the machinery's) is known to `_tally` and each of
-    its misses in a unit or fixture is a fill (a miss at import is import code)."""
+    """``decorate(function)``, a cache; one over a repository function (or one of unknown module) is known to `_tally`
+    and each of its misses in a unit or fixture is a fill (a miss at import is import code). A miss on another thread
+    is a fill whose code went unseen (``*``)."""
     module = getattr(function, "__module__", None) or ""
-    if module.split(".", 1)[0] not in OWN or module in MACHINERY:
+    if module and module.split(".", 1)[0] not in OWN:
         return decorate(function)
     box = []
 
@@ -344,11 +348,17 @@ def _tracked(decorate, function):
     def miss(*args, **kwargs):
         if not _watching:
             return function(*args, **kwargs)
-        _push(f"fill:{box[0]}@{_clock[0]}")      # (a fill within a fill of the same cache is a bucket of its own)
-        try:
+        if threading.get_ident() != MAIN:
+            _fills.append({"fill": box[0], "deps": {FORKED}, "hits": set(), "span": [_clock[0], _clock[0]]})
             return function(*args, **kwargs)
+        _push(f"fill:{box[0]}@{_clock[0]}")      # (a fill within a fill of the same cache is a bucket of its own)
+        _journal()
+        value = None
+        try:
+            value = function(*args, **kwargs)
+            return value
         finally:
-            _filled(box[0])
+            _filled(box[0], _inert(value))
     cache = decorate(miss)
     cache.__wrapped__ = function
     box.append(id(cache))
@@ -356,13 +366,15 @@ def _tracked(decorate, function):
     return cache
 
 
-def _filled(cache: int) -> None:
-    """End a fill of ``cache``: a line of its own (`premerge.shared`), and what it ran and hit its enclosing bucket's."""
+def _filled(cache: int, inert: bool) -> None:
+    """End a fill of ``cache``: a line of its own (`premerge.shared`; ``inert``: its value holds no state), and what it
+    ran, read and hit its enclosing bucket's (which touched ``cache``)."""
+    _files[_stack[-1][0]] |= _journaled()
     record = _pop()
     enclosing = _stack[-1][0]
     _files[enclosing] |= record["deps"]
-    _hits.setdefault(enclosing, set()).update(record["hits"])
-    _fills.append({"fill": cache, **record})
+    _hits.setdefault(enclosing, set()).update(record["hits"] | {cache})
+    _fills.append({"fill": cache, **record, "inert": inert})
 
 
 def _untracked() -> None:
@@ -380,7 +392,7 @@ def _tally() -> dict[int, tuple[int, int]]:
     """Each repository cache's hits and misses."""
     found = [cache for ref in _caches.values() if (cache := ref()) is not None]
     for cache in found:
-        _labels.setdefault(id(cache), f"{cache.__module__}.{cache.__qualname__}")
+        _labels.setdefault(id(cache), f"{getattr(cache, '__module__', '?')}.{getattr(cache, '__qualname__', '?')}")
     return {id(cache): (info.hits, info.misses) for cache in found for info in [cache.cache_info()]}
 
 
@@ -396,9 +408,9 @@ def _clearing(clear):
 
 
 def _inert(value) -> bool:
-    """Whether a fixture's value holds no state of its own: an atom, a tuple or frozenset of them, or an object bound at
-    its module's top level (which a unit reaches without the fixture)."""
-    if value is None or isinstance(value, (bool, int, float, complex, str, bytes, range, PurePath)):
+    """Whether a fixture's or cached value holds no state of its own: a number or other atom, a tuple or frozenset of
+    them, or an object bound at its module's top level (which a unit reaches without it)."""
+    if value is None or isinstance(value, (numbers.Number, str, bytes, range, PurePath)):
         return True
     if type(value) in (tuple, frozenset):
         return all(map(_inert, value))

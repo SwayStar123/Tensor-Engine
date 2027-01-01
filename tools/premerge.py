@@ -136,31 +136,36 @@ def build(records: Path, sha: str, unmapped: set[str] = frozenset(), finished: s
 
 def shared(buckets: list[dict]) -> dict[str, set[str]]:
     """Each unit's dependencies from one worker process's records (units, fixtures and fills, in closing order), with
-    those of: the wider fixtures it used, the other users of a fixture holding state (one may compute lazily what
-    another reads), and the fills of each cache it (or one of those) hit that opened before it closed (an entry hit was
-    added earlier), transitively."""
+    those of: each setup of a wider fixture it used, the other users of a fixture holding state (one may compute lazily
+    what another reads), and, for each cache it (or one of those) hit, that cache's fills and, if a fill's value can
+    hold state (a memo on it), every unit or fixture that touched the cache; only those that opened before it closed
+    (what it read was there earlier), transitively."""
     keys: dict[str, int] = {}
     deps = [functools.reduce(operator.or_, (1 << keys.setdefault(k, len(keys)) for k in b["deps"]), 0) for b in buckets]
     sources: list[list[int]] = [[] for _ in buckets]
-    fixture: dict[str, int] = {}        # a fixture: its latest setup
+    setups: dict[str, list[int]] = defaultdict(list)
     for n, b in enumerate(buckets):
         if "fixture" in b:
-            fixture[b["fixture"]] = n
-        for setup in (fixture[f] for f in b.get("fixtures", ()) if f in fixture):
+            setups[b["fixture"]].append(n)
+    for n, b in enumerate(buckets):
+        for setup in (m for f in b.get("fixtures", ()) for m in setups[f] if buckets[m]["span"][0] < b["span"][1]):
             sources[n].append(setup)
             if buckets[setup]["carrier"]:
                 sources[setup].append(n)        # its users' own, to each user through the fixture
-    fills: dict[int, list[int]] = defaultdict(list)     # a cache: its fills in opening order
-    for n in sorted((n for n, b in enumerate(buckets) if "fill" in b), key=lambda n: buckets[n]["span"][0]):
-        fills[buckets[n]["fill"]].append(n)
-    opened = {cache: [buckets[n]["span"][0] for n in found] for cache, found in fills.items()}
+    stateful = {b["fill"] for b in buckets if "fill" in b and not b["inert"]}
+    shares: dict[int, list[int]] = defaultdict(list)    # a cache: its fills, and its touchers if stateful (by opening)
+    for n in sorted(range(len(buckets)), key=lambda n: buckets[n]["span"][0]):
+        b = buckets[n]
+        for cache in [b["fill"]] if "fill" in b else stateful & set(b["hits"]):
+            shares[cache].append(n)
+    opened = {cache: [buckets[n]["span"][0] for n in found] for cache, found in shares.items()}
     grown = True
     while grown:
         grown = False
         before = {cache: list(itertools.accumulate((deps[n] for n in found), operator.or_))
-                  for cache, found in fills.items()}     # a cache: what its first k fills depend on
+                  for cache, found in shares.items()}     # a cache: what its first k sharers depend on
         for n, b in enumerate(buckets):
-            reached = [before[cache][k - 1] for cache in b["hits"] if cache in fills
+            reached = [before[cache][k - 1] for cache in b["hits"] if cache in shares
                        and (k := bisect.bisect_left(opened[cache], b["span"][1]))]
             merged = functools.reduce(operator.or_, [deps[m] for m in sources[n]] + reached, deps[n])
             if merged != deps[n]:
@@ -210,17 +215,18 @@ def dependency(entry: str) -> tuple[str, str | None]:
 # attribute) and methods (as attributes)
 BUILTINS = frozenset("""
     frozenset set tuple list dict str int float bool bytes complex range len sorted reversed enumerate zip map filter
-    min max sum abs round any all isinstance issubclass hasattr getattr type object repr hash iter super
+    min max sum abs round any all isinstance issubclass hasattr getattr vars callable type object repr hash iter super
     """.split())
 CONSTRUCTORS = frozenset("""
     Fraction Path PurePosixPath compile namedtuple NamedTuple TypedDict TypeVar ParamSpec cast field defaultdict
-    OrderedDict Counter deque partial StashKey Enum IntEnum escape
+    OrderedDict Counter deque partial StashKey Enum IntEnum escape ContextVar
     """.split())
 METHODS = frozenset("""
     get keys values items copy format join split rsplit replace strip lower upper startswith endswith read_text
     read_bytes loads resolve with_name with_suffix relative_to
     """.split())
-# the pure calls that call a function they are given: it must be a lambda or a pure callee
+# the pure calls that call a function they are given: it must be a lambda or a pure callee (``field`` only stores
+# its ``default_factory`` for the constructor, an impure call)
 HIGHER_ORDER = {"map": [0], "filter": [0], "partial": [0], "defaultdict": [0], "sorted": [], "min": [], "max": []}
 # decorators taken to bind what they decorate and nothing else
 PURE_DECORATORS = frozenset("""
@@ -235,18 +241,21 @@ def callee(node: ast.expr) -> str:
     return target.attr if isinstance(target, ast.Attribute) else target.id if isinstance(target, ast.Name) else ""
 
 
-def evaluated(node: ast.AST):
+def evaluated(node: ast.AST, lazy: bool = False):
     """The nodes of ``node`` evaluated where it stands: not inside a function body (a lambda's body counts: a lambda
-    in a top-level expression may run there)."""
+    in a top-level expression may run there), nor an annotation when ``lazy`` (``from __future__ import
+    annotations``)."""
     yield node
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        parts = [*node.decorator_list, *node.args.defaults, *filter(None, node.args.kw_defaults),
-                 *(a.annotation for a in (*node.args.args, *node.args.kwonlyargs, *node.args.posonlyargs)
-                   if a.annotation), *filter(None, [node.returns])]
+        arguments = [*node.args.posonlyargs, *node.args.args, *filter(None, [node.args.vararg]), *node.args.kwonlyargs,
+                     *filter(None, [node.args.kwarg])]
+        parts = [*node.decorator_list, *node.args.defaults, *filter(None, node.args.kw_defaults)]
+        parts += [] if lazy else [*(a.annotation for a in arguments if a.annotation), *filter(None, [node.returns])]
     else:
-        parts = list(ast.iter_child_nodes(node))
+        parts = [part for part in ast.iter_child_nodes(node)
+                 if not (lazy and isinstance(node, ast.AnnAssign) and part is node.annotation)]
     for part in parts:
-        yield from evaluated(part)
+        yield from evaluated(part, lazy)
 
 
 def pure_callee(node: ast.expr) -> bool:
@@ -263,16 +272,18 @@ def pure(node: ast.AST) -> bool:
             if not pure_callee(n.func):
                 return False
             given = [n.args[k] for k in HIGHER_ORDER.get(callee(n), ()) if k < len(n.args)]
-            given += [k.value for k in n.keywords if k.arg in ("key", "default_factory")]
+            given += [k.value for k in n.keywords
+                      if k.arg == "key" or k.arg == "default_factory" and callee(n) != "field"]
             if not all(isinstance(g, ast.Lambda) or pure_callee(g) for g in given):
                 return False
     return True
 
 
-def computed(node: ast.AST) -> bool:
-    """Whether ``node`` reads a namespace by a computed name where it stands."""
-    return any(dynamic_call(n) or isinstance(n, ast.Attribute) and (n.attr == "__dict__" or sys_modules(n))
-               for n in evaluated(node))
+def computed(node: ast.AST, modules: set[str]) -> bool:
+    """Whether ``node`` reads the namespace of one of ``modules`` (or ``sys.modules``) by a computed name where it
+    stands."""
+    return any(dynamic_call(n, modules) or isinstance(n, ast.Attribute) and (
+        n.attr == "__dict__" and root_name(n.value) in modules or sys_modules(n)) for n in evaluated(node))
 
 
 def dynamic_call(node: ast.AST, modules: set[str] | None = None) -> bool:
@@ -317,9 +328,9 @@ def identifiers(n: ast.AST) -> set[str]:
     return set()
 
 
-def referenced(node: ast.AST) -> set[str]:
-    """The identifiers ``node`` reads where it stands."""
-    return {i for n in evaluated(node) for i in identifiers(n)}
+def referenced(node: ast.AST, lazy: bool = False) -> set[str]:
+    """The identifiers ``node`` reads where it stands (``lazy``: as in `evaluated`)."""
+    return {i for n in evaluated(node, lazy) for i in identifiers(n)}
 
 
 @dataclass
@@ -351,6 +362,7 @@ class Index:
                     parsed[path.relative_to(tree).as_posix()] = ast.parse(path.read_bytes())
                 except (SyntaxError, ValueError):
                     continue
+        self.patched = self.patches(parsed.values())
         for name, module in parsed.items():
             self.read(name, module)
         self.registering = self.registries(parsed.values())
@@ -371,7 +383,6 @@ class Index:
     def read(self, name: str, parsed: ast.Module) -> None:
         me = self.modules[name]
         me.tops = parsed.body
-        me.top_refs = [referenced(top) | ({"*"} if computed(top) else set()) for top in parsed.body]
         me.fresh = fresh(parsed.body)
         once = Counter(bound for top in parsed.body for bound in self.bound(top))
         me.copies = {top.targets[0].id: top.value for top in parsed.body if isinstance(top, ast.Assign)
@@ -403,7 +414,8 @@ class Index:
         for node in ast.walk(parsed):
             if isinstance(node, ast.Import):
                 targets = [(alias.name, False) for alias in node.names]
-                aliases |= {alias.asname or alias.name.split(".")[0] for alias in node.names}
+                aliases |= {alias.asname or alias.name.split(".")[0] for alias in node.names
+                            if self.resolve(alias.name, package) or alias.name.split(".")[0] in self.patched}
             elif isinstance(node, ast.ImportFrom):
                 stem = node.module or ""
                 if node.level:
@@ -436,10 +448,33 @@ class Index:
                         importer = self.modules[imported].importers
                         importer[name] = importer.get(name, False) or binding
                         me.imports.add(imported)
+        lazy = any(isinstance(top, ast.ImportFrom) and top.module == "__future__" and
+                   any(alias.name == "annotations" for alias in top.names) for top in parsed.body)
+        me.top_refs = [referenced(top, lazy) | ({"*"} if computed(top, aliases) else set()) for top in parsed.body]
         for node in ast.walk(parsed):       # computed-name access to a module bound here
             if dynamic_call(node, aliases) or isinstance(node, ast.Attribute) and node.attr == "__dict__" and \
                     root_name(node.value) in aliases:
                 me.dynamic = True
+
+    @staticmethod
+    def patches(trees) -> set[str]:
+        """The top-level packages some module sets an attribute of (``setattr``, or a store rooted at a name it
+        imports); only their namespaces can hold a repository value, so only theirs are read by computed names."""
+        found = set()
+        for tree in trees:
+            imported = {alias.asname or alias.name.split(".")[0]: getattr(n, "module", alias.name).split(".")[0]
+                        for n in ast.walk(tree) if isinstance(n, ast.Import) or isinstance(n, ast.ImportFrom)
+                        and n.level == 0 for alias in n.names}
+            for n in ast.walk(tree):
+                if isinstance(n, ast.Call) and callee(n) in ("setattr", "delattr") and n.args:
+                    target = n.args[0]
+                elif isinstance(n, (ast.Attribute, ast.Subscript)) and isinstance(n.ctx, (ast.Store, ast.Del)):
+                    target = n.value
+                else:
+                    continue
+                if (root := root_name(target)) in imported:
+                    found.add(imported[root])
+        return found
 
     @staticmethod
     def registries(trees) -> set[str]:
@@ -614,7 +649,7 @@ class Index:
     def readers(self, path: str, names: set[str], import_bodies: Callable[[str], list[set[str] | None]],
                 seen: frozenset[str] = frozenset()) -> set[str] | None:
         """The modules whose behaviour can read ``names`` bound in ``path``: ``path``, the modules referencing one (or
-        star-importing a reader, or reading module namespaces by computed names), and those deriving their own
+        star-importing a reached module, or reading module namespaces by computed names), and those deriving their own
         module-level values from one, transitively; None when a derivation does more than bind, or a function whose
         body ran at import reads one (what it computed there escapes the name analysis). ``module::name``: a value of
         another module this one mutates, whose readers are added. ``import_bodies``: per module, what each function
@@ -633,7 +668,11 @@ class Index:
                     grown = True
                 kept = None
                 for top, refs in zip(module.tops, module.top_refs):
-                    if refs & names or star or module.dynamic and "*" in refs:
+                    if isinstance(top, ast.ImportFrom) and any(alias.name == "*" for alias in top.names):
+                        if star and "__all__" in names:
+                            return None     # which names it binds changes
+                        continue    # (it rebinds the names of ``names`` it copies, which its readers match by name)
+                    if refs & names or module.dynamic and "*" in refs:
                         kept = kept if kept is not None else self.loaded(module.at_import)
                         derived = self.binds(top, name, module.fresh, kept)
                         if derived is None:
@@ -812,6 +851,16 @@ def body(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[int, int] | None
     return (max(statements[0].lineno, header + 1), node.end_lineno) if statements else None
 
 
+def deferred(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether calling the function runs none of its body (a coroutine or generator function: no code object starts)."""
+    def own(part):
+        yield part
+        for child in ast.iter_child_nodes(part):
+            if not isinstance(child, (*CODE_NODES[:3], ast.Lambda)):
+                yield from own(child)
+    return isinstance(node, ast.AsyncFunctionDef) or any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own(node))
+
+
 def in_strings(tree: ast.Module) -> set[int]:
     """The lines inside a multi-line string, where a blank or ``#`` line is still content."""
     return {line for n in ast.walk(tree) if isinstance(n, (ast.Constant, ast.JoinedStr))
@@ -823,7 +872,8 @@ def changed_code(repo: Path, old: str, new: str, path: str, imported: set[str] |
     """What a change of ``path`` can alter: the names whose values it can alter at import (bound by each changed
     top-level statement outside every function body, old or new side), and the functions (``co_qualname``) whose
     bodies it changes. None when a statement does more than bind (`Index.binds`), a changed function ran at import
-    (``imported``: what did, None: unknown) or is on one side only though its def line is unchanged."""
+    (``imported``: what did, None: unknown), is on one side only though its def line is unchanged, or turns from or into
+    a generator or coroutine function (`deferred`: a unit that only called it ran none of its code)."""
     sides = []
     for commit in (old, new):
         shown = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=repo, text=True, capture_output=True)
@@ -844,7 +894,7 @@ def changed_code(repo: Path, old: str, new: str, path: str, imported: set[str] |
     code: set[str] = set()
     for side, lines in changed.items():
         source, tree, defined, strings = sides[side]
-        others = {qualname for qualname, _, _ in sides[1 - side][2]}
+        others = {qualname: deferred(node) for qualname, node, _ in sides[1 - side][2]}
         for line in lines:
             text = source[line - 1].strip() if 0 < line <= len(source) else ""
             if (not text or text.startswith("#")) and line not in strings:
@@ -853,7 +903,9 @@ def changed_code(repo: Path, old: str, new: str, path: str, imported: set[str] |
                      if region and region[0] <= line <= region[1]]
             if inner:       # the innermost function whose body holds the line
                 qualname, node, _ = max(inner, key=lambda found: found[2][0])
-                if imported is None or nests(qualname, imported) or qualname not in others and node.lineno not in lines:
+                if imported is None or nests(qualname, imported) or \
+                        qualname not in others and node.lineno not in lines \
+                        or others.get(qualname, deferred(node)) != deferred(node):
                     return None
                 code.add(qualname)
                 continue

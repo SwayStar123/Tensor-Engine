@@ -94,6 +94,10 @@ def f2():
 
 
 def f3(k=1): return k
+
+
+def f4():
+    yield 1
 '''
 # test_a ran f but not inner, test_b only code nested in f and f2, test_c read a.py as data
 SCOPED_UNITS = {"tests/test_a.py": ["tensor_engine/a.py::f"],
@@ -111,11 +115,13 @@ ABC = {"tests/test_a.py", "tests/test_b.py", "tests/test_c.py"}
     ("k=1", "k=2", {}, ABC),                                                    # a default on the body's line
     ("(lambda: 2)", "(lambda: 3)", {"import_code": ["tensor_engine/a.py::f2"]}, ABC),     # ran at import
     ("return x\n", "return x + 0\n", {"import_code": ["tensor_engine/a.py"]}, ABC),       # import code not keyed
+    ("    yield 1", "    return 1", {}, ABC),        # no longer a generator: a call now runs what no unit ran
 ], ids=["outer-body", "nested-body", "lambda", "comment", "docstring", "one-line-default", "ran-at-import",
-        "unkeyed-import"])
+        "unkeyed-import", "generator"])
 def test_a_function_body_change_reaches_the_units_that_ran_it(repo, old, new, rows, expected):
     """A body change selects the units that executed the function or code nested in it and those reading its file;
-    a header change (docstring, default) or a function that ran at import keeps the name rule or the closure."""
+    a header change (docstring, default), a function that ran at import or one that stops or starts deferring its body
+    (a generator) keeps the name rule or the closure."""
     change(repo, "tensor_engine/a.py", SCOPED)
     data = mapped(repo, units=SCOPED_UNITS, **rows)
     assert picked(repo, data, change(repo, "tensor_engine/a.py", SCOPED.replace(old, new))) == expected
@@ -177,6 +183,47 @@ def test_a_change_reaching_a_unit_indirectly_selects_it(repo, files, path, old, 
         change(repo, name, text)
     data = mapped(repo, **rows)
     assert picked(repo, data, change(repo, path, files[path].replace(old, new))) == expected
+
+
+IMPURE = "\nX = print('b')\n"
+STAR = "from tensor_engine.a import *\n" + IMPURE
+OPERATOR = "import tensor_engine.a\nimport operator\n\n\nclass C:\n    pass\n\n\nfor n in ['add']:\n    " \
+    "setattr(C, n, getattr(operator, n))\n"
+LAZY = "from tensor_engine.a import K\n\n\ndef deco(f):\n    print(f)\n    return f\n\n\n@deco\ndef g(x: K): pass\n"
+FIELD = "from dataclasses import dataclass, field\nfrom tensor_engine.a import K\n\n\n@dataclass\nclass D:\n" \
+    "    x: object = field(default_factory=K)\n"
+NAMESPACE = "import tensor_engine.a\n\nT = frozenset(k for k, v in vars(tensor_engine.a).items() if callable(v))\n" \
+    "X = [print(k) for k in vars(object())]\n"
+USES_B = "import tensor_engine.b\n"
+
+
+def read_from_b(name):
+    return f"from tensor_engine.b import {name}\n\n\ndef h():\n    return {name}\n"
+
+
+@pytest.mark.parametrize("a,b,c,old,new,expected", [
+    ("K = 1\n", STAR, USES_B, "K = 1", "K = 2", AB),                                   # a star import copies names
+    ("K = 1\n", STAR, read_from_b("K"), "K = 1", "K = 2", ABC),
+    ("__all__ = ['K']\nK = 1\nJ = 2\n", STAR, USES_B, "['K']", "['K', 'J']", ABC),     # which names it copies
+    ("K = 1\n", OPERATOR, USES_B, "K = 1", "K = 2", {"tests/test_a.py"}),             # a third-party namespace
+    ("K = 1\n", OPERATOR + "\n\ndef p():\n    operator.x = K\n", USES_B, "K = 1", "K = 2", ABC),    # one set here
+    ("class K:\n    pass\n", "from __future__ import annotations\n" + LAZY, USES_B, "pass", "x = 1", AB),
+    ("class K:\n    pass\n", LAZY, USES_B, "pass", "x = 1", ABC),                     # an evaluated annotation
+    ("class K:\n    pass\n", LAZY.replace("x: K", "*x: K"), USES_B, "pass", "x = 1", ABC),
+    ("class K:\n    pass\n", FIELD, USES_B, "pass", "x = 1", AB),                     # a stored factory
+    ("class K:\n    pass\n", FIELD.replace("field(default_factory=K)", "defaultdict(K)").replace(
+        "dataclass, field", "dataclass\nfrom collections import defaultdict"), USES_B, "pass", "x = 1", ABC),
+    ("K = 1\n", NAMESPACE, USES_B, "K = 1", "K = 2", AB),                              # computed reads of a module
+    ("K = 1\n", NAMESPACE, read_from_b("T"), "K = 1", "K = 2", ABC),
+], ids=["star", "star-read", "star-all", "third-party", "third-party-set", "lazy-annotation", "annotation",
+        "vararg-annotation", "field-factory", "defaultdict-factory", "module-namespace", "module-namespace-read"])
+def test_the_name_rule_bounds_what_only_binds_beside_its_reading_case(repo, a, b, c, old, new, expected):
+    """Each bounded case (a top-level statement that cannot read the change stays out of it) beside the case where it
+    does read it, or where the statement doing more than bind must take the importer closure."""
+    for name, text in {"tensor_engine/a.py": a, "tensor_engine/b.py": b, "tensor_engine/c.py": c}.items():
+        change(repo, name, text)
+    data = mapped(repo)
+    assert picked(repo, data, change(repo, "tensor_engine/a.py", a.replace(old, new))) == expected
 
 
 def test_a_data_file_reaches_its_readers_and_an_unread_one_nothing(repo):
@@ -258,15 +305,16 @@ def test_a_unit_without_a_record_is_always_selected(tmp_path):
     assert data["units"] == {"tests/test_premerge.py": ["tensor_engine/a.py::f"]}
 
 
-def bucket(name, deps, span, hits=(), fixtures=(), kind="unit", carrier=False):
-    extra = {"fixture": {"carrier": carrier}, "fill": {}, "unit": {"fixtures": list(fixtures)}}[kind]
+def bucket(name, deps, span, hits=(), fixtures=(), kind="unit", carrier=False, inert=True):
+    extra = {"fixture": {"carrier": carrier}, "fill": {"inert": inert}, "unit": {"fixtures": list(fixtures)}}[kind]
     return {kind: name, **extra, "deps": list(deps), "hits": list(hits), "span": list(span)}
 
 
 def test_a_unit_shares_the_fills_of_a_cache_before_it_closed_and_what_its_fixtures_hold():
     """A hitter gets the fills of its caches that opened before it closed (transitively: a fill hitting another cache),
-    not a later one nor the rest of the filling unit; a fixture's users get its setup, and each other's code when it
-    holds state; a fixture set up again (a module fixture in the next module) reaches only its own users."""
+    not a later one nor the rest of the filling unit; a fixture's users get each of its setups before them (a
+    parametrized wider fixture sets up again), and each other's code when it holds state; a cache whose value can hold
+    state gives its hitters every earlier toucher too (a memo filled on a cached value)."""
     buckets = [bucket("f@m", ["f"], (1, 2), kind="fixture"),
                bucket(8, ["inner"], (4, 5), kind="fill"),
                bucket(7, ["outer"], (3, 6), hits=[8], kind="fill"),
@@ -277,12 +325,18 @@ def test_a_unit_shares_the_fills_of_a_cache_before_it_closed_and_what_its_fixtur
                bucket("two", ["two"], (16, 17), fixtures=["s@"]),
                bucket("f@m", ["f2"], (18, 19), kind="fixture"),
                bucket("three", ["three"], (20, 21), fixtures=["f@m"]),
-               bucket(7, ["late"], (22, 23), kind="fill")]
+               bucket(7, ["late"], (22, 23), kind="fill"),
+               bucket(9, ["held"], (24, 25), kind="fill", inert=False),
+               bucket("memo", ["memo"], (26, 27), hits=[9]),
+               bucket("reader", ["reader"], (28, 29), hits=[9]),
+               bucket("before", ["before"], (30, 31), hits=[7])]
     found = premerge.shared(buckets)
     assert found["hit"] == {"hit", "outer", "inner"}
     assert found["fill"] == {"fill", "f", "outer", "inner"}
     assert found["one"] == found["two"] == {"s", "one", "two"}
-    assert found["three"] == {"three", "f2"}
+    assert found["three"] == {"three", "f", "f2"}
+    assert found["reader"] == {"reader", "held", "memo"}
+    assert found["before"] == {"before", "outer", "inner", "late"}      # an inert cache: its fills alone
 
 
 def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path):
@@ -340,7 +394,8 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     one, two, three, four, five, clear = (units[f"test_{name}.py"]
                                           for name in ("one", "two", "three", "four", "five", "zclear"))
     assert "README.md" in two and "README.md" not in one
-    assert data["import_reads"]["formal/TensorEngine/Core/Api.lean"] == ["tensor_engine/core_sources.py"]    # (conftest)
+    # (conftest)
+    assert data["import_reads"]["formal/TensorEngine/Core/Api.lean"] == ["tensor_engine/core_sources.py"]
     assert "tests/schedule.py::unit_of" in one and "tests/schedule.py::unit_of" in two
     assert "tests/child_process.py::cores" in one and "tests/child_process.py::cores" not in two
     assert all("tests/slope_null.py::log_slope" in deps for deps in (one, three, clear))
@@ -355,24 +410,66 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert context in units["tests/test_lineage.py::test_hit"]
 
 
-def test_map_mode_records_each_fill_of_a_recursive_cache(monkeypatch):
-    """A repository cache's miss inside a unit is a fill of its own, one within another of the same cache (recursion)
-    too; the cache's ``__wrapped__`` is its function."""
-    from tests import map_mode
+def recording(monkeypatch):
+    """`tests.map_mode` inside a unit, with no fills yet; returns the module."""
+    from tests import map_mode, read_stamp
     monkeypatch.setattr(map_mode, "_stack", [("import", set()), ("unit:u", set())])
     monkeypatch.setattr(map_mode, "_counts", [{}, {}])
     monkeypatch.setattr(map_mode, "_opened", [1, 2])
     monkeypatch.setattr(map_mode, "_files", {"unit:u": set()})
     monkeypatch.setattr(map_mode, "_fills", [])
     monkeypatch.setattr(map_mode, "_caches", {})
+    monkeypatch.setattr(map_mode, "_journals", [])
     monkeypatch.setattr(map_mode, "_watching", True)
-    namespace = {"__name__": "tensor_engine.fake"}
-    exec("def down(n):\n    return n and down(n - 1)\n", namespace)
-    down = namespace["down"] = map_mode._tracked(map_mode._lru_cache(None), namespace["down"])
+    monkeypatch.delenv(read_stamp.JOURNAL, raising=False)
+    return map_mode
+
+
+def cached(map_mode, module, source, name):
+    """The cache `tests.map_mode` makes over the function ``name`` that ``source`` defines in ``module``."""
+    namespace = {"__name__": module}
+    exec(source, namespace)
+    namespace[name] = map_mode._tracked(map_mode._lru_cache(None), namespace[name])
+    return namespace[name]
+
+
+def test_map_mode_records_each_fill_of_a_recursive_cache(monkeypatch):
+    """A repository cache's miss inside a unit is a fill of its own, one within another of the same cache (recursion)
+    too; the cache's ``__wrapped__`` is its function."""
+    map_mode = recording(monkeypatch)
+    down = cached(map_mode, "tensor_engine.fake", "def down(n):\n    return n and down(n - 1)\n", "down")
     assert down(2) == 0 and down.__wrapped__.__name__ == "down"
     assert [fill["fill"] for fill in map_mode._fills] == [id(down)] * 3
     spans = [fill["span"] for fill in map_mode._fills]      # innermost first, each within the next
     assert all(a[0] < b[0] < b[1] < a[1] for b, a in zip(spans, spans[1:]))
+
+
+def test_map_mode_gives_a_fill_its_childrens_reads_and_whether_its_value_holds_state(monkeypatch):
+    """What a child started during a fill read is the fill's (and its unit's); a fill whose value can hold state (a
+    dict a later hitter may memoise into) is not inert, one returning a number is."""
+    map_mode = recording(monkeypatch)
+    child = "import json, os\ndef spawn(n):\n    with open(os.environ['DISK_CACHE_JOURNAL'], 'a') as f:\n" \
+        f"        f.write(json.dumps({{'files': [{str(REPO / 'README.md')!r}], 'versions': {{}}}}) + '\\n')\n" \
+        "    return {}\n"
+    assert cached(map_mode, "tensor_engine.fake", child, "spawn")(1) == {}
+    assert cached(map_mode, "tensor_engine.fake", "def count(n):\n    return n\n", "count")(1) == 1
+    spawned, counted = map_mode._fills
+    assert "README.md" in spawned["deps"] and "README.md" in map_mode._files["unit:u"]
+    assert (spawned["inert"], counted["inert"]) == (False, True)
+    assert "README.md" not in counted["deps"]
+
+
+def test_map_mode_tracks_the_machinerys_caches_and_marks_a_miss_on_another_thread(monkeypatch):
+    """A cache over the suite's machinery (`tests.disk_cache`'s entries) is tracked, one over a third-party function is
+    not; a miss on another thread is a fill whose code went unseen."""
+    map_mode = recording(monkeypatch)
+    machinery = cached(map_mode, "tests.disk_cache", "def entry(n):\n    return n\n", "entry")
+    outside = cached(map_mode, "json.fake", "def entry(n):\n    return n\n", "entry")
+    assert id(machinery) in map_mode._caches and id(outside) not in map_mode._caches
+    worker = threading.Thread(target=machinery, args=(1,))
+    worker.start()
+    worker.join()
+    assert [(fill["fill"], fill["deps"]) for fill in map_mode._fills] == [(id(machinery), {premerge.FORKED})]
 
 
 def test_map_mode_keys_a_code_object_only_by_a_scope_of_its_file():
