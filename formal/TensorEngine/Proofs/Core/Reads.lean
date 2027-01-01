@@ -142,23 +142,21 @@ def Floored (sh : Shape) (x : Input) (n : Nat) : Prop :=
   | some l => (lower l).valueWith sh.ρ ≤ n
   | none => x.span = .free
 
-/-- A span is an extent, never a max / min of bounds. -/
-def Span.Plain : Span → Prop
-  | .expr (.max _) | .expr (.min _) => False
-  | _ => True
+/-- A span is an extent, never a max / min of bounds: what the decoder checks of each span and extent. -/
+def Span.Plain (s : Span) : Prop := s.plain = true
 
 /-- What the transfer is told agrees with the shape (`extents`, `_floors`, the primitives' `index_map`s): each input's
     and the output's span, each floor, each map well formed, an identity or prefix input that is the only
-    positioned one has the output's positions, and only an identity or prefix map has a lag (its input positions from
-    the lag on are read by output positions from it on). -/
+    positioned one has the output's positions where the output's span is not derived, and only an identity or prefix
+    map has a lag (its input positions from the lag on are read by output positions from it on). -/
 structure Extents (sh : Shape) (ins : List Input) (outSpan : Span) (ns : List Nat) (nOut : Nat) : Prop where
   length : ns.length = ins.length
   span : ∀ j (h : j < ins.length), sh.Has ins[j].span (ns[j]'(by omega)) ∧ ins[j].span.Plain
   out : sh.Has outSpan nOut ∧ outSpan.Plain
   floor : ∀ j (h : j < ins.length), Floored sh ins[j] (ns[j]'(by omega))
   wf : ∀ j (h : j < ins.length), ins[j].map.WF
-  alone : (ins.filter (·.span != .free)).length = 1 → ∀ j (h : j < ins.length), ins[j].span ≠ .free →
-    (ins[j].map.rel = .identity ∨ ins[j].map.rel = .pfx) → ns[j]'(by omega) = nOut
+  alone : (ins.filter (·.span != .free)).length = 1 → outSpan = .none → ∀ j (h : j < ins.length),
+    ins[j].span ≠ .free → (ins[j].map.rel = .identity ∨ ins[j].map.rel = .pfx) → ns[j]'(by omega) = nOut
   lagged : ∀ j (h : j < ins.length), ins[j].map.lag ≠ 0 → ins[j].map.rel = .identity ∨ ins[j].map.rel = .pfx
 
 /-! ### What a record says of the entries an op reads -/

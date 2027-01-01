@@ -18,6 +18,7 @@ from tensor_engine.parameterization import factor_branches
 from tests import bands
 from tests.cached import copied
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
+from tensor_engine import validate
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.setup_runtime import FactorHook
@@ -31,11 +32,11 @@ from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.onset import init_reading
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
-                                    _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
-                                    _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
-                                    executed_extents, expected_quantities, fired, measured, module_conformance, off,
-                                    powered_seeds)
+from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, UserModule, _HeldObjective,
+                                    _auxiliary, _change, _checks, _corresponds, _cotangent, _ModuleRecorder,
+                                    _module_measure, _node_layout, _node_positions, _rms, _structural_zeros,
+                                    _visible_rows, executed_extents, expected_quantities, fired, measured,
+                                    module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -44,12 +45,12 @@ from tensor_engine.primitives.keymask import keymask, objective
 # Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
-# The ReluStack's depth sweep, calibrated on held-out seeds (first_seed=1000): the derived rules' largest |error| is
-# 0.09 and the damped row's margin 0.19; an L^-1/2 init's stream slope is 0.35 +- 0.02 (0.12 at L <= 16, which 0.4
-# passed): 0.2 is the least allowance the damped row's margin is powered at, below the fault's 0.35 - its margin
-DEPTH_RATIOS, DEPTH_SIZES = (8, 32, 128), 0.2
+# The ReluStack's depth sweep (`validate.STACK_RATIOS`, 8-128 blocks), calibrated on held-out seeds (first_seed=1000):
+# the derived rules' largest |error| is 0.09; an L^-1/2 init's stream slope is 0.35 +- 0.02 (0.05 at 2-8 blocks)
+DEPTH_SIZES = 0.12
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule; DEPTH_SIZES: the sweep).
 MODULE_SEEDS = powered_seeds(9)     # the subtracting MLP's damped mid.weight at 8
+DEPTH_SEEDS = powered_seeds(20)     # the ReluStack's damped proj.weight at 8-128 blocks
 # Growing features read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
 # classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
 READOUT = Objective("value", "sum", "mean", "mean")
@@ -2189,15 +2190,19 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
                    objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    run = partial(module_conformance, ReluStack, example, traced, derivation, ratios=DEPTH_RATIOS, seeds=MODULE_SEEDS)
+    run = partial(module_conformance, ReluStack, example, traced, derivation, ratios={"depth": validate.STACK_RATIOS},
+                  seeds=DEPTH_SEEDS)
     checks = run(rules, ADAM)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], DEPTH_SIZES) == []
+    # every gated row fails 1/2 in its exponent at POWER with the bias DEPTH_SIZES admits opposing it
+    gated = [c for c in checks["depth"] if isinstance(c, validate.Check) and c.undetermined is None]
+    assert {str(c) for c in gated if c.power_against(validate.SHIFT, DEPTH_SIZES, checks.level) < validate.POWER} == set()
     # an extra L^-1 per branch moves the stream's delta exponent by 1
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-1))
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     assert any(f.startswith("delta ") for f in fired(run(wrong, ADAM)["depth"], DEPTH_SIZES))
-    # an L^-1/2 init lets each relu write's positive mean add coherently: the stream itself grows
+    # an L^-1/2 init lets each relu write's positive mean add coherently: the stream itself grows (seen past 8 blocks)
     sqrt_init = {name: replace(rule, init_std=rule.init_std + Mono.of(depth=Fraction(1, 2)))
                  if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     assert any(f.startswith("forward blocks.stream") for f in fired(run(sqrt_init, ADAM)["depth"], DEPTH_SIZES))
@@ -2751,3 +2756,58 @@ def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns(
     recorder.run(*inputs).sum().backward()
     grads = {name: recorder.values[name].grad.unique().tolist() for name in ("up", "same", "drop")}
     assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}
+
+
+class InPlaceReluMLP(BiaslessMLP):
+    """``up``'s output passes through an in-place ReLU."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.act = nn.ReLU(inplace=True)
+
+    def forward(self, x):
+        return self.down(self.act(self.up(x) * 10))
+
+
+def _as_built(build, example, layout, **options):
+    """`UserModule` of ``build`` on ``example``."""
+    traced = trace(build, example, (16, 32), layout, **options)
+    d = derive_for(traced.graph, ADAM)
+    return UserModule(build, example, traced, d, parameterize(d, ADAM))
+
+
+def test_an_in_place_activation_keeps_the_recorded_pre_activation():
+    """Module conformance reads an activation's input as the module computed it, not as an in-place activation left it
+    (its forward and gradient rows could not fail); a rerun leaves it too."""
+    module = _as_built(InPlaceReluMLP, EXAMPLE, {"x": "BF"})
+    d = module.derivation
+    (op,) = [op for op in d.graph.ops if op.kind == "act"]
+    ((x,), _, _), = module.executions([op], 0)[op]
+    assert x.min() < 0
+    down, = [o for o in d.graph.ops if o.param is not None and o.param.name == "down.weight"]
+    found = module.gradients([op, down], ["down.weight"], 0)
+    (use,), (read,) = found.uses[op], found.uses[down]
+    before = use.inputs[0].clone(), read.inputs[0].clone()
+    torch.testing.assert_close(use.run(list(use.inputs)), read.inputs[0])
+    assert torch.equal(use.inputs[0], before[0]) and torch.equal(read.inputs[0], before[1])
+    assert (before[0] < 0).any()
+
+
+class UntiedLM(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.emb, self.head = nn.Embedding(32, width), nn.Linear(width, 32, bias=False)
+
+    def forward(self, idx):
+        return self.head(self.emb(idx))
+
+
+def test_an_untied_embeddings_use_contributes_its_gradient():
+    """`GradientPass.contribution` of a lookup, whose only input is ids, is its weight's gradient."""
+    example = lambda model: (torch.randint(0, 32, (2, 8)),)  # noqa: E731
+    module = _as_built(UntiedLM, example, {"idx": "BT"}, objective=CROSS_ENTROPY)
+    (op,) = [op for op in module.derivation.graph.ops if op.param is not None and op.param.name == "emb.weight"]
+    found = module.gradients([op], ["emb.weight"], 0)
+    (use,) = found.uses[op]
+    (contributed,) = found.contribution("emb.weight", use)
+    torch.testing.assert_close(contributed, found.stored["emb.weight"][0][1].grad)

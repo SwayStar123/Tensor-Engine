@@ -538,6 +538,13 @@ def with_siblings(op, tensors, maps):
     return _read(op, definition, (src, parts)).index_map.inputs
 
 
+def rests_on_terms(graph) -> bool:
+    """Whether an op's reads are its term's (`assumptions.TERM_READ_FIELDS`): a placed term read through the core."""
+    from ..primitives import of
+    from ..primitives.base import term_for
+    return core.available() and any((d := term_for(of(op), op)) is not None and not _unplaced(d) for op in graph.ops)
+
+
 @core.verified(_top)
 def reads(op: Op, defn: term.Defn) -> Reads:
     return _read(op, defn, None)
@@ -571,13 +578,14 @@ def _read(op, defn, tiles):
         if keyed:
             consumed.append(i)
         through = next(tokens) == "1"
+        blind = next(tokens) == "1"
         support = None
         if keys.endswith("2"):
             from ..primitives.softmax import TWO_VISIBLE_KEYS
             keys, support = keys[:-1], (2, TWO_VISIBLE_KEYS)
         use = "whole" if keyed and i == 0 and not unsure and _weighted_sum(defn.out) else ""
         maps.append(Map(positions, keys, features, passes, whole, moves, covers, detached=detached, lag=lag,
-                        unsure=unsure, row_use=use, through=through, key_support=support, assumes=dropped))
+                        unsure=unsure, blind=blind, row_use=use, through=through, key_support=support, assumes=dropped))
         absent = _verdict(next(tokens))
         verdicts = [_verdict(next(tokens)) for _ in range(int(next(tokens)))]
         local.append((dict(zip(op.inputs[i].dims, verdicts)), absent))
