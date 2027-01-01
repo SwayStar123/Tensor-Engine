@@ -284,6 +284,7 @@ class DepthRead(Primitive):
         return Dependence(((0, 1),), sum=provenance.zero_at_init(op.param)) if _partial(op) else Dependence()
 
     # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
+    # not the term's rule: its query, its own parameter, is no source of the logits (no key reads it)
     def init_parity(self, op, xs, sweep):
         # the logits w . u_s over the growing features, CLT: exactly zero at a zero query; a random one is the read's
         # own parameter (`Graph._param` refuses a reused name), which no key reads. The query gradient's feature sum
