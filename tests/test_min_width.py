@@ -152,6 +152,9 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
         if act == "relu" and k > 0:
             bounds[MLP_INIT_RATE_HOMOGENEOUS.name] = homogeneous_constants(model, name, q)
         low, window = hull(model, name)
+        # the hull comes from the engine's own limit and prediction: both stay within the layer's enclosure error of q
+        assert abs(low / q[k] - 1) <= (k + 1) * constants.MOMENT_TOLERANCE, (name, low, q[k])
+        assert 1 - window <= 2 * (k + 1) * constants.MOMENT_TOLERANCE, (name, window)
         least = {claim: least_width(bound, low, factor, delta, window) for claim, bound in bounds.items()}
         claim = cert.claim.split(" + ")[0]
         assert (cert.tensor, cert.dim) == (name, "hidden")
@@ -409,7 +412,12 @@ def test_kernel_prediction_is_accurate(act):
         low, high = constants.act_moment_range(act, 2, r)
         reference = kernel_reference(act, r)
         assert low <= reference <= high and high - low <= constants.MOMENT_TOLERANCE * high, (act, rms, low, high)
-        assert abs(predicted - reference) <= (high - low) / 2 + 1e-14 * reference, (act, rms, predicted, reference)
+        # an exact or closed-form moment (`act_moment`'s first two branches) is read to ~1e-15, not as a midpoint
+        forms = constants._forms(act)
+        closed = (constants.exact_second_moment(act) is not None
+                  or forms is not None and forms.moment(2, r * r) is not None)
+        slack = 0 if closed else (high - low) / 2
+        assert abs(predicted - reference) <= slack + 1e-14 * reference, (act, rms, predicted, reference)
 
 
 @pytest.mark.parametrize("act, rel", [("relu", 1e-12), ("tanh", 1e-6), ("sigmoid", 1e-6)])
