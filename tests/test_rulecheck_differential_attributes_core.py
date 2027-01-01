@@ -8,6 +8,7 @@ from tests.rulecheck_differential_shared import (
     test_sweep_query_reuses_recorded_propagation,
     test_equal_reading_choices_are_exempt_only_when_checked,
     test_every_attribute_read_is_owed_a_witness,
+    test_term_reads_are_exempt_only_while_they_decide_no_answer,
     test_attribute_discovery_tracks_graph_and_other_owner_snapshots,
     test_attribute_snapshots_reuse_owners_across_read_sets,
     test_rule_attribute_values_cannot_be_discarded,

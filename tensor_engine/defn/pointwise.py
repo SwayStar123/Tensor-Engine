@@ -159,12 +159,17 @@ def summed(defn):
             if (kept := {k for k in ks if labels[k].sort not in (term.BATCH, term.POSITION)})}
 
 
-def pullback(op, defn, gradients, assumptions):
-    """Sum a pointwise cotangent over the copies of the axes `summed` names (as its arithmetic accumulation does)."""
+def pullback(op, primitive, gradients, assumptions):
+    """Sum a pointwise cotangent over the copies of the axes `summed` names in ``op``'s term (as its arithmetic
+    accumulation does)."""
     from .. import claims
     from ..assumptions import GradientScale, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS
     from ..claims.core import gradient_of, read_under
+    from .memo import term_for
     from .program import require
+    defn = term_for(primitive, op)
+    if defn is None:
+        return gradients
     axes = summed(defn)
     if not axes:
         return gradients

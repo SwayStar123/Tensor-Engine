@@ -48,6 +48,7 @@ import gc
 import importlib
 import io
 import itertools
+import operator
 import pickle
 import re
 from collections import Counter
@@ -99,7 +100,7 @@ from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
 from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine import rulecheck_fields as rf
-from tensor_engine.defn import memo as term_memo, rules as term_rules
+from tensor_engine.defn import memo as term_memo, pointwise as pointwise_defn, rules as term_rules
 from tensor_engine import rulelang
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang import lean as rulelang_lean
@@ -2909,15 +2910,18 @@ def _attribute_accesses(active_reads):
                 active_reads[0] = saved
         return read
 
-    def binding(instantiate):
-        # a term-sourced rule set bound to its op's term: the declared set or a refusal, never another answer
-        read = snapshot(instantiate)
+    violations = []     # kept outside the rule, whose refusals `_expected_answer` catches
 
-        def bind(op, out, declared, **kwargs):
-            bound = read(op, out, declared, **kwargs)
-            assert bound is declared, f"{op.kind}: its binding chose another rule set, an answer its reads decide"
-            return bound
-        return bind
+    def checked(fn, holds, broken):
+        # structure read whole whose reads decide no compared answer while ``holds(result, *args)``
+        read = snapshot(fn)
+
+        def call(op, *args, **kwargs):
+            result = read(op, *args, **kwargs)
+            if not holds(result, *args):
+                violations.append(f"{op.kind} {op.output.name}: {broken}")
+            return result
+        return call
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
@@ -2925,13 +2929,17 @@ def _attribute_accesses(active_reads):
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(keymask_module, "hidden_diagonal", snapshot(keymask_module.hidden_diagonal))
-        # the profile the query's chart fields carry (`rulecheck_fields._chart_fields`)
+        # the profile the query's chart fields carry (`rulecheck_fields._chart_fields`; both arms: `chart_graph`)
         patch.setattr(vocabulary, "_chart", snapshot(vocabulary._chart))
-        # an op's certified term: rules read it through its binding and the backward's broadcast pullback, which Lean
-        # does not model (the corpus comparison fails on a call whose pullback sums copies)
-        patch.setattr(term_memo, "derive", snapshot(term_memo.derive))
-        patch.setattr(term_rules, "instantiate", binding(term_rules.instantiate))
+        # an op's term, read by its rule set's binding (the declared set or a refusal) and by the backward's broadcast
+        # pullback, which Lean does not model: each must leave the answer as the rule set gives it
+        patch.setattr(term_rules, "instantiate", checked(
+            term_rules.instantiate, lambda bound, out, declared, **_: bound is declared, "its binding chose a rule set"))
+        patch.setattr(pointwise_defn, "pullback", checked(
+            pointwise_defn.pullback, lambda grads, _, given, a: all(map(operator.is_, grads, given)),
+            "its pullback summed broadcast copies, which no query carries"))
         yield
+        assert not violations, violations
 
 
 def _instrument_attribute_call(args, reads):
@@ -3355,15 +3363,15 @@ def _held_structure(owner):
     attrs = vars(owner)["attrs"]
     saved, held = attrs.copy(), {}
 
-    def original(derive):
+    def original(fn):
         def call(*args, **kwargs):
-            key = (derive, *map(id, args), *((k, id(v)) for k, v in kwargs.items()))
+            key = (fn, *map(id, args), *((k, id(v)) for k, v in kwargs.items()))
             if key not in held:
                 mutated = attrs.copy()
                 attrs.clear()
                 attrs.update(saved)
                 try:
-                    held[key] = args, kwargs, derive(*args, **kwargs), None
+                    held[key] = args, kwargs, fn(*args, **kwargs), None
                 except Exception as error:      # noqa: BLE001  (refused on the op itself: on every mutation too)
                     held[key] = args, kwargs, None, error
                 finally:
@@ -3691,6 +3699,33 @@ def test_every_attribute_read_is_owed_a_witness(monkeypatch, dependency):
     witnesses = _build_attribute_encoding_witnesses()
     assert witnesses[("delta_rule", "fn")][1] is op
     _assert_attribute_encoding(witnesses)
+
+
+def _term_read_calls():
+    """A delta rule's forward, bound to its term, and an add's backward, pulled back through its term."""
+    delta = next(op for op in delta_rule_variant(gap=True).ops if op.kind == "delta_rule")
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    add = graph.add(graph.input("x", d), graph.input("y", d)).producer
+    return {"binding": next(_attribute_rule_args({"forward": rules.forward}, delta)),
+            "pullback": next(_attribute_rule_args({"backward": rules.backward}, add))}
+
+
+@pytest.mark.parametrize("plant", [None, "binding", "pullback"])
+def test_term_reads_are_exempt_only_while_they_decide_no_answer(monkeypatch, plant):
+    """A rule reads its op's term whole through its rule set's binding and its backward pullback: a binding that
+    chooses another rule set, or a pullback summing broadcast copies (planted), fails the read audit."""
+    calls = _term_read_calls()
+    if plant is None:
+        for args in calls.values():
+            _instrument_attribute_call(args, {})
+        return
+    if plant == "binding":
+        monkeypatch.setattr(term_rules, "instantiate", lambda op, out, declared, **_: copy.copy(declared))
+    else:
+        monkeypatch.setattr(pointwise_defn, "summed", lambda defn: {1: {len(defn.out.labels) - 1}})
+    with pytest.raises(AssertionError, match="binding chose" if plant == "binding" else "pullback summed"):
+        _instrument_attribute_call(calls[plant], {})
 
 
 def _use_attribute_call(monkeypatch, args, *, reads=None, supplemental=((), ())):
