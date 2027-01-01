@@ -535,12 +535,15 @@ DYCK_DICHOTOMY = Claim(
         "Admissible, LocalJets and Dich on every region of finite radius."),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {R : ℝ} {U : Usage C M L},
-  Admissible U K → LocalJets U K R → Dich U K R →
-  (∀ k < K, Inactive U K R k → ∀ n ∈ DyckRegion U K R, pivot U n k = 0) ∧
-  (∀ k < K, Active U K R k → ∃ δ > 0, ∀ n ∈ DyckRegion U K R, δ ≤ pivot U n k) ∧
-  (∃ r : ℝ, ∀ n ∈ DyckRegion U K R, size U K n ≤ r) ∧
-  ∃ r > 0, InactiveRadius U K (fun i : Region U K R => i.val) (fun _ => r)
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ} {R : ℝ}
+  {hd_usage : Usage C M L} (hd_admissible_usage : Admissible hd_usage K) (hd_local_jets : LocalJets hd_usage K R)
+  (hd_gate_dichotomy : Dich hd_usage K R),
+  (∀ k (hd_program_index : k < K) (hd_dichotomy_branch : Inactive hd_usage K R k) hd_positive_profile
+    (hd_dyck_profile : hd_positive_profile ∈ DyckRegion hd_usage K R), pivot hd_usage hd_positive_profile k = 0) ∧
+  (∀ k (hd_program_index : k < K) (hd_dichotomy_branch : Active hd_usage K R k),
+    ∃ δ > 0, ∀ n ∈ DyckRegion hd_usage K R, δ ≤ pivot hd_usage n k) ∧
+  (∃ r : ℝ, ∀ n ∈ DyckRegion hd_usage K R, size hd_usage K n ≤ r) ∧
+  ∃ r > 0, InactiveRadius hd_usage K (fun i : Region hd_usage K R => i.val) (fun _ => r)
 """,
 )
 
@@ -699,7 +702,8 @@ DYCK_LOCAL_JET_WITNESS = Claim(
     lean_identity="""
 Admissible expUsage 2 ∧ (∀ ℓ : Fin 1, expUsage.skeleton.time ℓ ≤ 2) ∧
   (∀ R : ℝ, LocalJets expUsage 2 R ∧ MapsCont expUsage 2 R ∧ Dich expUsage 2 R) ∧
-  (∀ R : ℝ, 1 ≤ R → ∀ (w : ℕ) (hw : 0 < w), (⟨fun _ => w, fun _ => hw⟩ : PosProfile Bool) ∈
+  (∀ R : ℝ, 1 ≤ R → ∀ (w : ℕ) (hd_positive_width : 0 < w),
+    (⟨fun _ => w, fun _ => hd_positive_width⟩ : PosProfile Bool) ∈
     DyckRegion expUsage 2 R) ∧
   (∃ (u θ θ' : BorelFeedback.Row 1), expUsage.skeleton.gate 1 u θ ≠ expUsage.skeleton.gate 1 u θ') ∧
   ¬ PolyJet Set.univ (expUsage.skeleton.gate 1)

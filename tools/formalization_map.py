@@ -1766,8 +1766,10 @@ def total_claims(statements) -> frozenset[str]:
 DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, not a premise
     "absolute_moment_order": "the absolute power or moment in the conclusion is indexed by a positive order",
     "adam_direction": "U denotes the bias-corrected Adam direction or its first-step formula",
+    "admissible_usage": "the statement concerns admissible usages (simple prefixes respecting their declared reads)",
     "aggregate_loss": "the representative loss derivative is defined by the signed batch mean over each fiber of the index map",
     "approximation_gap": "the sharpness statement approximates the supremum to any positive tolerance",
+    "aspect_gap": "ρ names the aspect bound, below one, of the tall matrices the statement covers",
     "attention_row": "P denotes the causal softmax row at the given query and scores",
     "average_order": "the empirical moment or absolute error is tested at a positive integer order",
     "ball_radius": "a norm ball has nonnegative radius, here a product of powers of its positive dimensions",
@@ -1813,6 +1815,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "depth_multiplier": "a names the residual multiplier c times depth to the power −α",
     "derivative_expression": "e is the piecewise expression representing the configured activation derivative",
     "diameter": "D bounds the diameter of the finite value set in the conclusion",
+    "dichotomy_branch": "distinguishes the inactive and active gates of the dichotomy in the conclusion",
     "dimension_classes": "the class index type is nonempty so there is a minimum class width",
     "distinct_indices": "the off-diagonal conclusion concerns distinct indices",
     "divided_difference_domain": "excludes the zeros of the displayed divided-difference denominator",
@@ -1837,6 +1840,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "flip_support": "the flip part is zero by definition where the selection stays fixed",
     "floored_domain": "the scalar solver's domain is the nonnegative half-line",
     "forced_response": "u is the response to forcing d under the given block maps",
+    "gate_dichotomy": "the statement concerns usages whose every gate is inactive or active on the region (Dich)",
     "generator_range": "the flip sum ranges over a finite set of indices covering all generators of the program",
     "gradient_coordinates": "the displayed coordinates represent the supplied loss differential",
     "gram_eigendecomposition": "V and d give an orthonormal eigendecomposition of the (oriented) Gram matrix",
@@ -1864,6 +1868,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "layer_zero": "the initial state or first preactivation starts the layer recurrence",
     "leading_vector": "the own rank-one eigenbasis is written with the normalised factor first",
     "linear_oracle": "L denotes the specified linear oracle step, including its damping where present",
+    "local_jets": "the statement concerns gates and moments with local polynomial theta-jets near the centres",
     "lookup_multiplicity": "c counts the positions selecting each row",
     "lookup_share": "a row's share of the uses is a nonnegative proportion",
     "lp_exponent": "the envelope convergence statement ranges over Lᵠ orders q at least one",
@@ -1887,6 +1892,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "nonempty_group": "each group represents a minimum of one or more affine forms",
     "nonempty_index": "the empirical mean or minimum dimension is taken over a nonempty index type",
     "nonempty_selection": "the selected or common set over which the gate is normalised is nonempty",
+    "nonnegative_constant": "C names the nonnegative constant bounding the coherent averages' second moments",
     "nonnegative_rescaling": "positive homogeneity includes the zero dilation for these activations",
     "nonnegative_singular_values": "s holds the singular values of G, so nonnegative",
     "nonnegative_weights": "the weights are a convex combination's (a softmax's), so nonnegative",
@@ -1982,6 +1988,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "sylvester_solution": "the projection multiplier solves the stated Sylvester equation or is given by its spectral formula",
     "symmetric_multiplier": "the Stiefel normal is parametrised by a symmetric matrix",
     "tail_threshold": "R is the magnitude threshold for the tail integral",
+    "tall": "the statement covers tall matrices, a ≤ ρ b",
     "tangent_gradient": "PG denotes the orthogonal projection of G onto the sphere tangent space",
     "tangent_space": "the constraint differential vanishes on a tangent vector",
     "test_function": "the conditional-mean characterization tests against bounded measurable functions",
@@ -2244,7 +2251,7 @@ def is_generated(module: str) -> bool:
 def file_areas() -> dict[str, str]:
     """Lean module -> its named claim or research area under Proofs/, else the areas whose proof roots
     (Proofs/<A>.lean, and Proofs/<A><L>.lean per non-default library L) import it (transitively; "shared" if several),
-    Rules/** -> "RuleModel", Ops / OpsReal -> "Ops", Core and Proofs/Core -> "Core"."""
+    Rules/** -> "RuleModel", Ops / OpsReal -> "Ops", Core, Proofs/Core and what only Proofs/Core imports -> "Core"."""
     imports: dict[str, list[str]] = {}
     for path in (FORMAL / "TensorEngine").rglob("*.lean"):
         module = path.relative_to(FORMAL).with_suffix("").as_posix().replace("/", ".")
@@ -2253,16 +2260,22 @@ def file_areas() -> dict[str, str]:
     stems = {proof_stem(area, library): area for area in AREAS for library in libraries(area)}
     for area in RESEARCH_AREA_REASONS:
         stems.setdefault(area, area)
-    proofs = {proof_module(area, library): area for area in AREAS for library in libraries(area)}
-    for module, area in proofs.items():
-        todo, seen = [f"TensorEngine.Proofs.{module}"], set()
+
+    def reached(todo: list[str]) -> set[str]:
+        seen = set()
         while todo:
             m = todo.pop()
             if m in seen or m not in imports:
                 continue
             seen.add(m)
-            owner[m].add(area)
             todo += [i for i in imports[m] if i.startswith(("TensorEngine.Proofs.", "TensorEngine.Generated."))]
+        return seen
+
+    for area in AREAS:
+        for library in libraries(area):
+            for m in reached([f"TensorEngine.Proofs.{proof_module(area, library)}"]):
+                owner[m].add(area)
+    core = reached([module for module in imports if module.startswith("TensorEngine.Proofs.Core.")])
     out = {}
     for module in imports:
         parts = module.split(".")
@@ -2284,6 +2297,8 @@ def file_areas() -> dict[str, str]:
             out[module] = next(iter(owner[module]))
         elif owner[module]:
             out[module] = "shared: " + ", ".join(sorted(owner[module]))
+        elif module in core:
+            out[module] = "Core"        # a lemma only the core's soundness proofs import
         else:
             out[module] = "-"
     out["TensorEngine.Ops"] = "Ops"

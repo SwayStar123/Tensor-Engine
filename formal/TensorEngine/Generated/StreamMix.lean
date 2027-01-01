@@ -239,7 +239,7 @@ def hyper_deviation_sum_identity : Prop :=
     (hr_memlp_two : ∀ l, MemLp (x l) 2 volume)
     (hp_orthogonal_block_deviations : ∀ l m, l ≠ m → ∫ ω, x l ω * x m ω = 0),
     ∫ ω, (∑ l, x l ω) ^ 2 = ∑ l, ∫ ω, x l ω ^ 2 ∧
-      ((∀ l, ∫ ω, x l ω ^ 2 ≤ B) → ∫ ω, (∑ l, x l ω) ^ 2 ≤ L * B)
+      ∀ (hd_norm_envelope : ∀ l, ∫ ω, x l ω ^ 2 ≤ B), ∫ ω, (∑ l, x l ω) ^ 2 ≤ L * B
 
 /-- Exponent reading of `hyper_deviation_sum_identity` (coefficients generated from the engine). -/
 def hyper_deviation_sum_scaling : Prop :=

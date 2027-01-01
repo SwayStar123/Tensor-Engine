@@ -154,12 +154,15 @@ def dyck_feedback_rate_identity : Prop :=
 /-- Under input normalization (`.input`), consider an admissible simple finite prefix with local polynomial theta-jets near the centres (LocalJets) and each gate of the first K instructions inactive or active on the Dyck region of finite radius R (Dich, as in dyck_feedback_rate; dich_of_zero_iff gives Dich when whether each gate is zero does not depend on the scalars). The pivot of every inactive step vanishes at every profile of the region. The pivot of every active step is bounded below by a positive constant, one per step, at every profile of the region. The size at step K (refocus mass over pivot floor) is bounded over the region, and the profiles share one inactivity radius, at most one: at a zero pivot the gate vanishes almost everywhere at every scalar vector within that radius of the population one. The scalar maps are not assumed continuous. dyck_feedback_witness has a program at L = 1 meeting Admissible, LocalJets and Dich on every region of finite radius.
     Used by: No rule reads it: what the gate dichotomy of dyck_feedback_rate gives uniformly on the Dyck region. -/
 def dyck_dichotomy_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {R : ℝ} {U : Usage C M L},
-    Admissible U K → LocalJets U K R → Dich U K R →
-    (∀ k < K, Inactive U K R k → ∀ n ∈ DyckRegion U K R, pivot U n k = 0) ∧
-    (∀ k < K, Active U K R k → ∃ δ > 0, ∀ n ∈ DyckRegion U K R, δ ≤ pivot U n k) ∧
-    (∃ r : ℝ, ∀ n ∈ DyckRegion U K R, size U K n ≤ r) ∧
-    ∃ r > 0, InactiveRadius U K (fun i : Region U K R => i.val) (fun _ => r)
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_dimension_classes : Nonempty C] {M L K : ℕ} {R : ℝ}
+    {hd_usage : Usage C M L} (hd_admissible_usage : Admissible hd_usage K) (hd_local_jets : LocalJets hd_usage K R)
+    (hd_gate_dichotomy : Dich hd_usage K R),
+    (∀ k (hd_program_index : k < K) (hd_dichotomy_branch : Inactive hd_usage K R k) hd_positive_profile
+      (hd_dyck_profile : hd_positive_profile ∈ DyckRegion hd_usage K R), pivot hd_usage hd_positive_profile k = 0) ∧
+    (∀ k (hd_program_index : k < K) (hd_dichotomy_branch : Active hd_usage K R k),
+      ∃ δ > 0, ∀ n ∈ DyckRegion hd_usage K R, δ ≤ pivot hd_usage n k) ∧
+    (∃ r : ℝ, ∀ n ∈ DyckRegion hd_usage K R, size hd_usage K n ≤ r) ∧
+    ∃ r > 0, InactiveRadius hd_usage K (fun i : Region hd_usage K R => i.val) (fun _ => r)
 
 /-- The in-probability rate under input normalization (`.input`); a sample-coefficient version is not formalised. On simple usages with moment-free Borel gates, measurable and polynomially bounded at theta = 0 (MomentFreeRegular, no jet condition), respecting the declared reads, every polynomially bounded Borel class average tracks its population centre at the exact input/output ratios. For each positive tolerance and every order s, the failure probability is at most B times the minimum width to power -s uniformly over the Dyck region. B may depend on the gates, but not on the width profile. Individual Stein ratios need not be bounded (dyck_region_unbounded_witness).
     Used by: No rule reads it: the in-probability tracking rate on the executed rectangular Borel program. -/
@@ -230,7 +233,8 @@ def dyck_cont_map_witness_identity : Prop :=
 def dyck_local_jet_witness_identity : Prop :=
   Admissible expUsage 2 ∧ (∀ ℓ : Fin 1, expUsage.skeleton.time ℓ ≤ 2) ∧
     (∀ R : ℝ, LocalJets expUsage 2 R ∧ MapsCont expUsage 2 R ∧ Dich expUsage 2 R) ∧
-    (∀ R : ℝ, 1 ≤ R → ∀ (w : ℕ) (hw : 0 < w), (⟨fun _ => w, fun _ => hw⟩ : PosProfile Bool) ∈
+    (∀ R : ℝ, 1 ≤ R → ∀ (w : ℕ) (hd_positive_width : 0 < w),
+      (⟨fun _ => w, fun _ => hd_positive_width⟩ : PosProfile Bool) ∈
       DyckRegion expUsage 2 R) ∧
     (∃ (u θ θ' : BorelFeedback.Row 1), expUsage.skeleton.gate 1 u θ ≠ expUsage.skeleton.gate 1 u θ') ∧
     ¬ PolyJet Set.univ (expUsage.skeleton.gate 1)
