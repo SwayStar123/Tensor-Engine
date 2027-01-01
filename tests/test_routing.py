@@ -1328,7 +1328,8 @@ def test_routed_members_sign_gain_onsets_read_their_own_fan_in():
     """Along experts (P = 32 uses, k = 2 of N = 4) each routed member's sign gain turns coherent at (pi/2) P k / n of
     its own fan-in (`route.coherence_crossovers`): W_up at n = d_model = 32, W_down at n = ff = 128, both below P_eff's
     crossover at P k / N = 16x; the band between is reported, the lr keeps its limit's experts^0 and nothing is refused.
-    Muon reads no P_eff: no onset."""
+    Muon reads no P_eff: no onset (on the plain block, whose Adam derivation has both onsets: sizes move only their
+    crossovers)."""
     from tensor_engine.primitives.route import MOE_BASE
     from tensor_engine.validate import at_measurement
     graph = at_measurement(moe_block("sqrt_softplus", shared_act="softplus"), {**MOE_BASE, "ff": 128}, {}, batch=2,
@@ -1346,7 +1347,8 @@ def test_routed_members_sign_gain_onsets_read_their_own_fan_in():
         "local exponent tends to -1/2 below the limit's"]
     rules = parameterize(d, ADAM)
     assert all(not rules[n].refused and rules[n].lr.get("experts") == 0 for n in ("W_gate", "W_up", "W_down"))
-    assert onsets(derive_for(graph, MUON)) == {}
+    assert onsets(_moe_derived("sqrt_softplus")[0]).keys() == {"W_up", "W_down"}
+    assert onsets(_moe_derived("sqrt_softplus", MUON)[0]) == {}
 
 
 def test_crossover_reach_does_not_probe_a_composed_onset(monkeypatch):
