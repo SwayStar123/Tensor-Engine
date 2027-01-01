@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2027-01-01 — The execution golden is stale, and float32 Kronecker preconditioners pin rounding noise
+
+`test_execution_behaviour_matches_golden` fails on the Linux train box for three separate reasons (dump on Linux,
+torch CPU, `torch.set_num_threads(1)`, against `tests/golden/execution.txt` of aa69801):
+1. **Stale, platform-free.** 88 lines missing: `engine sgd_nesterov`, `adam_amsgrad`, `sgd_no_momentum_entry_moment` per
+   sphere configuration with their filter lines, and the `ademamix_adam free` refusal (transforms added after aa69801).
+   `execution_rules.json` was also re-frozen in 1cae2d3 ("re-frozen on Windows"), so the model cases' frozen rules moved
+   (op_scale shifts such as deep_normalized's unit `attn@1` 1.3532 → 1.4453 are attributed to this, not re-checked on
+   Windows). Whatever else is done, the golden must be regenerated on the reference machine.
+2. **A precision bug, not platform noise.** The dump's own optimizer case, on one machine, float32 against float64:
+   Shampoo 0.52 and SOAP 0.20 / 0.06 max relative deviation, Adam and Muon about 1e-7. Forming only the
+   eigendecomposition in float64 moves Shampoo's error to another matrix (0.23), so the cause is the float32 Gram
+   statistic itself: its rounding (about u₃₂·‖L‖ ≈ 6e-8·‖L‖) exceeds eps = 1e-8, so `(L + eps I)^(-p)` and SOAP's
+   eigenbasis read rounding noise on L's near-null space (Shampoo2 model runs diverge: loss 3.38 → 2.32 → 7305 on
+   Windows, 5801 on Linux). The damped quantity is declared formed at `Formed.FLOAT32`
+   (`calculus.py` Kronecker `formed`, SOAP `eigenbasis_formed`) with an eps its formation cannot resolve. The fix:
+   either the engine forms damped Grams where their eps is resolvable (a float64 grade of `Formed`), or it states and
+   enforces eps ≥ u(formed)·‖stat‖ (eps tracks the quantity it is added to).
+3. **Bounded float32 differences.** Other executed lines differ by 1e-7 to 1e-5 relative: BLAS and kernel rounding.
+   A rounding bound cannot be derived for runs that the ill-conditioning of (2) makes chaotic, so after (2) the gate
+   should compare the platform-free lines (traced graphs, groups, filter lines, refusals, float64 theory values) exactly
+   everywhere, and each float32 line exactly on the reference fingerprint and elsewhere within u₃₂·n·κ, with n and κ
+   computed by the dump for that run. Until then the gate is exact-on-Windows only.
+
 ## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
 
 `context_count` (refereed corrections to F200-V13, `fleet/V13`). One sequence's gradient G = Σ_u g_u x_uᵀ has P_eff = T

@@ -736,6 +736,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The execution golden is stale, and float32 Kronecker preconditioners pin rounding noise](findings_log.md#2027-01-01--the-execution-golden-is-stale-and-float32-kronecker-preconditioners-pin-rounding-noise)
 - [tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width](findings_log.md#2026-12-28--tied_roundtrips-w-init-is-n-1-its-tied-uses-are-non-lazy-along-width)
 - [Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived](findings_log.md#2026-12-25--along-seq-a-uses-count-is-a-joint-gram-statistic-a-step-whose-cotangent-mixes-positions-is-not-derived)
 - [AutoP differential defects fixed; a one-matrix branch's α is the non-lazy desideratum's](findings_log.md#2026-12-24--autop-differential-defects-fixed-a-one-matrix-branchs-α-is-the-non-lazy-desideratums)
