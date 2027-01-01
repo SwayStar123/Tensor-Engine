@@ -17,7 +17,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, parameterize, rules,
                            solve)
 from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, PROPAGATION_START, Checked, Verdict, nested_share
-from tensor_engine.errors import ScaleTooComplex
+from tensor_engine.errors import ScaleTooComplex, SearchExhausted
 from tensor_engine import exponents
 from tensor_engine.exponents import ONE, mono_max, mono_min, witness
 from tensor_engine import provenance
@@ -1073,7 +1073,7 @@ def test_a_built_sweep_past_its_search_budget_is_read_at_the_bound(monkeypatch):
 def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_memo(monkeypatch, model):
     """A built sweep's step budget charges the computation's own steps (`Logs.steps` on a replay, nothing for a memo
     entry's check): the whole evaluation takes the same steps with no memo, cold and memo-warm, and at every budget up
-    to it the uses capped are the same in all three (the steps past a refusal depend on where it fires). Memo-warm: the
+    to the first that refuses no search the uses capped are the same in all three (the steps past a refusal depend on where it fires). Memo-warm: the
     rule memos, not `built_parts`' own entry (keyed per inputs at the module's fixed budget)."""
     from tensor_engine import rule_memo
     rerun = SimpleNamespace(**{**vars(rule_memo), "once": lambda key, kept, compute: compute()})
@@ -1087,8 +1087,16 @@ def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_
     assert whole > 0
     with rule_memo.scope(fresh=True):
         assert capped(10 ** 9)[1] == capped(10 ** 9)[1] == whole
+    refusals = []
+
+    class Recorded(SearchExhausted):
+        def __init__(self, *args):
+            super().__init__(*args)
+            refusals.append(self)
+    monkeypatch.setattr(exponents, "SearchExhausted", Recorded)
     found = set()
     for budget in range(0, whole + 1, 40):
+        refusals.clear()
         bare = capped(budget)[0]
         with rule_memo.scope(fresh=True):
             cold = capped(budget)[0]
@@ -1099,6 +1107,6 @@ def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_
                 warm = capped(budget)[0]
         assert bare == cold == warm, budget
         found.add(frozenset(cold))
-        if not cold:
-            break       # nothing capped: a larger budget refuses no sweep this one ran, so caps nothing either
+        if not refusals:
+            break       # no search ran out: every larger budget runs these same searches to the end
     assert len(found) > 1       # the budgets span capped and derived readings
