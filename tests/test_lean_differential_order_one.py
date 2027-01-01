@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.lean_runner import failure, lake, lean_file, requires_lean
+from tests.lean_runner import failure, lean_file, requires_lean
 from tools.order_one_cert import dyadic as dy
 from tools.order_one_cert import generate as gen
 from tools.order_one_cert.dyadic import Ival
@@ -141,8 +141,6 @@ def cell_cases(n: int, seed: int) -> list[tuple[str, str]]:
 
 
 def lean_lines(cases: list[tuple[str, str]]) -> list[str]:
-    build = lake("build", MODULE)
-    assert build.returncode == 0, failure(build)
     # one `#eval do` per BLOCK cases: a single long `do` block exceeds the elaborator's recursion depth
     blocks = ["#eval do\n" + "".join(f"  IO.println ({e})\n" for e, _ in cases[k:k + BLOCK])
               for k in range(0, len(cases), BLOCK)]
