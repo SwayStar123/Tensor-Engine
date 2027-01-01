@@ -29,14 +29,17 @@ SELECTION = "selection on multiple or nonstandard position axes"
 LAYOUT = "position selection requires a canonical token layout"
 REFUSED = {"stack slots, first": SELECTION, "stack slots, second": SELECTION,
            "stack positions, first": LAYOUT, "stack positions, second": LAYOUT}
-# the true certificates (the executed support reaches the projection) the analysis keeps, of 19 master had
+# the true certificates (the executed support reaches the projection) the analysis keeps (19 master had, six it refused)
 KEPT = (("cat features, one position, first part", "p"), ("cat features, half of the first part", "p"),
         ("cat features, across the join", "p"), ("cat features, across the join", "q"),
         ("cat positions, one position of the first", "p"), ("cat features, cropped from the start", "p"),
         ("cat features, rolled along positions", "p"),
         ("cat features, cropped by a negative pad", "p"), ("image adaptive pool to two, first part", "p"),
         ("image adaptive pool to one, first part", "p"), ("image negative pad along rows, first part", "p"),
-        ("image roll along rows, first part", "p"))
+        ("image roll along rows, first part", "p"), ("cat features, first part", "p"),
+        ("cat features, second part", "q"), ("cat features, chunked, first", "p"),
+        ("cat features, chunked, second", "q"), ("image cat features, first part", "p"),
+        ("image cat features, second part", "q"))
 
 
 def _shape(shape: tuple, length: int) -> tuple:
