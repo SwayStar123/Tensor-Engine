@@ -10688,12 +10688,11 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             fwd[t], change[t] = ONE, NO_CHANGE
     updated = dict(streams)
     stream_ops = []         # (stream, writes, the change read) of each stream op
-    zero = {t: False for t in fwd}
+    zero = _forward_zeros(graph, scales)
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in rules.operands(op)]
-        zero[out] = primitives.of(op).forward_zero(op, [zero[t] for t in op.inputs], _zero_init(scales.get(name)))
         if held is not None and out in held:
             fwd[out], change[out] = held[out]
             continue
@@ -10800,6 +10799,21 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     ctx.repeats = (not streams and not sweeping() and search_steps_remaining() is None
                    and _repeats(updated, stream_ops))
     return fwd, change, updated
+
+
+def _forward_zeros(graph: Graph, scales: dict[str, ParamScales]) -> dict[Tensor, bool]:
+    """Whether each tensor is identically zero at init (`Primitive.forward_zero`), once per graph and parameters' zero-init
+    flags (`_zero_init`) within a `rule_memo` scope."""
+    flags = tuple((name, _zero_init(scales.get(name))) for name in graph.params)
+
+    def compute() -> dict[Tensor, bool]:
+        by_name = dict(flags)
+        zero = {t: False for t in graph.tensors.values() if t.producer is None}
+        for op in graph.ops:
+            zero[op.output] = primitives.of(op).forward_zero(op, [zero[t] for t in op.inputs],
+                                                             by_name[op.param.name] if op.param else None)
+        return zero
+    return rule_memo.once(("forward zeros", graph, flags), graph, compute)
 
 
 def _merged(writes: dict, previous: dict, current: dict) -> dict:
