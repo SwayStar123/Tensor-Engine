@@ -347,7 +347,7 @@ def test_sinkhorn_fixed_sums_reads_executed_claim(monkeypatch):
 
 def test_a_mix_of_copies_by_fixed_sums_reads_the_annihilation_on_its_tie_premise():
     """A mix whose weights keep fixed sums reads FIXED_SUM_ANNIHILATION beside the values' change: its ATTAINS row
-    there rests on `change terms not anticorrelated`, which the core requires stated where the claim is read."""
+    there is the tie row on `change terms not anticorrelated`, the premise the core checks stated where it is read."""
     from tensor_engine import CROSS_ENTROPY
     from tensor_engine.claims.attainment import _by_reading, _entries
     from tensor_engine.claims.positivity import TIES_CONDITIONAL
