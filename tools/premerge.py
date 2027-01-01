@@ -217,6 +217,8 @@ BUILTINS = frozenset("""
     frozenset set tuple list dict str int float bool bytes complex range len sorted reversed enumerate zip map filter
     min max sum abs round any all isinstance issubclass hasattr getattr vars callable type object repr hash iter super
     """.split())
+# pure calls whose result can be a value that already exists (never `fresh`)
+ALIASING = frozenset("getattr vars min max type iter super cast".split())
 CONSTRUCTORS = frozenset("""
     Fraction Path PurePosixPath compile namedtuple NamedTuple TypedDict TypeVar ParamSpec cast field defaultdict
     OrderedDict Counter deque partial StashKey Enum IntEnum escape ContextVar
@@ -241,21 +243,20 @@ def callee(node: ast.expr) -> str:
     return target.attr if isinstance(target, ast.Attribute) else target.id if isinstance(target, ast.Name) else ""
 
 
-def evaluated(node: ast.AST, lazy: bool = False):
+def evaluated(node: ast.AST):
     """The nodes of ``node`` evaluated where it stands: not inside a function body (a lambda's body counts: a lambda
-    in a top-level expression may run there), nor an annotation when ``lazy`` (``from __future__ import
-    annotations``)."""
+    in a top-level expression may run there). Annotations count even when postponed: `typing.get_type_hints` reads
+    them."""
     yield node
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
         arguments = [*node.args.posonlyargs, *node.args.args, *filter(None, [node.args.vararg]), *node.args.kwonlyargs,
                      *filter(None, [node.args.kwarg])]
-        parts = [*node.decorator_list, *node.args.defaults, *filter(None, node.args.kw_defaults)]
-        parts += [] if lazy else [*(a.annotation for a in arguments if a.annotation), *filter(None, [node.returns])]
+        parts = [*node.decorator_list, *node.args.defaults, *filter(None, node.args.kw_defaults),
+                 *(a.annotation for a in arguments if a.annotation), *filter(None, [node.returns])]
     else:
-        parts = [part for part in ast.iter_child_nodes(node)
-                 if not (lazy and isinstance(node, ast.AnnAssign) and part is node.annotation)]
+        parts = list(ast.iter_child_nodes(node))
     for part in parts:
-        yield from evaluated(part, lazy)
+        yield from evaluated(part)
 
 
 def pure_callee(node: ast.expr) -> bool:
@@ -328,9 +329,9 @@ def identifiers(n: ast.AST) -> set[str]:
     return set()
 
 
-def referenced(node: ast.AST, lazy: bool = False) -> set[str]:
-    """The identifiers ``node`` reads where it stands (``lazy``: as in `evaluated`)."""
-    return {i for n in evaluated(node, lazy) for i in identifiers(n)}
+def referenced(node: ast.AST) -> set[str]:
+    """The identifiers ``node`` reads where it stands."""
+    return {i for n in evaluated(node) for i in identifiers(n)}
 
 
 @dataclass
@@ -448,9 +449,7 @@ class Index:
                         importer = self.modules[imported].importers
                         importer[name] = importer.get(name, False) or binding
                         me.imports.add(imported)
-        lazy = any(isinstance(top, ast.ImportFrom) and top.module == "__future__" and
-                   any(alias.name == "annotations" for alias in top.names) for top in parsed.body)
-        me.top_refs = [referenced(top, lazy) | ({"*"} if computed(top, aliases) else set()) for top in parsed.body]
+        me.top_refs = [referenced(top) | ({"*"} if computed(top, aliases) else set()) for top in parsed.body]
         for node in ast.walk(parsed):       # computed-name access to a module bound here
             if dynamic_call(node, aliases) or isinstance(node, ast.Attribute) and node.attr == "__dict__" and \
                     root_name(node.value) in aliases:
@@ -718,7 +717,7 @@ def fresh(statements: list[ast.stmt]) -> set[str]:
                 isinstance(value, (ast.Constant, ast.Dict, ast.List, ast.Set, ast.Tuple, ast.DictComp, ast.ListComp,
                                    ast.SetComp))
                 or isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
-                and value.func.id in BUILTINS | CONSTRUCTORS):
+                and value.func.id in (BUILTINS | CONSTRUCTORS) - ALIASING):
             created |= {t.id for t in targets}
         else:
             other |= Index.bound(node)

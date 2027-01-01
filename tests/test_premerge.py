@@ -207,7 +207,8 @@ def read_from_b(name):
     ("__all__ = ['K']\nK = 1\nJ = 2\n", STAR, USES_B, "['K']", "['K', 'J']", ABC),     # which names it copies
     ("K = 1\n", OPERATOR, USES_B, "K = 1", "K = 2", {"tests/test_a.py"}),             # a third-party namespace
     ("K = 1\n", OPERATOR + "\n\ndef p():\n    operator.x = K\n", USES_B, "K = 1", "K = 2", ABC),    # one set here
-    ("class K:\n    pass\n", "from __future__ import annotations\n" + LAZY, USES_B, "pass", "x = 1", AB),
+    ("class K:\n    pass\n", "from __future__ import annotations\n" + LAZY, USES_B, "pass", "x = 1",
+     ABC),                                                          # a postponed annotation (`get_type_hints` reads it)
     ("class K:\n    pass\n", LAZY, USES_B, "pass", "x = 1", ABC),                     # an evaluated annotation
     ("class K:\n    pass\n", LAZY.replace("x: K", "*x: K"), USES_B, "pass", "x = 1", ABC),
     ("class K:\n    pass\n", FIELD, USES_B, "pass", "x = 1", AB),                     # a stored factory
@@ -215,7 +216,7 @@ def read_from_b(name):
         "dataclass, field", "dataclass\nfrom collections import defaultdict"), USES_B, "pass", "x = 1", ABC),
     ("K = 1\n", NAMESPACE, USES_B, "K = 1", "K = 2", AB),                              # computed reads of a module
     ("K = 1\n", NAMESPACE, read_from_b("T"), "K = 1", "K = 2", ABC),
-], ids=["star", "star-read", "star-all", "third-party", "third-party-set", "lazy-annotation", "annotation",
+], ids=["star", "star-read", "star-all", "third-party", "third-party-set", "postponed-annotation", "annotation",
         "vararg-annotation", "field-factory", "defaultdict-factory", "module-namespace", "module-namespace-read"])
 def test_the_name_rule_bounds_what_only_binds_beside_its_reading_case(repo, a, b, c, old, new, expected):
     """Each bounded case (a top-level statement that cannot read the change stays out of it) beside the case where it
@@ -254,16 +255,19 @@ def test_a_lean_change_reaches_the_core_users_only_through_what_the_core_is_buil
     assert picked(repo, data, change(repo, path, "-- changed\n")) == expected
 
 
-@pytest.mark.parametrize("name,reason", [
-    ("tests/conftest.py", "decides how every test runs"),
-    ("tensor_engine/a.py", "is deleted"),
-    ("tensor_engine/c.py", "neither created nor imported by name"),
-])
-def test_an_unmappable_change_runs_the_whole_suite(repo, name, reason):
-    if name.endswith("c.py"):       # a mutation of a value the index cannot trace to its owner
-        change(repo, name, "from tensor_engine.a import f\n\nX = f(1)\nX.k = 1\n")
+@pytest.mark.parametrize("name,reason,text", [
+    ("tests/conftest.py", "decides how every test runs", None),
+    ("tensor_engine/a.py", "is deleted", None),
+    ("tensor_engine/c.py", "neither created nor imported by name",
+     "from tensor_engine.a import f\n\nX = f(1)\nX.k = 1\n"),
+    ("tensor_engine/c.py", "neither created nor imported by name",
+     "import tensor_engine.a\n\nX = vars(tensor_engine.a)\nX['k'] = 1\n"),        # an alias, not a value it made
+], ids=["conftest", "deleted", "untraced-mutation", "aliased-namespace"])
+def test_an_unmappable_change_runs_the_whole_suite(repo, name, reason, text):
+    if text:        # a mutation of a value the index cannot trace to its owner
+        change(repo, name, text)
         data = mapped(repo)
-        head = change(repo, name, "from tensor_engine.a import f\n\nX = f(1)\nX.k = 2\n")
+        head = change(repo, name, text.replace("= 1\n", "= 2\n"))
         assert reason in premerge.select(repo, data, head).full
         return
     data = mapped(repo)
@@ -470,6 +474,8 @@ def test_map_mode_tracks_the_machinerys_caches_and_marks_a_miss_on_another_threa
     worker.start()
     worker.join()
     assert [(fill["fill"], fill["deps"]) for fill in map_mode._fills] == [(id(machinery), {premerge.FORKED})]
+    hitter = bucket("hitter", ["hitter"], (0, 1 << 62), hits=[id(machinery)])
+    assert premerge.shared([*map_mode._fills, hitter])["hitter"] == {"hitter", premerge.FORKED}
 
 
 def test_map_mode_keys_a_code_object_only_by_a_scope_of_its_file():

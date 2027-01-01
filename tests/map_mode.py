@@ -33,7 +33,8 @@ recorded too.
   `functools` caches are kept (they intern: code compares their results by identity): each miss of a repository one
   (`functools.lru_cache` is `_making`: `tests.cached`'s and `tests.disk_cache`'s in-process entries among them) in a
   unit or fixture is a fill, recorded as a bucket of its own (and its enclosing bucket's), and a unit or fixture that
-  hit a cache depends on that worker's fills of it that opened before it closed (a miss at import: import code). A
+  hit a cache depends on that worker's fills of it that opened before it closed, and, when a fill's value can hold
+  state (a memo on it), on every earlier unit or fixture that touched it (a miss at import: import code). A
   count that fell since the last tally (a ``cache_clear``; counts are taken around `cached.clear` too) is a hit.
   Assumed: an entry's value is its function's computation on the key as the cache compares it (no argument state the
   comparison ignores is read), so it depends on no other code of its filler. Assumed to carry no result between units
@@ -349,7 +350,8 @@ def _tracked(decorate, function):
         if not _watching:
             return function(*args, **kwargs)
         if threading.get_ident() != MAIN:
-            _fills.append({"fill": box[0], "deps": {FORKED}, "hits": set(), "span": [_clock[0], _clock[0]]})
+            _fills.append({"fill": box[0], "deps": {FORKED}, "hits": set(), "span": [_clock[0], _clock[0]],
+                           "inert": False})
             return function(*args, **kwargs)
         _push(f"fill:{box[0]}@{_clock[0]}")      # (a fill within a fill of the same cache is a bucket of its own)
         _journal()
