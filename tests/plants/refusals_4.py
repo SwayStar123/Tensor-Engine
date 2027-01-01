@@ -412,6 +412,13 @@ def _mix_query_count(mask: bool, explicit: bool):
     return pairs_of(g, mixed, None, queries, MASKED)
 
 
+def _blocks_query_count(keys):
+    from tests.test_soundness import keyed_mix_with_unresolved_queries
+
+    g, mixed = keyed_mix_with_unresolved_queries()
+    return g.keymask(mixed, "masked", "blocks", block=g.dim("r", base_size=2), keys=keys, queries=g.counts.seq)
+
+
 def _stray():
     """A tensor of another graph over a dim no scores have."""
     g = Graph()
@@ -539,6 +546,7 @@ ATTENTION = {
                           ({"mode": "window", "count": 2, "keys": mono_max([Mono.of(width=1), Mono.of(seq=1)])},
                            DerivationError))) + (
         Plant(lambda: _mix_query_count(True, False), lambda: _mix_query_count(True, True), raises=DerivationError),
+        Plant(lambda: _blocks_query_count(None), lambda: _blocks_query_count(ONE), raises=DerivationError),
     ),
     "tensor_engine.primitives.keymask:Keymask.trace": (
         Plant(lambda: _traced_keymask(True), lambda: _traced_keymask(False), raises=FrontendError),

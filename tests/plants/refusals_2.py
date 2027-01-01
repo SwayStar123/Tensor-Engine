@@ -187,6 +187,16 @@ def _rounding(step):
                          ()).variance({})
 
 
+def _accumulated(memory):
+    return RoundingNoise("W", BF16, Quantity(Mono(), 1.0), Quantity(Mono(), 1e-3), Quantity(Mono(), 1e-4), Mono(),
+                         memory, ()).accumulated({}, lambda t: 1.0, 1.0, points=4)
+
+
+def _visible_keys(query_sizes, key_sizes):
+    return _Builder.visible_keys(SimpleNamespace(factor=lambda *sizes: Mono()), SimpleNamespace(name="attn"),
+                                 "causal", query_sizes, key_sizes)
+
+
 @cache
 def _bottlenecked():
     return derive_for(bottlenecked_halves(), ADAM)
@@ -763,6 +773,10 @@ PLANTS = {
     "tensor_engine.precision.rounding:RoundingNoise.variance": Plant(
         lambda: _rounding(Undetermined("step RMS: open")), lambda: _rounding(Quantity(Mono(), 1e-3)),
         raises=DerivationError),
+    "tensor_engine.precision.rounding:RoundingNoise.accumulated": Plant(
+        lambda: _accumulated(Undetermined("memory: open")), lambda: _accumulated(Mono()), raises=DerivationError),
+    "tensor_engine.frontend:_Builder.visible_keys": Plant(
+        lambda: _visible_keys((3, 6), (10, 5)), lambda: _visible_keys((3, 6), (10, 20)), raises=FrontendError),
     "tensor_engine.precision.rounding:neighbours": Plant(
         lambda: neighbours(BF16, Fraction(2) * BF16.max), lambda: neighbours(BF16, Fraction(3, 7)), raises=ValueError),
     "tensor_engine.claims.schedules:_filter_dc_gain": Plant(
