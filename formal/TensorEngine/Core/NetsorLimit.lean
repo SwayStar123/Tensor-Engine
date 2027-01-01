@@ -116,9 +116,27 @@ def limitOps (c : Cert) (pass : Pass) : List Bool :=
   | .ok p => p.limitOps c pass
   | .error _ => List.replicate c.ops.length false
 
-/-- Why `p` is outside the class: a norm's limit class is undecided, else it is not unshared and kink-free. -/
+/-- `e` applies a scalar map (a norm's `rsqrt`). -/
+def Expr.hasMap : Expr → Bool
+  | .map .. => true
+  | .act _ e => e.hasMap
+  | .vjp _ d x | .add d x | .mul d x => d.hasMap || x.hasMap
+  | _ => false
+
+/-- Why a program that is not `plain` has no decided limit class: a norm's map, else a width reduction's moment, else a
+    literal coefficient. -/
+def Prog.plainFault (p : Prog) : String :=
+  if p.readout.hasMap || p.instrs.any (·.input.hasMap) || p.rows.any (·.expr.hasMap) then
+    "a norm's limit class is not yet decided"
+  else if p.instrs.any (·.mom) then "a width reduction's limit class is not yet decided"
+  else "a literal coefficient's limit class is not yet decided"
+
+/-- Why `p` is outside the class. -/
 def outsideClass (p : Prog) : String :=
-  if p.plain then "outside the unshared kink-free class" else "a norm's limit class is not yet decided"
+  if !p.plain then p.plainFault
+  else if !p.unshared then "a matrix is applied twice in one direction"
+  else if !p.atInit.gaussFwd then "a matrix reads no sum of distinct Gaussian leaves through at most one map"
+  else "a kink read at init off a Gaussian pre-activation"
 
 /-- Why the compiled `r` reads no op through the master theorem (`none`: it is in the unshared, kink-free class). -/
 def outside : Except Refusal Prog → Option String
