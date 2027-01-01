@@ -10,8 +10,12 @@
    unless a `sel` in an operand of an instruction on its path selects along it (route's values beside its top-k
    weights: the other experts are read by none). Inside a recurrence the state's reading is the least fixpoint of its
    reading by the output and by the next state; an operand reaching the next state only as a factor of the state
-   (a decay) is never read at the first position (the state is zero there). Soundness:
-   `Proofs/Core/Term.lean`. -/
+   (a decay) is never read at the first position (the state is zero there). Proved (`Proofs/Core/Term.lean`):
+   `readings_sound`'s pointwise position bounds (identity, prefix, pick, slice, table, part) and identity / prefix key
+   bounds, a dense term's live path to each entry agreeing with the output off its whole labels, a same window's frame;
+   `keyReading_lag`: a key row's lag needs a shift reading the input on no gradient path; `keyRow_reads`,
+   `keyReading_varies`: a key normalizer reading the input through logits it does not recognise leaves the keys unknown,
+   unsure and blind. The rest Python reads is stated (`assumptions.TERM_READ_FIELDS`), not proved. -/
 import TensorEngine.Core.Reads
 import TensorEngine.Core.Step
 import TensorEngine.Core.TermIndex
@@ -232,8 +236,15 @@ structure Normalizer where
   total : Nat
   axis : Nat
   logits : Nat
+  shift : Option Nat
   extra : Bool
   deriving Repr, Inhabited
+
+/-- An exponent's logits and shift along label `k`: a subtrahend constant along `k` is a shift, else none. -/
+def shifted (t : Term) (k a : Nat) : Nat × Option Nat :=
+  match node t a with
+  | .co _ "sub" [z, c] => if (node t c).labels.contains k then (a, none) else (z, some c)
+  | _ => (a, none)
 
 def normalizer (t : Term) (n : Node) : Option Normalizer := do
   let .co _ "div" [e, d] := n | none
@@ -245,8 +256,7 @@ def normalizer (t : Term) (n : Node) : Option Normalizer := do
     | _ => some (d, false)
   let .red _ [k] x true := node t total | none
   guard (x == e && (node t x).labels.contains k)
-  let logits := match node t a with | .co _ "sub" [z,_] => z | _ => a
-  return ⟨total, k, logits, extra⟩
+  return ⟨total, k, (shifted t k a).1, (shifted t k a).2, extra⟩
 
 def normalizers (t : Term) : List (Nat × Option Nat) :=
   t.nodes.toList.filterMap fun n => do
@@ -683,6 +693,8 @@ structure Reading where
   kept : Bool := false
   same : Bool := false
   needsTwo : Bool := false
+  /-- Unsure for a reason a row analysis cannot clear: a widened, cut or unrealized path. -/
+  blind : Bool := false
   deriving Repr, Inhabited
 
 /-- A position singleton inserted or removed by a pure regroup has no effect on a row-major index. -/
@@ -711,29 +723,54 @@ def movedRows (t : Term) : Bool :=
       else slots ls [] != slots (node t a).labels []
     | _ => false
 
+/-- Input `i` is at or below node `n`. -/
+def readsInput (t : Term) (i n : Nat) : Bool :=
+  (below t [n]).any fun m => match node t m with | .input j _ => j == i | _ => false
+
+/-- The shift reads input `i` on no path a gradient follows: it is a stop, or no input `i` is below it. -/
+def shiftFree (t : Term) (i : Nat) : Option Nat → Bool
+  | none => true
+  | some c => match node t c with
+    | .stop .. => true
+    | _ => !readsInput t i c
+
+/-- Logits a key row recognises along label `k`: an input (its index), or one masked to the causal prefix. -/
+def keyScores (t : Term) (k n : Nat) : Option (Nat × Bool) :=
+  match node t n with
+  | .co _ "where" [p, a, b] => do
+    let .pred _ (.le k' q) := node t p | none
+    let .masked := node t b | none
+    guard (k' == k && some q == lead t (node t a).labels)
+    let .input j _ := node t a | none
+    some (j, true)
+  | .input j _ => some (j, false)
+  | _ => none
+
 /-- A key normalizer sees the same logits at every column of its denominator. -/
 structure KeyRow where
   causal : Bool
   extra : Bool
   axis : Nat
+  /-- The shift reads the input on no gradient path (`shiftFree`): a causal row may lag. -/
+  free : Bool
+  /-- The input is read through logits `keyScores` does not recognise: the row's keys are unknown. -/
+  varies : Bool
   deriving Inhabited
 
 def keyRow (t : Term) (i : Nat) : Option KeyRow := do
   let r ← normalizer t (node t t.root)
   guard ((labelOf t r.axis).sort == .key)
-  let (scores, causal) ← match node t r.logits with
-    | .co _ "where" [p, a, b] => do
-      let .pred _ (.le k q) := node t p | none
-      let .masked := node t b | none
-      guard (k == r.axis && some q == lead t (node t a).labels)
-      some (a, true)
-    | .input .. => some (r.logits, false)
-    | _ => none
-  let .input j _ := node t scores | none
-  guard (j == i)
-  return ⟨causal, r.extra, r.axis⟩
+  let known := match keyScores t r.axis r.logits with
+    | some (j, causal) => if j == i then some causal else none
+    | none => none
+  match known with
+  | some causal => return ⟨causal, r.extra, r.axis, shiftFree t i r.shift, false⟩
+  | none =>
+    guard (readsInput t i r.logits)
+    return ⟨false, r.extra, r.axis, false, true⟩
 
-/-- A normalizer with no extra logit is constant with a lone visible key. A causal row at zero has just that key. -/
+/-- A normalizer with no extra logit is constant with a lone visible key. A causal row at zero has just that key.
+    Unrecognised logits leave the keys unknown, unsure and blind. -/
 def keyReading (t : Term) (i : Nat) (r : Reading) : Reading :=
   match keyRow t i with
   | none => r
@@ -742,11 +779,12 @@ def keyReading (t : Term) (i : Nat) (r : Reading) : Reading :=
     let empty := k.extent == .lit 0 || k.cap == some 0
     let atMostOne := k.extent == .lit 1 || k.cap == some 1
     let one := !row.extra && k.nonempty && atMostOne
-    let needsTwo := !empty && !atMostOne && !row.extra && !(k.plain && k.many)
-    let lag := if row.causal && !row.extra && !one then 1 else 0
-    let ks := if one then "identity" else if row.causal then "prefix" else "all"
-    let unsure := r.map.unsure || empty || (!row.extra && atMostOne && !k.nonempty)
-    {r with keys := ks, needsTwo, map := {r.map with lag, detached := one || empty, unsure}}
+    let needsTwo := !row.varies && !empty && !atMostOne && !row.extra && !(k.plain && k.many)
+    let lag := if row.causal && row.free && !row.extra && !one then 1 else 0
+    let ks := if one then "identity" else if row.varies then "top" else if row.causal then "prefix" else "all"
+    let unsure := r.map.unsure || row.varies || empty || (!row.extra && atMostOne && !k.nonempty)
+    let blind := r.blind || row.varies
+    {r with keys := ks, needsTwo, blind, map := {r.map with lag, detached := one || empty, unsure}}
 
 def through (t : Term) (i : Nat) : Bool :=
   match node t t.root with
@@ -865,7 +903,7 @@ def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
              moves := rel == .regroup || spatial},
      keys := ks, keyConsumed := consumed, block, kept,
      local_ := x.map fun (d, _) => locality t ls r localCtx x y d,
-     absent := localAlong t ls localCtx x none}
+     absent := localAlong t ls localCtx x none, blind := widened || cutKept}
 
 def sameWindow (r : Reach) (p : Nat) (rel : Rel) : Bool :=
   match lookup r.indices p, rel with
@@ -878,7 +916,8 @@ def finish (t : Term) (i : Nat) (r : Reach) (ans : Reading) : Reading :=
   let same := (lead t ls).any fun p => sameWindow r p rel
   let ks := ((key t ls).map fun k => keysAt t r k ans.keys).getD (if same then "identity" else ans.keys)
   let m := {ans.map with rel, unsure := ans.map.unsure || (!ans.map.detached && !r.realized)}
-  {ans with map := m, keys := if m.detached then ans.keys else ks, same}
+  let blind := ans.blind || (!ans.map.detached && !r.realized)
+  {ans with map := m, keys := if m.detached then ans.keys else ks, same, blind}
 
 def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
   match reach t hits i with
@@ -889,7 +928,7 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
        keyConsumed := false, through := true, local_ := x.map fun _ => some true, absent := some true}
     else
       {map := {rel := .top, unsure := true}, keys := "top", keyConsumed := false,
-       local_ := x.map fun _ => none, absent := none}
+       local_ := x.map fun _ => none, absent := none, blind := true}
   | some r => finish t i r (keyReading t i (project t i x y r))
 
 def rowFactor (t : Term) : Node → Option Nat
