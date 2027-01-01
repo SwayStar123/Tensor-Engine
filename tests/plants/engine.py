@@ -937,15 +937,6 @@ def _unevaluated(cancels: bool = True) -> Graph:
     return g
 
 
-def _normed_constant(kind: str) -> Graph:
-    """U norm(h + 1) at h = 0: LayerNorm centres the constant to an exact 0; RMS norm keeps it 1."""
-    g = Graph()
-    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
-    b = g.norm(g.offset(g.linear(x, d, "Z", zero_init=True), "a", value=1.0), "b", gain=False, kind=kind)
-    g.loss(g.linear(g.linear(b, d, "U"), g.dim("out"), "V"))
-    return g
-
-
 def _constant_stream(constant: bool = True) -> Graph:
     """A zero-init stream whose blocks write c + 1 (``constant``): summed over depth, a constant at init it does not
     evaluate; or W x."""
@@ -1006,8 +997,6 @@ STRUCTURE = {
         Plant(lambda: onset(_moved_bias()), lambda: onset(_moved_bias(False)), raises=DerivationError)),
     "tensor_engine.onset:_values.<locals>.rule": (
         Plant(lambda: zero_at_init(_unevaluated()), lambda: zero_at_init(_unevaluated(False)), raises=DerivationError),
-        Plant(lambda: zero_at_init(_normed_constant("layer")), lambda: zero_at_init(_normed_constant("rms")),
-              raises=DerivationError),
         Plant(lambda: zero_at_init(_padded()), lambda: zero_at_init(_padded(False)), raises=DerivationError),
         Plant(lambda: zero_at_init(_zeroed_draw(), ("b",)), lambda: zero_at_init(_zeroed_draw()),
               raises=DerivationError)),

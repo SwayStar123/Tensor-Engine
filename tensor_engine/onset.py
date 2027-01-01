@@ -44,7 +44,7 @@ from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, couples_slots, default_start,
                               gets_gradient, pairwise_contractions, parameter_law, passes, sign_symmetric_draw, signed,
                               term_for, unknown_value)
-from .uniform_value import ZERO_VALUE
+from .uniform_value import ZERO_VALUE, Uniform
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales,
                     forward_premises, state, upstream_params)
@@ -192,8 +192,10 @@ DEP, GEN = "dep", "gen"
 
 @dataclass(frozen=True)
 class _Unevaluated:
-    """`_values`: a constant at init (known inputs, no draw) the engine does not evaluate, with its certified signs."""
+    """`_values`: a constant at init (known inputs, no draw) the engine does not evaluate exactly, with its certified
+    signs and, where only its exact value is underived, its executed value."""
     signs: frozenset[str]
+    executed: Uniform | None = None
 
 
 def _read_values(op, values: dict) -> list:
@@ -214,16 +216,17 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
         known = [values[t.name] for t in op.inputs]
-        value = of(op).forward_value(op, [None if isinstance(v, _Unevaluated) else v for v in known], pz)
-        if value is not None or not known or None in known or _draws(op) or _generic(graph, op, pz):
+        value = of(op).forward_value(op, [v.executed if isinstance(v, _Unevaluated) else v for v in known], pz)
+        exact = value is not None and value.exact is not None
+        if exact or not known or None in known or _draws(op) or _generic(graph, op, pz):
             return value
         if SOME in (signs := _op_signs(op, known, pz)):
-            return _Unevaluated(signs)
+            return _Unevaluated(signs, value)
         what = f"{op.kind} of {', '.join(t.name for t in op.inputs)}" + (
             f" and {op.param.name}, of unknown value"
             if _unknown_param(op, pz) else "")
         if _collected(error := _unevaluated(op.output.name, what), graph, pzero):
-            return _Unevaluated(frozenset({SOME}))
+            return _Unevaluated(frozenset({SOME}), value)
         raise error
 
     def combine(x, previous, start, ops):
@@ -238,7 +241,7 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     from .defn import regions
     values = forward_sweep(graph, rule, lambda name: None, combine)
     regions.require_joint_support(graph)
-    return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
+    return {name: v.executed if isinstance(v, _Unevaluated) else v for name, v in values.items()}
 
 
 def _generic(graph: Graph, op: Op, pz: bool | None) -> bool:
