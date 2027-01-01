@@ -25,6 +25,7 @@ import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
+import TensorEngine.Proofs.Core.Pullback
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
@@ -629,6 +630,8 @@ end TensorEngine.Core.Slices
 namespace TensorEngine.Rules
 
 #print axioms pruneKept_terms
+#print axioms pullback_passes
+#print axioms backward_passes
 
 end TensorEngine.Rules
 

@@ -14,6 +14,11 @@ def pullback (op : OpInfo) (a : Assumptions) (gs : List (Option Exp)) : RuleM (L
       return Exp.maxList (← eval { op, xs := [], g := some g, p := none, ctx := { assumptions := a }, item := some i }
         Gen.pullback)
 
+/-- `pullback` passes gradient `i` of `n` unchanged (`Proofs/Core/Pullback.lean`): a single gradient, or an input
+    broadcast along no copies of an op whose extents are all bound. -/
+def passes (op : OpInfo) (n i : Nat) : Bool :=
+  n ≤ 1 || !op.broadcastUnbound && (op.broadcastCopies.getD i none).isNone
+
 /-- The op's backward rule set: the gradient's scale w.r.t. each input before the broadcast pullback (`none`: Python's
     `mono_max([])`), given the output's gradient scale `g`; `factor` is the op's resolved multiplier (`none` if it has
     no `factor` attr). -/

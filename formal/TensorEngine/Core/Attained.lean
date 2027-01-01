@@ -16,6 +16,7 @@
 import TensorEngine.Core.CertData
 import TensorEngine.Core.Gradient
 import TensorEngine.Generated.Readings
+import TensorEngine.Rules.Backward
 
 namespace TensorEngine.Core.Cert
 
@@ -391,9 +392,9 @@ def routeGrad (c : Cert) (j : Nat) (g : GOp) : Option (List Source) :=
 
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
     scales, its parameter zero at init without a `sigma` variable, and its output gradient's `routeGrad`. An edge is
-    attained where the op sends a gradient there outside a bounded or broadcast copy sum and its backward rule gives
-    one there on attained claims (`attainedRun`); its use where it passes its parameter a gradient outside a bounded copy sum and its
-    `param_activation` rule does, neither reading a sum CLT where that is an upper bound only. What does not evaluate
+    attained where the op sends a gradient there outside a bounded copy sum, the broadcast pullback passes it
+    (`Rules.passes`) and its backward rule gives one there on attained claims (`attainedRun`); its use where it passes
+    its parameter a gradient outside a bounded copy sum and its `param_activation` rule does, neither reading a sum CLT where that is an upper bound only. What does not evaluate
     is not attained. Each premise carries this op, the pass that read it and the claim resting on it (`Source`). -/
 def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
   let built : Except String (List (Option (List Source)) × Option (List Source)) := do
@@ -413,13 +414,14 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
     let env : Env := { op, xs, g := some Exp.one, p, ctx := { assumptions := a, factor } }
     let tag := fun (pass : Pass) (ps : List Source) => ps.map fun s => { s with site := (j, pass) }
     let edge := fun (i : Nat) => tag .backward <$> do
-      -- the backward rules give the gradient before the broadcast pullback: its sum over copies is not read
-      guard (i < xs.length && !g.csum && g.sends.getD i false &&
-        (xs.length ≤ 1 || !op.broadcastUnbound && (op.broadcastCopies.getD i none).isNone))
+      guard (i < xs.length && !g.csum && g.sends.getD i false)
       let rs ← Gen.backwardRules op.kind
-      match rs.backward with
-      | .each e => attainedRun c j g own .backward "backward" (some i) { env with item := some i } e
-      | .inputs es => attainedRun c j g own .backward "backward" (some i) env (← es[i]?)
+      let (n, env, e) ← match rs.backward with
+        | .each e => some (xs.length, { env with item := some i }, e)
+        | .inputs es => es[i]?.map (es.length, env, ·)
+      -- the rule's gradient before the broadcast pullback: read where the pullback passes it (`backward_passes`)
+      guard (passes op n i)
+      attainedRun c j g own .backward "backward" (some i) env e
     let use := tag .change <$> do
       guard (g.live && !g.osum)
       let rs ← Gen.paramActivationRules op.kind
