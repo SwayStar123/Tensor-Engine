@@ -10,8 +10,9 @@ only break a test that executes code or reads data it changed (the tests are det
   uses, files and directories read by it or its Python children) reach the change:
   - a Python change: the units that executed a module reading a name it rebinds (`changed_names`, `Index.readers`);
   - a data file: the units that read it; one read outside any unit counts as a change of its reader's whole module;
-  - an added file: also the units that listed its directory; a `formal/` path: the units running the core's library
-    or Lean; any change: every unit with a forked process (``*``: its child's reads and lines are lost).
+  - an added file: also the units that listed its directory; a `formal/` path: the units running Lean (the core's
+    library is reached through its sources, which `core_sources` reads); any change: every unit with a forked process
+    (``*``: its child's reads and lines are lost).
 - FULL: a path deciding how tests run or are recorded (`FULL`), a deleted module, a read outside any unit by no
   repository module, no map within `MAX_CHURN` commits of the base.
 
@@ -802,8 +803,8 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
                 reached |= {f for f in readers if re.fullmatch(r"tests/test_\w+\.py", f) and (tree / f).exists()}
         elif path.endswith(".py"):
             modules.add(path)
-        if path.startswith("formal/"):     # Lean: what runs the core's library or a Lean build
-            modules |= {"tensor_engine/core.py", *lean_runners(tree)}
+        if path.startswith("formal/"):     # a Lean build (the core's library: by the reads of its sources)
+            modules |= lean_runners(tree)
         if modules:
             index = index if index is not None else Index(tree)
             modules = index.closure(modules)

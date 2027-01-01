@@ -11,6 +11,7 @@ map (`tools/premerge.py`), written per worker process to ``<dir>/<worker>-<pid>.
   repository module on the stack, the module doing them.
 - Import lines: the lines run outside any unit, and the module-level lines a unit ran (a lazy import).
 - Forks: a unit or fixture whose process forked is marked ``*`` (coverage loses a forked child's lines and reads).
+  Own rows (`validate._own_rows`) are read serially, as without fork (the same rows), so no conformance run forks.
 - Imports: every module of `tensor_engine` is imported first, so its module-level code runs outside every unit.
 - No sharing between units, so each unit runs, and records, what it computes: before each unit every `tensor_engine`
   and test module's namespace (the run's machinery aside) is put back as it was after collection (names bound or
@@ -277,6 +278,7 @@ def pytest_configure(config):
     import tensor_engine
     for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
         importlib.import_module(module.name)
+    sys.modules["tensor_engine.validate"]._own_rows = lambda *args, **kwargs: {}
 
 
 @pytest.hookimpl(wrapper=True)
