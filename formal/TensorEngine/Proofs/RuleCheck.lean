@@ -50,11 +50,11 @@ import TensorEngine.Proofs.RuleCheck.ConcreteMuon
 import TensorEngine.Proofs.RuleCheck.Helpers
 import TensorEngine.Proofs.RuleCheck.Link
 import TensorEngine.Proofs.RuleCheck.Link2
+import TensorEngine.Proofs.RuleCheck.Link8
 import TensorEngine.Proofs.RuleCheck.LinkActions
 import TensorEngine.Proofs.RuleCheck.LinkAttendOverlap
 import TensorEngine.Proofs.RuleCheck.LinkBundles
 import TensorEngine.Proofs.RuleCheck.LinkBundlesRuleClaims
-import TensorEngine.Proofs.RuleCheck.Link8
 import TensorEngine.Proofs.RuleCheck.LinkContract
 import TensorEngine.Proofs.RuleCheck.LinkExpNonpositive
 import TensorEngine.Proofs.RuleCheck.LinkMlp2

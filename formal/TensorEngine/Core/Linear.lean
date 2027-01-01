@@ -6,7 +6,6 @@
    syntax of the branches an evaluation takes (`specialize`), every branch of an `each` body. `decided` lists the
    vocabulary items a replay reads whose value the engine's Python decided. Lean core only. -/
 import TensorEngine.Generated.Rests
-import TensorEngine.Rules.Lang
 
 namespace TensorEngine.Rules
 

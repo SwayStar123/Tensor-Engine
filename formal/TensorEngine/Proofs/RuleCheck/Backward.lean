@@ -1,11 +1,10 @@
 /- Soundness of the model's backward rules (`Rules.backward`: the loss gradient's scale w.r.t. each input, given the
    output gradient's scale g), op by op. Quantities are the gradients' mean squares. -/
-import TensorEngine.Proofs.RuleCheck.DeltaBasic
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Delta2Basic
+import TensorEngine.Proofs.RuleCheck.DeltaBasic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
-import TensorEngine.Proofs.RuleCheck.ForwardBasic
 import TensorEngine.Proofs.RuleCheck.GenRules
 import TensorEngine.Rules.Backward
 

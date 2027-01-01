@@ -22,7 +22,6 @@ import TensorEngine.Core.Alternating
 import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
 import TensorEngine.Core.Canonical
-import TensorEngine.Core.Chart
 import TensorEngine.Core.Closed
 import TensorEngine.Core.ContextReads
 import TensorEngine.Core.CopyApi

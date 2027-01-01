@@ -8,7 +8,6 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
-import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseClaims

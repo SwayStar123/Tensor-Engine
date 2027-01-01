@@ -7,7 +7,6 @@
    reading the same tied or not does not read the engine's `depth_tied` list, `readings_premised` that each depth
    reading key is claimless with a premise in `Generated.rests`. -/
 import TensorEngine.Core.DepthTie
-import TensorEngine.Generated.Rests
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Slices
 

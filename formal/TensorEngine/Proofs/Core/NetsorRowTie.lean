@@ -1,6 +1,5 @@
 /- On the checked suffix, the backward rules contribute one term per row. Its unknown part moves exactly as the
    compiled row's base constants (`bwdForm_eval`, `row_tie_gain`). -/
-import TensorEngine.Proofs.Core.NetsorTermFwd
 import TensorEngine.Proofs.Core.NetsorTermPasses
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Rules.Backward

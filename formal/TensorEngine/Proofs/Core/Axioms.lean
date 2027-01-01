@@ -7,7 +7,6 @@ import TensorEngine.Proofs.Core.Alternative
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Broadcast
-import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Closed
 import TensorEngine.Proofs.Core.Coherence
@@ -23,17 +22,14 @@ import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
-import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.MomentApi
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.NetsorStream
-import TensorEngine.Proofs.Core.NetsorTermPasses
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NormEntries
 import TensorEngine.Proofs.Core.NormGroup
-import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premised
@@ -61,7 +57,6 @@ import TensorEngine.Proofs.Core.StepCoef
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramMean
 import TensorEngine.Proofs.Core.TimeStep
-import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Transport
 import TensorEngine.Proofs.Core.ValueRows
 import TensorEngine.Proofs.Core.ValueView
