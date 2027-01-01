@@ -235,6 +235,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert "README.md" in two and "README.md" not in one
     reads = premerge.build(records, "sha")["import_reads"]     # the conftest's import of the core, before configure
     assert reads["formal/TensorEngine/Core/Api.lean"] == ["tensor_engine/core_sources.py"]
+    assert "tests/schedule.py" not in reads     # executed, so the recorder parsed it: its own read is no one's
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three and "tests/slope_null.py" in clear

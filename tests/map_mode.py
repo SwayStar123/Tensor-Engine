@@ -115,10 +115,13 @@ def _forks(event, args) -> None:
 @functools.cache
 def _module_level(name: str) -> frozenset[int]:
     """The lines of a repository file outside every function body (they run only at import)."""
+    read_stamp._own[0] += 1     # the recorder's read: no unit's or module's (else every executed file reads as FULL)
     try:
         tree = ast.parse(Path(ROOT, name).read_bytes())
     except (OSError, SyntaxError, ValueError):
         return frozenset()
+    finally:
+        read_stamp._own[0] -= 1
     lines = set(range(1, max((getattr(n, "end_lineno", 0) or 0 for n in ast.walk(tree)), default=0) + 1))
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
