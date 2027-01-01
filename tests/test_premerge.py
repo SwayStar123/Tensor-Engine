@@ -143,15 +143,24 @@ def test_a_data_file_reaches_its_readers_and_an_unread_one_nothing(repo):
     assert picked(repo, data, change(repo, "docs/other.md", "x\n")) == set()
 
 
-def test_a_lean_change_reaches_its_readers_lean_runners_and_forked_units_not_every_core_user(repo):
-    change(repo, "tensor_engine/build.py", "import subprocess\n\n\ndef build():\n    subprocess.run(['lake', 'build'])\n")
-    change(repo, "tests/test_d.py", "from tensor_engine.build import build\n")
+CORE_SOURCES = (REPO / "tensor_engine" / "core_sources.py").read_text()
+
+
+@pytest.mark.parametrize("path,core", [("formal/TensorEngine/Core/X.lean", True), ("formal/TensorEngine/P.lean", False),
+                                       ("formal/core/lakefile.toml", True)])
+def test_a_lean_change_reaches_the_core_users_only_through_what_the_core_is_built_from(repo, path, core):
+    for name, text in {"tensor_engine/core_sources.py": CORE_SOURCES, "formal/lean-toolchain": "v\n",
+                       "formal/TensorEngine/Core/Api.lean": "import TensorEngine.Core.X\n",
+                       "formal/TensorEngine/Core/X.lean": "def x := 1\n", "formal/TensorEngine/Core/shim.c": "",
+                       "formal/TensorEngine/P.lean": "theorem p : True := trivial\n", "formal/core/lakefile.toml": "",
+                       "tensor_engine/build.py": "import subprocess\n\n\ndef build():\n    subprocess.run(['lake'])\n",
+                       "tests/test_d.py": "from tensor_engine.build import build\n"}.items():
+        change(repo, name, text)
     units = {**UNITS, "tests/test_a.py": ["tensor_engine/core.py"], "tests/test_b.py": ["*"],
-             "tests/test_c.py": [*UNITS["tests/test_c.py"], "formal/Core/X.lean"],
              "tests/test_d.py": ["tensor_engine/build.py", "tests/test_d.py"]}
     data = mapped(repo, units=units)
-    head = change(repo, "formal/Core/X.lean", "def x := 2\n")
-    assert picked(repo, data, head) == {"tests/test_b.py", "tests/test_c.py", "tests/test_d.py"}
+    expected = {"tests/test_b.py", "tests/test_d.py"} | ({"tests/test_a.py"} if core else set())
+    assert picked(repo, data, change(repo, path, "-- changed\n")) == expected
 
 
 @pytest.mark.parametrize("name,reason", [
@@ -206,8 +215,9 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     shared += "from memo import slope\n\n\n"
     unit_of, memo = "    assert schedule.unit_of('x::y') == 'x'\n", "    assert slope((1.0, 2.0), (1.0, 2.0)) > 0\n"
     (suite / "test_one.py").write_text(shared + "def test_one(table):\n" + unit_of + memo)
-    serial = "    from tensor_engine import validate\n    assert validate._own_rows(['row']) == {}\n"    # no fork
-    (suite / "test_two.py").write_text(shared + "def test_two():\n" + unit_of + serial)
+    serial = "    from tensor_engine import validate\n    assert validate._forks_fitting() == 1\n"     # no fork
+    read = f"    assert open({str(REPO / 'README.md')!r}).read()\n"     # an in-process read
+    (suite / "test_two.py").write_text(shared + "def test_two():\n" + unit_of + serial + read)
     (suite / "test_three.py").write_text(shared + "def test_three():\n" + memo)     # hits test_one's entry
     (suite / "test_zclear.py").write_text(shared + "def test_clear():\n" + memo + "    slope.cache_clear()\n")
     (suite / "tests" / "test_lineage.py").write_text(     # a `schedule.PER_TEST` file: a unit per test
@@ -222,6 +232,9 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     units = premerge.build(records, "sha")["units"]
     assert "tests/test_lineage.py::test_crash" not in units
     one, two, three, clear = (units[f"test_{name}.py"] for name in ("one", "two", "three", "zclear"))
+    assert "README.md" in two and "README.md" not in one
+    reads = premerge.build(records, "sha")["import_reads"]     # the conftest's import of the core, before configure
+    assert reads["formal/TensorEngine/Core/Api.lean"] == ["tensor_engine/core_sources.py"]
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three and "tests/slope_null.py" in clear

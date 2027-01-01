@@ -11,7 +11,7 @@ map (`tools/premerge.py`), written per worker process to ``<dir>/<worker>-<pid>.
   repository module on the stack, the module doing them.
 - Import lines: the lines run outside any unit, and the module-level lines a unit ran (a lazy import).
 - Forks: a unit or fixture whose process forked is marked ``*`` (coverage loses a forked child's lines and reads).
-  Own rows (`validate._own_rows`) are read serially, as without fork (the same rows), so no conformance run forks.
+  Own rows are read serially (`validate._forks_fitting` is 1: the same rows), so no conformance run forks.
 - Imports: every module of `tensor_engine` is imported first, so its module-level code runs outside every unit.
 - No sharing between units, so each unit runs, and records, what it computes: before each unit every `tensor_engine`
   and test module's namespace (the run's machinery aside) is put back as it was after collection (names bound or
@@ -259,6 +259,21 @@ def _reset() -> None:
                     space[key].update(copy)
 
 
+
+def _audit() -> None:
+    """In-process reads recorded from the plugin's import on (`-p` loads it before the conftests import anything):
+    `read_stamp.install` audits only with a journal to flush to, so it gets one of its own."""
+    handle, journal = tempfile.mkstemp(suffix=".reads")
+    os.close(handle)
+    os.environ[read_stamp.JOURNAL] = journal
+    read_stamp.install()
+    del os.environ[read_stamp.JOURNAL]
+    read_stamp._files = _Tee(read_stamp._files)
+
+
+if DIR is not None:
+    _audit()
+
 def pytest_configure(config):
     if DIR is None:
         raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
@@ -266,8 +281,6 @@ def pytest_configure(config):
         raise pytest.UsageError("tests.map_mode runs its own coverage sessions: drop the --cov options")
     os.environ["COVERAGE_CORE"] = "sysmon"
     sys.addaudithook(_forks)
-    read_stamp.install()        # (the suite's conftest installs it first; a run without it records reads from here)
-    read_stamp._files = _Tee(read_stamp._files)
     derive_cache.disable()
     cached.clear = _clearing(cached.clear)
     site = Path(tempfile.mkdtemp())     # Python children journal their reads (`disk_cache.SITECUSTOMIZE`)
@@ -278,7 +291,7 @@ def pytest_configure(config):
     import tensor_engine
     for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
         importlib.import_module(module.name)
-    sys.modules["tensor_engine.validate"]._own_rows = lambda *args, **kwargs: {}
+    sys.modules["tensor_engine.validate"]._forks_fitting = lambda: 1    # own rows read serially (the same rows)
 
 
 @pytest.hookimpl(wrapper=True)
