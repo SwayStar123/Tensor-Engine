@@ -701,9 +701,9 @@ UNCHECKED_EXTENTS = {
 
 
 def test_the_extents_not_compared_with_execution_are_the_listed_ones():
-    unchecked = set()
+    unchecked, corpus = set(), results()     # the corpus pass outside the memo: `check_fact_producers` patches rules
     with rule_memo.scope():         # each graph's `index_maps.extents` once
-        for site, _ in results():
+        for site, _ in corpus:
             out = site.run()
             for t, x in [(site.op.output, out)] + [(site.op.inputs[i], site.xs[i]) for i in site.free]:
                 if (why := soundness.unchecked_extent(site, t, x)) is not None:

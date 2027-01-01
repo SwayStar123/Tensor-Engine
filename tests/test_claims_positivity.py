@@ -19,7 +19,6 @@ import typing
 from collections import Counter
 from contextlib import contextmanager
 from fractions import Fraction
-import functools
 from functools import partial
 from typing import Callable, NamedTuple
 from unittest import mock
@@ -272,13 +271,13 @@ def _default_assumptions(graph, defaults):
     return defaults[graph]
 
 
-@structural.scope()     # one scope of structural facts and terms over every call, as a derivation shares them
+@structural.scope()     # one scope of structural facts and terms over all calls, as a derivation shares them
 def rule_keys(ops, defaults=None) -> tuple[dict, dict]:
-    """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op,
-    and the same of the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone, each from its own
-    `Symbolic`; the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted
-    key (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
-    (`attainment.settled`)."""
+    """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an
+    example op, and the same of the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone, each
+    from its own `Symbolic`; the assumptions resolve on the op's graph (once per graph). A term through an unattained
+    claim's unlisted key (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide
+    nothing (`attainment.settled`)."""
     defaults = {} if defaults is None else defaults
     found_keys, copy_keys, resolved, table = {}, {}, {}, attainment.attains_table()
     symbolic, copy_symbolic = attainment.Symbolic(), attainment.Symbolic()
@@ -808,7 +807,7 @@ def distinct_ops(ops, defaults) -> list:
     return list(first.values())
 
 
-@functools.cache
+@cache
 def _instrumented() -> list[Graph]:
     """The GRAPHS, each with the use attrs `derive_for` refreshes (`refresh_use_attrs`: e.g. ``coherent_members``)."""
     graphs = [make() for make in GRAPHS]
@@ -817,7 +816,7 @@ def _instrumented() -> list[Graph]:
     return graphs
 
 
-@functools.cache
+@cache
 def _returned_keys() -> tuple[dict, dict]:
     """`rule_keys` of the instrumented GRAPHS' distinct ops: the graphs built, refreshed and resolved once for both."""
     defaults = {}
