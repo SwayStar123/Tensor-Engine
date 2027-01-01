@@ -52,7 +52,7 @@ import pytest
 import torch
 from packaging.requirements import Requirement
 
-from tests import cached, derive_cache, disk_cache, schedule, verdicts
+from tests import cached, derive_cache, disk_cache, primitive_leaks, schedule, verdicts
 from tests.lean_runner import BUILD_LOCK, LAKE, LEAN_SKIP_REASON, lean_required
 from tests.schedule import unit_of
 from tensor_engine import core
@@ -404,7 +404,6 @@ def _marked_torch_threads(request):
 @pytest.fixture(autouse=True)
 def _primitive_instances_unchanged():
     """Fails a test that leaves an attribute on a registered primitive instance, after resetting the instances."""
-    from tests import primitive_leaks
     before = primitive_leaks.snapshot()
     yield
     leaked = primitive_leaks.restored(before)
