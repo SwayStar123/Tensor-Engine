@@ -75,8 +75,9 @@ def _coordinates(dims: tuple, shape: tuple) -> torch.Tensor:
 
 class SliceView(torch.Tensor):
     """The entries of the slices ``ids`` of a `Slices` (zero elsewhere), never stored: ``any``, ``detach``, an integer
-    ``sum``, a view to its own shape, a permutation of dims (`_permuted`), a gather (``index``) and a zero-preserving pointwise map of views of aligned slices
-    (`_pointwise`) read the slices' structure; every other op runs on `dense`."""
+    ``sum``, a view to its own shape, a permutation of dims (`_permuted`), a gather (``index``) and a zero-preserving
+    pointwise map of views of aligned slices (`_pointwise`) read the slices' structure; every other op runs on
+    `dense`."""
 
     @staticmethod
     def __new__(cls, slices: Slices, ids: tuple):
