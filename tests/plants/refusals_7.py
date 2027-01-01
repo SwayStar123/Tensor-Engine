@@ -776,8 +776,9 @@ SCORE_CLIP = {
 RULELANG = {
     "tensor_engine.rulelang:Acting.__post_init__": guards(
         lambda e, init, grown: rulelang.Acting(e, init, grown, True), (rulelang.Cat(X, X), (0,), (1,)),
-        [(X, (0,), (1,)), (rulelang.Cat(X, X), (0,), (0,)), (rulelang.Cat(X, X), (0,), (5,))],
-        (TypeError, ValueError, ValueError)),
+        [(X, (0,), (1,)), (rulelang.present("ATTEND_MEAN_PLUS_NOISE"), (0,), (1,)), (rulelang.Cat(X, X), (0,), (0,)),
+         (rulelang.Cat(X, X), (0,), (5,))],
+        (TypeError, ValueError, ValueError, ValueError)),
     "tensor_engine.rulelang:Fail.__init__": guards(lambda arg: rulelang.Fail("w", a=arg), (X,),
                                                    [(rulelang.Fail("inner"),)]),
     "tensor_engine.rulelang:RuleSet.__post_init__": guards(

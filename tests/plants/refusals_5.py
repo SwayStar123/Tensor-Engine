@@ -492,8 +492,6 @@ RULELANG = {
     "tensor_engine.rulelang.semantics:_claim_combinations": _evaluated(
         semantics._claim_combinations, lang.claim("BLOCK_SOFTMAX_WEIGHTS", size=lang.Unit()),
         (lang.claim("BLOCK_SOFTMAX_WEIGHTS", size=lang.Cat(lang.Unit(), lang.Unit())),)),
-    "tensor_engine.rulelang.semantics:_components": _evaluated(semantics._components, lang.Cat(lang.Unit()),
-                                                               (lang.claim("ATTEND_MEAN_PLUS_NOISE"),)),
     "tensor_engine.rulelang.semantics:_eval_Term": _evaluated(semantics._eval_Term, lang.Term(lang.Unit(), 0),
                                                               (lang.Term(lang.Unit(), 1),)),
     "tensor_engine.rulelang.semantics:_eval_Times": (

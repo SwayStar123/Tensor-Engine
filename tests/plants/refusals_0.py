@@ -39,7 +39,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law
 from tensor_engine.primitives.unfold import Unfold, conformance_graph as unfold_graph
 from tensor_engine.rulelang.semantics import _op_env
-from tensor_engine.rulelang.vocabulary import _active_members, _param_part, current_item
+from tensor_engine.rulelang.vocabulary import _active_members, _param_part, broadcast_copies, current_item
 from tensor_engine.step_constants import Stat, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -898,6 +898,19 @@ def _dropped(args):
     return args
 
 
+def _copied_gradient(unbound: bool):
+    """`broadcast_copies` of y (d,) added to x (e, d): y's gradient sums x's e copies, their extent unproved if
+    ``unbound`` (no proved scale of the peer's axis, `pointwise._peer`)."""
+    from tensor_engine.defn import pointwise
+    g = Graph()
+    e, d = g.dim("e", width=1), g.dim("d")
+    x, y = g.input("x", (e, d), encoding="dense"), g.input("y", (e, d), encoding="dense")
+    op = g.add(x, y, "s").producer
+    x.layout = ("batch", g.counts.seq, e, d)
+    y.dims, y.layout = (d,), (d,)
+    with mock.patch.object(pointwise, "_peer", return_value=None) if unbound else contextlib.nullcontext():
+        return broadcast_copies(op, 1)
+
 PLANTS = {
     "tensor_engine.primitives.attend:Attend.attend": Plant(lambda: _attend(False), lambda: _attend(True),
                                                            raises=ValueError),
@@ -941,6 +954,8 @@ PLANTS = {
     "tensor_engine.rulelang.vocabulary:_param_part.<locals>.read": guards(
         lambda p: _param_part("sigma")(replace(_op_env(_op(mlp(), "h1")), p=p)), (SimpleNamespace(sigma=Mono()),),
         [(None,)], raises=DerivationError),
+    "tensor_engine.rulelang.vocabulary:broadcast_copies": guards(_copied_gradient, (False,), [(True,)],
+                                                                 raises=DerivationError),
     "tensor_engine.rulelang.vocabulary:current_item": guards(
         lambda item: current_item(replace(_op_env(_op(mlp(), "h1")), item=item)), (0,), [(None,)]),
     "tensor_engine.norm_ball:NormBall.__post_init__": guards(

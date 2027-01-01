@@ -39,7 +39,7 @@ from tensor_engine.primitives import PRIMITIVES, offset as offset_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.frontend import _Builder
 from tensor_engine.primitives.dropout import drop_path
-from tensor_engine.rulelang import MaxOf, Str, UpdateGains, Var, lean
+from tensor_engine.rulelang import Emit, MaxOf, Regime, RuleSet, Scale, Str, UpdateGains, Var, X, lean
 from tensor_engine.score_clip import ScoreClip
 from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
 from tensor_engine import step_constants as sc_module
@@ -751,7 +751,11 @@ LEAN = {
                                                          [(MaxOf(Var("rank")),)]),
     "tensor_engine.rulelang.lean:expr": guards(lean.expr, (UpdateGains(Var("fan_in"), Var("fan_out"), Str("structure"),
                                                                       Var("positions"), Var("rank")),),
-                                               {(MaxOf(Var("rank")),): ValueError, (Str("how"),): TypeError}),
+                                               {(MaxOf(Var("rank")),): ValueError, (Str("how"),): TypeError,
+                                                (Scale("SUM_OF_MEAN_PLUS_NOISE", "size", X, 2),): ValueError,
+                                                (Emit("nowhere", X),): ValueError}),
+    "tensor_engine.rulelang.lean:check": guards(lambda delta, backward: lean.check(RuleSet("r", X, delta, (backward,))),
+                                                (X, X), [(X, Emit("shared", X)), (Regime(0, "input", desideratum=True), X)]),
     "tensor_engine.rulelang.lean:_fold": guards(lean._fold, ("add", (), {}, "zero"), [("add", (), {})]),
     "tensor_engine.rulelang.lean:rule_sets": Plant(_duplicate_rule_set, lean.rule_sets, raises=ValueError),
     "tensor_engine.rulelang.lean:parts": Plant(_aliased_parts, lean.parts, raises=ValueError),
