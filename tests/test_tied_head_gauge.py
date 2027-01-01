@@ -16,7 +16,7 @@ import torch.nn.functional as F
 from tensor_engine import (ADAM, DUAL, LAMB, LION, MUON, SGD, derive_for, lint,
                            parameterize, trace)
 from tensor_engine.assumptions import Checked, NotDerived, Verdict
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.errors import DerivationError
 from tensor_engine import rescaling
@@ -286,17 +286,18 @@ def shared_free(scale):
 
 
 def test_a_tied_parameter_with_only_free_uses_trades_nothing():
-    """A tied weight whose uses all carry free multipliers has no fixed use to hold, so nothing is traded; but the
-    fixed scores' multiplier is no rescaling (derived with the weight's given init, as the derivation was): every
-    gradient upstream of the zero-init W_out is only an upper bound (`Derivation.unattained_grads`), so W_q's update
-    witnesses no non-lazy row, and the free multiplier's derivation has no desiderata conflict where the fixed one's
-    has the scores' nondegeneracy against stability."""
+    """A tied weight whose uses all carry free multipliers has no fixed use to hold, so nothing is traded. Every
+    gradient upstream of the zero-init W_out is only an upper bound (`Derivation.unattained_grads`), so the scores'
+    nondegeneracy has no witnessed change; with the fixed multiplier that is no conflict (only the witnessed terms
+    conflict with stability: the order's solution is kept), and the fixed 1 where the derived is n^-1 is carried by
+    W_q and W_k, n^(-1/2) each (derived with the weight's given init, as the derivation was)."""
     init = {"W_s": ONE}
     free = derive_for(shared_free(None), ADAM, init=init)
     fixed = derive_for(shared_free(ONE), ADAM, init=init)
     assert {"W_q", "W_k"} <= free.unattained_grads[0] and free.factors["scores"] != ONE
-    assert not free.desiderata_conflicts and fixed.desiderata_conflicts
-    assert placements(fixed, ADAM) == NoPlacement("the desiderata conflicts differ", True)
+    assert not free.desiderata_conflicts and not fixed.desiderata_conflicts and "width=1" in fixed.coupled_unmet
+    (placed,) = placements(fixed, ADAM).placements
+    assert placed.moved == {"W_q": Mono.of(width="-1/2"), "W_k": Mono.of(width="-1/2")}
 
 
 def test_a_factor_named_as_its_parameter_shares_its_premises(monkeypatch):

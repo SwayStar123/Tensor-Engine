@@ -7,7 +7,7 @@ import pytest
 from tensor_engine import derive_for
 from tensor_engine.exponents import ray_label
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
-from tests.ray_restriction_audit import check_ray_restriction, diagonals, stated_conflict
+from tests.ray_restriction_audit import check_ray_restriction, diagonals
 
 CASES = (
     ("readout_stack", "sgd"),       # a zero-init writer, its joint solve the per-axis product; a multiplier free on depth
@@ -19,9 +19,10 @@ CASES = (
 )
 
 
-# Diagonals where the separate point differs and the separate derivation states its desiderata conflict, with the
-# parameters whose init or update differ there. deep_modern_tied_pos: the tied unembed's attained change
-# max(positions^-1/2, n^-1/2) is lazy on that diagonal only; the joint solve meets it with ln_f's init t^-1/2.
+# Diagonals where the separate point differs and the separate derivation keeps its order solution (its desideratum's
+# witness falls short there, no conflict proved), with the parameters whose init or update differ there.
+# deep_modern_tied_pos: the tied unembed's attained change max(positions^-1/2, n^-1/2) is lazy on that diagonal only;
+# the joint solve meets it with ln_f's init t^-1/2.
 CONFLICTED = {("deep_modern_tied_pos", "adam"): {
     ("positions", "width"): ["ln_f's init and update move apart: t^(-1/2), 1 to 1, 1"]}}
 
@@ -29,14 +30,14 @@ CONFLICTED = {("deep_modern_tied_pos", "adam"): {
 @pytest.mark.parametrize("graph,optimizer", CASES, ids=["/".join(case) for case in CASES])
 def test_separate_rules_restrict_to_the_rules_derived_on_each_diagonal(graph, optimizer):
     g = GRAPHS[graph]()
-    stated = derive_for(g, OPTIMIZERS[optimizer]).desiderata_conflicts
+    separate = derive_for(g, OPTIMIZERS[optimizer])
     found = check_ray_restriction(g, OPTIMIZERS[optimizer], diagonals(g))
     expected = CONFLICTED.get((graph, optimizer), {})
     assert set(found) == set(expected), found
     for ray, moved in expected.items():
-        conflict, *problems = found[ray]
-        assert conflict == stated_conflict(stated[ray_label(dict.fromkeys(ray, Fraction(1)))])
-        assert [p for p in problems if "move apart" in p] == moved, problems
+        label = ray_label(dict.fromkeys(ray, Fraction(1)))
+        assert label in separate.coupled_unmet and label not in separate.desiderata_conflicts
+        assert [p for p in found[ray] if "move apart" in p] == moved, found[ray]
 
 
 @pytest.mark.parametrize("rates,free", [({"depth": 1, "outer": 1}, ("t",)), ({"inner": 1, "outer": 1}, ())])

@@ -407,8 +407,9 @@ def test_the_tied_uses_non_laziness_sets_the_tied_init(optimizer):
 def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(monkeypatch):
     """muP's vanishing initial logits have a Theta(1) change under the stated update alignment, driven by W_q / W_k's
     gradients, whose mean terms (`SCORE_GRADIENT_ROWS`) are attained under the alignment their rules state
-    (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read rests on
-    its vanishing init alone and its desideratum conflicts with stability; the rules are the order's either way."""
+    (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only its witness is
+    its vanishing init alone: unmet, but its change, an upper bound, may still reach Theta(1), so no conflict is proved
+    (the order's solution is kept); the rules are the order's either way."""
     d = derive_for(transformer(), ADAM)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
     assert d.delta["scores0"] == Mono() and d.enforced == {} and d.unmet() == {}
@@ -421,7 +422,7 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(m
     d = derive_for(transformer(), ADAM)
     assert {"W_q0", "W_k0", "W_q1", "W_k1"} <= d.unattained_grads[0]
     unmet = d.unmet()
-    assert set(unmet) == {"conflict", "nondegenerate"}
+    assert set(unmet) == {"coupled", "nondegenerate"} and not d.desiderata_conflicts
     assert {(read.tensor, read.change is not None, scale) for read, scale in unmet["nondegenerate"].items()} == {
         (name, False, d.forward[name]) for name in ("scores0", "scores1")}
     assert _same_rules(d, derive_for(transformer(), ADAM, OFF))
@@ -635,21 +636,18 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
         (Mono.of(width=-1), Mono.of(depth=-1, width=-1)),
     ]
     assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
-    # the canonical conflict: the scores read against the q / k norms' exchange midpoint; W_v's non-laziness has no
-    # desideratum (`PROPAGATION_ROWS`: W_v is exempt)
+    # the conflict is probs' non-laziness under the imposed L^-1/2 (alpha = 1/2's forced laziness), proved over every
+    # visible term; the scores read is open, not refuted: its change may reach its trained scale (W_v's non-laziness
+    # has no desideratum, `PROPAGATION_ROWS`: W_v is exempt)
     every_case = ("no stable parameterization exists: every case of the stability and desiderata constraints is "
                   "infeasible; conflicting ")
     read = "scores is Theta(1) in training (read by probs)"
+    lazy = "probs's own change is not below its init scale"
     assert set(derived.unmet()["conflict"]) == {"depth=1", "depth=1, width=1"}
-    assert derived.unmet()["conflict"]["depth=1, width=1"] == (
-        f"{CONFLICT} ({every_case}desiderata: {read}, under the pinned values of alpha[scores], sigma[k_norm], "
-        "sigma[q_norm])")
-    assert derived.unmet()["conflict"]["depth=1"] == str(derived.desiderata_conflicts["depth=1"]) == (
-        f"{CONFLICT} ({every_case}rows: term of F[k_norm]; k_norm is O(1) at init; the exchange of k_norm, q_norm at "
-        f"its midpoint, with desiderata: {read}, under the pinned values of alpha[scores])")
-    recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
-    assert {item.why for item in recorded.desiderata} == {read}
-    assert "the exchange of k_norm, q_norm at its midpoint" in recorded.rows
+    for ray, conflict in derived.desiderata_conflicts.items():
+        assert derived.unmet()["conflict"][ray] == str(conflict) and str(conflict).startswith(CONFLICT)
+        whys = {item.why for item in conflict.conflict.desiderata}
+        assert lazy in whys and read not in whys, ray
     assert "W_v" in derived.exempt
     assert not any(CONFLICT in issue for issue in derived.issues)
 

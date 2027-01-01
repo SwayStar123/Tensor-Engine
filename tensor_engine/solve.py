@@ -2308,7 +2308,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 met[out.name] = carried.met
             init = [exact[out]] if exact[out] is not None else forward_terms
             budget = _own_budget(op, maps)
-            visible = [term for c in CHANNELS for term in (terms if at_exact is None else at_exact)[c]] + start_terms
+            upper = terms if at_exact is None else at_exact
+            visible = upper[Channel.SHARED] + upper[Channel.LOCAL] or (
+                upper[Channel.PROP] + upper[Channel.PROP_GROWN] + start_terms)
             for f in init if own else ():
                 compare("non_lazy", why, Affine(ONE) + f - budget, own, visible)
 

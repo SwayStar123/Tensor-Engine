@@ -248,7 +248,8 @@ ROUTED_OWN_UPDATE = tuple(("linear", "delta", "routed_effective_positions", term
 def test_a_routed_block_with_small_scores_reads_them_at_their_scale(monkeypatch):
     """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
     The router's own update unattained (`ROUTED_OWN_UPDATE`), the read rests on its vanishing init: unknown, its
-    desideratum unmet, and the conflict keeps W_down's attained change below its init scale (non-lazy unmet). Read
+    desideratum unmet; only its witnessed terms conflict with stability (no conflict proved: its change may reach
+    Theta(1)), so the order's solution is kept, W_down's attained change below its init scale (non-lazy unmet). Read
     attained, its Theta(1) change makes the read nondegenerate and the enforced solve non-lazy."""
     def derived():
         d = derive_for(_routed_block(-N), ADAM)
@@ -258,7 +259,7 @@ def test_a_routed_block_with_small_scores_reads_them_at_their_scale(monkeypatch)
         return d, next(read for read in d.reads if read.op == "gate")
     d, read = derived()
     unmet = d.unmet()
-    assert d.regimes()[read] == "unknown" and set(unmet) == {"conflict", "nondegenerate", "non_lazy"}
+    assert d.regimes()[read] == "unknown" and set(unmet) == {"coupled", "nondegenerate", "non_lazy"}
     assert unmet["non_lazy"] == {"W_down": d.attained_own["W_down"]} and d.attained_own["W_down"].strictly_below(ONE)
     _exempt(monkeypatch, *ROUTED_OWN_UPDATE)
     d, read = derived()

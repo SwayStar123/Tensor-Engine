@@ -252,8 +252,8 @@ def test_a_binding_held_read_is_certified(monkeypatch):
     """readout_into_stack (ADAM, pure order): the final solve holds mid.res's trained stream read at 1, and it binds:
     re-solved with it at inner^-1 (resp. outer^-1), mu[mid.down] falls from inner^-1 to min(L^1/2 inner^-2, inner^-1)
     (resp. min(L^1/2 inner^-1 outer^-1, inner^-1)). The rows are monotone in it, so lower reads only lower the point:
-    certified, not stated. With the desiderata, stability refuses them on a joint ray whose conflict pins per-axis
-    inits, which a lower read moves: the same rules, stated."""
+    certified, not stated. With the desiderata, enforcement fails on outer and the joint ray (only their witnessed
+    terms conflict with stability, no refutation): the order's solution is kept, the same rules, stated."""
     d, (graph, assumptions, known, zero, grown) = _final(readout_into_stack, PURE)
     built = solve._built(graph, assumptions, known, zero, grown)
     (name,) = built.known_read
@@ -266,7 +266,8 @@ def test_a_binding_held_read_is_certified(monkeypatch):
                                                                            Mono.of(depth="1/2", inner=-1, outer=-1))):
         assert resolve({**known, name: low}).params["mid.down"].mu == mono_min([lowered, Mono.of(inner=-1)])
     refused = derive_for(readout_into_stack(), ADAM)
-    assert _pinned_conflicts(refused) == {"depth=1, outer=1"} and _stated(refused) and _rules(refused) == _rules(d)
+    assert not refused.desiderata_conflicts and set(refused.coupled_unmet) == {"outer=1", "depth=1, outer=1"}
+    assert _stated(refused) and _rules(refused) == _rules(d)
 
 
 def _attained_minimums(system: frozen_reads.Formal) -> list:
