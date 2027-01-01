@@ -331,7 +331,8 @@ def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
         terms = of(op).forward(op, [values[v] for v in op.inputs], None, ctx)
         assert len(terms) == 2 and terms[0] == terms[1]
         values[op.output] = terms[0]
-    assert values[y] == values[inputs[0]] and len(visits) == 3 * 20
+    # Per add: the moment law's If (unread off a graph, so the claim), the ADD_FORWARD claim and its two ports.
+    assert values[y] == values[inputs[0]] and len(visits) == 4 * 20
 
 
 def test_parameter_start_applies_before_graph_zero_starts():
@@ -401,9 +402,10 @@ def test_replacing_value_by_change_is_not_the_same_claim():
     requested = rules.read(co("add", a, b))
     actual = of(op).defn(op).out
     assert rules.instantiate(op, actual, declared, requested=requested) is declared
+    # A two-port sum's transfer value is its claim (`_binary`, read by `SumRules.read`): a premise sits on a port.
     for value in (r.claim("ADD_FORWARD", a=r.Change(0), b=r.Input(1)),
                   r.claim("ADD_FORWARD", a=r.Input(1), b=r.Input(1)),
-                  r.Under((DRAW_ACTION,), requested.transfer.value)):
+                  r.claim("ADD_FORWARD", a=r.Under((DRAW_ACTION,), r.Input(0)), b=r.Input(1))):
         wrong = replace(requested.transfer, value=value)
         with pytest.raises(DerivationError, match="same claim program"):
             rules.instantiate(op, actual, declared, requested=replace(requested, transfer=wrong))
@@ -597,13 +599,14 @@ def test_hand_and_derived_sums_select_the_same_moment_law():
     from types import SimpleNamespace
     from tensor_engine.assumptions import INIT_SUM_SEPARATION
     from tensor_engine.claims.core import regimes_read
+    from tensor_engine.rulelang import semantics
     g, (x,), (a,) = _graph(False)
     op = g.add(x, x, "sum").producer
     ctx = SimpleNamespace(graph=g)
     b = t.Input(a.labels, 1)
     for program in (of(op).rule_set, rules.arithmetic("sum", lambda: co("add", b, a))[0]):
         with regimes_read(None) as log:
-            assert rules.forward(program, op, [Mono(), Mono()], None, ctx) == [Mono(), Mono()]
+            assert semantics.forward(program, op, [Mono(), Mono()], None, ctx) == [Mono(), Mono()]
         assert [premise for _, premise in log] == [INIT_SUM_SEPARATION]
 
 
