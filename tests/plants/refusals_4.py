@@ -89,8 +89,10 @@ def _read(faults: str | None = None):
     """`read_optimizer` on two linear maps the trace derives as one engine parameter (a stack's), one group each,
     refused by ``faults``."""
     model = nn.ModuleList([nn.Linear(2, 2, bias=False), nn.Linear(2, 2, bias=False)])
-    traced = SimpleNamespace(engine_name=lambda name: "w",
-                             graph=SimpleNamespace(params={"w": SimpleNamespace(trainable=True)}))
+    # "unread": the trace derives the second map as no parameter; "absent": it trains one no map is
+    names, trains = {"1.weight": "v"} if faults == "unread" else {}, ("w", "v") if faults == "absent" else ("w",)
+    traced = SimpleNamespace(engine_name=lambda name: names.get(name, "w"),
+                             graph=SimpleNamespace(params={p: SimpleNamespace(trainable=True) for p in trains}))
     first, second = model.parameters()
     groups = [{"params": [first]}, {"params": [second]}]
     kind = {"class": torch.optim.NAdam, "subclass": type("Sub", (torch.optim.SGD,), {})}.get(faults, torch.optim.SGD)
@@ -207,7 +209,7 @@ CALCULUS = {
                                                lambda: _asgd({"lambd": 0.0, "weight_decay": 0.0}), raises=ValueError),
     "tensor_engine.stock_reading:read_optimizer": tuple(
         Plant(lambda f=f: _read(f), _read, raises=ValueError)
-        for f in ("class", "subclass", "maximize", "setting", "foreign", "untrained", "groups")),
+        for f in ("class", "subclass", "maximize", "setting", "foreign", "untrained", "groups", "unread", "absent")),
     "tensor_engine.stock_reading:_rmsprop": tuple(
         Plant(lambda f=f: _rmsprop({**RMSPROP, **f}), lambda: _rmsprop(RMSPROP), raises=ValueError)
         for f in ({"centered": True}, {"momentum": 0.9})),

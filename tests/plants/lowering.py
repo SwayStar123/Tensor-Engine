@@ -34,6 +34,18 @@ def _listed():
     return aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_X, k), list(_X)) for k in range(2)])
 
 
+def _table_mean(x, c):
+    """``x``'s feature mean times ``c``, summed over ``c``'s axis."""
+    return (x.mean(-1, keepdim=True) * c).sum(-1)
+
+
+def _table_read_as_literal():
+    """`_table_mean` over a fixed length-6 table read as one literal, whose count is lost."""
+    gm = aten_lowering.lower(_table_mean, [torch.randn(2, 3, 6), torch.ones(6)])
+    return aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_X, 0), list(_X)),
+                                        aten_lowering.Lowered(aten_lowering.literal(1.0), [])])
+
+
 _TABLE = torch.arange(6.0)       # a tensor constant of the lowered graph
 _ONE = ((2, 3, 6),)
 _TWO = ((2, 3, 6), (2, 3, 6))
@@ -90,11 +102,12 @@ PLANTS = {
         lambda: aten_lowering.result_axes(aten_lowering.Lowered(term.Input(_X, 0), list(_X)), list(_X[:2])),
         lambda: aten_lowering.result_axes(aten_lowering.Lowered(term.Input(_X, 0), list(_X)), list(_X)),
         raises=FrontendError),
-    "tensor_engine.aten_lowering:to_term": tuple(
-        Plant(fault, lambda: _read(torch.expm1, _ONE), raises=FrontendError) for fault in (
+    "tensor_engine.aten_lowering:to_term": (
+        *(Plant(fault, lambda: _read(torch.expm1, _ONE), raises=FrontendError) for fault in (
             lambda: _read(torch.atan, _ONE), lambda: _read(lambda x: torch.complex(x, x), _ONE), _listed,
             lambda: _read(torch.pow, _TWO),
             lambda: _read(lambda x: x + _TABLE, _ONE),
             lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE),
             lambda: _read(lambda x: x.dim(), _ONE))),
+        Plant(_table_read_as_literal, lambda: _read(_table_mean, _TWO), raises=FrontendError)),
 }
