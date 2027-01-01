@@ -9,7 +9,7 @@ import numpy as np
 
 from ..defn import movement, term
 from ..defn.memo import term_for
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
 from ..capture import join_scaled, leading_indices
@@ -153,7 +153,7 @@ class Concat(Gather, Primitive):
             return IndexMap((Map(keys="part", passes=True, row_use="partition" if axis == 2 else ""),) * n, None)
         placed = _placed(self, op)
         if placed is None:
-            return IndexMap((Map(unsure=True),) * n)      # where each part sits is not known: no read is certain
+            return IndexMap((Map(unsure=True, blind=True),) * n)      # where each part sits is not known: no read is certain
         return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed), uniform=True,
                         origins=tuple(range(n)))
 
@@ -217,12 +217,6 @@ class Concat(Gather, Primitive):
 
     def own_gains(self, op):
         return own_sum(MOVES_COORDINATES)
-
-    def init_parity(self, op, xs, sweep):
-        out = xs[0]
-        for p in xs[1:]:
-            out = provenance.par_merge(out, p)
-        return out
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
