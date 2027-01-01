@@ -22,6 +22,7 @@ import pkgutil
 import re
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -166,17 +167,31 @@ def _is_check(found: Found) -> bool:
 
 
 @cache
+def _defs_of(path: Path) -> tuple[Found, ...]:
+    return tuple(_defs(path))
+
+
 def defs() -> tuple[Found, ...]:
-    return tuple(found for path in _paths() for found in _defs(path))
+    return tuple(found for path in _paths() for found in _defs_of(path))
 
 
 @cache
+def _discovered_in(path: Path) -> dict[str, Found]:
+    """`discovered` of one source file (a nested def is its check's module's)."""
+    checks = {found.key: found for found in _defs_of(path) if _is_check(found)}
+    return checks | {found.key: found for found in _defs_of(path) if found.sites() and any(
+        found.qualname.startswith(f"{check.qualname}.<locals>.") for check in checks.values())}
+
+
 def discovered() -> dict[str, Found]:
     """The checks, and every def nested in one whose own body raises or asserts (its guards are the check's)."""
-    checks = {found.key: found for found in defs() if _is_check(found)}
-    return checks | {found.key: found for found in defs() if found.sites() and any(
-        found.module == check.module and found.qualname.startswith(f"{check.qualname}.<locals>.")
-        for check in checks.values())}
+    return {key: found for path in _paths() for key, found in _discovered_in(path).items()}
+
+
+def discovered_of(key: str) -> Found:
+    """``key``'s check, its module's source alone read."""
+    (path,) = (path for path in _paths() if _module(path) == key.partition(":")[0])
+    return _discovered_in(path)[key]
 
 
 def _op(text: ast.AST) -> str | None:
@@ -385,21 +400,31 @@ def _read(plant: Plant, verdict, annotation: str, fire: bool) -> bool:
     return fired if type(fired) is not bool else not fired
 
 
-def problems(found: Found, code, plant: Plant) -> tuple[list[str], int | None]:
+def run(code, case) -> tuple[list[Outcome], object, Exception | None]:
+    """``case()`` watched: the check's outermost calls, and what the case returned or raised."""
+    with watched(code) as watch:
+        try:
+            verdict, error = case(), None
+        except Exception as exc:   # judged by `problems`
+            verdict, error = None, exc
+    return watch.outcomes, verdict, error
+
+
+def problems(found: Found, code, plant: Plant, runs: dict, shared: frozenset) -> tuple[list[str], int | None]:
     """What is wrong with ``plant`` (empty when its fault fires and its clean case is silent, both through the watched
-    call), and the raise or assert of the check's own body its fault left from."""
+    call), and the raise or assert of the check's own body its fault left from. ``runs``: each case's `run` by the case,
+    so a case several plants share (``shared``) runs once (a case takes nothing), each plant reading its own copy of the
+    return."""
     wrong, site = [], None
     for case, fire in ((plant.fault, True), (plant.clean, False)):
         role = "fault" if fire else "clean case"
-        with watched(code) as watch:
-            try:
-                verdict, error = case(), None
-            except Exception as exc:   # judged below
-                verdict, error = None, exc
-        if not watch.outcomes:
+        if case not in runs:
+            runs[case] = run(code, case)
+        outcomes, verdict, error = runs[case]
+        if not outcomes:
             wrong.append(f"{role} never called the check")
             continue
-        outcome = watch.outcomes[-1]
+        outcome = outcomes[-1]
         kind, value = outcome.kind, outcome.value
         if error is not None:
             if kind != "unwind" or value is not error:
@@ -421,7 +446,8 @@ def problems(found: Found, code, plant: Plant) -> tuple[list[str], int | None]:
             wrong.append(f"{role}: the check's return cannot be copied as it returns ({outcome.snapshot.error!r})")
         elif plant.raises is None:
             try:
-                good = _read(plant, outcome.snapshot, found.annotation, fire)
+                good = _read(plant, _snapshot(outcome.snapshot) if case in shared else outcome.snapshot,
+                             found.annotation, fire)
             except TypeError as exc:
                 wrong.append(f"{role}: {exc}")
                 continue
@@ -435,9 +461,11 @@ def problems(found: Found, code, plant: Plant) -> tuple[list[str], int | None]:
 def check_problems(found: Found, plants: tuple[Plant, ...]) -> list[str]:
     """Every plant's problems; a verdict check without a fault that fires by its verdict; the raises and asserts of the
     check's own body no fault left from."""
-    code, wrong, reached = code_of(found), [], set()
+    code, wrong, reached, runs = code_of(found), [], set(), {}
+    cases = Counter(case for plant in plants for case in (plant.fault, plant.clean))
+    shared = frozenset(case for case, uses in cases.items() if uses > 1)
     for plant in plants:
-        plant_wrong, site = problems(found, code, plant)
+        plant_wrong, site = problems(found, code, plant, runs, shared)
         wrong += plant_wrong
         reached.add(site)
     if VERDICT.search(found.annotation) and all(plant.raises for plant in plants):
@@ -458,17 +486,19 @@ def test_every_exclusion_is_a_found_check_without_a_plant():
     assert NOT_CHECKS.keys() <= discovered().keys() and not NOT_CHECKS.keys() & PLANTS.keys()
 
 
-REGISTRIES = ("from tensor_engine import primitives; from tensor_engine.calculus import executed_transforms; "
-              "print(sorted(primitives.PRIMITIVES), [t.name for t in executed_transforms()])")
+def registries() -> str:
+    from tensor_engine import primitives
+    from tensor_engine.calculus import executed_transforms
+    return repr((sorted(primitives.PRIMITIVES), [t.name for t in executed_transforms()]))
 
 
 def test_importing_the_plants_leaves_the_engine_s_registries_as_they_were():
     """Every test file's worker imports the plants at collection: a plant defined at import must not register in
-    the engine (a transform subclass would join every later `executed_transforms`)."""
-    def registries(prelude: str) -> str:
-        return subprocess.run([sys.executable, "-c", prelude + REGISTRIES], cwd=ROOT, capture_output=True, text=True,
-                              check=True).stdout
-    assert registries("import tests.test_plants; ") == registries("")
+    the engine (a transform subclass would join every later `executed_transforms`). This worker imported them; a fresh
+    interpreter imports the engine alone."""
+    fresh = subprocess.run([sys.executable, "-c", f"{inspect.getsource(registries)}\nprint(registries())"], cwd=ROOT,
+                           capture_output=True, text=True, check=True).stdout.strip()
+    assert registries() == fresh
 
 
 def test_every_def_of_the_layer_states_its_return_type():
@@ -484,7 +514,7 @@ NO_CORE = pytest.mark.skipif(not core.available(), reason="the verified core is 
 @pytest.mark.parametrize("key", [pytest.param(key, marks=[NO_CORE] * any(p.core for p in plants))
                                  for key, plants in sorted(PLANTS.items())])
 def test_the_plants_fire_and_the_clean_cases_are_silent(key):
-    assert not (found := check_problems(discovered()[key], PLANTS[key])), found
+    assert not (found := check_problems(discovered_of(key), PLANTS[key])), found
 
 
 # negative controls of the harness, on checks by the rules above

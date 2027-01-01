@@ -37,8 +37,8 @@ def guards(check, clean: tuple, faults, raises=ValueError) -> tuple[Plant, ...]:
         faults, raises = tuple(faults), tuple(faults.values())
     faults = tuple(faults)
     each = raises if isinstance(raises, tuple) else (raises,) * len(faults)
-    return tuple(Plant(lambda a=a: check(*a), lambda: check(*clean), raises=e)
-                 for a, e in zip(faults, each, strict=True))
+    silent = lambda: check(*clean)      # noqa: E731  one case, run once for all (`test_plants.problems`)
+    return tuple(Plant(lambda a=a: check(*a), silent, raises=e) for a, e in zip(faults, each, strict=True))
 
 
 def calls(owner, name: str, run) -> list[tuple[tuple, dict]]:

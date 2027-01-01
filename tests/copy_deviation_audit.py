@@ -13,11 +13,12 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import (ADAM, MSE, SGD, Assumptions, EngineOptimizer, Graph, copies, derive_for, parameterize, solve,
-                           trace)
+from tensor_engine import (ADAM, MSE, SGD, Assumptions, EngineOptimizer, Graph, copies, derive_for, parameterize,
+                           rule_memo, solve, trace)
 from tensor_engine.checks import Fired
 from tensor_engine.exponents import ONE, Mono, mono_max
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.provenance import memoized
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.rules import Channel, ParamScales
 from tensor_engine.errors import DerivationError
@@ -286,13 +287,13 @@ def deviation_misses(case: Case) -> Fired:
 
 def _lp_deviations(graph: Graph) -> tuple[dict, list]:
     """The LP's deviation as `solve._deviation_var` returned it when the build visited each op (by output name and
-    axis) and the build's rows."""
+    axis) and the build's rows, built in a derive's memo scope (outside one every reading reruns)."""
     returned, real = {}, solve._deviation_var
 
     def recorded(g, op, *args):
         returned[(op.output.name, args[-1].axis)] = real(g, op, *args)
         return returned[(op.output.name, args[-1].axis)]
-    with mock.patch.object(solve, "_deviation_var", recorded):
+    with mock.patch.object(solve, "_deviation_var", recorded), memoized({}), rule_memo.scope():
         built = solve.build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {})
     return returned, [row for row, _ in built.rows]
 
