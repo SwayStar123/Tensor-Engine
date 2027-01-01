@@ -212,13 +212,20 @@ def _stream_start(moved: bool):
                                  steps=1, device="cpu", stack_sizes={"depth": 1})
 
 
+@cache
+def _fused_mhc() -> tuple:
+    """`_FusedMHC`'s trace along depth and its derivation (shared by `_slices_lost`'s fault and clean case)."""
+    from tests.mhc_depth_cases import _FusedMHC
+    traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "depth": (1, 2)})
+    return traced, derive_for(traced.graph, ADAM)
+
+
 def _slices_lost(lost: bool):
     """`_module_measure` of `_FusedMHC` along depth, its row slices' gradients recorded at the first pass; with
     ``lost``, missing at the second (forced), so null blocks would be left out at one pass and pooled at the other."""
     from tests.mhc_depth_cases import _FusedMHC
-    traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
-                   axes={"width": (32, 64), "depth": (1, 2)})
-    d = derive_for(traced.graph, ADAM)
+    traced, d = _fused_mhc()
     real, passes = V._slices_unrecorded, []
 
     def unrecorded(stepper, positions, changed_null, residues):
