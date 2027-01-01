@@ -615,18 +615,10 @@ class ConformanceCase:
         if not (expected := expected_quantities(graph, first_pass=step == 1, first_step=first_step_rows(
                 step, kwargs.get("positions", ONE), axis))):
             raise ValueError("a conformance case must have at least one expected quantity")
-        def run(seeds, first_seed, level):       # the level is the family's: set by its rows (`pilot_confirm`)
+        def run(seeds, first_seed, level) -> list:       # the level is the family's: set by its rows (`pilot_confirm`)
             return conformance(graph, optimizer, axis, allowance=self.allowance,
                                **{**kwargs, "seeds": seeds, "seed_offset": first_seed})
-        if "seeds" in kwargs:
-            checks = run(kwargs["seeds"], 0, None)
-        else:
-            pilot, _, capped, checks = pilot_confirm(run, lambda found: found, case_level, default_pilot(MAX_SEEDS),
-                                                     MAX_SEEDS, self.allowance)
-            if capped:
-                raise ValueError(f"underpowered: {sorted(capped)} need more than {MAX_SEEDS} seeds (capped)")
-            if n_tests(checks) != n_tests(pilot):
-                raise ValueError("the confirmation's tests differ from the pilot's: not at the pilot's frozen level")
+        checks = run(kwargs["seeds"], 0, None) if "seeds" in kwargs else sized_case_run(run, self.allowance)
         if (got := measured(checks)) != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
         return expect(checks, self.deviations(), axis)
@@ -658,7 +650,7 @@ def variance_bound(df: float) -> float:
 PILOT_SEEDS = next(n for n in range(2, 1000) if variance_bound(n - 1) <= VARIANCE_INFLATION)
 
 
-def case_level(checks: Sequence[Check | Finding]) -> float:
+def case_level(checks: Sequence) -> float:
     """`gate`'s level over ``checks``: ERROR_RATE split over their tests."""
     return ERROR_RATE / max(n_tests(checks), 1)
 
@@ -668,7 +660,7 @@ def default_pilot(cap: int) -> int:
     return max(2, min(PILOT_SEEDS, cap // 2))
 
 
-def confirmation_seeds(pilot: Iterable[Check | Finding], level: float, pilot_seeds: int, cap: int,
+def confirmation_seeds(pilot: Iterable, level: float, pilot_seeds: int, cap: int,
                        allowance: float | None = None, quantities: Collection[str] | None = None) -> tuple:
     """(seeds, capped): the seeds of the run confirming a ``pilot`` (at most ``cap``, at least ``pilot_seeds``) and the
     (quantity, name) rows whose need exceeds ``cap``. Per judged row (``quantities``: only these) the need is the most
@@ -690,6 +682,18 @@ def confirmation_seeds(pilot: Iterable[Check | Finding], level: float, pilot_see
             capped.add((c.quantity, c.name))
         need.append(max(row))
     return min(max(need), cap), capped
+
+
+def sized_case_run(run: Callable, allowance: float) -> list:
+    """A conformance case's rows on a confirmation sized by its pilot (`pilot_confirm`); refused when a row needs more than
+    `MAX_SEEDS` (underpowered: capped) or the confirmation's tests differ from the pilot's (not at the frozen level)."""
+    pilot, _, capped, checks = pilot_confirm(run, lambda found: found, case_level, default_pilot(MAX_SEEDS), MAX_SEEDS,
+                                             allowance)
+    if capped:
+        raise ValueError(f"underpowered: {sorted(capped)} need more than {MAX_SEEDS} seeds (capped)")
+    if n_tests(checks) != n_tests(pilot):
+        raise ValueError("the confirmation's tests differ from the pilot's: not at the pilot's frozen level")
+    return checks
 
 
 def pilot_confirm(run: Callable, rows_of: Callable, level_of: Callable, pilot_seeds: int, cap: int,
@@ -4604,7 +4608,7 @@ def confirmed(build: Callable, example: Callable, traced, derivation: Derivation
         raise ValueError(f"pilot seeds {pilot_seeds}, max seeds {max_seeds}: need 2 <= pilot seeds <= max seeds")
     first = options.pop("first_seed", 0)
 
-    def run(seeds, first_seed, level):
+    def run(seeds, first_seed, level) -> Mapping:
         frozen = {} if level is None else {"level": level}
         return module_conformance(build, example, traced, derivation, rules, optimizer, ratios, seeds=seeds,
                                   first_seed=first + first_seed, **frozen, **options)

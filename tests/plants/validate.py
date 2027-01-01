@@ -52,6 +52,14 @@ def _stale(measured: float) -> list:
     return stale([expect([replace(AT, measured=measured)], [BELOW], "width")], [BELOW], MODULE_SIZES)
 
 
+def _sized(se: float = 0.001, extra: bool = False) -> list:
+    """`sized_case_run` on a one-row case of spread ``se``; ``extra``: its confirmation runs a test the pilot did not."""
+    def run(seeds, first_seed, level) -> list:
+        row = replace(AT, se=se, seeds=seeds)
+        return [row, replace(row, name="extra")] if extra and first_seed else [row]
+    return validate.sized_case_run(run, MLP_SIZES)
+
+
 def _mlp_fired(checks) -> bool:
     return bool(validate.fired(checks, MLP_SIZES))
 
@@ -410,6 +418,9 @@ PLANTS = {
         Plant(lambda: _case_measure(True), _case_measure, fired=_mlp_fired, silent=MLP_CLEAN),
         Plant(lambda: _case_measure(edit=DROPPED), _case_measure, raises=ValueError),
         Plant(lambda: _case_measure(graph=_bare_loss), _case_measure, raises=ValueError)),
+    "tensor_engine.validate:sized_case_run": (
+        Plant(lambda: _sized(se=1.0), _sized, raises=ValueError),      # a spread no `MAX_SEEDS` powers: capped
+        Plant(lambda: _sized(extra=True), _sized, raises=ValueError)),     # a test the pilot did not run
     "tensor_engine.validate:conformance": Plant(lambda: _mlp_conformance(True), lambda: _mlp_conformance(False),
                                                 fired=_mlp_fired, silent=MLP_CLEAN),
     "tensor_engine.validate:_checks": (
