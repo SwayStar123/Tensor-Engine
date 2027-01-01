@@ -8012,13 +8012,14 @@ def _scoped(init: dict):
 
 @contextmanager
 def _standalone(init: dict):
-    """Outside a derivation (no init provenance scope open), the scopes `derive_for` opens, at zero set ``init``: each
-    reading then runs once, as inside one. Inside one, nothing: a suspended rule memo stays suspended."""
-    from .provenance import memoized, memoized_state     # cycle: provenance imports solve
+    """Where no init provenance scope is open, `_scoped` and a rule memo scope, as `derive_for` opens them: each reading
+    then runs once, as inside a derivation. Under an open one, nothing, so a derivation's suspended rule memo stays
+    suspended. Not around `evaluate`'s refreshes: `provenance.refreshing` guards the provenance memo, not this one."""
+    from .provenance import memoized_state     # cycle: provenance imports solve
     if memoized_state() is not None:
         yield
         return
-    with memoized(init), rule_memo.scope():
+    with _scoped(init), rule_memo.scope():
         yield
 
 
@@ -8404,7 +8405,7 @@ def _sweep(*args, **kwargs):
     return out
 
 
-@structural.scope()     # a sweep outside a derivation (a probe, a reading) shares its structural facts too
+@structural.scope()     # a sweep under a reading's init provenance scope (`_standalone` opens no memo there) too
 def _swept(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
            sweeps: int | None = None, weak: tuple | None = None, ceiling: dict | None = None,
