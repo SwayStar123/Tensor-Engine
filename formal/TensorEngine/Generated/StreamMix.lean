@@ -32,7 +32,7 @@ def coherent_sum_identity : Prop :=
     (n : ℕ) (u : Fin n → Ω → ℝ) (hr_memlp_two : ∀ i, MemLp (u i) 2 volume),
     ∫ ω, (∑ i, u i ω) ^ 2 ≤ (n : ℝ) * ∑ i, ∫ ω, (u i ω) ^ 2
 
-/-- A lower bound of `coherent_sum_identity`'s change, on the premises coherent averages. -/
+/-- A lower bound for `coherent_sum_identity`, on the premises coherent averages. -/
 def coherent_sum_lower : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (u : Fin n → Ω → ℝ) (hr_memlp_two : ∀ i, MemLp (u i) 2 volume) (μ C : ℝ) (hd_nonnegative_constant : 0 ≤ C)
