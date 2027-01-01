@@ -900,13 +900,13 @@ def test_an_exact_cancellation_through_a_scaled_sum_is_zero_at_init():
 
 @pytest.mark.parametrize("through", ["reshape", "bias", "gain", "act", "dropout"])
 def test_an_unevaluated_constant_meeting_arithmetic_is_not_read_as_nonzero(through):
-    """b = op(h + 1) is a constant at init the engine does not evaluate (p = 0 dropout draws nothing), so b * b - 1 may
-    cancel: refused, not nonzero."""
+    """b = op(h + 1) is a constant at init the engine does not evaluate (p = 0 dropout draws nothing; relu(1) = 1 it
+    does, so sigmoid), so b * b - 1 may cancel: refused, not nonzero."""
     g = Graph()
     x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
     a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
     b = {"reshape": lambda: g.reshape(a, (d,), "b"), "bias": lambda: g.bias(a, "b"),
-         "gain": lambda: g.gain(a, "b", (d,)), "act": lambda: g.act(a, "relu", "b"),
+         "gain": lambda: g.gain(a, "b", (d,)), "act": lambda: g.act(a, "sigmoid", "b"),
          "dropout": lambda: g.dropout(a, 0.0, "b")}[through]()
     g.loss(g.mul(g.offset(g.mul(b, b, "m"), "q", value=-1.0), g.linear(x, d, "V"), "out"))
     with pytest.raises(DerivationError, match="constants at init .* is not derived"):
