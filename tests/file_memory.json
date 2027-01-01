@@ -2886,6 +2886,7 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:row_step_hits]": [0.0, -0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:sinkhorn_logit_range.<locals>.margin]": [0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:sinkhorn_logit_range]": [0.01, -0.0],
+  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:sized_case_run]": [0.01, -0.05],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:spread_attention]": [0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:stale]": [-0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.validate:transferable]": [-0.0, 0.0],
