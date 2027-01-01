@@ -1,5 +1,6 @@
 """Map mode (`-p tests.map_mode`, with ``TE_COVERAGE_MAP=<dir>``): each scheduling unit's dependencies for the coverage
-map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the session's end.
+map (`tools/premerge.py`), written per worker process to ``<dir>/<worker>-<pid>.json`` after each unit it finishes
+(replaced atomically: a crashed worker keeps the units it finished, a replacement or resumed worker adds its own file).
 
 - Executed files: a fresh sysmon coverage session per unit, per setup of a non-function-scoped fixture (its users get
   its files) and one for everything else (imports, collection). A sysmon session records a line on its first hit
@@ -312,6 +313,7 @@ def pytest_runtest_protocol(item, nextitem):
         if nextitem is None or schedule.unit_of(nextitem.nodeid) != unit:
             _pop()
             _reset()
+            _write()
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -323,17 +325,32 @@ def pytest_runtest_teardown(item):
             _users.setdefault(f"{fixture.argname}@{fixture.baseid}", set()).add(schedule.unit_of(item.nodeid))
 
 
-def pytest_sessionfinish(session):
-    while _stack:
-        _pop()
+def _write() -> None:
+    """This worker's records so far, the open import session's lines included."""
     _shared()
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "controller")
-    DIR.mkdir(parents=True, exist_ok=True)
+    lines = {name: set(found) for name, found in _import_lines.items()}
+    for bucket, session in _stack:      # between units only the import session is open
+        session.stop()
+        data = session.get_data()
+        for path in data.measured_files():
+            if (name := _relative(path)) is not None:
+                lines.setdefault(name, set()).update(data.lines(path) or ())
+        session.start()
 
     def listed(kind):
         return {key.split(":", 1)[1]: sorted(files) for key, files in _files.items() if key.startswith(kind)}
-    data = {"units": listed("unit:"), "fixtures": listed("fixture:"),
-            "users": {fixture: sorted(units) for fixture, units in _users.items()},
-            "import_lines": {name: sorted(lines) for name, lines in _import_lines.items()},
-            "import_reads": {module: sorted(reads) for module, reads in _import_reads.items()}}
-    (DIR / f"{worker}.json").write_text(json.dumps(data), encoding="utf-8")
+    record = {"units": listed("unit:"), "fixtures": listed("fixture:"),
+              "users": {fixture: sorted(units) for fixture, units in _users.items()},
+              "import_lines": {name: sorted(found) for name, found in lines.items()},
+              "import_reads": {module: sorted(reads) for module, reads in _import_reads.items()}}
+    DIR.mkdir(parents=True, exist_ok=True)
+    path = DIR / f"{os.environ.get('PYTEST_XDIST_WORKER', 'controller')}-{os.getpid()}.json"
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(record), encoding="utf-8")
+    os.replace(temp, path)
+
+
+def pytest_sessionfinish(session):
+    while _stack:
+        _pop()
+    _write()

@@ -205,13 +205,15 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     (suite / "test_zclear.py").write_text(shared + "def test_clear():\n" + memo + "    slope.cache_clear()\n")
     (suite / "tests" / "test_lineage.py").write_text(     # a `schedule.PER_TEST` file: a unit per test
         "from memo import context\n\n\ndef test_fill():\n    assert context() is not None\n\n\n"
-        "def test_hit():\n    assert context() is not None\n\n\ndef test_last():\n    pass\n")
+        "def test_hit():\n    assert context() is not None\n\n\ndef test_last():\n    pass\n\n\n"
+        "def test_crash():\n    import os\n    os._exit(3)\n")     # the worker dies: what it finished stays recorded
     records = tmp_path / "records"
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.conftest",
                            "-p", "tests.map_mode", "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO,
                           text=True, capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
-    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.returncode == 3, done.stdout + done.stderr
     units = premerge.build(records, "sha")["units"]
+    assert "tests/test_lineage.py::test_crash" not in units
     one, two, three, clear = (units[f"test_{name}.py"] for name in ("one", "two", "three", "zclear"))
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two
