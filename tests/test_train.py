@@ -179,7 +179,7 @@ def test_passing():
 def test_plain():
     note("plain", "in")
     deadline = time.monotonic() + 30
-    beside = {"b0", "b1", "master"}
+    beside = {"b0", "b1", "b2", "master"}
     while pathlib.Path.cwd().name in beside and time.monotonic() < deadline:
         if beside <= {line.split(":")[1] for line in LOG.read_text().split() if line.startswith("plain:")}:
             break
@@ -222,13 +222,13 @@ def test_fake():
 def test_red():
     assert False
 """
-# fails once, while verifying
+# fails once, in the second verify round
 SHAKY = """import os, pathlib
 
 
 def test_shaky():
     home = pathlib.Path(os.environ["TRAIN_HOME"])
-    if (home / "1/logs/verify-1.log").exists() and not (home / "shaken").exists():
+    if (home / "1/logs/verify-2.log").exists() and not (home / "shaken").exists():
         (home / "shaken").write_text("")
         assert False
 """
@@ -450,16 +450,16 @@ def test_a_branch_adding_test_cost_or_raising_the_budget_is_dropped_with_its_num
     assert "cost plain not timed: no test units on the branch (delta <= 0)" in line
 
 
-@pytest.mark.parametrize("fault", [False, True])
-def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the_whole_suite(toy, fault):
+def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the_whole_suite(toy):
     """Reruns take the failing nodes alone: test_b of the order file passes so, and reruns with its unit, so it is not
     flaky; test_needs' test_b fails alone everywhere, so master's failing alone excuses nothing; a collection error is
     its file's node, and a known red of that file on master excuses nothing; the passing test of test_big reruns only
-    in b0, which fails others of its unit. Master reruns alone on the 3 workers, then b0 and b1 beside each other on
-    3 // 2 each; their plain tests overlap, their Lean ones never do.
-    Both branches add a unit, which has no row until the land writes it: the rows test fails only the one leaving a row
-    of no unit. With no failure to drop a branch for, the one adding units the land can write no row for is dropped: a
-    skipped one, one failing once, one without a peak reading, and a new case of an unchanged test file."""
+    in b0, which fails others of its unit. Master reruns alone on the 3 workers, then b0, b1 and b2 beside each other
+    on 3 // 3 each; their plain tests overlap, their Lean ones never do.
+    Every branch adds units, which have no row until the land writes them: the rows test fails only the one leaving a
+    row of no unit (red). The next round has no failure to drop a branch for, so idle is dropped for its units the
+    land can write no row for: a skipped one, one failing once, one without a peak reading, and a new case of an
+    unchanged test file; good adds a unit too and lands."""
     bare, clone, home = toy
     units = [f"tests/test_{name}.py" for name in ("big", "core", "fake", "import", "needs", "rows")]
     rows = {unit: [0.1, 1] for unit in [*units, "tests/test_conformance_cases.py::[run]"]}
@@ -467,30 +467,24 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the
                       "tests/test_conformance_cases.py": CASES, "cases/run": "",
                       "tests/test_rows.py": ROWS, "tests/file_times.json": json.dumps({"seconds": rows, "wall": None}),
                       "tests/known_reds.txt": HEADER + "tests/test_import.py::test_red\n"})
-    order = ORDER if fault else ORDER.replace("assert not state", "pass")
     stale = json.dumps({"seconds": rows | {"tests/test_gone.py": [0.1, 1]}, "wall": None})
-    branch(clone, "red", {"tests/test_order.py": order,
-                          **({"x.txt": "x", "tests/file_times.json": stale} if fault else {})})
+    branch(clone, "red", {"tests/test_order.py": ORDER, "x.txt": "x", "tests/file_times.json": stale})
     branch(clone, "good", {"tests/test_other.py": NOTED.replace("{name}", "other")})
-    idle = [] if fault else ["idle"]
-    for name in idle:
-        branch(clone, name, {"tests/test_idle.py": SKIPPED, "tests/test_shaky.py": SHAKY,
-                             "tests/test_nopeak.py": PASSING, "cases/skip": ""})
-    done = start(clone, home, "red", "good", *idle, workers=3)
+    branch(clone, "idle", {"tests/test_idle.py": SKIPPED, "tests/test_shaky.py": SHAKY,
+                           "tests/test_nopeak.py": PASSING, "cases/skip": ""})
+    done = start(clone, home, "red", "good", "idle", workers=3)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert log(bare)[1:] == ["work"] * (1 if fault else 2) + ["other", "init"]
+    assert log(bare)[1:] == ["work", "other", "init"]
     assert ("skipped red (fails alone on master: tests/test_big.py::test_lean, tests/test_big.py::test_plain, "
             "tests/test_import.py, tests/test_needs.py::test_b, tests/test_order.py::test_b, "
-            "tests/test_rows.py::test_rows (see" in report(home)) == fault
-    assert "2 rounds" in report(home)
+            "tests/test_rows.py::test_rows (see" in report(home))
     assert ("skipped idle (adds units the land can write no row for (failed, not run, Lean skipped or no peak "
             "reading): tests/test_conformance_cases.py::[skip], tests/test_idle.py, tests/test_nopeak.py, "
-            "tests/test_shaky.py)" in report(home)) != fault
-    assert runs(home).count("other") == 3       # the cost run, then each verify round
-    if not fault:
-        return
+            "tests/test_shaky.py)" in report(home))
+    assert "3 rounds" in report(home)
+    assert runs(home).count("other") == 4       # the cost run, then each verify round
     lines = [line.split(":") for line in runs(home) if ":" in line]
-    beside = {"b0", "b1"}
+    beside = {"b0", "b1", "b2"}
     assert {(name, tree) for name, tree, _, _ in lines} == \
         {("passing", "tree"), ("passing", "b0")} | \
         {(name, tree) for name in ("plain", "lean") for tree in {"tree", "master"} | beside}
