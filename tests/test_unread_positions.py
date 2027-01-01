@@ -1233,3 +1233,17 @@ def test_derived_reads_match_the_gradient_support_of_compositions(name):
             kept = {f for f in range(width) if any(lo * width <= f < hi * width for lo, hi in parts)}
             live_features = {f for f in range(width) if by_feature[f]}
             assert live_features <= kept, f"{name}: {tensor.name} has a gradient at an unread feature"
+
+
+def test_a_fold_covers_a_grid_unpatchify_but_not_a_hidden_input_coordinate():
+    """`Map.covers` of a fold (`index_maps.fold_covers`, the core's `foldCovers`): a 2-D unpatchify whose patch dims
+    are hidden keeps every seen input coordinate fixed by the output's; a packed input axis holding a dim named once
+    is seen, so folding it into an unrecorded output axis does not cover."""
+    from tensor_engine.graph import Dim, Tensor
+    f2, c, d, n = Dim("f2", Mono(), 2), Dim("c", Mono(), 3), Dim("d", Mono(), 8), Dim("n", Mono(), 8)
+    rows, cols = (("floordiv", ("input", "x", k), 2) for k in (2, 3))
+    patches = Tensor("p", (f2, f2, c), layout=("batch", rows, f2, cols, f2, c))
+    grid = Tensor("g", (c,), layout=("batch", ("mul", 2, rows), ("mul", 2, cols), c))
+    assert index_maps.fold_covers(patches, grid)
+    packed = Tensor("q", (d, n, n), layout=("batch", ("mul", d, n), n))
+    assert not index_maps.fold_covers(packed, Tensor("r", (n,), layout=("batch", 64, n)))

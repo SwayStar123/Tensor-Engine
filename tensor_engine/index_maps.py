@@ -383,25 +383,22 @@ def fold_covers(x: Tensor, y: Tensor) -> bool:
     if None in layouts or any("infer" in layout for layout in layouts):     # an unknown extent names no one quantity
         return False
     enc = _Encoder()
-    sides = [" ".join([str(len(t.physical_layout)), *(f"{enc.expr(_packed(a))} {int(s)}" for a, s in
-                                                      zip(t.physical_layout, _seen(t, lead=t is x)))])
+    sides = [" ".join([str(len(t.physical_layout)), *(f"{enc.expr(a)} {int(s)}" for a, s in
+                                                      zip(t.physical_layout, _seen(t, t is x)))])
              for t in (x, y)]
     return ask(f"reads.covers {sides[0]} {sides[1]}") == "1"
 
 
-def _packed(axis):
-    return ("mul", *factors(axis)) if len(factors(axis)) > 1 else axis
-
-
-def _seen(t: Tensor, lead: bool) -> list[bool]:
-    """Which recorded axes a read of ``t`` distinguishes: a dim ``t`` names once, and its recorded position axis; with
-    ``lead`` (an input) any other lead axis too where it records none, since a point there is not pinned."""
-    index, layout = recorded_index(t), t.physical_layout
-    def seen(i, a):
-        if holds_features(a):
-            return all(isinstance(d, Dim) and t.dims.count(d) == 1 for d in factors(a))
-        return i == index or lead and index is None and i > 0 and not (isinstance(a, int) and a == 1)
-    return [seen(i, a) for i, a in enumerate(layout)]
+def _seen(t: Tensor, source: bool) -> list[bool]:
+    """Which recorded axes a read of ``t`` distinguishes. A ``source`` (the input, where more seen is safe): a feature
+    axis holding a dim it names once, its recorded position axis, and where it records none every lead axis but an
+    example or unit one. Else (the output, where less seen is safe): a feature axis of dims it names once only, and its
+    recorded position axis."""
+    from .counts import _example_axis
+    index, some = recorded_index(t), any if source else all
+    return [some(t.dims.count(d) == 1 for d in factors(a)) if holds_features(a) else
+            i == index or source and index is None and not _example_axis(a) and a != 1
+            for i, a in enumerate(t.physical_layout)]
 
 
 def _recorded_axis(t: Tensor):
