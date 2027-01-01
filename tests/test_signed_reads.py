@@ -934,9 +934,14 @@ def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic, monkeypatc
     g.loss(out, MSE)
     if diagnostic:
         g.return_inputs.append(step)
-    r, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    if stack:       # a depth read's forward obligation binds per consumer: no certificate (`certificate.emit`)
+        with pytest.raises(solve.DerivationError, match="read: no certificate for a context-dependent forward domain"):
+            certificate.emit(lambda: derive_for(g, ADAM))
+        r, emitted = derive_for(g, ADAM), []
+    else:
+        r, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+        assert emitted
     _, rules, model, (v,), tape = _execute(g, {"x": torch.ones(1, 2, 8), "y": torch.ones(1, 2, 3)}, {"s": 3}, r=r)
-    assert emitted
     for cert, report in zip(emitted, certificate.check(emitted), strict=True):
         write, = (line.split() for line in cert.text.splitlines() if line.startswith("op ") and "feedback=1" in line)
         assert "out=step" in write and "loss=0" in write and report.rows is not None

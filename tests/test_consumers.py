@@ -137,8 +137,7 @@ RECORDS = {
            "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings",
            "lr_crossovers",     # a hint on which build decides the lr's branch (#501), not a claim the step reads
            "deduplicated",      # premises dropped beside a parent in ``assumes``: what the rule states, not executes
-           "step_positions",    # read only at a moved build, which these cases do not reach (`test_decay_reading`)
-           "step_limits"},      # read only for a moved build's step fields (`require_branch`), as ``step_positions``
+           "step_positions"},   # read only at a moved build, which these cases do not reach (`test_decay_reading`)
     Derivation: {
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
         "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",

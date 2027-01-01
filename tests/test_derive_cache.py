@@ -47,6 +47,16 @@ def test_an_engine_container_patched_in_place_or_a_name_added_leaves_the_engine_
     assert pristine.intact()
 
 
+def test_a_mock_patch_adding_an_inherited_method_to_an_engine_class_leaves_the_engine_not_pristine():
+    from unittest import mock
+    from tensor_engine.primitives.feature_reduce import FeatureReduce
+    pristine = derive_cache.pristine
+    assert pristine.intact() and "init_parity" not in vars(FeatureReduce)
+    with mock.patch.object(FeatureReduce, "init_parity", lambda self, op, xs, sweep: xs[0]):
+        assert not pristine.intact()
+    assert pristine.intact()
+
+
 def test_an_engine_instance_patched_by_attribute_or_through_its_dict_leaves_the_engine_not_pristine(monkeypatch):
     from tensor_engine.primitives import of
     primitive = of(mlp().ops[0])      # a registered rule object: its methods are engine state

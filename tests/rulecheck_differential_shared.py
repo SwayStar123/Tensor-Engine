@@ -1792,7 +1792,7 @@ def _flag_queries(graphs) -> dict[str, tuple[str, dict]]:
             return value
         return flag
 
-    def call(impl, fn, *args):
+    def call(impl, fn, *args, tied=False, graph=None):
         read.clear()
 
         def rule(*rule_args):
@@ -1803,11 +1803,11 @@ def _flag_queries(graphs) -> dict[str, tuple[str, dict]]:
                 calling[0] = False
 
         try:
-            return real_call({**impl, fn: rule}, fn, *args)
+            return real_call({**impl, fn: rule}, fn, *args, tied=tied, graph=graph)
         finally:
             if read and fn in ("forward", "delta", "backward"):
                 names = sorted(read)
-                fields = {**_call_fields(fn, *args), "names": "|".join(map(camel, names))}
+                fields = {**_call_fields(fn, *args, graph=graph), "names": "|".join(map(camel, names))}
                 queries[rf.query("flags", fields)] = (fn, {n: read[n] for n in names})
 
     with pytest.MonkeyPatch.context() as patch:

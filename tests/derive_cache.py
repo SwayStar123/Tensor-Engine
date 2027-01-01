@@ -144,7 +144,7 @@ class Pristine:
 
     def watch(self) -> None:
         """Note patches of engine modules, classes and containers by `MonkeyPatch.setattr` / `delattr` / `setitem` /
-        `delitem` and `mock.patch.dict`, until undone."""
+        `delitem`, `mock.patch` / `mock.patch.object` and `mock.patch.dict`, until undone."""
         from _pytest.monkeypatch import MonkeyPatch, derive_importpath
         from unittest import mock
         pristine = self
@@ -184,6 +184,16 @@ class Pristine:
         MonkeyPatch.setitem, MonkeyPatch.delitem = item(MonkeyPatch.setitem), item(MonkeyPatch.delitem)
         MonkeyPatch.setattr, MonkeyPatch.delattr = attribute(MonkeyPatch.setattr), attribute(MonkeyPatch.delattr)
         MonkeyPatch.undo = undo(MonkeyPatch.undo)
+
+        def target_entering(original):
+            @functools.wraps(original)
+            def entered(patcher):
+                found = original(patcher)
+                if pristine.engine_owner(patcher.target):
+                    pristine.patching[id(patcher)] = patcher
+                return found
+            return entered
+        mock._patch.__enter__, mock._patch.__exit__ = target_entering(mock._patch.__enter__), undo(mock._patch.__exit__)
         patch_dict = type(mock.patch.dict({}))
         patch_dict._patch_dict = entering(patch_dict._patch_dict)
         patch_dict._unpatch_dict = undo(patch_dict._unpatch_dict)
