@@ -935,6 +935,7 @@ def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
         train.state = {"base": "base", **state}
         assert train.env(train.tree).get(schedule.ROWS_BASE) == base
 
+
 def test_a_branch_changing_a_shared_helper_is_not_timed_and_one_changing_test_files_is(cost_train, monkeypatch,
                                                                                       tmp_path):
     """A table (`known_reds.txt`) is not a helper; an untimed branch raising the budget is still dropped."""
