@@ -46,13 +46,8 @@ theorem pullback_passes {op : OpInfo} {a : Assumptions} {gs out : List (Option E
   split at h
   · cases h
     rfl
-  rename_i hb
   have hp : op.broadcastUnbound = false ∧ op.broadcastCopies.getD i none = none := by
-    simp only [passes, Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true',
-      Option.isNone_iff_eq_none] at hp hb
-    rcases hp with hp | hp
-    · exact absurd (Or.inl hp) hb
-    · exact hp
+    simpa [passes] using hp
   rcases hx : gs[i]? with _ | x
   · rw [List.getElem?_eq_none_iff] at hx ⊢
     rw [(mapM_run h).1, List.length_zipIdx]

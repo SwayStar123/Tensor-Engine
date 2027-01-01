@@ -4,20 +4,20 @@ import TensorEngine.Rules.Gen
 namespace TensorEngine.Rules
 
 /-- `semantics.pullback`: each input's gradient (`none`: none) summed over the copies its input is broadcast along
-    (`Gen.pullback`, read at that input with `grad` its gradient); an op of one input (`vocabulary.broadcast_copies`:
-    none) or none of whose inputs is broadcast passes them. -/
+    (`Gen.pullback`, read at that input with `grad` its gradient); a single input (`vocabulary.broadcast_copies`: none)
+    or an op none of whose inputs is broadcast passes them. -/
 def pullback (op : OpInfo) (a : Assumptions) (gs : List (Option Exp)) : RuleM (List (Option Exp)) :=
-  if op.inputSizes.length ≤ 1 || op.broadcastCopies.isEmpty && !op.broadcastUnbound then pure gs else
+  if gs.length ≤ 1 || op.broadcastCopies.isEmpty && !op.broadcastUnbound then pure gs else
   gs.zipIdx.mapM fun
     | (none, _) => pure none
     | (some g, i) => do
       return Exp.maxList (← eval { op, xs := [], g := some g, p := none, ctx := { assumptions := a }, item := some i }
         Gen.pullback)
 
-/-- `pullback` passes gradient `i` unchanged (`Proofs/Core/Pullback.lean`): an op of one input, or an input broadcast
-    along no copies of an op whose extents are all bound. -/
+/-- `pullback` passes gradient `i` unchanged (`Proofs/Core/Pullback.lean`): its input is broadcast along no copies
+    of an op whose extents are all bound. -/
 def passes (op : OpInfo) (i : Nat) : Bool :=
-  op.inputSizes.length ≤ 1 || !op.broadcastUnbound && (op.broadcastCopies.getD i none).isNone
+  !op.broadcastUnbound && (op.broadcastCopies.getD i none).isNone
 
 /-- The op's backward rule set: the gradient's scale w.r.t. each input before the broadcast pullback (`none`: Python's
     `mono_max([])`), given the output's gradient scale `g`; `factor` is the op's resolved multiplier (`none` if it has
