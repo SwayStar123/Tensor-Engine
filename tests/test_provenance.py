@@ -2391,7 +2391,23 @@ def test_a_sum_its_graph_makes_identically_zero_refutes_noncancellation(factor, 
                                                (False, set(), {"diff"}))
 
 
-@pytest.mark.parametrize("case", ["recurrence", "filling gather", "family member", "reread draw", "viewed weight",
+def test_a_recurrence_reads_its_steps_fixed_point_parity(monkeypatch):
+    """`defn.parity` merges a recurrence's state over its steps: a running sum of an odd input stays odd."""
+    from types import SimpleNamespace
+    from tensor_engine.defn import parity, term
+    from tensor_engine.primitives import of
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    op = g.gain(x, "b", x.dims).producer
+    a = term.Input((term.B, term.P, *term.features(x.dims)), 0)
+    out = term.recurrence((a,), (term.B, *a.labels[2:]), a.labels, Mono(),
+                          lambda s, xi: (term.co("add", s, xi), term.co("add", s, xi)), "cumsum")
+    monkeypatch.setattr(parity, "term_for", lambda *_: term.Defn(out))
+    sweep = SimpleNamespace(out=SimpleNamespace(zero=frozenset(), reread=frozenset()), data=False)
+    assert parity.init_parity(of(op), op, [Parity.of({"s": -1})], sweep)["s"] == -1
+
+
+@pytest.mark.parametrize("case", ["filling gather", "family member", "reread draw", "viewed weight",
                                   "uncontracted input side", "reread product", "filled draw", "stopped weight"])
 def test_a_term_no_parity_rule_covers_is_never_read_odd_or_even(case, monkeypatch):
     """`defn.parity` on terms where a default would claim a parity the value need not have: an unbounded node or weight
@@ -2409,9 +2425,7 @@ def test_a_term_no_parity_rule_covers_is_never_read_odd_or_even(case, monkeypatc
     b = term.Param(a.labels[2:], (None,))
     drawn = case in ("reread draw", "reread product", "filled draw")
     monkeypatch.setattr(parity, "sign_symmetric_draw", lambda _: drawn)
-    if case == "recurrence":
-        out = term.Rec(a.labels, (a,))
-    elif case == "filling gather":
+    if case == "filling gather":
         tap = term.Label("tap", term.FEATURE, extent=3)
         out = term.move((*a.labels, tap), term.Aff(term.P, term.P, tap, 0, 0, kernel=3, fill=1.), a)
     elif case == "family member":
@@ -2436,7 +2450,7 @@ def test_a_term_no_parity_rule_covers_is_never_read_odd_or_even(case, monkeypatc
     monkeypatch.setattr(parity, "term_for", lambda *_: term.Defn(out))
     sweep = SimpleNamespace(out=SimpleNamespace(zero=frozenset(), reread=frozenset()), data=False)
     read = lambda: parity.init_parity(of(op), op, [Parity.of({"s": -1})], sweep)
-    if case == "recurrence" or weight:
+    if weight:
         with pytest.raises(TypeError, match="no parity rule"):
             read()
     else:
