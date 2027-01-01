@@ -73,15 +73,18 @@ def _record(event: str, args: tuple) -> None:
     _files.add(os.path.abspath(path))
 
 
-def install() -> None:
+def install(journaled: bool = True) -> None:
     """Record this process's reads from now on and append them to ``DISK_CACHE_JOURNAL`` at exit, where it is set
-    (idempotent); call it before anything is imported."""
+    (idempotent; ``journaled=False`` records without one, for a process reading `_files` itself); call it before
+    anything is imported."""
     global installed
-    if installed or not (journal := os.environ.get(JOURNAL)):
+    journal = os.environ.get(JOURNAL)
+    if installed or journaled and not journal:
         return
     installed = True
     sys.addaudithook(_record)
-    atexit.register(_flush, journal)
+    if journal:
+        atexit.register(_flush, journal)
 
 
 @functools.cache

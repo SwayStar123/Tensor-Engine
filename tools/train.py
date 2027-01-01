@@ -718,7 +718,7 @@ class Train:
                 shutil.copy(self.tree / table, TABLES_HOME / sha / Path(table).name)
         git(self.tree, "checkout", "HEAD", "--", *MEASURED)
         if not resume:
-            premerge.store(premerge.build(out / "reads", sha, unmapped))
+            premerge.store(premerge.build(out / "reads", sha, unmapped, set(summary["units"])))
         self.state.setdefault("postmerge", "green" if not resume else "green (resumed: no map stored)")
         (RUNNING / sha).unlink(missing_ok=True)
 
