@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import functools
 from dataclasses import replace
+from fractions import Fraction
 from unittest import mock
 
 import pytest
@@ -428,6 +429,30 @@ def test_a_fold_declared_to_cover_its_input_is_checked_against_the_executed_entr
     assert crop and not _oracle(crop)
     with _declared("reshape", lambda op, i, m: replace(m, covers=True)):
         assert _oracle(crop)
+
+
+def test_a_fold_whose_feature_dim_is_not_the_last_axis_keeps_no_coordinate():
+    """A fold of (batch, d, 4) into (batch, 4, d) moves d's coordinate: an output read of d's first half claims no part
+    of d and no EVERY (the executed backward reaches only d's even coordinates)."""
+    from tensor_engine import Graph
+    g = Graph()
+    d = g.dim("d", base_size=8)
+    x = g.input("x", g.dim("feats"), encoding="dense")
+    x.layout = ("batch", 4, *x.dims)
+    h = g.linear(x, d, "W")
+    h.layout = ("batch", 4, d)
+    t = g.reshape(h, (d,), "transposed")
+    t.producer.attrs.update(order=(0, 2, 1))
+    t.layout = ("batch", d, 4)
+    y = g.reshape(t, (d,), "folded")
+    y.producer.attrs.update(physical_shape=("batch", 4, d), source_batch_axis=0)
+    g.loss(g.linear(y, g.dim("out"), "head"))
+    half = index_maps.Reads(frozenset(), None, True, ((d, ((Fraction(0), Fraction(1, 2)),)),))
+    (read,) = index_maps.pulled(g, y.producer, half)
+    assert read.features == () and not read.every
+    v = torch.zeros(1, 8, 4, requires_grad=True)
+    v.reshape(1, 4, 8)[..., :4].sum().backward()
+    assert v.grad[0].abs().sum(1).nonzero().flatten().tolist() == [0, 2, 4, 6]
 
 
 def _batch_fold_sites() -> list:

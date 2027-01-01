@@ -115,11 +115,11 @@ class Map:
     ``regroups``: row-major merges and splits of adjacent feature dims, which keep a part of a dim and `every`.
     ``covers``: with ``moves``, every input point is read by some output point (a bijective fold).
     ``moves``: the position an entry reads depends on its other coordinates (a fold or unfold between positions and
-    features): no position is certain, though each read point is read at some position. ``detached``: its value flows, no gradient reads it (a stop-gradient, a
-    constant zero). ``lag``: none of its
-    positions before it is read (a constant first row, a state's factor before the state exists). ``unsure``: no read
-    through it is certain (a row may show no key); ``blind``: unsure for a reason a row analysis cannot clear (a
-    widened, cut or unrealized path, a zero gate, an unplaced part, a picked key)."""
+    features): no position is certain, though each read point is read at some position. ``detached``: its value flows,
+    no gradient reads it (a stop-gradient, a constant zero). ``lag``: none of its positions before it is read (a
+    constant first row, a state's factor before the state exists). ``unsure``: no read through it is certain (a row
+    may show no key); ``blind``: unsure for a reason a row analysis cannot clear (a widened, cut or unrealized path, a
+    zero gate, an unplaced part, a picked key)."""
     positions: object = "identity"
     keys: str = "identity"
     features: tuple = ()

@@ -172,7 +172,8 @@ end CExpr
     at every shape (integers at least 1 multiply to at least each; one at most 0 puts the least below the extent). -/
 def productFloor (as : List CExpr) : Option CExpr :=
   let fs := as.filter (·.free)
-  if 2 ≤ fs.length && fs.all (·.inClass) && as.all fun a => a.free || (a.exact.map fun v => decide (1 ≤ v)).getD false then
+  if 2 ≤ fs.length && fs.all (·.inClass) &&
+      as.all fun a => a.free || (a.exact.map fun v => decide (1 ≤ v)).getD false then
     some (.min fs)
   else none
 
@@ -819,7 +820,8 @@ def Flat.full (r : Flat) : Bool :=
 
 /-- A covering move pulls a full output back to the full input, keeping the proven existence flag.
     EVERY needs density or an EVERY output, each input dim placed and each regroup exact; after another
-    move no position is certain, so it claims only each point read at some position. Empty parts and unlocated reads clear the lower claims. -/
+    move no position is certain, so it claims only each point read at some position. Empty parts and
+    unlocated reads clear the lower claims. -/
 def leveled (mp : Map) (out read : Flat) (xDims yDims : List String) : Flat :=
   if read.unread then read else
   if mp.moves && mp.covers && out.full then { ALL with anyRead := read.anyRead } else

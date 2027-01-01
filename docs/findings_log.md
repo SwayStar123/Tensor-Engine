@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2027-01-01 — HDiT's unpatchify read was lost, which kept its zero readout's reading random
+
+A fold into a 2-D token grid lost the certain read (`Map.covers` was false at `reshape_19`), so each read upstream fell
+back to "some position" and P155's coherence never reached the network. Now `index_maps.fold_covers` asks the core
+(`foldCovers_sound`: a row-major regroup read at the points its seen axes name), a product count floor is its least free
+factor (`productFloor`), and a move keeps EVERY's some-position claim. HDiT then proves every read (unproven edges
+171 → 0) and each init reading equals its trained gradient: the zero readout, `out_proj` and AdaRMSNorm gates step
+coherently. Eps moves from `depth_outer^-1/2` below the trained gradient to the trained gradient (the mapping net's,
+n^-1).
+
 ## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
 
 `context_count` (refereed corrections to F200-V13, `fleet/V13`). One sequence's gradient G = Σ_u g_u x_uᵀ has P_eff = T

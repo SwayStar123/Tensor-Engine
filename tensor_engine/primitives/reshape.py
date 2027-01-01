@@ -123,9 +123,17 @@ def _keeps_positions(op) -> bool:
     return "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout) or _is_view(op)
 
 
+def _trailing_features(op) -> bool:
+    """Whether each recorded layout holds its tensor's dims as its last axes, in order."""
+    return all(t.physical_layout is None or not t.dims or tuple(t.physical_layout[-len(t.dims):]) == t.dims
+               for t in (op.inputs[0], op.output))
+
+
 def _coordinates_kept(op) -> bool:
-    """Whether each feature dim the regroup keeps keeps its coordinate: the entries after it are as many (its stride);
-    an unknown extent keeps none."""
+    """Whether each feature dim the regroup keeps keeps its coordinate: the dims are the layouts' last axes and the
+    entries after it are as many (its stride); an unknown extent keeps none."""
+    if not _trailing_features(op):
+        return False
     x, y = op.inputs[0].dims, op.output.dims
 
     def after(dims, d):         # the entries after d: their growth and the product of their base extents
@@ -168,12 +176,8 @@ def _swaps_positions(order, layout) -> bool:
 def _regroups(op) -> tuple[Regroup, ...]:
     """The row-major merge or split of adjacent feature dims a plain regroup makes (its input and output dims differ
     in one run of dims between identical ones), with the major dim's exact extent; none where that is not fixed."""
-    if {"order", "position_index", "physical_index", "select"} & set(op.attrs):
+    if {"order", "position_index", "physical_index", "select"} & set(op.attrs) or not _trailing_features(op):
         return ()
-    for t in (op.inputs[0], op.output):         # the dims are the layout's feature axes in order
-        layout = t.physical_layout
-        if layout is not None and t.dims and tuple(layout[-len(t.dims):]) != t.dims:
-            return ()
     x, y = op.inputs[0].dims, op.output.dims
     shorter = min(len(x), len(y))
     head = next((k for k in range(shorter) if x[k] is not y[k]), shorter)

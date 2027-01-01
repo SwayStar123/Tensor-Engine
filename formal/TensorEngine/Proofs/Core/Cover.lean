@@ -2,8 +2,8 @@
    entry are the same element where their flat indices agree), every input entry has an output entry such that each
    output entry agreeing with it on the seen axes is the reshape of an input entry agreeing with the first on the seen
    axes. This gives the `PointCovers` premise `Map.covers` states given two unproved encodings: the op is a row-major
-   reshape of its recorded layouts, and `index_maps.fold_covers`'s seen axes are the read analysis' visible
-   coordinates. -/
+   reshape of its recorded layouts (so their totals agree, `htot`, which `headKept` does not check), and
+   `index_maps.fold_covers`'s seen axes are the read analysis' visible coordinates. -/
 import Mathlib.Tactic.Linarith
 import TensorEngine.Core.Cover
 import TensorEngine.Proofs.Core.ReadsPull
