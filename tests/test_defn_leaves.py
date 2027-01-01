@@ -320,7 +320,7 @@ def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
     evaluator = semantics._evaluator
     visits = []
 
-    def count(node):        # every node's evaluator counts its runs (uncached: compiled in this test)
+    def count(node):        # every expression's evaluator counts its runs
         run = evaluator(node)
 
         def visit(env):
@@ -329,7 +329,7 @@ def test_shared_subexpressions_evaluate_once_per_graph_instruction(monkeypatch):
         return visit
 
     monkeypatch.setattr(semantics, "_evaluator", count)
-    monkeypatch.setattr(semantics, "_compiled", count)
+    monkeypatch.setattr(semantics, "_compiled", semantics._compiled.__wrapped__)      # uncached: compiled in this test
     ctx = SimpleNamespace(assumptions=Assumptions())
     values = dict.fromkeys(inputs, Mono())
     for op in g.ops[before:]:
