@@ -2,7 +2,7 @@
   "hooks": {
     "affine": ["position_reduce", "spatial_transform"],
     "averaging": [],
-    "axis_links": ["reshape"],
+    "axis_links": ["feature_reduce", "reshape"],
     "backward_zero": [],
     "base_value": [],
     "capture_inputs": ["add", "attend", "concat", "delta_rule", "depth_push", "depth_read", "hyper_residual", "keymask", "lerp", "mix", "pool", "residual", "route", "sinkhorn"],
