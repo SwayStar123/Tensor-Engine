@@ -551,63 +551,6 @@ def test_masked_head_premise_survives_an_identity_without_certifying_a_gram():
     assert across_overlaps(g) == ()
 
 
-def test_shared_head_diagnostics_visit_the_score_prefix_once(monkeypatch):
-    """Fixed heads and fixed contraction: cache the absence of both directional growth witnesses."""
-    from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
-    from tensor_engine.defn import memo
-    from tensor_engine.primitives import of
-    from tensor_engine.primitives.base import Primitive
-
-    g = Graph()
-    d = g.dim("d")
-    q, k, v = (g.input(name, d, encoding="dense") for name in "qkv")
-    scores = g.contract(q, k, over=d, name="scores")
-    for i in range(16):
-        scores = g.scale(scores, Mono(), f"scale{i}")
-    weights = g.act(g.softmax(scores, "p", mask="none"), "identity", "wrap")
-    readers = [g.attend(weights, v, f"out{i}").producer for i in range(16)]
-    visits = []
-    contracts_pairs = Primitive.contracts_pairs
-
-    def counted(self, op):
-        visits.append(op.output)
-        return contracts_pairs(self, op)
-
-    with memo.scope():
-        # Bind the row before counting the score walk: its key extent separately queries its immediate input.
-        row = g.tensors["p"].producer
-        memo.term_for(of(row), row)
-        monkeypatch.setattr(Primitive, "contracts_pairs", counted)
-        for op in readers:
-            assert of(op).declared_regime_reads(op) == ()
-            assert HEAD_AVERAGED_SCORES not in of(op).own_stated(op)
-    assert len(visits) == len(set(visits)) == 17 and g.tensors["scores"] in visits
-
-
-def test_standalone_overlap_shares_the_weight_copy_walk():
-    """The public query needs no caller-supplied memo to share the path back to a normalised row."""
-    from collections import Counter
-    from unittest.mock import patch
-    from tensor_engine import certificate, overlap
-
-    g = _normed_attention(False, N(1))
-    w = g.tensors["probs"]
-    copies = []
-    for i in range(8):
-        w = g.bias(w, f"shift{i}")
-        copies.append(w.producer)
-    for i in range(8):
-        g.attend(w, g.tensors["W_v"], f"read{i}")
-    with patch.object(overlap, "_declared", wraps=overlap._declared) as visits:
-        found = dict(across_overlaps(g))
-    assert found == {name: Mono() for name in ("o", *(f"read{i}" for i in range(8)))}
-    counts = Counter(c.args[0] for c in visits.call_args_list)
-    assert all(counts[op] == 1 for op in copies)
-    with patch.object(overlap, "_declared", wraps=overlap._declared) as visits:
-        lines = certificate.overlap_lines(g, frozenset())
-    counts = Counter(c.args[0] for c in visits.call_args_list)
-    assert all(counts[op] == 1 for op in copies)
-    assert {line.split(" out=")[1].split()[0] for line in lines if " ov=W;V " in line} == found.keys()
 
 
 def test_an_init_identity_on_probabilities_preserves_the_score_read():

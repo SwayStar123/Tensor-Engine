@@ -235,6 +235,9 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
     ("delta_rule_decay_weights", "effective memory"): "'not derived' is the erasure horizon's key rank, outside this "
                                                       "any-keys bound; its theta in [0, 2] is in its statement",
     ("rank_window", "statement"): "'not derived' names its scope: a sequence, not a matrix",
+    ("delta_rule_shared_projection", "a shared input's Gram across positions"): "'not derived' is the score-value "
+                                                                               "common-part law, outside this "
+                                                                               "fixed-input rank bound",
     ("depthmix_spread_weights", "random depth query"): "'not derived' is the entries' near-orthogonality and count, "
                                                        "outside this any-logits weight bound",
     ("rank_fraction_spread", "statement"): "'not derived' names its scope: a sequence, not a matrix",
