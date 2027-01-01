@@ -146,9 +146,11 @@ def read_snapshot(d) -> dict:
 
 
 def derived_from(graph, optimizer, start, assumptions: Assumptions | None = None, independent_of: tuple = ("depth",)):
-    """The derivation with its share iteration started from ``start`` (a `Propagation`): the fixed point it reaches."""
-    from tensor_engine import solve
-    with solve._certifying():
+    """The derivation with its share iteration started from ``start`` (a `Propagation`): the fixed point it reaches, in
+    the memo scopes `derive_for` opens (outside them every reading reruns)."""
+    from tensor_engine import rule_memo, solve
+    from tensor_engine.provenance import memoized
+    with memoized({}), rule_memo.scope(), solve._certifying():
         return solve._derive(graph, solve._for(graph, optimizer, assumptions or Assumptions()), independent_of, None,
                              start)
 

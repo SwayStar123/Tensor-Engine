@@ -1099,4 +1099,6 @@ def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_
                 warm = capped(budget)[0]
         assert bare == cold == warm, budget
         found.add(frozenset(cold))
+        if not cold:
+            break       # no sweep refused: every larger budget runs the unrefused evaluation compared above
     assert len(found) > 1       # the budgets span capped and derived readings
