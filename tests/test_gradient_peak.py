@@ -312,8 +312,9 @@ def test_the_unpeaked_first_sgd_step_attains_the_derived_exponent(quantity):
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
-def test_adam_and_muon_first_steps_are_the_same_with_or_without_the_peak_rule(optimizer):
-    assert first_step_slopes(optimizer) == first_step_slopes(optimizer, peak=False)
+def test_adam_and_muon_have_no_peak_rule(optimizer):
+    """A scale-invariant step reads no gradient size: no parameter carries a peak rule for `parameterize` to read."""
+    assert all(r.grad_peak is None for r in derive_for(normalised_projection(), optimizer).params.values())
 
 
 def _small_readout() -> Graph:

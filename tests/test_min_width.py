@@ -135,6 +135,8 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
     names = ("W_in", "W_h1", "W_h2")
     q = [rms[p][0] ** 2 for p in names]
     for k, name in enumerate(names):
+        if k == 0 and act != "tanh":        # the first layer's claim and q do not read the activation
+            continue
         cert = result[name]["init"]
         bounds = {FIRST_LAYER_RATE.name: first_layer_constants(q)} if k == 0 else {
             MLP_INIT_RATE.name: lean_constants(model, name, act, q)}

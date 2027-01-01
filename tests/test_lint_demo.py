@@ -5,8 +5,10 @@ part of some reasons. A case listed in `FOCUS` pins only the kinds it demonstrat
 Demo cases whose findings would repeat another's are not traced: ``sd3_sincos_table`` (only how diffusers builds the
 fixed position table differs from ``sd3_cropped_table``), ``hf_olmoe_experts`` / ``hf_olmoe_normalized_experts`` (the
 raw / normalised softmax routers, asserted by the Qwen3 cases, beside OLMoE's own findings, asserted by
-``hf_olmoe``) and ``hf_glm4_moe``
-(``hf_glm4_moe_experts``' configuration without the experts axis, whose findings include all of its)."""
+``hf_olmoe``), ``hf_glm4_moe``
+(``hf_glm4_moe_experts``' configuration without the experts axis, whose findings include all of its),
+``timm_vit_scaled_eps`` (``timm_vit`` plus a width-dependent LayerNorm eps: `test_lint`'s size_scalar cases) and
+``timm_vit_fixed_heads`` (the fused qkv's head collapse and placement: `test_lint`'s traced fused attention)."""
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -19,7 +21,7 @@ from tensor_engine import ADAM, derive_for, lint, solve
 from tensor_engine.rescaling import STREAM, gauges
 from tests.cached import cache
 from tests.test_community_model_corpus import require_pinned
-from tests.test_lint import assert_directions_hold, dead_whole, rounding_bounds
+from tests.test_lint import assert_directions_hold, dead_whole
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -29,7 +31,7 @@ QKV_BIAS = "model.blocks.0.attn.qkv.bias"
 
 KEY_THIRD = "(layer 0: n24 [8-15], layer 1: n24 [8-15])"    # the key third of n24 (queries, keys, values of width 8)
 VIT_REDUNDANT = ("redundant", (K_BIAS,), "(layer 0: all of it, layer 1: all of it)")
-TIMM_REDUNDANT = ("redundant", (QKV_BIAS,), KEY_THIRD)      # which the real-model test below perturbs
+TIMM_REDUNDANT = ("redundant", (QKV_BIAS,), KEY_THIRD)
 SD3_ATTN = "model.transformer_blocks.0.attn."
 SD3_QK = tuple(SD3_ATTN + f"{p}.{s}" for p in ("add_k_proj", "to_k", "to_q") for s in ("bias", "weight"))
 # the one block is the last: its attention keeps the image tokens only, which the text queries never reach
@@ -181,15 +183,6 @@ EXPECTED = {
                            *VIT_GAUGES[:2], ("gauge", tuple(VIT_LAYER + f"attention.{p}" for p in (
                                "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2], VIT_REDUNDANT],
     "timm_vit": [*TIMM_GAUGES, TIMM_REDUNDANT],
-    # timm's LayerNorm modules (feature_norm_module) read eps off the base build only: eps ~ 1/width goes unscaled
-    "timm_vit_scaled_eps": [*(("size_scalar", (f"model.{n}.weight",), f"model.{n}.eps = 1e-06, 5e-07, "
-                               "2.5e-07 over the probe builds, a power law width^-1")
-                              for n in ("blocks.0.norm1", "blocks.0.norm2", "norm")), *TIMM_GAUGES, TIMM_REDUNDANT],
-    # the same carried by the fused qkv (q and k by n^(-1/4) each) and, for v, by proj
-    "timm_vit_fixed_heads": [("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
-                             ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
-                                                                                  "qkv.weight"))), *TIMM_GAUGES[1:],
-                             TIMM_REDUNDANT],
     "hf_gpt2": [GPT2_REDUNDANT],
     "hf_mixtral": [MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
@@ -303,95 +296,6 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
             assert deviation(vector, True) > control, vector
         for p in vector:
             assert deviation(vector, per_layer, only=p) > control, (vector, p)
-
-
-# the untraced cases of `CASES` against the traced case whose router findings they repeat (module docstring)
-TWINS = {"hf_olmoe_experts": "hf_qwen3_moe_experts", "hf_olmoe_normalized_experts": "hf_qwen3_moe_normalized_experts"}
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_glm4_moe_experts",
-                                  "hf_glm4_moe_raw_experts", *TWINS])
-def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
-    """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
-    position, relative to the selected ones', exactly where `test_lint_demo` finds the router not starved
-    (unnormalised softmax weights); under normalised softmax weights only the float32 rounding of the model's softmax is
-    left, and sigmoid scores, normalised or not, give them none."""
-    require_pinned("transformers")
-    exposed = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[TWINS.get(name, name)])
-    torch.manual_seed(0)
-    model = CASES[name].build(WIDTHS[-1], 8).double()
-    captured = []
-
-    def keep(module, args, output):
-        output[0].retain_grad()
-        captured.append(output)
-
-    model.model.model.layers[0].mlp.gate.register_forward_hook(keep)
-    logits = model(torch.randint(0, 32, (3, 8)))
-    (logits * torch.randn_like(logits)).sum().backward()
-    ((router, _, indices),) = captured
-    chosen = torch.zeros_like(router, dtype=torch.bool).scatter(-1, indices, True)
-    grad = router.grad.abs()
-    leak = grad.where(~chosen, 0).amax(-1) / grad.where(chosen, 0).amax(-1)
-    assert (leak.max() < 1e-5) if exposed else (leak.min() > 1e-3)
-
-
-def biases(name: str, parameter) -> tuple:
-    """(key bias, query bias) views of an attention parameter: HF's separate ones, timm's fused q, k, v thirds."""
-    if name.endswith("qkv.bias"):
-        query, key, _ = parameter.chunk(3)
-        return key, query
-    return (parameter if name.endswith("k_proj.bias") else None, parameter if name.endswith("q_proj.bias") else None)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name", ["hf_vit", "timm_vit"])
-def test_vit_key_bias_leaves_the_logits_unchanged_up_to_rounding(name):
-    """A random perturbation of every layer's key bias moves the logits by rounding only: softmax over keys is
-    shift-invariant, but the shift q . b_k is added inside each score's dot product, so it cancels only up to that
-    sum's rounding (`rounding_bounds`); the query bias (the control) moves them far above it."""
-    require_pinned(PACKAGES[name.split("_")[0]])
-    torch.manual_seed(0)
-    model = CASES[name].build(WIDTHS[-1], 2).double().eval()
-    image = torch.randn(3, 3, 8, 8, dtype=torch.float64)
-
-    def change(slot: int) -> float:
-        state = {k: v.clone() for k, v in model.state_dict().items()}
-        with torch.no_grad():
-            before = model(image)
-            views = [biases(n, p)[slot] for n, p in model.named_parameters()]
-            assert sum(v is not None for v in views) == 2      # one per layer
-            for view in (v for v in views if v is not None):
-                view.add_(torch.randn_like(view))
-            after = model(image)
-        model.load_state_dict(state)
-        return ((after - before).abs().max() / before.abs().max()).item()
-
-    dead, live = rounding_bounds(model, (image,))
-    assert change(0) < dead
-    assert change(1) > live
-
-
-@pytest.mark.slow
-def test_sd3_last_block_text_queries_get_no_gradient_on_the_real_model():
-    """sd3's dead finding on the real model in float64: with 2 blocks exactly the last block's text queries (add_q_proj)
-    get no gradient, the first block's and the last block's text keys (the controls) do; the demo's 1-block build has
-    only that last block, so its add_q_proj is the dead one."""
-    require_pinned("diffusers")
-    attention = "model.transformer_blocks.{}.attn.{}.{}"
-    for depth in (1, 2):
-        torch.manual_seed(0)
-        model = CASES["sd3_cropped_table"].build(WIDTHS[-1], depth).double()
-        output = model(torch.randn(3, 4, 8, 8, dtype=torch.float64), torch.randn(3, 3, 8, dtype=torch.float64),
-                       torch.randn(3, 8, dtype=torch.float64), torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64))
-        (output * torch.randn_like(output)).sum().backward()
-        largest = {name: 0.0 if p.grad is None else p.grad.abs().max().item() for name, p in model.named_parameters()}
-        assert [name for name, value in largest.items() if value == 0] == [
-            attention.format(depth - 1, "add_q_proj", part) for part in ("weight", "bias")]
-        assert all(largest[attention.format(layer, "add_k_proj", part)] > 1e-6
-                   for layer in range(depth) for part in ("weight", "bias"))
-    assert largest[attention.format(0, "add_q_proj", "weight")] > 1e-6
 
 
 @pytest.mark.slow

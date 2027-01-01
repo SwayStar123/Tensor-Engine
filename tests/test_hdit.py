@@ -6,13 +6,12 @@ from functools import partial
 import pytest
 import torch
 
-from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, rule_memo, solve
+from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Checked
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
-from tensor_engine.provenance import memoized, zero_set
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.models import hdit_graph
@@ -33,10 +32,10 @@ def images(_model):
     return torch.randn(1, 3, IMAGE, IMAGE), torch.randn(1, 1)
 
 
-def traced(build=build_hdit, **kwargs):
+def traced(**kwargs):
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     widths = None if "axes" in kwargs else (32, 64)
-    return trace(build, images, widths, LAYOUTS, check=False, **kwargs)
+    return trace(build_hdit, images, widths, LAYOUTS, check=False, **kwargs)
 
 
 def derivation_inputs(graph):
@@ -51,64 +50,17 @@ def derivation_inputs(graph):
             [(p.name, p.init_use and p.init_use.output.name) for p in graph.params.values()])
 
 
-def random_gates(width):
-    """HDiT with its AdaRMSNorm linears and its readout drawn N(0, 1 / fan_in) instead of zero."""
-    model = build_hdit(width)
-    with torch.no_grad():
-        for name, p in model.named_parameters():
-            if name.endswith("norm.linear.weight") or name == "patch_out.proj.weight":
-                torch.nn.init.normal_(p, std=p.shape[1] ** -0.5)
-    return model
-
-
 @cache
-def declared_stacks(build=build_hdit):
-    """HDiT (``build(width)``) traced with its stacks declared, its derivation and rules; the tests only read them."""
-    t = traced(build, stacks=STACKS)
+def declared_stacks():
+    """HDiT traced with its stacks declared, its derivation and rules; the tests only read them."""
+    t = traced(stacks=STACKS)
     d = derive(t.graph, optimizer=ADAM)
     return t, d, parameterize(d, ADAM)
-
-
-@cache
-def init_reading(build=build_hdit):
-    """The init-scale reading eps reads, under `derive_for`'s memo scopes (otherwise recomputed, several minutes)."""
-    d = declared_stacks(build)[1]
-    with memoized(zero_set(d)), rule_memo.scope():
-        return solve._at_other_scale(d)
 
 
 @pytest.fixture(scope="module")
 def declared():
     return declared_stacks()
-
-
-# P155's confirmed cells: the mapping network, whose gradient reaches it through every block's zero-init AdaRMSNorm
-# linear, and split.fac, read out through the zero-init patch_out
-P155_CELLS = {"mapping": ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
-                          "mapping.down_proj.weight", "mapping_out.weight"),
-              "split.fac": ("split.fac",)}
-
-
-@pytest.mark.parametrize("cell", P155_CELLS)
-def test_hdit_zero_gated_eps_tracks_the_trained_gradient(cell):
-    """Blind test P155: these gradients are exactly zero until the zero-init gate has stepped, and from then on carry
-    what the gate was built from, so the depth (mapping) and width (fac) sums add coherently from their first nonzero
-    step. Their eps is their trained gradient, which their init reading agrees with (it read the gates as random:
-    max(depth_outer, depth_mid)^-1/2 lower for the mapping network, n^-1/2 for fac)."""
-    d, at_init = declared_stacks()[1], init_reading()
-    for name in P155_CELLS[cell]:
-        r = d.params[name]
-        assert r.eps_gradient == r.grad == at_init.params[name].grad, name
-
-
-@pytest.mark.parametrize("cell", P155_CELLS)
-def test_hdit_random_gates_keep_the_init_reading(cell):
-    """Negative control: with the AdaRMSNorm linears and the readout random, the init reading is the first steps'
-    regime, strictly below the trained gradient, and sets eps."""
-    d, at_init = declared_stacks(random_gates)[1], init_reading(random_gates)
-    for name in P155_CELLS[cell]:
-        r = d.params[name]
-        assert r.eps_gradient == at_init.params[name].grad != r.grad and r.eps_gradient.le(r.grad), name
 
 
 def test_hdit_traces_and_each_stack_gets_its_own_depth_rules(declared):

@@ -42,8 +42,13 @@ def zoo_graph(name):
     return built[0] if isinstance(built, tuple) else built    # slow_stream also returns its scales
 
 
-@pytest.mark.parametrize("optimizer", EVERY_OPTIMIZER, ids=lambda o: o.name)
-@pytest.mark.parametrize("name", sorted(ZOO))
+# the derivation golden derives and parameterizes these default builds and pins the whole result (`derivation_grid`)
+GOLDEN = {(name, optimizer) for name in ("attention_block", "deep_transformer", "hdit_graph", "hourglass", "mlp",
+                                         "readout_into_stack", "transformer") for optimizer in ("sgd", "adam", "muon")}
+
+
+@pytest.mark.parametrize("name, optimizer", [(name, o) for name in sorted(ZOO) for o in EVERY_OPTIMIZER
+                                             if (name, o.name) not in GOLDEN], ids=lambda x: getattr(x, "name", x))
 def test_zoo_models_derive_or_refuse_with_a_reason(name, optimizer):
     refusal_or_none(zoo_graph(name), optimizer)
 

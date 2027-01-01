@@ -873,8 +873,8 @@ def test_use_sum_noncancellation_follows_each_use_s_own_counts(case):
     build, expected = USE_COUNTS[case]
     g = build()
     found = [{name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
-             for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD))]
-    assert found == [expected] * 3
+             for derivation in (derive(g), derive_for(g, SGD))]
+    assert found == [expected] * 2
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -884,7 +884,6 @@ def test_use_sum_noncancellation_keeps_broadcast_feature_placement_premise(rever
     Each use has gradient +/-ones(n), while their mean is only 2/n of one use's gradient."""
     from types import SimpleNamespace
 
-    from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
 
     g = Graph()
@@ -914,16 +913,15 @@ def test_use_sum_noncancellation_keeps_broadcast_feature_placement_premise(rever
         assert torch.equal(positive, expected)
         assert torch.equal(negative, -expected)
         assert torch.equal(mean, expected * (2 / n))
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    derivation = derive(g)      # the rule reads the graph alone (both paths: the `USE_COUNTS` test)
+    assert USE_SUM_NONCANCELLATION in derivation.stated
+    assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("count", ["batch", ("add", "batch", 1), ("mul", 2, ("add", "batch", 1))])
 def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(count):
     """Only the example axis is removed. Additional batch leaves count growing uses per example;
     +/-1 use gradients have mean 2/P over P positions, even when graph.counts.seq is fixed."""
-    from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.counts import count_scale, layout_lead
     from tensor_engine.torch_ops import Context
@@ -950,9 +948,9 @@ def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(c
         negative, = torch.autograd.grad(output[0, -1, 0], w, retain_graph=True)
         mean, = torch.autograd.grad(output[0].mean(), w)
         assert (positive.item(), negative.item(), mean.item()) == (1.0, -1.0, 2 / positions)
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    derivation = derive(g)      # the rule reads the graph alone (both paths: the `USE_COUNTS` test)
+    assert USE_SUM_NONCANCELLATION in derivation.stated
+    assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("layout", ["unrecorded", "padded infer", "downstream infer"])
@@ -961,7 +959,6 @@ def test_use_sum_noncancellation_keeps_unrecorded_position_change_premise(layout
     establishes a fixed count; the executed mean gradient is only 1/(T+1) of the real input position's."""
     from types import SimpleNamespace
 
-    from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     g = Graph()
     d, padding = g.dim("d"), g.dim("padding", seq=1)
@@ -985,15 +982,14 @@ def test_use_sum_noncancellation_keeps_unrecorded_position_change_premise(layout
         mean = torch.autograd.grad(y.mean(), w)[0]
         assert torch.equal(one, unit[0, 0])
         assert torch.equal(mean, one / (T + 1))
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    derivation = derive(g)      # the rule reads the graph alone (both paths: the `USE_COUNTS` test)
+    assert USE_SUM_NONCANCELLATION in derivation.stated
+    assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("leaf_kind", ["dimension", "input extent"])
 def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind):
     """max(1, round(64/r)) * r grows as r; unit per-use gradients can have mean only 2/r."""
-    from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.counts import positive_count_scale, raw_scale
     from tensor_engine.torch_ops import Context
@@ -1034,9 +1030,9 @@ def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind
         negative, = torch.autograd.grad(output[-1], w, retain_graph=True)
         mean, = torch.autograd.grad(output.mean(), w)
         assert (positive.item(), negative.item(), mean.item()) == (1.0, -1.0, 2 / r)
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    derivation = derive(g)      # the rule reads the graph alone (both paths: the `USE_COUNTS` test)
+    assert USE_SUM_NONCANCELLATION in derivation.stated
+    assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("reading", ["upper bound", "positive scale"])
@@ -1127,7 +1123,6 @@ def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, r
 
 def test_use_sum_noncancellation_keeps_large_uncertified_divisor_premise():
     """The reported thirty-factor zero product leaves stride one and a genuinely growing count."""
-    from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
 
@@ -1144,14 +1139,13 @@ def test_use_sum_noncancellation_keeps_large_uncertified_divisor_premise():
             return T
         assert count_value(stride, leaf) == 1
         assert count_value(count, leaf) == T
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    derivation = derive(g)      # the rule reads the graph alone (both paths: the `USE_COUNTS` test)
+    assert USE_SUM_NONCANCELLATION in derivation.stated
+    assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 def test_use_sum_noncancellation_keeps_count_product_limit_premise():
     """Distinct powers beyond the expansion cap remain unresolved on both count-analysis paths."""
-    from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.counts import MAX_COUNT_TERMS, positive_count_scale, raw_scale
 
@@ -1163,15 +1157,14 @@ def test_use_sum_noncancellation_keeps_count_product_limit_premise():
     x = g.input("x", d, encoding="dense")
     x.layout = ("batch", count, d)
     g.loss(g.linear(x, g.dim("out"), "W"))
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    derivation = derive(g)      # the rule reads the graph alone (both paths: the `USE_COUNTS` test)
+    assert USE_SUM_NONCANCELLATION in derivation.stated
+    assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("numerator", [-1, ("mul", -1, 1)])
 def test_use_sum_noncancellation_keeps_signed_floor_rounding_premise(numerator):
     """A negative numerator rounds down to -1 even when its ratio tends to zero, so the layout has T positions."""
-    from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
     g = Graph()
@@ -1185,15 +1178,14 @@ def test_use_sum_noncancellation_keeps_signed_floor_rounding_premise(numerator):
             assert expr == length
             return T
         assert count_value(count, leaf) == T
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    derivation = derive(g)      # the rule reads the graph alone (both paths: the `USE_COUNTS` test)
+    assert USE_SUM_NONCANCELLATION in derivation.stated
+    assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("step", [("mul", -1, 1), ("add", -2, 1)])
 def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
     """The expression step is -1: [:3:step] grows as T-4, even though its stop is a positive constant."""
-    from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
     g = Graph()
@@ -1207,9 +1199,9 @@ def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
             assert expr == length
             return T
         assert count_value(count, leaf) == T - 4
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    derivation = derive(g)      # the rule reads the graph alone (both paths: the `USE_COUNTS` test)
+    assert USE_SUM_NONCANCELLATION in derivation.stated
+    assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
 @pytest.mark.parametrize("stride_kind", ["signed cancellation", "zero product", "vanishing quotient", "empty slice"])
@@ -1217,7 +1209,6 @@ def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
 def test_use_sum_noncancellation_keeps_uncertified_divisor_premise(stride_kind, length_kind):
     """Each stride is exactly one, so the layout has T positions, not a fixed count. An unattained upper bound
     on the stride would omit the premise needed for unit per-use gradients whose mean is only 2/T."""
-    from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
     g = Graph(seq=Mono.of(seq=1))
@@ -1243,10 +1234,9 @@ def test_use_sum_noncancellation_keeps_uncertified_divisor_premise(stride_kind, 
             return T
         assert count_value(stride, leaf) == 1
         assert count_value(count, leaf) == T
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert {name for name, stated in derivation.param_stated.items()
-                if USE_SUM_NONCANCELLATION in stated} == {"W"}
+    derivation = derive(g)      # the rule reads the graph alone (both paths: the `USE_COUNTS` test)
+    assert USE_SUM_NONCANCELLATION in derivation.stated
+    assert {name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated} == {"W"}
 
 
 def test_use_sum_noncancellation_follows_the_primitives_own_weight_gradient_positions():

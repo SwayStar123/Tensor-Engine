@@ -459,37 +459,7 @@ def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features
     return g
 
 
-# T = 64..1024 at d = 16 over a 2-feature input: the scores' part of the read's mean square (~ var(z) / features) is
-# above the values' mean part (~ log T / T, causal rows) from the base
-NORMED_ATTENTION = dict(base={"feats": 2, "d": 16, "heads": 2, "hd": 8, "hv": 16, "out": 4}, seq=64, batch=1)
-NORMED_ATTENTION_SEEDS = 8
 ATTENTION_NULL_UNDERIVED = "finite-window null and operating-point rejection rates not derived"
-
-
-def _record_attention_measurement(record_property, name, check):
-    assert check.uncalibrated == ATTENTION_NULL_UNDERIVED
-    record_property(name, dict(engine=check.engine, measured=check.measured, se=check.se,
-                               status=f"uncalibrated: {check.uncalibrated}"))
-
-
-def _normed_attention_read(own_values: bool):
-    graph = _normed_attention(own_values, T(1))
-    return replace(ratio_check(graph, derive_for(graph, ADAM), ADAM, "seq", (1, 4, 16), quantity="forward", num="o",
-                               den="W_v", seeds=NORMED_ATTENTION_SEEDS, positions=T(1), **NORMED_ATTENTION),
-                   uncalibrated=ATTENTION_NULL_UNDERIVED)
-
-
-@pytest.mark.usefixtures("one_thread")
-def test_measure_attention_over_values_of_their_own_input(record_property):
-    """Uncalibrated control measurement; causal/window bias and a null acceptance band remain underived."""
-    _record_attention_measurement(record_property, "own_values", _normed_attention_read(True))
-
-
-@pytest.mark.usefixtures("one_thread")
-def test_measure_attention_over_maps_of_one_normed_input(record_property):
-    """Records the read over values of one normed fixed-size input along seq at a fixed width (the engine: flat, the
-    score-value covariance over a fixed-size Gram); not gated, the finite-window null is not derived."""
-    _record_attention_measurement(record_property, "shared_values", _normed_attention_read(False))
 
 
 RATIOS = (1, 4, 16)
@@ -844,8 +814,7 @@ def test_uncalibrated_attention_measurements_refuse_agreement_and_separation_gat
     seeds = [[ratio ** slope] * 4 for ratio in RATIOS]
     monkeypatch.setattr(f"{__name__}.ratio_check", lambda *args, **kwargs: Check("forward", "ratio", 0., slope, 0., 4))
     monkeypatch.setattr(f"{__name__}._token_attention_seeds", lambda *args: (0., seeds, False))
-    checks = [_joint_check(0., seeds, False), _normed_attention_read(False),
-              _token_attention_read("plain", False, True),
+    checks = [_joint_check(0., seeds, False), _token_attention_read("plain", False, True),
               _repeating_token_attention_read.__wrapped__(False)]
     for check in checks:
         assert check.uncalibrated == ATTENTION_NULL_UNDERIVED

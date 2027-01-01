@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2027-01-01 — Validations retired from the suite (suite audit)
+
+Experiments that validated findings, no longer run as tests; each held when last run. lint demo, real models in float64
+at the pinned versions: the unselected router logits get a gradient exactly where lint reads the router dense; a random
+key-bias perturbation moves HF / timm ViT logits by rounding only (query bias: far above it); SD3's last block's
+`add_q_proj` gets no gradient. #177's counterexample routers: one torch SGD / Adam step lands within half the limit
+ranking's cutoff gap (n = 1024 to 16384, 3 seeds, both signs). The layered energy, pseudo-Lipschitz and Gram CLTs
+(Lean-proved, read by no rule): the executed 2+tanh MLP's seed second moments matched the evaluators' variances, the
+fresh-only controls rejected. HDiT's P155 cells (2026-11-20) matched the rule `test_eps_gated` keeps on its skeletons.
+
 ## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
 
 `context_count` (refereed corrections to F200-V13, `fleet/V13`). One sequence's gradient G = Σ_u g_u x_uᵀ has P_eff = T

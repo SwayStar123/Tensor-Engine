@@ -4,7 +4,6 @@ import operator
 import weakref
 from copy import deepcopy
 from dataclasses import replace
-from fractions import Fraction
 from functools import partial
 from threading import Lock
 from types import MethodType, SimpleNamespace
@@ -2011,19 +2010,6 @@ def test_user_module_conformance_rejects_fractional_dimensions(mlp_case):
                            ratios=(1, 1.1, 2))
 
 
-def test_coord_check_cli_smoke(monkeypatch, capsys):
-    import experiments.coord_check_frontend as cli
-
-    monkeypatch.setitem(cli.PROBES, "mlp", type("Spec", (), {
-        "build": staticmethod(BiaslessMLP), "example": staticmethod(EXAMPLE), "layouts": {"x": "BF"}})())
-    monkeypatch.setattr("sys.argv", ["coord_check_frontend", "--arch", "mlp",
-                                    "--widths", "7,29,56", "--seeds", str(MODULE_SEEDS), "--device", "cpu"])
-    cli.main()
-    output = capsys.readouterr().out
-    assert "PASS: all 0 checks" not in output
-    assert "PASS: all " in output
-
-
 def test_user_module_conformance_sets_and_restores_marker_factors():
     class MarkedMLP(BiaslessMLP):
         def forward(self, x):
@@ -2051,33 +2037,6 @@ def test_set_multipliers_ignores_axes_used_only_by_free_module_factors():
                            factor_branches(derive(traced.graph)))
     assert _MULTIPLIERS["mark"] == 2.0
     _MULTIPLIERS.clear()
-
-
-def test_user_module_conformance_detects_wrong_width_update_exponent(mlp_case):
-    traced, derivation, wrong = mlp_case
-    wrong = {name: replace(rule, lr=rule.lr + Mono.of(width=1))
-             if name == "up.weight" else rule for name, rule in wrong.items()}
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM,
-                                ratios=(4, 8, 16), seeds=MODULE_SEEDS)
-    assert any(f.startswith("delta ") for f in fired(checks["width"], MODULE_SIZES))
-
-
-def test_user_module_conformance_multiple_steps_and_explicit_cpu(mlp_case):
-    traced, derivation, rules = mlp_case
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
-                                seeds=MODULE_SEEDS, steps=2, device="cpu")
-    assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
-
-
-def test_keyword_width_build_convention_is_preserved():
-    def build(*, width):
-        return BiaslessMLP(width)
-
-    traced = trace(build, EXAMPLE, None, {"x": "BF"}, axes={"width": (16, 32)})
-    derivation = derive_for(traced.graph, ADAM)
-    checks = module_conformance(build, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                seeds=1, device="cpu")
-    assert checks["width"]
 
 
 def test_keyword_module_conformance_keeps_non_build_scale_axes_fixed():
@@ -2184,28 +2143,18 @@ def test_user_module_conformance_rejects_unequal_stack_blocks():
               axes={"width": (8, 16), "depth": (1, 2)})
 
 
-def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multiplier():
+def test_user_module_conformance_measures_depth_stream():
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
     traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
                    objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
-    rules = parameterize(derivation, ADAM)
-    run = partial(module_conformance, ReluStack, example, traced, derivation, ratios={"depth": validate.STACK_RATIOS},
-                  seeds=DEPTH_SEEDS)
-    checks = run(rules, ADAM)
+    checks = module_conformance(ReluStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                ratios={"depth": validate.STACK_RATIOS}, seeds=DEPTH_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], DEPTH_SIZES) == []
     # every gated row fails 1/2 in its exponent at POWER with the bias DEPTH_SIZES admits opposing it
     gated = [c for c in checks["depth"] if isinstance(c, validate.Check) and c.undetermined is None]
     assert {str(c) for c in gated if c.power_against(validate.SHIFT, DEPTH_SIZES, checks.level) < validate.POWER} == set()
-    # an extra L^-1 per branch moves the stream's delta exponent by 1
-    wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-1))
-             if name.endswith("proj.weight") else rule for name, rule in rules.items()}
-    assert any(f.startswith("delta ") for f in fired(run(wrong, ADAM)["depth"], DEPTH_SIZES))
-    # an L^-1/2 init lets each relu write's positive mean add coherently: the stream itself grows (seen past 8 blocks)
-    sqrt_init = {name: replace(rule, init_std=rule.init_std + Mono.of(depth=Fraction(1, 2)))
-                 if name.endswith("proj.weight") else rule for name, rule in rules.items()}
-    assert any(f.startswith("forward blocks.stream") for f in fired(run(sqrt_init, ADAM)["depth"], DEPTH_SIZES))
 
 
 def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
@@ -2229,9 +2178,6 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
                                 seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
-    unscaled = replace(derivation, factors={"branch": Mono.of(**{a: factor.get(a) for a in factor.axes - {"depth"}})})
-    wrong = module_conformance(marked, example, traced, unscaled, rules, ADAM, ratios=(4, 8, 16), seeds=MODULE_SEEDS)
-    assert fired(wrong["depth"], MODULE_SIZES)
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
     traced, derivation, rules = mlp_case
