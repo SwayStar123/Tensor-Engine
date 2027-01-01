@@ -53,6 +53,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
+from tensor_engine.defn import memo as structural
 from tensor_engine.defn.term import placement
 from tensor_engine.graph import AVERAGED, Tensor, total_size
 from tensor_engine import solve
@@ -271,6 +272,7 @@ def _default_assumptions(graph, defaults):
     return defaults[graph]
 
 
+@structural.scope()     # one scope of structural facts and terms over every call, as a derivation shares them
 def rule_keys(ops, defaults=None) -> tuple[dict, dict]:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op,
     and the same of the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone, each from its own
@@ -806,6 +808,7 @@ def distinct_ops(ops, defaults) -> list:
     return list(first.values())
 
 
+@functools.cache
 def _instrumented() -> list[Graph]:
     """The GRAPHS, each with the use attrs `derive_for` refreshes (`refresh_use_attrs`: e.g. ``coherent_members``)."""
     graphs = [make() for make in GRAPHS]
@@ -911,9 +914,10 @@ def test_attains_has_every_op_kind(direction, returned):
 
 @pytest.fixture(scope="module")
 def stated_by_kind():
-    """Per op kind, the names of what its primitive states for its ops on the instrumented graphs."""
+    """Per op kind, the names of what its primitive states for its ops on the instrumented graphs (as `derive_for`
+    states them: after refreshing)."""
     found: dict[str, set[str]] = {}
-    for graph in (make() for make in GRAPHS):
+    for graph in _instrumented():
         for op in graph.ops:
             found.setdefault(op.kind, set()).update(s.name for s in primitives.of(op).stated(op))
     return found

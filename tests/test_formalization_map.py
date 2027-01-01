@@ -653,11 +653,13 @@ def test_lean_dump_fails_on_a_root_that_exhausts_the_unfolding_fuel(fixture_dump
 
 @pytest.fixture(scope="module")
 def claim_statements(tmp_path_factory):
-    """The statement lines of every claim theorem of the real tree, from one Lean run."""
+    """The statement lines of every claim theorem of the real tree, from one Lean run over those roots only (all
+    `check_hypotheses` reads; a statement line depends on its root alone)."""
     build = lake("build", *project_imports(fm.dump_source()))
     assert build.returncode == 0, failure(build)
     dump = tmp_path_factory.mktemp("claim_statements") / "deps.txt"
-    fm.run_lean(fm.roots(NO_TOTAL), dump, None)
+    fm.run_lean([(f"TensorEngine.{t}", "claim", area) for area, module in AREAS.items() for c in module.CLAIMS
+                 for t in c.theorems()], dump, None)
     return fm.read_statements(dump)
 
 
