@@ -22,6 +22,7 @@ from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIEN
 from tensor_engine.calculus import Elementwise, ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.errors import DerivationError
 from tensor_engine.onset import DegenerateInit, block_null, invariant_layers, onset, orders, untrained
 from tensor_engine.parameterization import Status, parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -121,8 +122,8 @@ FLAT = [("relu", (-1.0,)), ("hardsigmoid", (5.0,)), ("hardsigmoid", (-5.0,)), ("
 # phi'(c) != 0: a live piece, a breakpoint torch differentiates as nonzero, a smooth activation
 LIVE = [("relu", (1.0,)), ("relu", (-1.0, 2.0)), ("hardsigmoid", (2.0,)), ("hardsigmoid", (-2.0,)),
         ("hardswish", (3.0,)), ("relu6", (5.0,)), *((fn, (c,)) for fn in ("gelu", "silu") for c in (-1.0, 0.5, 40.0))]
-# phi'(c) != 0 exactly, 0 as executed in some dtype: c rounding onto relu's kink, a smooth derivative underflowing
-FLOAT_ZERO = [("relu", (1e-50,)), ("gelu", (-40.0,)), ("silu", (-40.0,))]
+# phi(c), phi'(c) != 0 exactly, 0 as executed in some dtype: a smooth value and derivative underflowing
+FLOAT_ZERO = [("gelu", (-40.0,)), ("silu", (-40.0,))]
 
 
 @pytest.mark.parametrize("act,offsets", FLAT)
@@ -140,6 +141,12 @@ def test_a_constant_on_an_activations_live_piece_keeps_the_path_live(act, offset
     g = _shifted(act, offsets)
     assert onset(g).update == {"embed": 2, "first": 1, "last": 1}
     derive_for(g, ADAM)
+
+
+def test_a_constant_rounding_onto_an_activations_zero_is_refused():
+    """c = 1e-50 is 0 in float32, so relu(c) is 0 as executed there: h is not certified nonzero, refused."""
+    with pytest.raises(DerivationError, match="h: computed from constants at init"):
+        onset(_shifted("relu", (1e-50,)))
 
 
 def test_an_unknown_input_value_is_not_a_saddle():
