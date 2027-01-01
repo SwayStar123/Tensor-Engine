@@ -480,6 +480,7 @@ formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Chain.lean
 formal/TensorEngine/Core/Chart.lean
 formal/TensorEngine/Core/Coherence.lean
+formal/TensorEngine/Core/ContextReads.lean
 formal/TensorEngine/Core/Copy.lean
 formal/TensorEngine/Core/CopyApi.lean
 formal/TensorEngine/Core/Credit.lean
@@ -1578,6 +1579,7 @@ formal/TensorEngine/Proofs/Core/ChartJet.lean
 formal/TensorEngine/Proofs/Core/ChartLeaves.lean
 formal/TensorEngine/Proofs/Core/ChartPoly.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
+formal/TensorEngine/Proofs/Core/ContextReads.lean
 formal/TensorEngine/Proofs/Core/Copy.lean
 formal/TensorEngine/Proofs/Core/Credit.lean
 formal/TensorEngine/Proofs/Core/CreditCheck.lean
@@ -4546,6 +4548,7 @@ tensor_engine/closed_forms.py
 tensor_engine/codegen.py
 tensor_engine/compounding.py
 tensor_engine/constants.py
+tensor_engine/context_count.py
 tensor_engine/contract.py
 tensor_engine/coordinates.py
 tensor_engine/copies.py
@@ -4588,6 +4591,7 @@ tensor_engine/defn/matrix.py
 tensor_engine/defn/memo.py
 tensor_engine/defn/movement.py
 tensor_engine/defn/normalise.py
+tensor_engine/defn/parity.py
 tensor_engine/defn/pointwise.py
 tensor_engine/defn/premises.py
 tensor_engine/defn/program.py
@@ -5126,6 +5130,7 @@ tests/test_conformance_se.py
 tests/test_constants.py
 tests/test_constraints.py
 tests/test_consumers.py
+tests/test_context_count.py
 tests/test_contract.py
 tests/test_contract_execution.py
 tests/test_copies.py
