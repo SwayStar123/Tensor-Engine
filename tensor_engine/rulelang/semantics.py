@@ -71,7 +71,7 @@ def evaluate(node: Expr, env) -> list:
     return _compiled(node)(env)
 
 
-@functools.lru_cache(maxsize=1 << 12)
+@functools.lru_cache(maxsize=1 << 12)      # bounded: some rules are built per scope (`defn.rules.ProductRules`)
 def _compiled(node: Expr) -> Run:
     """``node``'s evaluator, compiled once per root expression."""
     return _evaluator(node)
@@ -199,10 +199,10 @@ def _copy_deviation(env, input: int, attr: str) -> list | None:
 
 def _condition(cond: Cond) -> Run:
     try:
-        compiler = _CONDITIONS[type(cond)]
+        build = _CONDITIONS[type(cond)]
     except KeyError:
         raise TypeError(cond) from None
-    return compiler(cond)
+    return build(cond)
 
 
 def _deviating_along(cond) -> Run:
