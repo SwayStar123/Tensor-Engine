@@ -113,7 +113,7 @@ from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidation
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         normal, search_steps_remaining, sweeping, unswept, vanishes_where_grows, witness)
-from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
+from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run, unmarked
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
@@ -303,6 +303,12 @@ class Build:
     def splits(self) -> tuple[Desideratum, ...]:
         """What the desiderata solve adds to make them exact (`_term_splits`)."""
         return _term_splits(self.desiderata, self.terms, self.frozen_terms, self.pieces, self.held)
+
+    @cached_property
+    def necessary(self) -> tuple[Desideratum, ...]:
+        """The desiderata over every visible term (`Desideratum.necessary`), pruned and split again: what refutes."""
+        rows = _pruned([d.necessary() for d in self.pruning.before]).after
+        return rows + _term_splits(rows, self.terms, self.frozen_terms, self.pieces, self.held)
 
     @property
     def frozen_splits(self) -> tuple[Desideratum, ...]:
@@ -2006,6 +2012,14 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     known = _Recorded(known)
     ctx = _LPContext(a, known)
     desiderata: list[Desideratum] = []
+
+    def compare(family, why, offset, witness, visible):
+        """A witnessed row ``offset - t`` per witness term, over ``visible`` (every term, upper-only ones too) to refute."""
+        seen = set(witness.terms)
+        possible = tuple(offset - t for t in dict.fromkeys(map(unmarked, visible)) if t not in seen)
+        desiderata.append(Desideratum(family, tuple(offset - t for t in witness.terms), why, witness=witness,
+                                      form=Below(offset), possible=possible))
+
     imposed: list[tuple[frozenset[str], Desideratum]] = []
     reads: list[Read] = []
     exempt: list[str] = []
@@ -2203,8 +2217,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 reads.append(read)
                 witness = lower(forward_scale + change_scale, why)
                 if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
-                    desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                                  why, witness=witness, form=Below(Affine(-gain))))
+                    compare("nondegenerate", why, Affine(-gain), witness, forward_scale + change_scale)
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
@@ -2223,8 +2236,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             reads.append(read)
             witness = lower(forward_scale + change_scale, why)
             if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
-                desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                              why, witness=witness, form=Below(Affine(-gain))))
+                compare("nondegenerate", why, Affine(-gain), witness,
+                        forward_scale + (change_terms_of.get(t, []) if read.change_seen else []))
         for read in primitives.of(op).regime_reads(op):
             if read.ratio_of is not None:
                 t = read.ratio_of
@@ -2295,9 +2308,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 met[out.name] = carried.met
             init = [exact[out]] if exact[out] is not None else forward_terms
             budget = _own_budget(op, maps)
+            visible = [term for c in CHANNELS for term in (terms if at_exact is None else at_exact)[c]] + start_terms
             for f in init if own else ():
-                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - budget - o for o in own.terms), why,
-                                              witness=own, form=Below(Affine(ONE) + f - budget)))
+                compare("non_lazy", why, Affine(ONE) + f - budget, own, visible)
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -6693,8 +6706,21 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         rows and stability): what a desiderata solve asks."""
         return desiderata_build().desiderata + desiderata_build().splits
 
-    def conflict(error: Infeasible, axis) -> DesiderataConflict:
+    def conflict(error: Infeasible, axis, hold: bool = False) -> DesiderataConflict | str:
+        """A conflict where the desiderata over every visible term (`Build.necessary`) are infeasible too; else why
+        the order solution is kept: the witnessed alternatives are lower bounds, whose infeasibility refutes nothing."""
         requested = stability + mandatory(axis) + enforced()
+        if any(item.possible for item in enforced()):
+            necessary = stability + mandatory(axis) + desiderata_build().necessary
+            try:
+                with _probing():
+                    _solve_axis(rows, variables, [], axis, pins(axis, hold), necessary)
+            except Infeasible as refuted:
+                error, requested = refuted, necessary
+            except (CaseSplitLimitError, Unbounded) as undecided:
+                return f"order solution kept: {_reason(undecided)}{NOT_SHOWN}"
+            else:
+                return f"order solution kept: only the witnessed terms conflict with stability{NOT_SHOWN}"
         return _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
 
     abandoned: dict[str, str] = {}
@@ -6720,10 +6746,12 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                     raise DerivationError(f"{why}: imposed scale cannot be honoured ({_reason(error)})") from error
                 raise
             mode[axis] = "rejected"
-            if isinstance(error, (CaseSplitLimitError, Unbounded)):
-                abandoned[axis] = f"order solution kept: {error}{NOT_SHOWN}"
+            found = f"order solution kept: {error}{NOT_SHOWN}" if isinstance(
+                error, (CaseSplitLimitError, Unbounded)) else conflict(error, axis)
+            if isinstance(found, str):
+                abandoned[axis] = found
             else:
-                conflicts[axis] = conflict(error, axis)
+                conflicts[axis] = found
             return _solve_axis(rows, variables, order, axis, pins(axis), stability + mandatory(axis))
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
@@ -7261,7 +7289,11 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
                 if isinstance(error, Infeasible):
                     if record and conflicts is not None:
-                        conflicts[ray] = describe(error, w)
+                        found = describe(error, w, hold)
+                        if isinstance(found, str):
+                            fallback = found
+                        else:
+                            conflicts[ray] = found
                 else:
                     fallback = f"order solution kept: {_reason(error)}{NOT_SHOWN}"
             if record and fallback is not None and unmet is not None:
