@@ -290,6 +290,10 @@ ASSUMPTION_DISPOSITIONS = {
                                    "merges or splits has, at every shape, an extent the traced builds' cells divide"),
     "reader touches a shown slot": ("conditional modelling assumption, not proved — a read certain through a masked "
                                     "score rests on its reader touching, in each row, a slot the mask shows"),
+    "term reads hold of the executed op": ("conditional modelling assumption with proved parts — `readings_sound` "
+                                           "and the key lemmas prove the reads they list; the rest (a non-dense "
+                                           "term's certain reads, position laws, links, locality) is checked on the "
+                                           "conformance sites only"),
     "input extents at least one": ("conditional modelling assumption, not proved — an input whose position count is "
                                    "not derived has at least one position (from `index_maps.certified_from` on)"),
     "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
