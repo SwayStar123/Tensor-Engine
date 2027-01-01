@@ -79,6 +79,17 @@ def test_answers_agree_with_exponents(x, y):
     assert total.le(x + y) and (x + y).le(total)
 
 
+@pytest.mark.parametrize("fn", ["relu", "relu6", "hardsigmoid", "hardswish"])
+def test_the_cores_piecewise_values_are_the_executed_activations(fn):
+    """`Scalar.value` (`value_sound`: torch's piecewise definitions) is the executed kernel on every piece and end, in
+    float64."""
+    from tensor_engine.activations import ACTIVATIONS, resolve
+    kernel = resolve(ACTIVATIONS[fn].torch)
+    for x in (-7.5, -3, -1.25, 0, 0.5, 3, 5.75, 6, 9):
+        exact = Fraction(core.ask(f"scalar.value {fn} {core._fraction(Fraction(x))}"))
+        assert float(exact) == pytest.approx(kernel(torch.tensor(x, dtype=torch.float64)).item(), rel=1e-15, abs=0)
+
+
 def test_product_comparisons_at_large_exact_endpoints():
     n = 4 * 10 ** 6
     delta = Fraction(1, 10 ** 55)
