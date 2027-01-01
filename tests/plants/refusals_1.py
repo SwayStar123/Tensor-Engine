@@ -742,7 +742,7 @@ FRONTEND = {
         x.shape[0], -1)), dim=1).mean(1, keepdim=True), lambda w: {"emb": nn.Embedding(64, w)})]),
 }
 
-PLANTS["tensor_engine.primitives.spatial_transform:SpatialTransform.trace"] = (
+PLANTS["tensor_engine.frontend:_Builder.flip"] = (
     Plant(_net(lambda m, x: x.flip(_by_width(1, 2)(m.width))), _net(lambda m, x: x.flip(1)), raises=FrontendError),
     Plant(_net(lambda m, x: x.flip(*_by_width((1,), (1, 2))(m.width))), _net(lambda m, x: x.flip(1, 2)),
           raises=FrontendError))

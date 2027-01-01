@@ -36,7 +36,7 @@ from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import AVERAGED, SUMMED, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import mlp, transformer
-from tensor_engine.onset import DegenerateInit, onset, rows_recur, zero_at_init
+from tensor_engine.onset import DegenerateInit, _onset, onset, rows_recur, zero_at_init
 from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets, of,
                                       forward_homogeneity_theorem)
@@ -1007,6 +1007,15 @@ def _zeroed_draw() -> Graph:
     return g
 
 
+def _saturated(inner: str) -> Graph:
+    """relu6(``inner``(first(x)) + 6), ``first`` zero at init: sigmoid's value is not evaluated, relu's is 0."""
+    g = Graph()
+    x, n = g.input("x", g.dim("vocab")), g.dim("hidden", width=1)
+    h = g.offset(g.act(g.linear(x, n, "first", zero_init=True), inner, "h"), "c", value=6.0)
+    g.loss(g.linear(g.act(h, "relu6", "r"), g.dim("out"), "last"))
+    return g
+
+
 STRUCTURE = {
     "tensor_engine.onset:onset": (
         Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)), raises=DerivationError),
@@ -1030,6 +1039,9 @@ STRUCTURE = {
     "tensor_engine.onset:_values.<locals>.combine": Plant(lambda: zero_at_init(_constant_stream()),
                                                           lambda: zero_at_init(_constant_stream(False)),
                                                           raises=DerivationError),
+    "tensor_engine.onset:_live_gradients.<locals>.operands": Plant(
+        lambda: _onset(_saturated("sigmoid"), (), (), False), lambda: _onset(_saturated("relu"), (), (), False),
+        raises=DerivationError, core=True),     # outside `onset`, which collects the refusal
     "tensor_engine.onset:rows_recur": (Plant(lambda: _normed_rows("dense"), _normed_rows),
                                        Plant(lambda: _normed_rows(growing=True), _normed_rows)),
     "tensor_engine.onset:Onset.check": (
