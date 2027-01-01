@@ -21,7 +21,7 @@ from tensor_engine.parameterization import UnitInit
 from tensor_engine.precision.accumulation import Rounding, op_errors
 from tensor_engine.precision import lint as precision_lint
 from tensor_engine.precision.lint import AUTOCAST_CAST, _loss_scale, _rays
-from tensor_engine.primitives import of
+from tensor_engine.param_geometry import casts_param
 from tensor_engine.precision.quantity import Open
 from tensor_engine.precision.range import (MEAN_LOSS, ZERO_INIT, Kind, Regime, Stored, at_regime, loss_scale,
                                           stored_tensors)
@@ -148,7 +148,7 @@ def test_the_cast_reads_are_torchs():
     example = lambda _: (torch.randint(0, 16, (2, 4)),)  # noqa: E731
     graph = trace(Kernels, example, (8, 16), {"ids": "BT"}, objective=CROSS_ENTROPY).graph
     declared = {op.param.name for op in graph.ops if op.param is not None
-                and (op.param.kernel_bias or of(op).casts_param(op))}
+                and (op.param.kernel_bias or casts_param(op))}
     model, copied_params = Kernels(8), set()
 
     class Copies(TorchDispatchMode):

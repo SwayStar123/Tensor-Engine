@@ -26,7 +26,7 @@ from ..findings import Finding, nearest_params
 from ..formats import FP32, FP64, Format
 from ..grades import Formed
 from ..parameterization import Gauge, MultiplierFree, parameterize
-from ..primitives import of
+from ..param_geometry import casts_param
 from ..primitives.base import UndeclaredSums
 from ..sde import Undetermined
 from .accumulation import Rounding, op_errors
@@ -191,7 +191,7 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
     tensors, _ = stored_tensors(d, optimizer, precision.gauge, training)
     stored = {t.key: t for t in tensors}
     cast = cache(lambda: {op.param.name for op in d.graph.ops if op.param is not None
-                          and (op.param.kernel_bias or of(op).casts_param(op))})
+                          and (op.param.kernel_bias or casts_param(op))})
     items, rows = [], {}
     for t in tensors:
         params = (t.param,) if t.param else upstream(t.name)
