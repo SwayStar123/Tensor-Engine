@@ -421,11 +421,14 @@ def _zdot_carried(fed_twice: bool) -> Graph:
 
 @pytest.mark.parametrize("fed_twice", [False, True], ids=["one_fed", "two_fed"])
 def test_a_z_dot_carrier_states_its_upper_bound_outside_one_reuse(fed_twice):
-    """The own component carried by a Z-dot term (`solve._zdot_own`) rests on claims.TRANSPOSE_REUSE_STEIN alone for
-    one fed vector; with two it states `Z-dot own term` and the upper bound."""
+    """The own component carried by a Z-dot term (`solve._zdot_own`) rests on claims.TRANSPOSE_REUSE_STEIN, whose
+    premise `smooth Z-dot input` is stated, alone for one fed vector; with two it states `Z-dot own term` and the upper
+    bound."""
     from tensor_engine import SGD, derive_for
-    from tensor_engine.assumptions import ZDOT_OWN_TERM
-    rests = derive_for(_zdot_carried(fed_twice), SGD).own_fractions["At"].inexact
+    from tensor_engine.assumptions import SMOOTH_ZDOT_INPUT, ZDOT_OWN_TERM
+    d = derive_for(_zdot_carried(fed_twice), SGD)
+    assert SMOOTH_ZDOT_INPUT in d.stated       # the claim's premise, where its exact reading is read
+    rests = d.own_fractions["At"].inexact
     assert "linear Bt: a Z-dot term, read on exponents (smooth Z-dot input premised)" in "; ".join(rests)
     stated = [why for why in rests if ZDOT_OWN_TERM.name in why]
     assert bool(stated) is fed_twice

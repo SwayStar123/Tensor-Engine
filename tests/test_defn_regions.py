@@ -72,6 +72,7 @@ def _execution(g, h, y, reference):
     pytest.param(_sigmoid, torch.sigmoid, "sigmoid", id="sigmoid_tanh"),
     pytest.param(_gelu, lambda x: F.gelu(x, approximate="tanh"), "gelu_tanh", id="gelu_tanh_hand"),
     pytest.param(lambda x: co("mul", x, co("sigmoid", x)), F.silu, "silu", id="swish_hand"),
+    pytest.param(lambda x: co("mul", co("sigmoid", x), x), F.silu, "silu", id="silu_gate"),
     pytest.param(lambda x: co("mul", x, _sigmoid(x)), F.silu, "silu", id="silu_tanh"),
     pytest.param(lambda x: co("add", x, co("sin", x)), lambda x: x + x.sin(), None, id="sine_skip"),
     pytest.param(lambda x: co("sigmoid", co("sin", x)), lambda x: x.sin().sigmoid(), None, id="phase_gate"),

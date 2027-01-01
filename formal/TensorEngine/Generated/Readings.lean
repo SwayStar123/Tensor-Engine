@@ -721,6 +721,7 @@ def readings : List Reading := [
   ⟨"mix", "delta", "equicorrelated_sum", "", 1, "dx_values+dx_weights+factor+gain", "", ["_values", "_weights"], true, [], ["summed terms not anticorrelated"]⟩,
   ⟨"mix", "delta", "equicorrelated_sum", "", 1, "dx_values+factor+gain+x_weights", "", ["_values", "_weights"], true, [], ["summed terms not anticorrelated"]⟩,
   ⟨"mix", "delta", "equicorrelated_sum", "", 1, "dx_weights+factor+gain+x_values", "", ["_weights", "_values"], true, [], ["summed terms not anticorrelated"]⟩,
+  ⟨"mix", "delta", "fixed_sum_annihilation", "", 0, "dev_values+dx_weights+factor+gain", "", ["_values", "_weights"], true, [], ["change terms not anticorrelated"]⟩,
   ⟨"mix", "delta", "mul_delta", "", 0, "dx_weights+factor+gain+x_values", "", ["_weights", "_values"], true, [], ["change terms not anticorrelated"]⟩,
   ⟨"mix", "delta", "mul_delta", "", 1, "dx_values+factor+gain+x_weights", "", ["_values", "_weights"], true, [], ["change terms not anticorrelated"]⟩,
   ⟨"mix", "delta", "mul_delta", "", 2, "dx_values+dx_weights+factor+gain", "", ["_values", "_weights"], true, [], ["change terms not anticorrelated"]⟩,

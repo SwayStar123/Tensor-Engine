@@ -8867,6 +8867,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
+    zdot = _zdot_stated(graph)
     d = Derivation(graph, assumptions, params, source=graph,
                    forward={t.name: v for t, v in fwd.items()},
                    delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
@@ -8883,12 +8884,14 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    unsound=_unsound(graph, [v for v in ctx.violations if v.rule], assumptions),
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
+                   op_stated=zdot,
                    own_fractions=own_fractions, write_means=write_means, buffered_means=buffered_means,
                    decided=_latent_decided(graph, assumptions, change, ctx.required) + _moment_decisions(swept),
                    factors=factors,
                    numeric_scales=ctx.numeric_records,
                    row_regimes=_swept_row_regimes(swept),
                    stated=_stated(graph, assumptions, change, ctx.required) + _swept_regimes(swept)
+                   + ((SMOOTH_ZDOT_INPUT,) if zdot else ())
                    + _tied_stated(graph, assumptions)
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
                    + tuple(coherent_copies_stated(c) for c in _stated_copy_sums(graph, assumptions))
@@ -10361,6 +10364,14 @@ def _zdot_own(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, own: dict)
                     notes |= terms[term]
                 terms[term] = notes
     return terms
+
+
+def _zdot_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
+    """The Z-dot sites `_zdot_own` reads claims.TRANSPOSE_REUSE_STEIN at (no own rule), each stating the claim's
+    premise `SMOOTH_ZDOT_INPUT`."""
+    from .provenance import init_provenance      # cycle: provenance imports solve
+    ops = (graph.tensors[name].producer for name in init_provenance(graph).zdot)
+    return {op.output.name: (SMOOTH_ZDOT_INPUT,) for op in ops if primitives.of(op).own_gains(op) is None}
 
 
 def _zdot_uncovered(graph: Graph, op: Op, fed: tuple[str, ...]) -> str | None:

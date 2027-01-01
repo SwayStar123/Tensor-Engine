@@ -308,8 +308,8 @@ FIXED_SUM_ANNIHILATION = Claim(
                "Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + "
                "deviation, the scale of each summand D_jk E_jr of the change's action on values m + E (the sum over "
                "the index is the rule's gain; the sums' part is `hyper_stream_deviation`): the summands' mean square "
-               "within the factors kappa, K of ms(D) ms(E) is `product change moments`, which the reading ops "
-               "state."),
+               "within the factors kappa, K of ms(D) ms(E) is `product change moments` itself, assumed, not derived "
+               "(the reading ops state it)."),
     terms=((("change", F(1)), ("deviation", F(1))),),
     lean_identity="""
 (∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
@@ -521,6 +521,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("mix", "delta", "equicorrelated_sum", 1, role): "exact"
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
                     "dx_values+factor+gain+x_weights")},
+    # fixed sums: the weights' change on the values' deviation (fixed_sum_annihilation), a term beside the values' change
+    ("mix", "delta", "fixed_sum_annihilation", 0, "dev_values+dx_weights+factor+gain"): TIES_CONDITIONAL,
     # the summand: the product's change (mul_delta) under the sum's gain
     **{("mix", "delta", "mul_delta", term, role): TIES_CONDITIONAL
        for term, role in ((0, "dx_weights+factor+gain+x_values"), (1, "dx_values+factor+gain+x_weights"),
