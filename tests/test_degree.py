@@ -350,12 +350,17 @@ def test_callable_numeric_floor_is_not_a_literal():
         assert not core.ray(op, out, 0, (t.B,))
 
 
-@pytest.mark.parametrize("suffix", ["invalid", "2"])
-def test_unregistered_family_member_is_not_a_scalar_law(suffix):
+def test_unregistered_family_member_is_not_a_scalar_law():
     op, x = unary()
-    y = t.co("leaky_relu@" + suffix, x)
+    y = t.co("leaky_relu@2", x)
     assert core.degrees(op, t.Defn(y)).inputs == (None,)
     assert not core.ray(op, t.Defn(t.co("div", y, x)), 0, (t.B,))
+
+
+def test_malformed_family_option_is_refused():
+    op, x = unary()
+    with pytest.raises(ValueError, match="invalid"):
+        core.degrees(op, t.Defn(t.co("leaky_relu@invalid", x)))
 
 
 def test_reductions_preserve_exactly_the_unreduced_labels():

@@ -32,7 +32,7 @@ CONTEXT_CLOCKS = Stated(
 
 def mixing_reads(graph) -> dict[int, frozenset[str]] | None:
     """Per tensor (by id), why each mixing read some path of its cotangent reaches does: the verified core's closure
-    (`core.context_reads`, `ContextReads.run_sound`) over each op's index map (an op of none mixing), each stream
+    (`core.context_reads`, `ContextReads.run_sound`) over each op's index map (`unknown`'s mixes), each stream
     update reaching its stream start (whose later layers read it); None without that closure."""
     from .graph import Graph
     from .primitives import of
@@ -42,17 +42,12 @@ def mixing_reads(graph) -> dict[int, frozenset[str]] | None:
     def tensor(t):
         return ids.setdefault(id(t), len(ids))
 
-    ops, mapped = [], []
+    ops = []
     for op in graph.ops:
-        try:
-            maps = of(op).index_map(op).inputs
-        except (NotImplementedError, ValueError):
-            maps = None
-        mapped.append(maps is not None)
+        maps = of(op).index_map(op).inputs
         ops.append((tensor(op.output), laid_out_pairwise(op.output), [
-            (tensor(x), False, "top", "top", False, False, False, False, laid_out_pairwise(x)) if maps is None else
             (tensor(x), True, m.kind, m.keys, m.moves, m.through, m.unsure, m.detached, laid_out_pairwise(x))
-            for x, m in zip(op.inputs, maps or [None] * len(op.inputs))]))
+            for x, m in zip(op.inputs, maps)]))
     streams = [(tensor(op.output), tensor(Graph.stream_of(op.output))) for op in graph.ops if op.stream_role == "update"]
     found = core.context_reads(ops, streams)
     if found is None:
@@ -62,8 +57,6 @@ def mixing_reads(graph) -> dict[int, frozenset[str]] | None:
         out = graph.ops[i].output
         if keyed:
             return f"a coupling across keys at {out.name}"
-        if not mapped[i]:
-            return f"an op of no index map at {out.name}"
         return ("a pairwise score's key side" if laid_out_pairwise(out) else "a read across positions") + f" at {out.name}"
 
     return {key: frozenset(why(*read) for read in found[n]) for key, n in ids.items()}

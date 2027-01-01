@@ -17,6 +17,7 @@ rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import math
 import operator
 import os
 import sys
@@ -924,10 +925,9 @@ def _chart_nodes(expr):
             source = key
             wire.append("x")
         elif isinstance(x, Const) and x.table is None and type(x.value) in (float, int, Fraction):
-            try:
-                wire.extend(("q", _fraction(Fraction(x.value))))
-            except (ValueError, OverflowError):
+            if isinstance(x.value, float) and not math.isfinite(x.value):
                 return None
+            wire.extend(("q", _fraction(Fraction(x.value))))
         elif isinstance(x, Co) and x.fn.isidentifier():
             # The tape uses only the larger-operand share; min swaps its arguments.
             if (x.attr != "max" if x.fn == "share" else x.attr is not None):

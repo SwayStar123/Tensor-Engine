@@ -13,6 +13,7 @@ from .. import core
 from ..activations import ACTIVATIONS
 from ..checks import Passed
 from ..exponents import Mono
+from ..formats import FP16
 from ..graph import total_size
 from . import term
 from .memo import dependent, fact, term_for
@@ -129,13 +130,11 @@ def fixed_gain(op):
 def fixed_scalar(value) -> Passed:
     """A literal must survive conversion through the narrowest supported exponent range."""
     from struct import pack, unpack
-    try:
-        if not known_scalar(value):
-            return False
-        rounded, = unpack("e", pack("e", value))
-    except OverflowError:
+    limit = FP16.overflow  # bounds a huge rational before a float conversion of it overflows
+    if not isinstance(value, Real) or not -limit < value < limit or not known_scalar(value):
         return False
-    return known_scalar(rounded)
+    x = float(value)    # which can itself round up to the limit
+    return abs(x) < limit and known_scalar(unpack("e", pack("e", x))[0])
 
 
 def precisions(value):

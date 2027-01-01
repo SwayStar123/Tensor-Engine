@@ -168,11 +168,7 @@ def _degree_kernel(fn) -> str | None:
         return fn if fn not in table or table[fn] is resolve(original.torch) else None
     if current.parameter is not original.parameter or fn in ACTIVATIONS or fn in table:
         return None
-    try:
-        ACTIVATIONS[fn]  # The registry validates the parameter and constructs the member.
-    except (KeyError, ValueError):
-        return None
-    return family
+    return None if ACTIVATIONS.find(fn) is None else family
 
 
 def _wire(op, defn, query, tiles, values, axes=()):

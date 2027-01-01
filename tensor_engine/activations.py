@@ -493,12 +493,21 @@ def _leaky_relu(slope: float) -> Activation:
 class _Registry(dict):
     """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
 
-    def __missing__(self, name: str) -> Activation:
+    def find(self, name: str) -> Activation | None:
+        """The registration or family member ``name`` keys, None where it keys none; a malformed option raises."""
+        if name in self:
+            return self[name]
         family, _, value = name.partition("@")
-        parameter = self[family].parameter if value and dict.__contains__(self, family) else None
+        parameter = self[family].parameter if value and family in self else None
         if parameter is None or not parameter.low < float(value) < parameter.high:
-            raise KeyError(name)
+            return None
         return parameter.member(float(value))
+
+    def __missing__(self, name: str) -> Activation:
+        found = self.find(name)
+        if found is None:
+            raise KeyError(name)
+        return found
 
 
 def _parameter(fn: str, options: dict):
@@ -534,7 +543,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
     return fn, {parameter.option: value}
 
 
-ACTIVATIONS: dict[str, Activation] = _Registry({
+ACTIVATIONS = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",),
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
                            derivative=IDENTITY.derivative(), gaussian=IDENTITY,

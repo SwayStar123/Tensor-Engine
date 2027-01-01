@@ -302,7 +302,7 @@ PICKED = lambda m, q, k: q[:, q.shape[2] // m.width + 1]  # noqa: E731
 GATHER = lambda m, q, k: q[:, torch.tensor([0, 2, 4])]  # noqa: E731
 GATHERED_CAT = lambda m, q, k: torch.cat([GATHER(m, q, k), GATHER(m, k, q)], 1)  # noqa: E731
 CROP = lambda m, q, k: q[:, None][:, :, 1:3]  # noqa: E731
-COPIES = lambda m, q, k: q[:, :, None].expand(2, 5, 3, m.width).flatten(2)  # noqa: E731
+COPIES = lambda m, q, k: q[:, :, None].expand(-1, -1, 3, m.width).flatten(2)  # noqa: E731
 BATCH_MASK = lambda m, q, k: q * torch.ones(q.shape[0], q.shape[1], 1)  # noqa: E731
 HEADS_FIRST = lambda m, q, k: q.view(2, 5, 2, m.width // 2).permute(0, 2, 1, 3)  # noqa: E731
 
@@ -570,6 +570,7 @@ BUILDER = {
         _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[0] + 1).sum(-1, keepdim=True)),
         _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[0] * q.shape[1]).sum(-1, keepdim=True)),
         _b(lambda m, q, k: q.expand(q.shape[0] // 2 * 2, -1, -1)),
+        _b(lambda m, q, k: q[:, :, None].expand(2, 5, 3, m.width).flatten(2)),  # fits only the recorded source
         _b(lambda m, q, k: q * torch.repeat_interleave(q.new_full((2,), 2).long()).sum()))),
     "check_copy_roles": (_b(lambda m, q, k: q + q.mean(1, keepdim=True).expand(-1, q.shape[1], -1)), (
         _b(lambda m, q, k: q * q.sum(-1, keepdim=True).expand(-1, -1, q.shape[1]).sum(-1, keepdim=True)),
@@ -646,13 +647,13 @@ BUILDER = {
     "repeat": (F_ + "test_mean_unsqueeze_repeat_shapes_values_input_gradients[feature_chain]",
                (R_ + "test_tensor_repeats_are_refused", _b(lambda m, q, k: q * q[0, 0].view(2, m.width // 2).repeat_interleave(2).sum()))),
     "copies": (_b(COPIES), (
-        _b(lambda m, q, k: q.expand(3, 2, 5, m.width).sum(0)), _b(lambda m, q, k: q.repeat(1, 1, 2)))),
+        _b(lambda m, q, k: q.expand(3, -1, -1, m.width).sum(0)), _b(lambda m, q, k: q.repeat(1, 1, 2)))),
     "expand_copies": (_b(COPIES), (_a("expand_copies", COPIES, lambda a: [*a[:4], _node(a, "q"), *a[5:]]),
                                    _a("expand_copies", COPIES, _rekeyed(_batch_second, renamed=True)))),
     "copy_axis": (_b(COPIES), (
         _b(lambda m, q, k: q.repeat(1, 2, 1)), "test_frontend_reach::test_copies_over_a_runtime_extent_stay_ambiguous",
-        _b(lambda m, q, k: q.mean(1, keepdim=True).expand(2, 3, m.width)),
-        _b(lambda m, q, k: q.mean(1)[:, None].expand(2, 3, m.width)),
+        _b(lambda m, q, k: q.mean(1, keepdim=True).expand(-1, 3, m.width)),
+        _b(lambda m, q, k: q.mean(1)[:, None].expand(-1, 3, m.width)),
         _b(lambda m, q, k: q[:, :, None].expand(-1, -1, q.shape[0], -1).sum(2)))),       # a second batch axis
     "index": (_b(lambda m, q, k: q[:, :, : m.width // 2]), (
         _b(lambda m, q, k: q[:, :, : q.shape[1]]), F_ + "test_position_selector_variation_reject[int]",

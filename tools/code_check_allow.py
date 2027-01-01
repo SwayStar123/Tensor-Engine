@@ -491,8 +491,6 @@ DEFECTS: tuple[Site, ...] = (
          UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_optimizer_references.py', '<module>',
          '`tensor_engine.sde.schedule` imported but unused', 1, UNUSED_TEST_IMPORT),
-    Site('ruff-F401', 'tests/test_param_geometry.py', '<module>',
-         '`tensor_engine.geometry.SYNTHESIS` imported but unused', 1, UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_relative.py', '<module>', '`numpy` imported but unused', 1, UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_share_bound_properties.py', '<module>',
          '`tensor_engine.Assumptions` imported but unused', 1, UNUSED_TEST_IMPORT),

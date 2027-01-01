@@ -1695,7 +1695,7 @@ def test_the_gate_holds_its_error_rate_and_sees_half_a_unit():
         low, high = (sd, high) if at > validate.POWER else (low, sd)
     runs = rng.normal(0.0, sd, (4000, seeds))
     fired = _fires(runs, allowance, shift=(validate.SHIFT - allowance, allowance - validate.SHIFT), level=level)
-    assert abs(fired - validate.POWER) < 3 * math.sqrt(validate.POWER * (1 - validate.POWER) / 4000), fired
+    assert abs(fired - validate.POWER) < bands.proportion(4000, validate.POWER), fired
 
 
 def _shifted(changes, axis="width"):
