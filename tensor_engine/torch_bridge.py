@@ -210,22 +210,14 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
 
 
 def rebound(groups: list[dict], params: Mapping[str, torch.Tensor]) -> list[dict]:
-    """``groups`` (`param_groups` of tensors under ``params``' keys, of the same shapes and trainability: another draw
-    of one model) over ``params``' tensors, without rendering them again; their settings copied as `param_groups`
-    copies its descriptor, one copy shared by every group."""
+    """``groups`` (`param_groups` of another draw of one model, named by ``params``' keys) over ``params``' tensors,
+    without rendering them again; their settings copied as `param_groups` copies its descriptor, one copy shared by
+    every group."""
     settings = copy.deepcopy([{k: v for k, v in group.items() if k != "params"} for group in groups])
-    out = []
-    for group, own in zip(groups, settings):
-        (held,) = group["params"]
-        p = params[group["name"]]
-        if p.shape != held.shape or p.requires_grad != held.requires_grad:
-            raise ValueError(f"{group['name']}: {tuple(p.shape)} (requires_grad {p.requires_grad}) is not the grouped "
-                             f"tensor's {tuple(held.shape)} ({held.requires_grad})")
-        out.append({"params": [p], **own})
-    return out
+    return [{"params": [params[own["name"]]], **own} for own in settings]
 
 
-def _stock(name: str, rule: Rule,base_weight_decay: float | None, optimizer, param, geometry) -> str:
+def _stock(name: str, rule: Rule, base_weight_decay: float | None, optimizer, param, geometry) -> str:
     """The `torch.optim` class executing ``rule``'s update from its group (`Rule.stock`), refused where none does, where
     the descriptor's (``optimizer``), the rendered update's, the update identity's or the optimizer contract's is
     another (or the rule records no contract), where the rule's eps is not the class's, or where nothing is there to
