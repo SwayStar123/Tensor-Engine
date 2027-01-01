@@ -7,7 +7,7 @@ from typing import Literal, get_args
 
 from .. import provenance, rules
 from ..assumptions import Stated
-from ..errors import DerivationError
+from ..errors import DerivationError, UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import term
@@ -19,6 +19,7 @@ from ..tp.claim_bridge import sum_power
 from ..index_maps import position_wise
 from .base import (NORMALISED, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, feature_sum_axis,
                    independent_along, passes, restricted, scaled_tail)
+from .base import PhysicalSumAxis
 
 
 ALIGNED_CHANGES = Stated(
@@ -61,6 +62,15 @@ class FeatureReduce(Primitive):
         if (layout := x.physical_layout) is None:
             return {}
         return {i: feature_sum_axis(0, layout, x.dims, i, d) for i, d in enumerate(layout) if isinstance(d, Dim)}
+
+    def axis_links(self, op):
+        slots = self._layout_slots(op)
+        if not slots or any(isinstance(slot, PhysicalSumAxis) for slot in slots.values()):
+            raise UnlinkedAxes(f"{op.output.name}: feature reduction has no unique logical slots for its layout")
+        reduced = op.attrs["reduce_axes"]
+        kept = ([(i, axis) for i, axis in enumerate(slots) if axis not in reduced] if op.attrs["keepdim"]
+                else list(enumerate(axis for axis in slots if axis not in reduced)))
+        return [[("out", i), slots[axis]] for i, axis in kept] + list(self.reduction_links(op))
 
     sums = Sums.DECLARED
 

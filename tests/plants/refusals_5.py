@@ -785,13 +785,12 @@ def _copies(size):
 
 
 def _crossed(link=True):
-    """x + y of one dim, the sum's second input then swapped for a tensor of another dim (a builder refuses that)."""
+    """A linear map whose input is then swapped for a tensor of another dim (a builder refuses that)."""
     graph = Graph()
     a, b = graph.dim("a", width=1), graph.dim("b", width=1)
-    x = graph.input("x", a, encoding="dense")
-    total = graph.add(x, graph.input("y", a, encoding="dense"), "total")
+    y = graph.linear(graph.input("x", a, encoding="dense"), a, "W")
     if link:
-        total.producer.inputs = (x, graph.input("z", b, encoding="dense"))
+        y.producer.inputs = (graph.input("z", b, encoding="dense"),)
     return spaces.index_spaces(graph)
 
 
