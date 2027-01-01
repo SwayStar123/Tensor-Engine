@@ -22,7 +22,6 @@ import pkgutil
 import re
 import subprocess
 import sys
-from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -410,16 +409,12 @@ def run(code, case) -> tuple[list[Outcome], object, Exception | None]:
     return watch.outcomes, verdict, error
 
 
-def problems(found: Found, code, plant: Plant, runs: dict, shared: frozenset) -> tuple[list[str], int | None]:
+def problems(found: Found, plant: Plant, runs: dict) -> tuple[list[str], int | None]:
     """What is wrong with ``plant`` (empty when its fault fires and its clean case is silent, both through the watched
-    call), and the raise or assert of the check's own body its fault left from. ``runs``: each case's `run` by the case,
-    so a case several plants share (``shared``) runs once (a case takes nothing), each plant reading its own copy of the
-    return."""
+    call), and the raise or assert of the check's own body its fault left from; ``runs``: each case's `run`."""
     wrong, site = [], None
     for case, fire in ((plant.fault, True), (plant.clean, False)):
         role = "fault" if fire else "clean case"
-        if case not in runs:
-            runs[case] = run(code, case)
         outcomes, verdict, error = runs[case]
         if not outcomes:
             wrong.append(f"{role} never called the check")
@@ -446,8 +441,7 @@ def problems(found: Found, code, plant: Plant, runs: dict, shared: frozenset) ->
             wrong.append(f"{role}: the check's return cannot be copied as it returns ({outcome.snapshot.error!r})")
         elif plant.raises is None:
             try:
-                good = _read(plant, _snapshot(outcome.snapshot) if case in shared else outcome.snapshot,
-                             found.annotation, fire)
+                good = _read(plant, _snapshot(outcome.snapshot), found.annotation, fire)
             except TypeError as exc:
                 wrong.append(f"{role}: {exc}")
                 continue
@@ -462,10 +456,12 @@ def check_problems(found: Found, plants: tuple[Plant, ...]) -> list[str]:
     """Every plant's problems; a verdict check without a fault that fires by its verdict; the raises and asserts of the
     check's own body no fault left from."""
     code, wrong, reached, runs = code_of(found), [], set(), {}
-    cases = Counter(case for plant in plants for case in (plant.fault, plant.clean))
-    shared = frozenset(case for case, uses in cases.items() if uses > 1)
+    # every fault runs before any clean case (a fault's leaked state reaches them); a case plants share runs once
+    for case in (*(plant.fault for plant in plants), *(plant.clean for plant in plants)):
+        if case not in runs:
+            runs[case] = run(code, case)
     for plant in plants:
-        plant_wrong, site = problems(found, code, plant, runs, shared)
+        plant_wrong, site = problems(found, plant, runs)
         wrong += plant_wrong
         reached.add(site)
     if VERDICT.search(found.annotation) and all(plant.raises for plant in plants):
@@ -623,3 +619,25 @@ def test_the_harness_reads_a_verdict_as_it_returned_and_a_site_by_its_own_call()
     descend = _here(_descend)
     assert check_problems(descend, (Plant(lambda: _descend(2), lambda: _descend(-1), raises=ValueError),)) == []
 
+
+
+_LEAKED = []
+
+
+def _leaky_sign(x: float) -> str | None:
+    """`_sign` with a fault's leak: a value a fault left behind makes every later call fire."""
+    return "leaked" if _LEAKED else _sign(x)
+
+
+def _leak() -> str | None:
+    _LEAKED.append(None)
+    return _leaky_sign(-1.0)
+
+
+def test_the_harness_runs_a_shared_clean_case_after_every_fault():
+    leaky, clean = _here(_leaky_sign), lambda: _leaky_sign(1.0)
+    try:
+        found = check_problems(leaky, (Plant(lambda: _leaky_sign(-1.0), clean), Plant(_leak, clean)))
+    finally:
+        _LEAKED.clear()
+    assert found == ["clean case is not silent: 'leaked'"] * 2, found

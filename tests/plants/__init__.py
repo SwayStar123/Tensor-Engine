@@ -37,7 +37,9 @@ def guards(check, clean: tuple, faults, raises=ValueError) -> tuple[Plant, ...]:
         faults, raises = tuple(faults), tuple(faults.values())
     faults = tuple(faults)
     each = raises if isinstance(raises, tuple) else (raises,) * len(faults)
-    silent = lambda: check(*clean)      # noqa: E731  one case, run once for all (`test_plants.problems`)
+
+    def silent():       # one case for every fault: run once (`test_plants.check_problems`)
+        return check(*clean)
     return tuple(Plant(lambda a=a: check(*a), silent, raises=e) for a, e in zip(faults, each, strict=True))
 
 
