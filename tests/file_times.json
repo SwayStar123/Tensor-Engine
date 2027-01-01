@@ -3199,7 +3199,7 @@
   "tests/test_train.py::test_land_adjusts_only_survivors_against_their_own_mirror": [0.1, 1],
   "tests/test_train.py::test_listed_reds_are_excepted_passing_ones_cleared_and_a_flaky_failure_reported": [36.4, 1],
   "tests/test_train.py::test_only_masters_copy_of_the_runner_runs_a_train": [1.4, 1],
-  "tests/test_train.py::test_tables_failing_a_test_that_reads_them_refuse_the_landing[True]": [38.6, 1],
+  "tests/test_train.py::test_tables_failing_a_test_that_reads_them_refuse_the_landing": [38.6, 1],
   "tests/test_train.py::test_the_post_merge_run_maps_only_once_master_is_refresh_commits_past_its_newest_map": [111.4, 1],
   "tests/test_train.py::test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill": [0.2, 1],
   "tests/test_train.py::test_trees_with_the_same_core_inputs_build_once": [0.1, 1],

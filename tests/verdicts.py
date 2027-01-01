@@ -297,6 +297,8 @@ def main():
                           "failed": sorted(record.nodes("failed")), "passed": sorted(record.nodes("passed")),
                           "units": {unit: line["failed"] + line["passed"] for unit, line in record.verdicts.items()},
                           "unsettled": sorted(u for u, line in record.verdicts.items() if not line["settled"]),
+                          "unmeasured": sorted(u for u, line in record.verdicts.items()
+                                               if not line["settled"] or line["memory"] is None),
                           "wall": record.wall}))
     elif record.missing:
         raise SystemExit(f"{sys.argv[2]} is incomplete: {len(record.missing)} units without a verdict")

@@ -21,8 +21,8 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   at a time across the trees): master failing it excepts it (reported, never blamed); a branch reproducing it is
   dropped; else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new round.
   Until land writes the tables, the rows test misses no row for a unit without one on the base
-  (`schedule.ROWS_BASE`); a stale or deleted row fails it. A branch adding a unit land can write no row for (nothing
-  ran, or Lean skipped) is dropped.
+  (`schedule.ROWS_BASE`); a stale or deleted row fails it. With no branch to drop for a failure, a branch adding a
+  unit land can write no row for (failed once, nothing ran, Lean skipped or no peak reading) is dropped.
 - land: re-squash onto a moved master (`follow`); write the tables, drop the known reds that passed, check the tests
   reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
 - postmerge: the whole suite on the pushed master, once: a normal run, its tables (the suite budget ratcheted down
@@ -633,27 +633,49 @@ class Train:
                 "cleared": sorted(reds & set(summary["passed"])),
                 "masters": sorted(failed & (self.excepted() - reds)) if not self.state["baseline"] else [],
                 "listed": sorted(known_reds(self.tree / KNOWN_REDS) - reds), "logs": logs}
-            if not (drop := self.unrowed(summary) | judged["drop"]):
+            if not (drop := judged["drop"] or self.unrowed(summary)):
                 return
             self.state["dropping"] = drop
             self.save()
             self.rebuild()
 
     def unrowed(self, summary: dict) -> dict:
-        """The branches touching a test file with a new unit the land can write no row for, which `tables_hold` would
-        refuse: nothing in it failed, yet it is unsettled (nothing ran, or Lean skipped)."""
+        """The branches adding a unit the land can write no time or memory row for (`schedule.update_tables`), which
+        `tables_hold` would refuse: each whose tree alone collects it (master does not); for a unit none does, the one
+        ending the shortest prefix of the train that does."""
         if self.state["baseline"]:
             return {}
-        rows = json.loads(git(self.repo, "show", f"{self.state['base']}:{MEASURED[0]}"))["seconds"]
-        units = [unit for unit in summary["unsettled"]
-                 if unit not in rows and not set(summary["units"][unit]) & set(summary["failed"])]
-        drop = {}
-        for branch, _ in self.state["train"]:
-            changed = git(self.repo, "diff", "--name-only", self.state["base"], self.state["alone"][branch][1]).split()
-            if mine := [unit for unit in units if premerge.schedule.file_of(unit) in changed]:
-                drop[branch] = f"adds units the land can write no row for (nothing ran, or Lean skipped): " \
-                               f"{', '.join(mine)}"
-        return drop
+        rowless = set()
+        for table, key, without in zip(MEASURED, ("seconds", "units"), ("unsettled", "unmeasured")):
+            rows = json.loads(git(self.repo, "show", f"{self.state['base']}:{table}"))[key]
+            rowless |= set(summary[without]) - rows.keys()
+        if not rowless:
+            return {}
+
+        def collected(tree: Path) -> set[str]:
+            """The units ``tree`` collects of the rowless units' files, and those files."""
+            files = sorted({path for path in map(premerge.schedule.file_of, rowless) if (tree / path).exists()})
+            if not files:
+                return set()
+            done = self.python(tree, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
+                               "--continue-on-collection-errors", *files)
+            nodes = [line for line in done.stdout.splitlines() if line.startswith("tests/") and "::" in line]
+            if done.returncode not in (0, 1, 5):
+                raise RuntimeError(f"collecting in {tree.name} failed: {done.stdout}{done.stderr}")
+            return {*map(premerge.schedule.unit_of, nodes), *map(premerge.schedule.file_of, nodes)}
+
+        new = rowless - collected(self.master_tree())
+        found = {branch: new & collected(Path(self.state["alone"][branch][0])) for branch, _ in self.state["train"]}
+        if rest := new - set().union(*found.values()):
+            log = self.logs / f"verify-{self.state['segments']}.log"
+
+            def collecting(trees: dict[str, Path], of: set[str], name: str) -> dict:
+                return {label: (of & collected(tree), log) for label, tree in trees.items()}
+
+            branch, _ = self.bisect(sorted(rest), collecting, log)
+            found[branch] |= rest
+        return {branch: f"adds units the land can write no row for (failed, not run, Lean skipped or no peak reading): "
+                        f"{', '.join(sorted(units))}" for branch, units in found.items() if units}
 
     def judge(self, summary: dict, nodes: list[str]) -> dict:
         """Rerun ``nodes`` (failures not excepted) on the train tree, then on master, then on each branch alone on

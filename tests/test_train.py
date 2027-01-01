@@ -33,7 +33,13 @@ COPIED = ["tools/train.py", "tools/verdict.py", "tools/premerge.py", "tests/verd
 CONFTEST = """
 import pytest
 
-from tests import verdicts
+from tests import schedule, verdicts
+
+
+def pytest_runtest_protocol(item, nextitem):
+    # the memory the real conftest samples; a "nopeak" test has no peak reading, so its unit no memory row
+    sizes = [schedule.START_GIB, schedule.END_GIB] + ([] if "nopeak" in item.nodeid else [schedule.PEAK_GIB])
+    item.user_properties += [(name, 0.0) for name in sizes]
 
 
 def pytest_addoption(parser):
@@ -216,14 +222,36 @@ def test_fake():
 def test_red():
     assert False
 """
-# the suite's rows test on the times table (`FILE_TIMES`), a unit per file
+# fails once, while verifying
+SHAKY = """import os, pathlib
+
+
+def test_shaky():
+    home = pathlib.Path(os.environ["TRAIN_HOME"])
+    if (home / "1/logs/verify-1.log").exists() and not (home / "shaken").exists():
+        (home / "shaken").write_text("")
+        assert False
+"""
+# a data-driven file of the suite's per-case units (`schedule.BY_FIRST_PARAMETER`): a case per file under cases/
+CASES = """import pathlib
+
+import pytest
+
+
+@pytest.mark.parametrize("case", sorted(path.name for path in pathlib.Path("cases").iterdir()))
+def test_case(case):
+    if case == "skip":
+        pytest.skip()
+"""
+# the suite's rows test on the times table (`FILE_TIMES`), a unit per file, per-case units as the table has them
 ROWS = """from pathlib import Path
 
-from tests.schedule import FILE_TIMES, row_mismatches
+from tests.schedule import FILE_TIMES, read, row_mismatches
 
 
 def test_rows():
-    units = {path.as_posix() for path in Path("tests").glob("test_*.py")}
+    units = {path.as_posix() for path in Path("tests").glob("test_*.py") if "cases" not in path.name}
+    units |= {unit for unit in read(FILE_TIMES)["seconds"] if "::" in unit}
     assert row_mismatches(units, FILE_TIMES, "seconds") == ([], [])
 """
 SKIPPED = "import pytest\n\n\ndef test_fake():\n    pytest.skip()\n"
@@ -423,19 +451,20 @@ def test_a_branch_adding_test_cost_or_raising_the_budget_is_dropped_with_its_num
 
 
 @pytest.mark.parametrize("fault", [False, True])
-def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the_whole_suite(toy, fault, monkeypatch):
+def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the_whole_suite(toy, fault):
     """Reruns take the failing nodes alone: test_b of the order file passes so, and reruns with its unit, so it is not
     flaky; test_needs' test_b fails alone everywhere, so master's failing alone excuses nothing; a collection error is
     its file's node, and a known red of that file on master excuses nothing; the passing test of test_big reruns only
     in b0, which fails others of its unit. Master reruns alone on the 3 workers, then b0 and b1 beside each other on
     3 // 2 each; their plain tests overlap, their Lean ones never do.
     Both branches add a unit, which has no row until the land writes it: the rows test fails only the one leaving a row
-    of no unit, and the one whose new unit only skips (no row to write) is dropped. A row the base has is still
-    missed."""
+    of no unit. With no failure to drop a branch for, the one adding units the land can write no row for is dropped: a
+    skipped one, one failing once, one without a peak reading, and a new case of an unchanged test file."""
     bare, clone, home = toy
     units = [f"tests/test_{name}.py" for name in ("big", "core", "fake", "import", "needs", "rows")]
-    rows = {unit: [0.1, 1] for unit in units}
+    rows = {unit: [0.1, 1] for unit in [*units, "tests/test_conformance_cases.py::[run]"]}
     on_master(clone, {"tests/test_big.py": BIG, "tests/test_import.py": IMPORT, "tests/test_needs.py": NEEDS,
+                      "tests/test_conformance_cases.py": CASES, "cases/run": "",
                       "tests/test_rows.py": ROWS, "tests/file_times.json": json.dumps({"seconds": rows, "wall": None}),
                       "tests/known_reds.txt": HEADER + "tests/test_import.py::test_red\n"})
     order = ORDER if fault else ORDER.replace("assert not state", "pass")
@@ -445,7 +474,8 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the
     branch(clone, "good", {"tests/test_other.py": NOTED.replace("{name}", "other")})
     idle = [] if fault else ["idle"]
     for name in idle:
-        branch(clone, name, {"tests/test_idle.py": SKIPPED})
+        branch(clone, name, {"tests/test_idle.py": SKIPPED, "tests/test_shaky.py": SHAKY,
+                             "tests/test_nopeak.py": PASSING, "cases/skip": ""})
     done = start(clone, home, "red", "good", *idle, workers=3)
     assert done.returncode == 0, done.stdout + done.stderr
     assert log(bare)[1:] == ["work"] * (1 if fault else 2) + ["other", "init"]
@@ -453,13 +483,9 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the
             "tests/test_import.py, tests/test_needs.py::test_b, tests/test_order.py::test_b, "
             "tests/test_rows.py::test_rows (see" in report(home)) == fault
     assert "2 rounds" in report(home)
-    assert ("skipped idle (adds units the land can write no row for (nothing ran, or Lean skipped): "
-            "tests/test_idle.py)" in report(home)) != fault
-    monkeypatch.setattr(schedule, "ROOT", clone)        # the clone's master is the base: a deleted row is missed
-    monkeypatch.setenv(schedule.ROWS_BASE, "master")
-    table = clone / "tests/file_times.json"
-    table.write_text(json.dumps({"seconds": {unit: row for unit, row in rows.items() if unit != "tests/test_fake.py"}}))
-    assert schedule.row_mismatches({*units, "tests/test_new.py"}, table, "seconds") == (["tests/test_fake.py"], [])
+    assert ("skipped idle (adds units the land can write no row for (failed, not run, Lean skipped or no peak "
+            "reading): tests/test_conformance_cases.py::[skip], tests/test_idle.py, tests/test_nopeak.py, "
+            "tests/test_shaky.py)" in report(home)) != fault
     assert runs(home).count("other") == 3       # the cost run, then each verify round
     if not fault:
         return
@@ -635,10 +661,9 @@ def test_a_runner_killed_while_rerunning_a_re_squashed_train_reruns_it_before_la
     assert log(bare)[-3:] == ["work", "other", "init"]
 
 
-@pytest.mark.parametrize("fault", [True])       # (clean: the rows test's landing, in the failing-alone test)
-def test_tables_failing_a_test_that_reads_them_refuse_the_landing(toy, fault):
+def test_tables_failing_a_test_that_reads_them_refuse_the_landing(toy):
     """This box is the toy's reference box, so the run's tables carry its measured wall, which the reader fails (and
-    master, with no wall, does not: not one of its failures)."""
+    master, with no wall, does not: not one of its failures). (Clean: the failing-alone test lands.)"""
     bare, clone, home = toy
     schedule = (ROOT / "tests/schedule.py").read_text().replace(
         "REFERENCE_CORES = 16", f"REFERENCE_CORES = {child_process.cores()}")
@@ -930,10 +955,49 @@ def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
     train.python = record
     train.write_tables()
     assert calls == [("adjust", {"a": a, "c": c}, "m0"), ("adjust", {"b": b}, "m1")]
-    # only a train yet to write its tables excuses missing rows: not a baseline, not once land committed them
+
+
+def test_rows_are_excused_only_until_the_land_writes_the_tables(cost_train, monkeypatch, tmp_path):
+    """Only a train yet to write its tables (no baseline, not once land committed them) sets `schedule.ROWS_BASE`, and
+    under it a row the base's table has is still missed."""
+    _, train = cost_train
     for state, base in (({}, "base"), ({"final": "x"}, None), ({"baseline": True}, None)):
         train.state = {"base": "base", **state}
-        assert train.env(train.tree).get(schedule.ROWS_BASE) == base
+        assert train.env(tmp_path).get(schedule.ROWS_BASE) == base
+    table = tmp_path / "file_times.json"
+    table.write_text(json.dumps({"seconds": {"a": [0.1, 1], "b": [0.1, 1]}}))
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
+    table.write_text(json.dumps({"seconds": {"b": [0.1, 1]}}))
+    monkeypatch.setattr(schedule, "ROOT", tmp_path)
+    monkeypatch.setenv(schedule.ROWS_BASE, "HEAD")
+    assert schedule.row_mismatches({"a", "b", "new"}, table, "seconds") == (["a"], [])
+
+
+def test_a_new_unit_no_branch_collects_alone_drops_the_branch_ending_the_shortest_prefix_collecting_it(
+        cost_train, monkeypatch, tmp_path):
+    runner, train = cost_train
+    branches = ["a", "b", "c"]
+    train.state.update(baseline=False, segments=1, train=[[name, name] for name in branches],
+                       alone={name: [str(tmp_path / name), name] for name in branches})
+    for tree in [*branches, "master", "prefix"]:
+        (tmp_path / tree / "tests").mkdir(parents=True)
+        (tmp_path / tree / "tests/test_x.py").touch()
+    train.trees = tmp_path
+    composed = []
+    train.compose = lambda tree, prefix: composed.append(prefix)
+    train.assemble = lambda tree, tag: False
+    train.master_tree = lambda: tmp_path / "master"
+    monkeypatch.setattr(runner, "git", lambda *args: json.dumps({"seconds": {}, "units": {}}))
+
+    def collect(tree, *args):       # the unit needs both "a" and "b"
+        found = tree.name == "prefix" and {"a", "b"} <= set(composed[-1])
+        return subprocess.CompletedProcess(args, 0, "tests/test_x.py::test_x\n" if found else "", "")
+
+    train.python = collect
+    drop = train.unrowed({"unsettled": ["tests/test_x.py"], "unmeasured": ["tests/test_x.py"]})
+    assert {name: reason.split(": ")[1] for name, reason in drop.items()} == {"b": "tests/test_x.py"}
 
 
 def test_a_branch_changing_a_shared_helper_is_not_timed_and_one_changing_test_files_is(cost_train, monkeypatch,
