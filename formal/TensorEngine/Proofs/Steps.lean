@@ -320,7 +320,8 @@ theorem transpose_reuse_spectral_identity_holds : transpose_reuse_spectral_ident
   transpose_reuse_spectral_holds
 
 theorem transpose_reuse_stein_identity_holds : transpose_reuse_stein_identity :=
-  ⟨transpose_reuse_stein_pi, fun μ' _ => transpose_reuse_stein_prod μ', transpose_reuse_stein_variance⟩
+  ⟨transpose_reuse_stein_pi, fun μ' _ => transpose_reuse_stein_prod μ', transpose_reuse_stein_variance,
+    fun M _ => transpose_reuse_stein_noncancel M⟩
 
 theorem transpose_reuse_stein_scaling_holds : transpose_reuse_stein_scaling := by
   intro N ω ρ υ σ κ f hN

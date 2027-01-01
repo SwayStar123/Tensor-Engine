@@ -72,7 +72,7 @@ BRIDGES = {
     'equicorrelated_sum': 'conditional',
     'expand_forward': 'rule',
     'first_layer_rate': 'rule',
-    'fixed_sum_annihilation': 'one-sided',
+    'fixed_sum_annihilation': 'conditional',
     'fixpoint_bekic': 'one-sided',
     'fixpoint_least_candidate': 'one-sided',
     'flat_singular_value': 'undeclared',

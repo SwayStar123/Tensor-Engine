@@ -183,13 +183,25 @@ def sinkhorn_executed_scaling : Prop :=
 def sinkhorn_executed_eps_zero_column_sums_one : Prop :=
   ∀ (n iters : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters 0 Z i j = 1
 
-/-- A change D of weights acting on values X splits exactly into its action on the values' deviation and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values equal along it, and the change moves the output only through the values' deviation from their mean. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`).
+/-- A change D of weights acting on values X splits exactly into its action on the values' deviation and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values equal along it, and the change moves the output only through the values' deviation from their mean. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation, the scale of each summand D_jk E_jr of the change's action on values m + E (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`): the summands' mean square within the factors kappa, K of ms(D) ms(E) is `product change moments`, which the reading ops state.
     Used by: the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums.
     Read by (generated): primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta. -/
 def fixed_sum_annihilation_identity : Prop :=
-  ∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+  (∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
     (∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r) ∧
-      (∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0), ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))
+      (∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0), ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))) ∧
+    ∀ (κ K : ℝ) (hp_product_change_moments : 0 < κ) (hp_product_change_moments : 0 < K) (n d : ℕ)
+      (D : Fin n → Fin n → ℝ) (E : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+    ∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0),
+    ∀ (hp_product_change_moments : κ * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n))
+        * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d)) ≤ (∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d)),
+    ∀ (hp_product_change_moments : (∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d)
+        ≤ K * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n)) * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d))),
+    (∀ k r, ∑ j, D j k * (m r + E j r) = ∑ j, D j k * E j r) ∧
+      κ * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n)) * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d))
+        ≤ (∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d) ∧
+      (∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d)
+        ≤ K * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n)) * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d))
 
 /-- Exponent reading of `fixed_sum_annihilation_identity` (coefficients generated from the engine). -/
 def fixed_sum_annihilation_scaling : Prop :=

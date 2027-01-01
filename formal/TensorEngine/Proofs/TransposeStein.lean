@@ -373,6 +373,42 @@ theorem transpose_reuse_stein_pi (p m q : ℕ) (k k' s C : ℝ) (u : Fin m → �
   exact zdot_stdPi (idx := fun i l => finProdFinEquiv (i, l)) (entries_injective p m) k k' s C q u F D hFc hDm hFd
     hb hb' j
 
+/-- `transpose_reuse_stein_pi` where the rows' mean derivatives do not cancel (their sum at least p d, each at most
+    M d): |E[y_j]| lies within the factor M of |k k'| s² |u_j| p d. -/
+theorem transpose_reuse_stein_noncancel (M : ℝ) (p m q : ℕ) (k k' s C d : ℝ) (u : Fin m → ℝ)
+    (F D : Fin p → (Fin p → ℝ) → ℝ)
+    (hFc : ∀ i, Continuous (F i)) (hDm : ∀ i, Measurable (D i))
+    (hFd : ∀ i h, {t : ℝ | ¬ HasDerivAt (fun τ => F i (h + τ • Pi.single i 1)) (D i (h + t • Pi.single i 1)) t}.Countable)
+    (hb : ∀ i h, |F i h| ≤ C * (1 + ‖h‖) ^ q) (hb' : ∀ i h, |D i h| ≤ C * (1 + ‖h‖) ^ q)
+    (hlo : (p : ℝ) * d ≤ |∑ i, ∫ ξ, D i (Ops.linear k' (fun i l => s * ξ (i, l)) u)
+      ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)|)
+    (hhi : ∀ i, |∫ ξ, D i (Ops.linear k' (fun i l => s * ξ (i, l)) u)
+      ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)| ≤ M * d) (j : Fin m) :
+    |k| * |k'| * s ^ 2 * |u j| * ((p : ℝ) * d) ≤ |∫ ξ, Ops.linearT k (fun i l => s * ξ (i, l))
+        (fun i => F i (Ops.linear k' (fun i l => s * ξ (i, l)) u)) j
+        ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)| ∧
+      |∫ ξ, Ops.linearT k (fun i l => s * ξ (i, l))
+        (fun i => F i (Ops.linear k' (fun i l => s * ξ (i, l)) u)) j
+        ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)|
+        ≤ M * (|k| * |k'| * s ^ 2 * |u j| * ((p : ℝ) * d)) := by
+  rw [transpose_reuse_stein_pi p m q k k' s C u F D hFc hDm hFd hb hb' j]
+  set S := ∑ i, ∫ ξ, D i (Ops.linear k' (fun i l => s * ξ (i, l)) u)
+    ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)
+  have habs : |k * k' * s ^ 2 * u j * S| = |k| * |k'| * s ^ 2 * |u j| * |S| := by
+    rw [abs_mul, abs_mul, abs_mul, abs_mul, abs_of_nonneg (sq_nonneg s)]
+  have hc : 0 ≤ |k| * |k'| * s ^ 2 * |u j| := by positivity
+  have hS : |S| ≤ M * ((p : ℝ) * d) := by
+    calc |S| ≤ ∑ i, |∫ ξ, D i (Ops.linear k' (fun i l => s * ξ (i, l)) u)
+            ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)| := Finset.abs_sum_le_sum_abs _ _
+      _ ≤ ∑ _i : Fin p, M * d := Finset.sum_le_sum fun i _ => hhi i
+      _ = M * ((p : ℝ) * d) := by simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]; ring
+  rw [habs]
+  constructor
+  · exact mul_le_mul_of_nonneg_left hlo hc
+  · calc |k| * |k'| * s ^ 2 * |u j| * |S| ≤ |k| * |k'| * s ^ 2 * |u j| * (M * ((p : ℝ) * d)) :=
+          mul_le_mul_of_nonneg_left hS hc
+      _ = M * (|k| * |k'| * s ^ 2 * |u j| * ((p : ℝ) * d)) := by ring
+
 /-- `transpose_reuse_stein_pi` averaged over (u, F, D) drawn on Ω' independently of W (the product law; Fubini). -/
 theorem transpose_reuse_stein_prod {Ω' : Type*} [MeasurableSpace Ω'] (μ' : Measure Ω') [SFinite μ'] (p m : ℕ)
     (q : Ω' → ℕ) (k k' s : ℝ) (C : Ω' → ℝ) (u : Ω' → Fin m → ℝ) (F D : Ω' → Fin p → (Fin p → ℝ) → ℝ)

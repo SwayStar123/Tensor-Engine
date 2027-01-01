@@ -1910,12 +1910,15 @@ theorem sinkhorn_round_osc_invariant {n : ℕ} (hn : 1 ≤ n) (mP mQ W0 D : ℝ)
 /-! ### fixed_sum_annihilation -/
 
 theorem fixed_sum_annihilation_identity_holds : fixed_sum_annihilation_identity := by
-  intro n d D X m
-  have split : ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r := by
-    intro k r
+  have split : ∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ) k r,
+      ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r := by
+    intro n d D X m k r
     rw [Finset.sum_mul, ← Finset.sum_add_distrib]
     exact Finset.sum_congr rfl fun j _ => by ring
-  exact ⟨split, fun hD k r => by rw [split k r, hD k, zero_mul, add_zero]⟩
+  refine ⟨fun n d D X m => ⟨split n d D X m, fun hD k r => by rw [split n d D X m k r, hD k, zero_mul, add_zero]⟩,
+    fun κ K _ _ n d D E m hD hlo hhi => ⟨fun k r => ?_, hlo, hhi⟩⟩
+  rw [split n d D (fun j r => m r + E j r) m k r, hD k, zero_mul, add_zero]
+  simp only [add_sub_cancel_left]
 
 theorem fixed_sum_annihilation_scaling_holds : fixed_sum_annihilation_scaling := by
   intro N c v hN

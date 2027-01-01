@@ -145,7 +145,7 @@ def transpose_reuse_spectral_identity : Prop :=
         ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p)) ∧
     9 * Real.exp (-8) < 1
 
-/-- A Gaussian p x m matrix W (fan_in m, fan_out p) used forward on a vector u, h = `Ops.linear` k' W u, then transposed on x = F(h), y = `Ops.linearT` k W x (Yang's Z-dot term in unnormalised form), W_il = s xi_(i,l) with xi i.i.d. standard Gaussian (`Measure.pi` over the entries). Premise (`smooth Z-dot input`): each F_i continuous, its partial D_i along h_i existing off a countable set of every line in that direction (relu's kink included), D_i measurable, F_i and D_i polynomially bounded. (1) Mean, at every width, u and F fixed: E[y_j] = k k' s^2 u_j sum_i E[D_i(h)] (Stein's lemma off a countable set, in the entry W_ij, which reaches x only through h_i). (2) u, F and D drawn on any space independently of W (every engine use: u is an activation reading other weights): wherever y_j is jointly integrable, E[y_j] is the average of (1) over them (Fubini). (3) Scale, F coordinatewise (F_i(h) = phi_i(h_i), phi_i continuous and polynomially bounded): y's component along u is <y, u>/|u|^2 times u exactly (the rest is orthogonal to u), and Var <y, u> = k^2 sum_i Var[(W u)_i phi_i(h_i)], p independent rows; at equal laws its relative fluctuation is sd(g phi(k' g))/(sqrt(p) |E[g phi(k' g)]|), g ~ N(0, s^2 |u|^2), so where E[phi'(h_i)] is nonzero and h_i's law does not move with width the coefficient c = k k' s^2 sum_i E[D_i] is y's u-component to Theta. Not proved: that concentration for F not coordinatewise (x reading h through other layers: premised, `smooth Z-dot input`), several vectors fed to W's other side, u reading W, x reading W through another use, or a non-Gaussian W (Yang's Z-dot, exact only in the width limit: `Z-dot own term`). Exponent reading: with x's component along W's rows of RMS N^rows (k' s E[dF/dh] times u's per-entry RMS, so rows - fed - sigma is k' E[dF/dh]'s exponent), u of per-entry RMS N^fed, s = N^sigma, k = N^factor, p = N^fan_in (the transposed use's summed side) and u's own component of another weight at N^own, that component in y is N^(own + rows - fed + sigma + factor + fan_in).
+/-- A Gaussian p x m matrix W (fan_in m, fan_out p) used forward on a vector u, h = `Ops.linear` k' W u, then transposed on x = F(h), y = `Ops.linearT` k W x (Yang's Z-dot term in unnormalised form), W_il = s xi_(i,l) with xi i.i.d. standard Gaussian (`Measure.pi` over the entries). Premise (`smooth Z-dot input`): each F_i continuous, its partial D_i along h_i existing off a countable set of every line in that direction (relu's kink included), D_i measurable, F_i and D_i polynomially bounded. (1) Mean, at every width, u and F fixed: E[y_j] = k k' s^2 u_j sum_i E[D_i(h)] (Stein's lemma off a countable set, in the entry W_ij, which reaches x only through h_i); where the rows' E[D_i] do not cancel (their sum at least p d in magnitude, each at most M d: `smooth Z-dot input`), |E[y_j]| is within the factor M of |k k'| s^2 |u_j| p d. (2) u, F and D drawn on any space independently of W (every engine use: u is an activation reading other weights): wherever y_j is jointly integrable, E[y_j] is the average of (1) over them (Fubini). (3) Scale, F coordinatewise (F_i(h) = phi_i(h_i), phi_i continuous and polynomially bounded): y's component along u is <y, u>/|u|^2 times u exactly (the rest is orthogonal to u), and Var <y, u> = k^2 sum_i Var[(W u)_i phi_i(h_i)], p independent rows; at equal laws its relative fluctuation is sd(g phi(k' g))/(sqrt(p) |E[g phi(k' g)]|), g ~ N(0, s^2 |u|^2), so where E[phi'(h_i)] is nonzero and h_i's law does not move with width the coefficient c = k k' s^2 sum_i E[D_i] is y's u-component to Theta. Not proved: that concentration for F not coordinatewise (x reading h through other layers: premised, `smooth Z-dot input`), several vectors fed to W's other side, u reading W, x reading W through another use, or a non-Gaussian W (Yang's Z-dot, exact only in the width limit: `Z-dot own term`). Exponent reading: with x's component along W's rows of RMS N^rows (k' s E[dF/dh] times u's per-entry RMS, so rows - fed - sigma is k' E[dF/dh]'s exponent), u of per-entry RMS N^fed, s = N^sigma, k = N^factor, p = N^fan_in (the transposed use's summed side) and u's own component of another weight at N^own, that component in y is N^(own + rows - fed + sigma + factor + fan_in).
     Used by: solve._zdot_own (an op with no own rule carrying a weight's own component as TP's Z-dot term: a use of W after its other side, `provenance.init_provenance`'s Z-dot sites): the coefficient of the fed vector u in the use's output, read on exponents with x's component along W's rows at its `solve._own_component` scale.
     Read by (generated): solve._zdot_own. -/
 def transpose_reuse_stein_identity : Prop :=
@@ -184,7 +184,26 @@ def transpose_reuse_stein_identity : Prop :=
         (Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)
       = k ^ 2 * ∑ i, variance (fun ξ => Ops.linear 1 (fun i l => s * ξ (i, l)) u i
           * φ i (Ops.linear k' (fun i l => s * ξ (i, l)) u i))
-          (Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1))
+          (Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)) ∧
+  (∀ (M : ℝ) (hp_smooth_z_dot_input : 0 < M) (p m q : ℕ) (k k' s C d : ℝ) (u : Fin m → ℝ)
+      (F D : Fin p → (Fin p → ℝ) → ℝ),
+    ∀ (hp_smooth_z_dot_input : ∀ i, Continuous (F i)),
+    ∀ (hp_smooth_z_dot_input : ∀ i, Measurable (D i)),
+    ∀ (hp_smooth_z_dot_input : ∀ i (h : Fin p → ℝ), {t : ℝ | ¬ HasDerivAt (fun τ => F i (h + τ • Pi.single i 1))
+        (D i (h + t • Pi.single i 1)) t}.Countable),
+    ∀ (hp_smooth_z_dot_input : ∀ i h, |F i h| ≤ C * (1 + ‖h‖) ^ q),
+    ∀ (hp_smooth_z_dot_input : ∀ i h, |D i h| ≤ C * (1 + ‖h‖) ^ q),
+    ∀ (hp_smooth_z_dot_input : (p : ℝ) * d ≤ |∑ i, ∫ ξ, D i (Ops.linear k' (fun i l => s * ξ (i, l)) u)
+        ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)|),
+    ∀ (hp_smooth_z_dot_input : ∀ i, |∫ ξ, D i (Ops.linear k' (fun i l => s * ξ (i, l)) u)
+        ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)| ≤ M * d),
+    ∀ j, |k| * |k'| * s ^ 2 * |u j| * ((p : ℝ) * d) ≤ |∫ ξ, Ops.linearT k (fun i l => s * ξ (i, l))
+          (fun i => F i (Ops.linear k' (fun i l => s * ξ (i, l)) u)) j
+          ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)| ∧
+      |∫ ξ, Ops.linearT k (fun i l => s * ξ (i, l))
+          (fun i => F i (Ops.linear k' (fun i l => s * ξ (i, l)) u)) j
+          ∂(Measure.pi fun _ : Fin p × Fin m => gaussianReal 0 1)|
+        ≤ M * (|k| * |k'| * s ^ 2 * |u j| * ((p : ℝ) * d)))
 
 /-- Exponent reading of `transpose_reuse_stein_identity` (coefficients generated from the engine). -/
 def transpose_reuse_stein_scaling : Prop :=

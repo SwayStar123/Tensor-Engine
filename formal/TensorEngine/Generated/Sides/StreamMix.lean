@@ -25,6 +25,24 @@ def weighted_sum_vjp_identity_sides : Prop :=
         (∑ i, (s * ∑ r, g r * x i r) * u i) 0 ∧
       ∀ i, Pinned.read (∑ r, (s * w i * g r) ^ 2) = s ^ 2 * w i ^ 2 * ∑ r, g r ^ 2
 
+/-- `fixed_sum_annihilation_identity` with the quantity its reading is about marked. -/
+def fixed_sum_annihilation_identity_sides : Prop :=
+  (∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+    (∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r) ∧
+      (∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0), ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))) ∧
+    ∀ (κ K : ℝ) (hp_product_change_moments : 0 < κ) (hp_product_change_moments : 0 < K) (n d : ℕ)
+      (D : Fin n → Fin n → ℝ) (E : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+    ∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0),
+    ∀ (hp_product_change_moments : κ * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n))
+        * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d)) ≤ (∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d)),
+    ∀ (hp_product_change_moments : (∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d)
+        ≤ K * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n)) * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d))),
+    (∀ k r, ∑ j, D j k * (m r + E j r) = ∑ j, D j k * E j r) ∧
+      κ * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n)) * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d))
+        ≤ Pinned.read ((∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d)) ∧
+      Pinned.read ((∑ j, ∑ k, ∑ r, (D j k * E j r) ^ 2) / ((n : ℝ) * n * d))
+        ≤ K * ((∑ j, ∑ k, D j k ^ 2) / ((n : ℝ) * n)) * ((∑ j, ∑ r, E j r ^ 2) / ((n : ℝ) * d))
+
 /-- `hyper_depth_bound_identity` with the quantity its reading is about marked. -/
 def hyper_depth_bound_identity_sides : Prop :=
   (∀ (L : ℕ) (c α s : ℝ), ∀ (hr_at_least_one_term : 1 ≤ L), 1 / 2 ≤ α →
