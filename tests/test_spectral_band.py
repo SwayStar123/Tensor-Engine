@@ -223,6 +223,22 @@ def test_transpose_swaps_base_sizes_even_when_both_powers_are_equal():
     assert _check_edit(e, edited).steps[key] != "certified"
 
 
+def test_a_map_named_by_two_ops_is_no_fresh_map_whatever_its_reuse_flag():
+    """`Split.freshMaps` counts the map's op lines: `first` also applied to a second input is read past by no cut, so
+    `project` reads `shared`'s rows (`cuts`' split bit), with the traced reuse flags cleared too."""
+    g = Graph()
+    d = g.dim("hidden", width=1, base_size=64)
+    o = g.dim("features", width=1, base_size=16)
+    h = g.linear(g.linear(g.input("x", o, encoding=DENSE), d, "shared"), d, "first")
+    h = g.add(h, g.linear(g.input("y", d, encoding=DENSE), d, "side", shared="first"), "sum")
+    g.loss(g.linear(h, o, "project", shared="shared", parameter_transpose=True), MSE)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    cleared = [l.replace(" reused=1 ", " reused=0 ") if " pname=first " in l else l for l in e.text.splitlines()]
+    assert cleared != e.text.splitlines()
+    for text in (e.text, "\n".join(cleared)):
+        assert "project 100" in core.ask("cuts\n" + text).splitlines()
+
+
 @cache
 def _tokens():
     """Square or expanding, past the query budget, with a nonlinear local tail."""
