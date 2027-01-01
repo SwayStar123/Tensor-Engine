@@ -620,7 +620,6 @@ def test_the_harness_reads_a_verdict_as_it_returned_and_a_site_by_its_own_call()
     assert check_problems(descend, (Plant(lambda: _descend(2), lambda: _descend(-1), raises=ValueError),)) == []
 
 
-
 _LEAKED = []
 
 
