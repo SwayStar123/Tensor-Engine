@@ -2925,6 +2925,8 @@ def _attribute_accesses(active_reads):
         for name in ("subgaussian_input", "nonpositive_input", "floor_bound"):
             patch.setitem(vocabulary.FLAGS, name, unrecorded(vocabulary.FLAGS[name]))
         patch.setattr(keymask_module, "hidden_diagonal", snapshot(keymask_module.hidden_diagonal))
+        # the profile the query's chart fields carry (`rulecheck_fields._chart_fields`)
+        patch.setattr(vocabulary, "_chart", snapshot(vocabulary._chart))
         # an op's certified term: rules read it through its binding and the backward's broadcast pullback, which Lean
         # does not model (the corpus comparison fails on a call whose pullback sums copies)
         patch.setattr(term_memo, "derive", snapshot(term_memo.derive))
