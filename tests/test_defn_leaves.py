@@ -402,7 +402,8 @@ def test_replacing_value_by_change_is_not_the_same_claim():
     requested = rules.read(co("add", a, b))
     actual = of(op).defn(op).out
     assert rules.instantiate(op, actual, declared, requested=requested) is declared
-    # A two-port sum's transfer value is its claim (`_binary`, read by `SumRules.read`): a premise sits on a port.
+    # A two-port sum's transfer value is its claim (`_binary`): a premise sits on a port. A replaced transfer already
+    # fails `instantiate`'s identity check; the claim programs are compared by the registered hand-program test.
     for value in (r.claim("ADD_FORWARD", a=r.Change(0), b=r.Input(1)),
                   r.claim("ADD_FORWARD", a=r.Input(1), b=r.Input(1)),
                   r.claim("ADD_FORWARD", a=r.Under((DRAW_ACTION,), r.Input(0)), b=r.Input(1))):
