@@ -343,13 +343,10 @@ def _count_sources(graph):
         out = op.output.name
         if op.param is not None:
             yield f"{out} uses", op.attrs["uses"]
-        # OpInfo's dimension-valued counts, single or tuples. The reduction domain has its own factors in vs.
+        # OpInfo's dimension-valued counts. The reduction domain has its own factors in vs.
         for key, value in op.attrs.items():
             if isinstance(value, Dim) and key != "over":
                 yield f"{out} {key}", value
-            elif isinstance(value, tuple) and value and all(isinstance(d, Dim) for d in value) and key != "over":
-                for d in value:
-                    yield f"{out} {key} {d.name}", d
         if op.param is not None:
             for d in op.param.group_dims:
                 yield f"{out} group {d.name}", d
