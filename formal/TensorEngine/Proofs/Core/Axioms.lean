@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Cover
 import TensorEngine.Proofs.Core.ContextReads
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
@@ -690,6 +691,10 @@ namespace TensorEngine.Rules
 end TensorEngine.Rules
 
 namespace TensorEngine.Core.Reads
+
+#print axioms same_prod
+#print axioms groups_sound
+#print axioms foldCovers_sound
 
 #print axioms eval_of_inClass
 #print axioms valueWith_mono

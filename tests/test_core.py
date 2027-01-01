@@ -233,7 +233,7 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
+    a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims (no fold covers), a zero
     set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
     `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine, no step
     leaf has a range and no mixing-read closure is replied."""
@@ -243,7 +243,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
         "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile", "degrees", "ray", "step_leaf",
-        "context_reads",
+        "context_reads", "fold_covers",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -290,6 +290,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert not im.at_least(1, 1)
     assert im.mask_lag(4, 2, 1, 2, 2, 1, 1) == (None, False)
     assert im._combined(im.TOP, im.ALL) == im.TOP
+    assert im.fold_covers(None, None) is False      # no fold covers: a regroup keeps no certain read
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2

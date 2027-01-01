@@ -17,7 +17,7 @@ def flat : List Int → List Nat → Int
   | _, _ => 0
 
 /-- `is` is a multi-index of the extents `es`. -/
-def Valid (is : List Nat) (es : List Int) : Prop := List.Forall₂ (fun i e => (i : Int) < e) is es
+def Valid (is : List Nat) (es : List Int) : Prop := List.Forall₂ (fun (i : Nat) (e : Int) => (i : Int) < e) is es
 
 /-- The multi-indices `is` and `js` agree on the seen axes of `axes`. -/
 def Agree : List Axis → List Nat → List Nat → Prop
@@ -77,10 +77,10 @@ private theorem erase1_perm {e : CExpr} : ∀ {bs r : List CExpr}, erase1 e bs =
   | [], r, h => by simp [erase1] at h
   | b :: bs, r, h => by
     by_cases hb : e.beq b = true
-    · simp only [erase1, hb, if_true, Option.some.injEq] at h
+    · simp only [erase1, hb, ite_true, Option.some.injEq] at h
       subst h
       rw [CExpr.beq_eq e b hb]
-    · simp only [erase1, hb, Bool.false_eq_true, if_false, Option.map_eq_some_iff] at h
+    · simp only [erase1, hb, Bool.false_eq_true, ite_false, Option.map_eq_some_iff] at h
       obtain ⟨r0, h0, rfl⟩ := h
       exact ((erase1_perm h0).cons b).trans (List.Perm.swap e b r0)
 
@@ -110,55 +110,31 @@ theorem groups_sound (xs ys gx gy : List Axis) {gs : List (List Axis × List Axi
     (gs.map (·.1)).flatten = gx ++ xs ∧ (gs.map (·.2)).flatten = gy ++ ys ∧
       ∀ g ∈ gs, same (extentOf g.1) (extentOf g.2) = true := by
   fun_induction groups xs ys gx gy generalizing gs with
-  | case1 gx gy =>
-    split at h
-    · rename_i he
-      simp only [Bool.and_eq_true, List.isEmpty_iff] at he
-      simp only [Option.some.injEq] at h
-      subst h
-      simp [he.1, he.2]
-    · simp at h
-  | case2 gx gy x xs' ys hg gx' hs ih =>
-    simp only [Option.map_eq_map, Option.map_eq_some_iff] at h
-    obtain ⟨rest, hr, rfl⟩ := h
+  | case1 gx gy he =>
+    simp only [Option.some.injEq] at h
+    subst h
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at he
+    simp [he.1, he.2]
+  | case2 | case7 | case8 => simp at h
+  | case3 gx gy x xs' ys _ gx' hs ih =>
+    obtain ⟨rest, hr, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨h1, h2, h3⟩ := ih hr
-    refine ⟨?_, ?_, ?_⟩
-    · simp [h1, gx']
-    · simp [h2]
-    · intro g hg'
-      simp only [List.mem_cons] at hg'
-      rcases hg' with rfl | hg'
-      · exact hs
-      · exact h3 g hg'
-  | case3 gx gy x xs' ys hg gx' hs ih =>
+    exact ⟨by simp [h1, gx'], by simpa using h2, List.forall_mem_cons.mpr ⟨hs, h3⟩⟩
+  | case4 gx gy x xs' ys _ gx' _ ih =>
     obtain ⟨h1, h2, h3⟩ := ih h
     exact ⟨by simp [h1, gx'], h2, h3⟩
-  | case4 gx gy x xs' y ys' hg hd gy' hs ih =>
-    simp only [Option.map_eq_map, Option.map_eq_some_iff] at h
-    obtain ⟨rest, hr, rfl⟩ := h
+  | case5 gx gy x xs' _ y ys' _ gy' hs ih =>
+    obtain ⟨rest, hr, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨h1, h2, h3⟩ := ih hr
-    refine ⟨by simp [h1], by simp [h2, gy'], ?_⟩
-    intro g hg'
-    simp only [List.mem_cons] at hg'
-    rcases hg' with rfl | hg'
-    · exact hs
-    · exact h3 g hg'
-  | case5 gx gy x xs' y ys' hg hd gy' hs ih =>
+    exact ⟨by simpa using h1, by simp [h2, gy'], List.forall_mem_cons.mpr ⟨hs, h3⟩⟩
+  | case6 gx gy x xs' _ y ys' _ gy' _ ih =>
     obtain ⟨h1, h2, h3⟩ := ih h
     exact ⟨h1, by simp [h2, gy'], h3⟩
-  | case6 => simp at h
-  | case7 => simp at h
-  | case8 gx gy y ys' gy' hs ih =>
-    simp only [Option.map_eq_map, Option.map_eq_some_iff] at h
-    obtain ⟨rest, hr, rfl⟩ := h
-    obtain ⟨h1, h2, h3⟩ := ih hr
-    refine ⟨by simpa using h1, by simp [h2, gy'], ?_⟩
-    intro g hg'
-    simp only [List.mem_cons] at hg'
-    rcases hg' with rfl | hg'
-    · exact hs
-    · exact h3 g hg'
   | case9 gx gy y ys' gy' hs ih =>
+    obtain ⟨rest, hr, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨h1, h2, h3⟩ := ih hr
+    exact ⟨by simpa using h1, by simp [h2, gy'], List.forall_mem_cons.mpr ⟨hs, h3⟩⟩
+  | case10 gx gy y ys' gy' _ ih =>
     obtain ⟨h1, h2, h3⟩ := ih h
     exact ⟨h1, by simp [h2, gy'], h3⟩
 
@@ -176,8 +152,9 @@ private theorem flat_bounds : ∀ {is : List Nat} {es : List Int}, Valid is es �
     obtain ⟨hi, hr⟩ := List.forall₂_cons.mp h
     obtain ⟨h0, h1⟩ := flat_bounds hr
     rw [flat_cons, List.prod_cons]
+    have hq : 0 < es.prod := by omega
     constructor
-    · positivity
+    · exact add_nonneg (mul_nonneg (by positivity) hq.le) h0
     · nlinarith
   | [], _ :: _, h => by cases h
   | _ :: _, [], h => by cases h
@@ -275,32 +252,34 @@ private theorem groups_cover (ρ : String → Int) : ∀ (gs : List (List Axis �
     (∀ g ∈ gs, (!g.1.any (·.seen) || g.2.all (·.seen)) = true) →
     let X := (gs.map (·.1)).flatten
     let Y := (gs.map (·.2)).flatten
+    (∀ e ∈ extents ρ Y, 0 < e) →
     (extents ρ X).prod = (extents ρ Y).prod ∧
     ∀ i, Valid i (extents ρ X) → ∃ j, Valid j (extents ρ Y) ∧ flat (extents ρ Y) j = flat (extents ρ X) i ∧
       ∀ j', Valid j' (extents ρ Y) → Agree Y j j' →
         ∃ i', Valid i' (extents ρ X) ∧ flat (extents ρ X) i' = flat (extents ρ Y) j' ∧ Agree X i i'
-  | [], _, _ => by
+  | [], _, _, _ => by
     refine ⟨by simp, fun i hi => ⟨[], List.Forall₂.nil, ?_, fun j' _ _ => ⟨i, hi, ?_, ?_⟩⟩⟩ <;>
       cases hi <;> simp [flat, Agree, extents]
-  | (a, b) :: rest, hp, hc => by
-    intro X Y
+  | (a, b) :: rest, hp, hc, hpos => by
+    have hY0 : extents ρ ((((a, b) :: rest).map (·.2)).flatten) =
+        extents ρ b ++ extents ρ (rest.map (·.2)).flatten := by simp [extents]
+    rw [hY0] at hpos
     obtain ⟨hr, ih⟩ := groups_cover ρ rest (fun g hg => hp g (List.mem_cons_of_mem _ hg))
-      (fun g hg => hc g (List.mem_cons_of_mem _ hg))
+      (fun g hg => hc g (List.mem_cons_of_mem _ hg)) (fun e he => hpos e (List.mem_append_right _ he))
+    set X := (((a, b) :: rest).map (·.1)).flatten with hXd
+    set Y := (((a, b) :: rest).map (·.2)).flatten with hYd
     have hab : (extents ρ a).prod = (extents ρ b).prod := hp (a, b) List.mem_cons_self
-    have hX : extents ρ X = extents ρ a ++ extents ρ (rest.map (·.1)).flatten := by simp [X, extents]
-    have hY : extents ρ Y = extents ρ b ++ extents ρ (rest.map (·.2)).flatten := by simp [Y, extents]
-    have hXa : X = a ++ (rest.map (·.1)).flatten := by simp [X]
-    have hYb : Y = b ++ (rest.map (·.2)).flatten := by simp [Y]
+    have hX : extents ρ X = extents ρ a ++ extents ρ (rest.map (·.1)).flatten := by simp [hXd, extents]
+    have hY : extents ρ Y = extents ρ b ++ extents ρ (rest.map (·.2)).flatten := by simp [hYd, extents]
+    have hXa : X = a ++ (rest.map (·.1)).flatten := by simp [hXd]
+    have hYb : Y = b ++ (rest.map (·.2)).flatten := by simp [hYd]
     refine ⟨by rw [hX, hY, List.prod_append, List.prod_append, hab, hr], ?_⟩
     intro i hi
     rw [hX] at hi
     obtain ⟨i1, i2, rfl, hi1, hi2⟩ := valid_split hi
     have hla : i1.length = a.length := by simpa [extents] using valid_length hi1
     obtain ⟨b0, b1⟩ := flat_bounds hi1
-    have hbpos : ∀ e ∈ extents ρ b, 0 < e := by
-      intro e he
-      have hposb : 0 < (extents ρ b).prod := by have := b0.trans_lt b1; rwa [hab] at this
-      exact List.all_pos_of_prod_pos hposb e he
+    have hbpos : ∀ e ∈ extents ρ b, 0 < e := fun e he => hpos e (List.mem_append_left _ he)
     obtain ⟨j1, hj1, hf1⟩ := flat_surj (extents ρ b) (flat (extents ρ a) i1) hbpos b0 (hab ▸ b1)
     obtain ⟨j2, hj2, hf2, hback⟩ := ih i2 hi2
     have hlb : j1.length = b.length := by simpa [extents] using valid_length hj1
@@ -330,9 +309,10 @@ private theorem groups_cover (ρ : String → Int) : ∀ (gs : List (List Axis �
       exact ⟨ha1, ha2⟩
 
 /-- `foldCovers` is sound: where it holds of a row-major fold of the axes `xs` into `ys` (extents positive at the
-    shape `ρ`), every input entry `i` has an output entry `j` (its image) such that every output entry `j'` agreeing
+    shape `ρ` on the output side), every input entry `i` has an output entry `j` (its image) such that every output entry `j'` agreeing
     with `j` on the seen output axes is the image of an input entry agreeing with `i` on the seen input axes. -/
-theorem foldCovers_sound (ρ : String → Int) {xs ys : List Axis} (h : foldCovers xs ys = true) :
+theorem foldCovers_sound (ρ : String → Int) {xs ys : List Axis} (h : foldCovers xs ys = true)
+    (hpos : ∀ e ∈ extents ρ ys, 0 < e) :
     (extents ρ xs).prod = (extents ρ ys).prod ∧
     ∀ i, Valid i (extents ρ xs) → ∃ j, Valid j (extents ρ ys) ∧ flat (extents ρ ys) j = flat (extents ρ xs) i ∧
       ∀ j', Valid j' (extents ρ ys) → Agree ys j j' →
@@ -343,7 +323,7 @@ theorem foldCovers_sound (ρ : String → Int) {xs ys : List Axis} (h : foldCove
     obtain ⟨h1, h2, h3⟩ := groups_sound xs ys [] [] hg
     simp only [List.nil_append] at h1 h2
     rw [← h1, ← h2]
-    exact groups_cover ρ gs (fun g hg => same_prod ρ (h3 g hg)) (List.all_eq_true.mp h)
+    exact groups_cover ρ gs (fun g hg => same_prod ρ (h3 g hg)) (List.all_eq_true.mp h) (by rw [h2]; exact hpos)
   · simp at h
 
 end TensorEngine.Core.Reads
