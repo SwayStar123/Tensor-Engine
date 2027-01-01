@@ -2746,6 +2746,8 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.tape:check_regroups]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.updates:leading_common]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.tp.updates:representable]": [0.1, 1],
+  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.training_conformance:_step]": [7.1, 1],
+  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.training_conformance:training_conformance]": [6.9, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.uniqueness:Space._farkas]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.uniqueness:Space._prove]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.uniqueness:Space.prove]": [0.1, 1],
