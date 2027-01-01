@@ -367,9 +367,9 @@ SD3_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in (
 # Qwen3-MoE's per-head q / k norm gains: their gradient's coherent sum over the heads is an upper bound only
 MIXTRAL_LINT = ("vanishing",) * 2 + ("gauge",) * 4
 QWEN3_MOE_LINT = ("vanishing",) * 2 + ("one_sided",) + ("gauge",) * 11
-# theory: Qwen3-MoE's experts are fixed in width, so gate_up_proj is output-like (init n^-1) and the routed write
-# vanishes at init like n^-1; the routes' fixed 1 against the derived n^-1 is carried by down_proj, n^-1 (Mixtral's
-# experts grow: the derived multiplier is 1, no placement); hf_qwen3_moe's `test_lint_demo` pins the same placement
+# Qwen3-MoE's experts are fixed in width: gate_up_proj is output-like (init n^-1), so the routed write is n^-1 at init;
+# freed, each route derives n^-1 (down_proj at init n, its values Theta(1)), a gauge: against the fixed 1, down_proj
+# carries the n^-1 (its rules stay the input-like init and lr Theta(1)). Mixtral's experts grow: no placement
 QWEN3_MOE_PLACED = (_moves(tuple(f"model.model.layers.{i}.mlp.experts.down_proj" for i in range(2)), -1, 1),)
 
 # expected: None when the model traces, else the exact rejection

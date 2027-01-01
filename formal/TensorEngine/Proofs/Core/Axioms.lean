@@ -43,6 +43,7 @@ import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.Step
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
+import TensorEngine.Proofs.Core.TermAttained
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramMean
 import TensorEngine.Proofs.Core.TimeProgramPremises
@@ -889,3 +890,7 @@ namespace TensorEngine.Core.Step
 #print axioms change_sound
 #print axioms value_sound
 end TensorEngine.Core.Step
+
+namespace TensorEngine.Core.TermAttained
+#print axioms attained_iff
+end TensorEngine.Core.TermAttained

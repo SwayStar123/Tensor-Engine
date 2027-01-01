@@ -424,6 +424,33 @@ def update_rank(descriptor: str) -> Mono | str | None:
     return None if answer == "_" else EXACT if answer == EXACT else _exp_mono(answer, "rank")
 
 
+def _names(items: Iterable[str]) -> str:
+    items = list(items)
+    return " ".join([str(len(items)), *map(_name, items)])
+
+
+def _none_attained(kind, direction, fn, meets, fails, terms) -> tuple[bool, ...]:
+    """The fallback's answer: no term attained (an attained re-run then keeps none of them)."""
+    return (False,) * len(terms)
+
+
+BITS = {"1": True, "0": False}
+
+
+@verified(_none_attained)
+def attained_terms(kind: str, direction: str, fn: str, meets: Iterable[str], fails: Iterable[str],
+                   terms: Sequence[tuple[str, Sequence[Sequence[str]]]]) -> tuple[bool, ...]:
+    """Per term (its role, variant left out, and per factor its claims: `attainment.Attributed`) of a rule call of
+    ``direction`` at an op of ``kind`` and function ``fn`` (``-``: a kind without variants), whether it has a factor
+    and each has a claim (a direct term's ``passthrough``) the attainment table reaches at the term's role, under the
+    structural conditions the op ``meets`` and the premises that ``fails`` there (`Core/TermAttained.lean`,
+    `Proofs/Core/TermAttained.lean`: `attained_iff`)."""
+    text = " ".join(["attained", _name(kind), _name(direction), _name(fn), _names(meets), _names(fails),
+                     str(len(terms)), *(f"{_name(role)} {len(factors)} {' '.join(_names(f) for f in factors)}"
+                                        for role, factors in terms)])
+    return tuple(BITS[bit] for _, bit in zip(terms, ask(text).split(), strict=True))
+
+
 @lru_cache(maxsize=256)
 def _overlap_reply(lines: str) -> str:
     return ask("overlap\n" + lines)

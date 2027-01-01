@@ -236,14 +236,14 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
     set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
     `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine, no step
-    leaf has a range and no mixing-read closure is replied."""
+    leaf has a range, no mixing-read closure is replied and no term is attained."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
         "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile", "degrees", "ray", "step_leaf",
-        "context_reads",
+        "context_reads", "attained_terms",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -261,6 +261,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert core.step_bound((0.9, 0.99), None, None) == core.StepBound("unavailable")
     assert core.step_leaf("floor") is None
     assert core.context_reads([], []) is None        # no closure: every trained parameter limited (context_count)
+    assert core.attained_terms("linear", "delta", "-", [], [], [("x0", [["passthrough"]])]) == (False,)
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         check_betas(Elementwise(), (0.9, 0.99), "W")
     refused = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
@@ -508,7 +509,8 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_assumptions(monkeypatch):
     """The MLP keeps its init, step and gradient scales but loses epsilon sizing: its onset recurrence, which only
     the core steps, is refused (what it states of the regimes it reads goes with it), and some reads are unproven (no
-    term read, so none stated); it reads every update aligned and lacks the slot sign proof for all-constants readout coherence."""
+    term read, so none stated); it reads every update aligned, no term attained (so no attained change is read) and
+    lacks the slot sign proof for all-constants readout coherence."""
     graph = GRAPHS["mlp2_relu"]()
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
@@ -533,7 +535,7 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
     # Without the recurrence or a certified parameter-adjoint box, neither regime is read.
     assert names(aligned) - names(fallback) == {
         "random backward independence", "dense gradient support", "dense gradient support beyond the sample",
-        READOUT_COHERENCE, TERM_READ_FIELDS.name}
+        "attained change not cancelled", READOUT_COHERENCE, TERM_READ_FIELDS.name}
     assert names(fallback) - names(aligned) == {
         "eps-damped onset", "attainment unknown: recurrence refused", core.UNAVAILABLE.name, READOUT_COHERENCE_GENERIC}
     generic, = (s for s in fallback.stated if s.name == READOUT_COHERENCE_GENERIC)

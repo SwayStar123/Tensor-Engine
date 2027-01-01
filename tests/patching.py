@@ -85,3 +85,38 @@ def register_activation(monkeypatch, name: str, spec, like: str):
     for key in [key for key in positivity.ATTAINS if key[0] == "act" and key[4].startswith(f"{like}: ")]:
         monkeypatch.setitem(positivity.ATTAINS, (*key[:4], f"{name}: {key[4].removeprefix(f'{like}: ')}"),
                             f"upper_only: test activation {name}")
+
+
+
+
+def read_rows(monkeypatch, status: str, *keys):
+    """Read the `positivity.ATTAINS` rows ``keys`` as ``status`` (e.g. "exact"), to isolate their effect: in the Python
+    table and in the verified core's per-term decision (`core.attained_terms`), which reads the table compiled into it.
+    The keys are every row of their claims at their op kinds, directions, functions and roles, need no structural
+    condition and change some row (asserted), so such a claim is attained there iff ``status`` is; the core decides
+    every other claim, one at a time (a term is attained iff each of its factors has an attained claim)."""
+    from tensor_engine import core
+    from tensor_engine.claims import positivity
+    from tensor_engine.claims.attainment import attains_table, variant_kinds
+    table, kinds = attains_table(), variant_kinds()
+
+    def site(key) -> tuple:
+        """(kind, direction, function, claim, role without its variant), as the core is asked."""
+        kind, direction, claim, _, role = key
+        variant, _, body = role.partition(": ") if kind in kinds else ("", "", role)
+        return kind, direction, variant.partition(" (")[0] or "-", claim, body
+    how = status.partition(":")[0]
+    read = dict.fromkeys(map(site, keys), how in ("exact", "lower", "conditional"))
+    assert {key for key in table if site(key) in read} == set(keys) and any(table[key][0] != how for key in keys)
+    for key in keys:
+        assert key not in positivity.STRUCTURAL, key
+        monkeypatch.setitem(positivity.ATTAINS, key, status)
+    decide = core.attained_terms
+
+    def attained_terms(kind, direction, fn, meets, fails, terms):
+        singles = [(role, [[claim]]) for role, factors in terms for factor in factors for claim in factor]
+        reached = {(role, f[0][0]): ok for (role, f), ok in zip(singles, decide(kind, direction, fn, meets, fails,
+                                                                                  singles))}
+        return tuple(all(any(read.get((kind, direction, fn, claim, role), reached[role, claim]) for claim in factor)
+                         for factor in factors) for role, factors in terms)
+    monkeypatch.setattr(core, "attained_terms", attained_terms)

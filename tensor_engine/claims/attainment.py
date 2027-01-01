@@ -8,7 +8,7 @@ from functools import cached_property
 from fractions import Fraction
 from typing import NamedTuple
 
-from .. import measurable, primitives, provenance, roles, rules
+from .. import core, measurable, primitives, provenance, roles, rules
 from ..assumptions import (NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
                            SYMMETRIC_ACT_INPUT, Assumptions)
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
@@ -231,7 +231,6 @@ class Unattained:
     def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
         self.graph, self.structure = graph, structure
         self.rows = provenance.once_in_scope("attains_table", None, None, _by_reading, False)
-        self._gaps: dict[tuple, frozenset[str]] = {}       # `gaps`, per (op, direction, claims, absent changes)
 
     def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
         """The unattained keys of an UPPER claim's reading at op, an unlisted term's with role None (none for a claim
@@ -274,29 +273,19 @@ class Unattained:
             return frozenset(claim.term_indices or range(len(claim.terms)))
         return frozenset(key.index for key in self.upper(claim, op, direction))
 
-    def gaps(self, op: Op, direction: str, claims: frozenset[str], absent: frozenset[str]) -> frozenset[str]:
-        """The roles (slot included, variant left out) of ``claims``' readings at op that no attained entry covers in
-        some variant of op's function, as the core's `unattainedRoles`; a role reading an ``absent`` operand's change
-        names no term."""
-        key = (id(op), direction, claims, absent)
-        if key not in self._gaps:
-            head = role_prefix(op).partition(" (")[0].removesuffix(": ")
-            gone = {f"dx{n}" for n in absent}
-            listed, reached = set(), set()
-            for (kind, d, claim, _), rows in self.rows.items():
-                if (kind, d) != (op.kind, direction) or claim not in claims:
-                    continue
-                for entry, value in rows:
-                    variant, role = entry.role.split(": ", 1) if head else ("", entry.role)
-                    symbols = {m[0].rpartition("*")[2]
-                               for m in map(_SYMBOL.fullmatch, re.split(r"[+-]", role.rpartition(": ")[2])) if m}
-                    if variant.partition(" (")[0] != head or not _names_operands(op, role) or symbols & gone:
-                        continue
-                    listed.add((claim, variant, role))
-                    if gated(entry, value, lambda: self.structure().met(op))[0] != "upper_only":
-                        reached.add((claim, variant, role))
-            self._gaps[key] = frozenset(role for _, _, role in listed - reached)
-        return self._gaps[key]
+    def attained(self, op: Op, direction: str, found: list[Attributed]) -> tuple[bool, ...]:
+        """Per term of a rule call at op (`Symbolic.run`), whether the verified core finds it attained on its own claims
+        at its own role (`core.attained_terms`), under the structural conditions op meets and the decided premises
+        failing there (`InitStructure.met`, read only where a row of op's kind and ``direction`` needs one). A
+        passthrough factor is read on the table's passthrough rows, like a claim, and a claim at the role, not its term
+        index, as the certificate checker reads both (`Core/TermAttained.lean`)."""
+        keys = (op.kind, direction)
+        decided = {premise.name for key, (premise, _) in DECIDED_READS.items() if key[:2] == keys}
+        met = (self.structure().met(op) if decided or any(key[:2] == keys for key in STRUCTURAL) else frozenset())
+        prefix = role_prefix(op)
+        fn = prefix.partition(" (")[0].removesuffix(": ") or "-"
+        terms = [(f.role[len(prefix):], [sorted({c for c, _ in factor}) for factor in f.factors]) for f in found]
+        return core.attained_terms(op.kind, direction, fn, sorted(met), sorted(decided - met), terms)
 
 
 class InitStructure:
@@ -508,15 +497,13 @@ class Attributed:
     """One returned term (a piece of one, if the rule returned a max or an envelope: ``returned``): ``slot`` names
     where it goes ("" / "in<i>: " / "emit <channel>: "), ``term`` is symbolic (helper gains tagged), ``factors`` its
     sources ((claim, term index) alternatives per factor), ``instances`` the claim readings and helper calls they
-    come from (a passthrough term: its own, per slot and role), ``routed`` whether no claim reading sits at its root
-    (one inside a gain helper is the gain's): an approximation of the core's routes (`Rules.directRoutes`)."""
+    come from (a passthrough term: its own, per slot and role)."""
     slot: str
     role: str
     term: Mono
     returned: Mono | Envelope
     factors: tuple[tuple[tuple[str, int], ...], ...]
     instances: frozenset[str]
-    routed: bool
 
 
 class _Log:
@@ -529,8 +516,6 @@ class _Log:
         self.consumed = set()      # maxes the rule passed into a claim (inputs, not returned terms)
         self.deviations = []       # (input index, axis) of the deviations the rule asked for (`_SymbolicContext`)
         self.formals = {}          # tag -> (actual reading, expression in formal arguments)
-        self.readings = set()      # tag axes of the claim outputs read outside a helper
-        self.in_gains = set()      # those of them a gain helper's value carries
         self.depth = 0
 
 
@@ -588,7 +573,6 @@ class Symbolic:
             if claim.parameterized:
                 formal = sum((sym(k) * p for k, p in claim.terms[i]), Mono())
                 rec.formals[axis] = v, formal
-            rec.readings.add(axis)
             out.append(v + Mono.of(**{axis: 1}))
         return out
 
@@ -646,8 +630,6 @@ class Symbolic:
             if gain:
                 raise DerivationError(f"helper gain {v} is built from no claim term")
             return v
-        if gain:
-            rec.in_gains.update(a for m in members for a in m.axes if a in rec.readings)
         axis = self._axis("gain" if gain else "claim")
         (rec.gains if gain else rec.claims)[axis] = (factors, call)
         return v + Mono.of(**{axis: 1})
@@ -748,8 +730,7 @@ class Symbolic:
                 instances = instances or frozenset({f"passthrough {role}"})
                 if order is not None:
                     role = prefix + ("in0: " if order else slot) + self._role(term, signs, dict(order))
-                routed = not any(a in self.log.readings - self.log.in_gains for a in term.axes)
-                found.append(Attributed(slot, role, term, t, factors, instances, routed))
+                found.append(Attributed(slot, role, term, t, factors, instances))
         return found
 
     @staticmethod
@@ -847,6 +828,12 @@ def _rests(key, detail: str) -> list[str]:
                               + (given[1].split("; ") if given else [])))
 
 
+def variant_kinds() -> list[str]:
+    """The op kinds whose `positivity.ATTAINS` roles open with their function's variant (forward roles have no result
+    slots or emitted channels: only a variant carries a prefix there)."""
+    return sorted({kind for kind, direction, _, _, role in attains_table() if direction == "forward" and ": " in role})
+
+
 def readings_lean() -> str:
     """`positivity.ATTAINS`' rows for the verified core (`Core/Attained.lean`'s `attainedAt`), each with its role (the
     term's value), its result slot (`_in_slot`), the operand names its role reads (`_names_operands`), whether it is
@@ -855,9 +842,7 @@ def readings_lean() -> str:
     (`positivity.READINGS` and its `given`); the UPPER claims a missing row makes unattained, with their
     term counts; and the claims whose unattainment the op decides (`Claim.unattained`)."""
     from . import CLAIMS
-    # Forward roles have no result slots or emitted channels: only a variant carries a prefix.
-    variants = sorted({kind for kind, direction, _, _, role in attains_table()
-                       if direction == "forward" and ": " in role})
+    variants = variant_kinds()
     rows = []
     for key, (how, detail) in sorted(attains_table().items()):
         kind, direction, claim, index, role = key

@@ -68,21 +68,21 @@ def _attained_short(short: str | None):
 
 @cache
 def _moe():
-    """The MoE block under SGD: nothing lazy, its routed output `exempt` (its change reads an unattained claim term)."""
+    """The MoE block under SGD: nothing lazy, its gate `exempt` (its silu's change reads an unattained claim term)."""
     d = derive_for(moe_block(), SGD)
-    assert "routed" in d.exempt and d.lazy() == {}
+    assert "gate" in d.exempt and d.lazy() == {}
     return d
 
 
 def _exempt_short(whole: bool):
-    """routed's whole change (``whole``) or its own part alone lowered to n^-1 (its init scale is Theta(1) along
+    """The gate's whole change (``whole``) or its own part alone lowered to n^-1 (its init scale is Theta(1) along
     width): lazy either way, reported (`unmet`, `violates` along width) only where the whole change, an upper bound,
     proves it."""
     d, field = _moe(), "delta" if whole else "own"
-    d = replace(d, **{field: {**getattr(d, field), "routed": Mono.of(width=-1)}})
-    assert "routed" in d.lazy()
-    assert ("routed" in d.unmet().get("non_lazy", {})) == bool(violates(d, d.assumptions, {"width": 1})) == whole
-    return d._lazy_change("routed", reported=True)
+    d = replace(d, **{field: {**getattr(d, field), "gate": Mono.of(width=-1)}})
+    assert "gate" in d.lazy()
+    assert ("gate" in d.unmet().get("non_lazy", {})) == bool(violates(d, d.assumptions, {"width": 1})) == whole
+    return d._lazy_change("gate", reported=True)
 
 
 def _found(found) -> bool:

@@ -15,7 +15,7 @@
    identity only. -/
 import TensorEngine.Core.CertData
 import TensorEngine.Core.Gradient
-import TensorEngine.Generated.Readings
+import TensorEngine.Core.TermAttained
 
 namespace TensorEngine.Core.Cert
 
@@ -145,14 +145,9 @@ def operandNames (g : GOp) : List String :=
     | s => (s.splitOn "|").map ("_" ++ ·)
   inputs ++ ((List.range g.ins.length).drop inputs.length).map toString
 
-/-- The table variants op `g` may read under: those of its `fn` for a kind with variants, else `""`. -/
+/-- The table variants op `g` may read under (`TermAttained.variantsOf`). -/
 def variants (g : GOp) : List String :=
-  let kind := Protocol.str g.fields "kind" "_"
-  if Generated.variantKinds.contains kind then
-    let fn := Protocol.str g.fields "fn" "_"
-    ((Generated.readings.filter fun r => r.kind == kind && (r.variant.splitOn " (").head? == some fn).map
-      (·.variant)).eraseDups
-  else [""]
+  TermAttained.variantsOf (Protocol.str g.fields "kind" "_") (Protocol.str g.fields "fn" "_")
 
 def claimRows (g : GOp) (direction claim : String) : List Generated.Reading :=
   let kind := Protocol.str g.fields "kind" "_"

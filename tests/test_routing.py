@@ -50,7 +50,7 @@ from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
 from tensor_engine.graph import AVERAGED, Count, Reduction
-from tensor_engine.claims import attainment, positivity
+from tensor_engine.claims import attainment
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
 from tensor_engine.errors import DerivationError
@@ -85,6 +85,7 @@ from tests import references as ref
 from tests import slope_null
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
+from tests.patching import read_rows
 
 F_ = Fraction
 
@@ -189,7 +190,8 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     assert fixed_topk_adam["gate"].init_std == minus_half
     assert fixed_topk_adam["gate"].multiplier == one
     # eps: the gate's init gradient, the routed output's times the expert output it scales (Theta(1) at init: the
-    # experts' own updates are attained, so expert_down keeps its CLT init)
+    # experts' own updates are attained, so expert_down keeps its CLT init, the μP / MSSP tables' N_e^-1/2)
+    assert fixed_topk_adam["expert_down"].init_std == minus_half
     assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_one
     assert fixed_topk_sgd["gate"].lr == minus_half
 
@@ -628,13 +630,24 @@ def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotica
 
 
 @pytest.mark.parametrize("positions", [Mono.of(positions=1), Mono()], ids=["growing_positions", "fixed_positions"])
-def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(positions):
+def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(monkeypatch, positions):
     """The shipped block's router-dependent weights, score activation and gated experts keep the selection on every
     routed parameter's gradient path: each is routed and its rule states the routed conditions it rests on; the
-    coherence over a member's M positions only where they grow."""
+    coherence over a member's M positions only where they grow. The experts' attained replays read the routed count's
+    P q term (`claims.ROUTED_EFFECTIVE_POSITIONS`, attained given balanced exposure): each states the coherence exactly
+    where that count grows."""
+    reads, decide = set(), attainment.Unattained.attained
+
+    def attained(self, op, direction, found):
+        flags = decide(self, op, direction, found)
+        reads.update(op.param.name for f, ok in zip(found, flags)
+                     if ok and any(("routed_effective_positions", 1) in factor for factor in f.factors))
+        return flags
+    monkeypatch.setattr(attainment.Unattained, "attained", attained)
     block = moe_block("sqrt_softplus", shared_act="softplus", positions=positions)
     d = derive_for(block, ADAM)
     rules_by_param = parameterize(d, ADAM)
+    assert reads == {"W_gate", "W_up", "W_down"}
     for name in ("W_router", "W_gate", "W_up", "W_down"):
         assert _op_of(d.graph, name).attrs["support_over"] is d.graph.dims["experts"], name
         assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
@@ -1453,14 +1466,12 @@ def test_normalised_routing_shrinks_the_routed_output_with_k():
 
 
 @pytest.mark.parametrize("normalize,alignment,scale", [
-    (True, "aligned", Mono.of(width=F_(-1, 2))), (True, "independent", Mono.of(topk=F_(1, 2), width=F_(-1, 2))),
+    (True, "aligned", Mono()), (True, "independent", Mono.of(topk=F_(1, 2))),
     (False, "aligned", Mono.of(topk=-1)), (False, "independent", Mono.of(topk=F_(-1, 2)))])
 def test_derived_route_scale(normalize, alignment, scale):
     """With the route scale left to the engine: when the k selected members' changes add aligned (they are trained by
-    the same output gradient), normalised weights need no scale in k (the change is k (1/k) dv); if they add
-    independently, the scale must grow like k^(1/2) (HyperP's SqrtGate, DeepSeek's route_scale ~ sqrt(k) are this
-    choice). Normalised, the members' coherent sum through the route is unwitnessed (only their local changes are), so
-    the non-lazy row enforced on width takes n^-1/2 on the scale against W_down's raised lr."""
+    the same output gradient), normalised weights need no scale (the change is k (1/k) dv); if they add independently,
+    the scale must grow like k^(1/2) (HyperP's SqrtGate, DeepSeek's route_scale ~ sqrt(k) are this choice)."""
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
     experts = g.dim("experts", base_size=2, topk=1, experts=1)
@@ -1786,13 +1797,6 @@ SILU_CHANGE = ("act", "delta", "act_lipschitz", 0, "silu: dx0")       # silu's c
 ROUTER_GRADIENT = ("feature_softmax", "backward", "block_softmax_derivative", 0, "in0: g")
 
 
-def _exempt(monkeypatch, *keys):
-    """Read the upper_only ATTAINS rows ``keys`` attained, to isolate their effect."""
-    for key in keys:
-        assert attainment.attains_table()[key][0] == "upper_only", key
-        monkeypatch.setitem(positivity.ATTAINS, key, "exact")
-
-
 def _routers_attained(d) -> None:
     """The routers' gradients pass the feature softmax's derivative, attained under its stated spread (conditional)."""
     assert attainment.attains_table()[ROUTER_GRADIENT] == (
@@ -1819,7 +1823,7 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it(monkeypatch)
     assert read.attained_scale(d) == Mono()
     assert not d.desiderata_conflicts
     assert ("scores0", "router0") in {(r.op, r.tensor) for r in solve._uncancelled_reads(d)}
-    _exempt(monkeypatch, SILU_CHANGE)
+    read_rows(monkeypatch, "exact", SILU_CHANGE)
     d = derive_for(_stacked_moe(), ADAM)
     assert d.attained_delta["routed1"] == d.delta["routed1"] == Mono()
     assert not d.desiderata_conflicts
@@ -1848,7 +1852,7 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     assert stated == attained_change_uncancelled([(r.tensor, f"read by {r.op}") for r in uncancelled]
                                                  + [(name, "non-lazy") for name in d.uncancelled_non_lazy()])
     assert all(stated in d.param_stated[name] for name in ("up0", "up1"))
-    _exempt(monkeypatch, SILU_CHANGE)
+    read_rows(monkeypatch, "exact", SILU_CHANGE)
     assert not derive_for(_stacked_moe(squashed=True), ADAM).desiderata_conflicts
 
 
@@ -2791,14 +2795,15 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
         sigmoid_d, reference = _traced_case("sigmoid", opt)
         rules_ = parameterize(d, opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
-        # The unrestricted sigmoid can have a mixed term that is not a softmax rule. Under Adam the sigmoid enforces
-        # non-lazy on width (its witnessed changes fall short at its order's point), where the softmax meets it at its
-        # order's point: width moves too.
+        # The unrestricted sigmoid can have a mixed term that is not a softmax rule. The experts' own updates are
+        # attained (`core.attained_terms`), so neither router enforces non-lazy on an axis (the experts keep their CLT
+        # init); where only the witnessed terms conflict with stability (Muon) each keeps its order's point, no
+        # conflict proved.
         differ = {axis for axis in axes if coefficients_on_axis(rules_, axis) != coefficients_on_axis(reference, axis)}
-        enforced_apart = {"width"} if opt is ADAM else set()
-        assert enforced_on(sigmoid_d) & set(axes) == enforced_apart and not enforced_on(d) & set(axes), opt.name
-        assert not d.desiderata_conflicts and not sigmoid_d.desiderata_conflicts, opt.name
-        assert differ == (set() if normalize else {"experts"}) | enforced_apart, (opt.name, differ)
+        for found in (d, sigmoid_d):
+            assert not (enforced_on(found) & set(axes) or found.desiderata_conflicts), opt.name
+            assert all(why.startswith("order solution kept") for why in found.coupled_unmet.values()), opt.name
+        assert differ == (set() if normalize else {"experts"}), (opt.name, differ)
     d, rules_ = _traced_case("softmax", ADAM, normalize)
     assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
     assert rules_["w_down"].eps.get("experts") == (F_(-1, 2) if normalize else F_(-3, 2))

@@ -14,6 +14,7 @@
    The scalar projection (`scalar`, `scalar.*`): `Core/ScalarApi.lean`; `scalar.affine <program>` answers two bits
    (`Core/ScalarAffine.lean`): the output is affine in the inputs at a fixed parameter, and its input Jacobian reads
    no labelled constant.
+   `attained` decides each term of a rule call attained on its own claims (`Core/TermAttained.lean`).
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
@@ -42,6 +43,7 @@ import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.Slots
 import TensorEngine.Core.Step
+import TensorEngine.Core.TermAttained
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
@@ -185,7 +187,8 @@ def proved : List (String × List String) :=
    ("quad.cells", interval ["cellsInt_mem"]),
    ("quad", interval ["expectRat_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"]),
-   ("solver", ["TensorEngine.Core.SolverData.answer_sound"])]
+   ("solver", ["TensorEngine.Core.SolverData.answer_sound"]),
+   ("attained", ["TensorEngine.Core.TermAttained.attained_iff"])]
 
 /-- The quad format, integrating only between the given endpoints against the standard normal density. -/
 def cells : Protocol.Parser String := do
@@ -251,6 +254,7 @@ def query (request : String) : Except String String :=
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "init.moment" => InitMoment.run.run' tokens.tail
     | some "param.support" => ParamUse.run.run' tokens.tail
+    | some "attained" => TermAttained.run.run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens

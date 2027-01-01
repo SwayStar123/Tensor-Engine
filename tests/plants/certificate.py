@@ -93,9 +93,9 @@ def _lookup_checked(enc: str):
 
 
 def over_claimed(derive) -> tuple:
-    """`certificate.emit` of ``derive`` by an engine that sees no role gap (`solve._role_gaps`): its attained changes
-    keep the roles the core's lower replay drops, the over-claims the core must refuse."""
-    with mock.patch.object(solve, "_role_gaps", lambda readings: False):
+    """`certificate.emit` of ``derive`` by an engine that finds every term attained (`solve._some_unattained`): its
+    attained changes keep the roles the core's lower replay drops, the over-claims the core must refuse."""
+    with mock.patch.object(solve, "_some_unattained", lambda readings: False):
         return certificate.emit(derive)
 
 
@@ -426,13 +426,14 @@ def _gate_change_refused(report) -> bool:
 
 @cache
 def _cropped_change(crop: bool) -> certificate.Report:
-    """A linear into the loss, through a crop (`spatial_transform`) or not: the crop's attained change is a lower replay
-    of its passthrough, which its table leaves unattained."""
+    """A linear into the loss, through a crop (`spatial_transform`) or not, by an engine that finds every term attained
+    (`over_claimed`; the engine's own drops it): the crop's attained change is a lower replay of its passthrough, which
+    its table leaves unattained."""
     g = Graph()
     a = g.linear(g.input("x", g.dim("d", base_size=4), encoding="dense"), g.dim("w", width=1), "a")
     b = g.linear(a, g.dim("o", base_size=4), "b")
     g.loss(g.spatial_transform(b, "z", ("pad", (-1, 0), 0)) if crop else b)
-    emitted, = certificate.emit(lambda: derive_for(g, ADAM))[1]
+    emitted, = over_claimed(lambda: derive_for(g, ADAM))[1]
     return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
 
 

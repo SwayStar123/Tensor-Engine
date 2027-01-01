@@ -1837,13 +1837,14 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
     """The change terms per channel of ``op`` that rest on attained claims and updates only: its delta rule re-run with
     each input whose change is not wholly attained at its attained part (``partial``: tensor -> per channel its
     attained-change variable, `build`, or None; absent unless ``carried``, `_carries_attained`), if its update is not
-    attained its parameter frozen, and where it reads an unattained claim (not ``claims_ok``) without that claim's
-    terms (`_attained_terms`). An attained term is read as a lower bound of the change, assuming it does not cancel
-    against the unattained contributions; a lower input gives a lower term because the main build ran the same rule on
-    the upper-bound variables, where reading a change negatively is refused (`_LPContext.read_values`), and no branch
-    reads a change's value. The exact minimums its first (untagged, `bound_types.typed_run`) run adds join the LP with their
-    rows and case splits (`_LPContext.minimum`); its other rows are dropped. ``exact``: the exact forward scales of
-    the inputs, for the desiderata."""
+    attained its parameter frozen, where it reads an unattained claim (not ``claims_ok``) without that claim's terms
+    (`_attained_terms`), and without the terms the verified core does not find attained (`_attained_only`). An attained
+    term is read as a lower bound of the change, assuming it does not cancel against the unattained contributions; a
+    lower input gives a lower term because the main build ran the same rule on the upper-bound variables, where reading
+    a change negatively is refused (`_LPContext.read_values`), and no branch reads a change's value. The exact minimums
+    its first (untagged, `bound_types.typed_run`) run adds join the LP with their rows and case splits
+    (`_LPContext.minimum`); its other rows are dropped. ``exact``: the exact forward scales of the inputs, for the
+    desiderata."""
     name = op.param.name if op.param else None
     if _in_stream(op):
         return {}
@@ -1861,11 +1862,11 @@ def _attained_change(unattained: Unattained, op, xs, change, live, frozen, parti
     _keep_minimums(ctx, runs[0])
     params = _delta_params(op, live, frozen, update_ok)
     readings = _delta_readings(unattained, op, inputs, params, a)
-    if not _role_gaps(readings):
+    if not _some_unattained(readings):
         return terms
     xs_read = [xs] + ([] if exact is None else
                       [[x if exact.get(t) is None else exact[t] for t, x in zip(rules.operands(op), xs)]])
-    return _attained_roles(op, terms, readings, xs_read, inputs, params, ctx)
+    return _attained_only(op, terms, readings, xs_read, inputs, params, ctx)
 
 
 _KINDS = ("sigma", "mu", "grown")
@@ -1880,7 +1881,7 @@ def _delta_params(op: Op, live: dict, frozen: dict, update_ok: bool) -> dict:
 
 def _delta_readings(unattained: Unattained, op: Op, inputs: dict, params: dict, a: Assumptions) -> dict:
     """Per channel: op's delta rule re-run symbolically (`attainment.Symbolic`, None where it refuses) on the operand
-    changes ``inputs`` has there, and the roles of its claims no attained entry covers (`Unattained.gaps`)."""
+    changes ``inputs`` has there, and per term whether the verified core finds it attained (`Unattained.attained`)."""
     operands = rules.operands(op)
     same = rule_memo.token(a)
     reads = tuple(None if params[c] is None else tuple(getattr(params[c], k) is not None for k in _KINDS)
@@ -1893,32 +1894,25 @@ def _delta_readings(unattained: Unattained, op: Op, inputs: dict, params: dict, 
             found = rule_memo.once(("symbolic delta", op, id(same), c, read, present), same, lambda: Symbolic().run(
                 op, "delta", c, a, None if read is None else ParamScales(*(sym(k) if on else None
                                                                            for k, on in zip(_KINDS, read))), present))
-            claims = frozenset(claim for f in found or () for factor in f.factors for claim, _ in factor) - {
-                "passthrough"}
-            absent = frozenset(n for n, on in zip(operand_names(op), present) if not on)
-            out[c] = found, unattained.gaps(op, "delta", claims, absent)
+            out[c] = found, None if found is None else unattained.attained(op, "delta", found)
         return out
     # what it reads: the op, the assumptions, which parameter scales and operand changes are present, ``unattained``
     return rule_memo.once(("delta readings", op, id(same), id(unattained), reads, presents), (same, unattained),
                           compute)
 
 
-def _role_gaps(readings: dict) -> bool:
-    """Whether a lower replay of the run `_delta_readings` describes drops a role (or cannot name them)."""
-    return any(found is None or gone for found, gone in readings.values())
+def _some_unattained(readings: dict) -> bool:
+    """Whether the run `_delta_readings` describes has a term the core does not find attained (or cannot name)."""
+    return any(found is None or not all(attained) for found, attained in readings.values())
 
 
-def _attained_roles(op: Op, terms: dict, readings: dict, xs_read: list[list], inputs: dict, params: dict, ctx) -> dict:
-    """``terms`` (a delta run's, per channel) without each term that no reading of a role outside the gaps gives
-    (`_delta_readings` at each operand scale list of ``xs_read``): the core's lower replay (`Expr.dropRoles`). A term
-    no reading gives is dropped (conservative), and so is every term of a run with gaps and an unrouted term (a claim
-    read at its root, `Attributed.routed`). This approximates the core's routes (`directRoutes`, `Expr.dropSlots`,
-    `Expr.avoids`) from both sides; the core decides (docs/todo.md: query it instead)."""
+def _attained_only(op: Op, terms: dict, readings: dict, xs_read: list[list], inputs: dict, params: dict, ctx) -> dict:
+    """``terms`` (a delta run's, per channel) without each term no attained reading gives (`_delta_readings`, at each
+    operand scale list of ``xs_read``): a term no attained reading gives is dropped, and so is every term of a run the
+    symbolic re-run refuses."""
     prefix = role_prefix(op)
-    kept = {c: [] for c in CHANNELS}            # by target channel: (values, attributed term) of a role not gone
-    for c, (found, gone) in readings.items():
-        if gone and not all(f.routed for f in found or ()):
-            continue
+    kept = {c: [] for c in CHANNELS}            # by target channel: (values, attributed term) of an attained term
+    for c, (found, attained) in readings.items():
         values = {f"dx{n}": inputs[t][c] for n, t in zip(operand_names(op), rules.operands(op))
                   if inputs[t][c] is not None}
         values |= {k: getattr(params[c], k) for k in _KINDS
@@ -1927,8 +1921,8 @@ def _attained_roles(op: Op, terms: dict, readings: dict, xs_read: list[list], in
             values["factor"] = ctx.factor(op)
         for xs in xs_read:
             at = values | {f"x{n}": x for n, x in zip(operand_names(op), xs)}
-            for f in found or ():
-                if f.role[len(prefix):] not in gone:
+            for f, ok in zip(found or (), attained or ()):
+                if ok:
                     target = f.slot[len("emit "):-len(": ")] if f.slot.startswith("emit ") else c
                     kept[target].append((at, f))
     return {c: [t for t in ts if any(_gives(f, at, t) for at, f in kept[c])] for c, ts in terms.items()}
@@ -2202,7 +2196,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                                                     for t in rules.operands(op))
         whole = (claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
                  and not (_in_stream(op) and graph.stream_of(out).name in summed)
-                 and (_in_stream(op) or not _role_gaps(_delta_readings(
+                 and (_in_stream(op) or not _some_unattained(_delta_readings(
                      readings, op, change, _delta_params(op, live, frozen, True), a))))
         if not whole and (carries or _in_stream(op)):
             streamed.add(out)
@@ -10787,8 +10781,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         # (a stream op's attained change is its carry, `_start_change`: no delta re-run drops its roles)
         whole = (claims_ok and update_ok and not blurred and not any(t in partial for t in rules.operands(op))
                  and not (_in_stream(op) and graph.stream_of(out).name in summed)
-                 and (_in_stream(op) or not _role_gaps(_delta_readings(unattained, op, change, params,
-                                                                       ctx.assumptions))))
+                 and (_in_stream(op) or not _some_unattained(_delta_readings(unattained, op, change, params,
+                                                                             ctx.assumptions))))
         if injected and out in injected:
             terms[Channel.LOCAL] = terms[Channel.LOCAL] + [injected[out]]
         if _in_stream(op):
@@ -10821,13 +10815,13 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                     lambda view: typed_run(unattained, op, "delta", lambda: run(view)), op, operand_xs, inputs, live,
                     frozen.get(name), scratch, zero_inits)
                 found = run(scratch) if claims_ok else None if typed is None or not typed.tagged else typed.lo
-                if found is not None and _role_gaps(readings := _delta_readings(unattained, op, inputs, params,
-                                                                                 ctx.assumptions)):
-                    found = _attained_roles(op, found, readings, [operand_xs], inputs, params, scratch)
+                if found is not None and _some_unattained(readings := _delta_readings(unattained, op, inputs, params,
+                                                                                       ctx.assumptions)):
+                    found = _attained_only(op, found, readings, [operand_xs], inputs, params, scratch)
                 attained = NO_CHANGE if found is None else {c: mono_max(found[c]) for c in CHANNELS}
                 if typed is not None and typed.tagged and update_ok and not any(t in partial for t in inputs):
-                    # only its upper-only claims' terms and gone roles are unattained: they bound that part (else the
-                    # whole change)
+                    # only its upper-only claims' terms and the terms the core finds unattained are unattained: they
+                    # bound that part (else the whole change)
                     gone = {c: typed.rest[c] + [t for t in typed.lo[c] if t not in found[c]] for c in CHANNELS}
                     rest = {c: mono_max(gone[c]) for c in CHANNELS if gone[c]}
         if not whole:

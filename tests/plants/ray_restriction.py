@@ -1,6 +1,6 @@
 """Plants of the ray restriction audit (`tests.ray_restriction_audit`): a stack whose stream starts at a readout of the
 outer level, on the ray where outer and depth grow together. Fault: the engine before `solve._built_writes` and
-`solve._role_gaps` (each alone makes the separate rules restrict to the ray), its per-axis product's statement dropped."""
+`solve._some_unattained` (each alone makes the separate rules restrict to the ray), its per-axis product's statement dropped."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -33,7 +33,7 @@ def _audit():
 def _unstated_before_the_fixes():
     with (mock.patch.object(audit, "coefficient_premises", lambda d: {n: () for n in (*d.source.params, *d.factors)}),
           mock.patch.object(solve, "_built_writes", lambda *args: {}),
-          mock.patch.object(solve, "_role_gaps", lambda readings: False)):
+          mock.patch.object(solve, "_some_unattained", lambda readings: False)):
         return _audit()
 
 

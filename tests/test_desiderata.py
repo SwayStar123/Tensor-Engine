@@ -32,7 +32,7 @@ from tests.tp_models import attention_graph, unit
 from tests.witnessed_rows import witnessed
 from tensor_engine.primitives.route import moe_block
 from tests.derivation_grid import derivation_cases
-from tests.patching import patch_depth_coherence
+from tests.patching import patch_depth_coherence, read_rows
 from tests.test_op_order import equal_depth
 from tools import assumption_reach as reach
 
@@ -54,13 +54,6 @@ BIAS_UPDATE = ("bias", "delta", "add_bound", 1, "mu")      # a bias's own update
 SILU_CHANGE = ("act", "delta", "act_lipschitz", 0, "silu: dx0")     # silu's change: its Lipschitz bound, upper_only
 # an aligned (SGD) update's grown part acting on its layer's input's change: upper_only
 ALIGNED_ON_CHANGE = ("linear", "delta", "aligned_update_action", 0, "dx0+factor+gain+grown")
-
-
-def _exempt(monkeypatch, *keys):
-    """Read the upper_only ATTAINS rows ``keys`` attained, to isolate their effect."""
-    for key in keys:
-        assert attains_table()[key][0] == "upper_only", key
-        monkeypatch.setitem(positivity.ATTAINS, key, "exact")
 
 
 def _same_rules(a, b) -> bool:
@@ -121,13 +114,11 @@ def _listed(d, family: str) -> tuple[set[str], set[str]]:
 # own passes an upper-only term (`attainment.Unattained`: an activation's Lipschitz bound, W's init on a change, a
 # product's ties, attention's backward mean terms); in the readout stack the stream's start is a readout of the outer
 # level. A matrix's own update's terms are attained beside its init acting on its input's change (`PROPAGATION_ROWS`);
-# deep_transformer's ln_attn: its own gain update beside the stream it reads, whose writes' sum witnesses no lower bound
-# (`solve._accumulation_checked`)
-UNCANCELLED_AT = {"deep_transformer": {"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "ln_attn", "ln_f", "ln_mlp",
-                                       "unembed"},
+# a norm's gain update is a passthrough term its table leaves upper_only, so deep_transformer's norms are open members
+UNCANCELLED_AT = {"deep_transformer": {"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "unembed"},
                   "readout_stack": {"W_a", "W_out", "merge", "mid.down", "split", "tanh(W_a)", "tanh(split)"}}
 # the members whose uncancelled change is a stream's start change beside its summed writes
-BESIDE = {"deep_transformer": {"ln_attn", "ln_f", "ln_mlp"}, "readout_stack": {"split"}}
+BESIDE = {"deep_transformer": set(), "readout_stack": {"split"}}
 
 
 @pytest.mark.parametrize("graph", [deep_transformer, readout_into_stack], ids=list(UNCANCELLED_AT))
@@ -247,11 +238,11 @@ def test_a_key_constant_shift_of_a_pairwise_objective_is_absorbed(on_keys):
 
 
 def test_a_tensor_the_desideratum_is_not_enforced_on_stays_open():
-    """The routed output reads an unattained claim (`exempt`: no desideratum is enforced on it), so its non-laziness
+    """The gate's silu reads an unattained claim (`exempt`: no desideratum is enforced on it), so its non-laziness
     rests on that bound: it stays named open, not dropped."""
     d = derive_for(moe_block(), SGD)
-    assert "routed" in d.exempt and "routed" not in d.lazy()
-    assert "routed" in _listed(d, "non-lazy tensor")[0]
+    assert "gate" in d.exempt and "gate" not in d.lazy()
+    assert "gate" in _listed(d, "non-lazy tensor")[0]
 
 
 def test_coupled_rules_classify_attainment_at_the_returned_scales():
@@ -286,8 +277,9 @@ def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks(monkeypatch
     there for tanh as for relu. With biases W_h1's trained reads rest on upper_only rows and its gauge stays. After a
     silu (its change only its Lipschitz bound) W_in's is pinned through its own update's attained terms, which its
     non-lazy row compares with or without its bias's (`BIAS_UPDATE`) read upper_only; after a tanh its attained change
-    (claims.ACT_SATURATING_CHANGE) pins it, and with that row upper_only W_h1's goes too: h1's change, no longer
-    attained through its bias, is a stated non-lazy desideratum."""
+    (claims.ACT_SATURATING_CHANGE) pins it. With that row upper_only only the bias's own update is unattained (each
+    term decided on its own claims, `core.attained_terms`): h1 keeps its input's attained change, stated uncancelled,
+    and W_h1's gauge stays."""
     relu = derive_for(mlp(act="relu", biases=False), ADAM).uniqueness().solves[0]
     tanh = derive_for(mlp(act="tanh", biases=False), ADAM).uniqueness().solves[0]
     assert len(relu.pivots) == 2 and tanh.pivots == [] and len(tanh.determined) == len(tanh.lp.order)
@@ -296,9 +288,11 @@ def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks(monkeypatch
     def biased_pivots(act):
         return {pivot.owner for pivot in derive_for(mlp(act=act), ADAM).uniqueness().solves[0].pivots}
     assert biased_pivots("silu") == biased_pivots("tanh") == {"W_h1"}
-    monkeypatch.setitem(positivity.ATTAINS, BIAS_UPDATE, "upper_only: read unattained")
-    assert biased_pivots("silu") == {"W_h1"} and biased_pivots("tanh") == set()
-    assert "non-lazy tensor at h1" in {s.name for s in derive_for(mlp(act="tanh"), ADAM).stated}
+    read_rows(monkeypatch, "upper_only: read unattained", BIAS_UPDATE)
+    tanh_biased = derive_for(mlp(act="tanh"), ADAM)
+    assert biased_pivots("silu") == {pivot.owner for pivot in tanh_biased.uniqueness().solves[0].pivots} == {"W_h1"}
+    uncancelled = next(s.reasons for s in tanh_biased.stated if s.name == UNCANCELLED)
+    assert tanh_biased.attained_delta["h1"] == ONE and "h1: non-lazy" in uncancelled
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
@@ -308,7 +302,7 @@ def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
     below Theta(1), so its read is unknown and fails the desideratum at its attained scale; with that row exempted it
     is nondegenerate. The layers' grown parts are read attained on their input's change (`ALIGNED_ON_CHANGE`) to
     isolate silu's row."""
-    _exempt(monkeypatch, ALIGNED_ON_CHANGE)
+    read_rows(monkeypatch, "exact", ALIGNED_ON_CHANGE)
     g = mlp(depth=2, biases=False, act="silu")
     small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
              for name, p in g.params.items()}
@@ -328,7 +322,7 @@ def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
     assert d.delta["W_h1"] == Mono() and not Mono().le(d.attained_delta["W_h1"])
     assert d.unmet() == {"nondegenerate": {read: mono_max([d.forward["W_h1"], d.attained_delta["W_h1"]])}}
     assert derive_for(g, ADAM).degenerate() == {}
-    _exempt(monkeypatch, SILU_CHANGE)
+    read_rows(monkeypatch, "exact", SILU_CHANGE)
     d, regimes = audit()
     assert regimes == {("h0", "W_in"): None, ("h1", "W_h1"): None}
     assert d.unmet() == {}
@@ -833,10 +827,10 @@ def _search_leaves(node):
     ("normalized", True, NORMALIZED_DECISIVE),
     ("normalized", False, {"scores is Theta(1) in training (read by probs)",
                            "the exchange of W_k, W_q at its midpoint"}),
-    ("prenorm", True, {     # the MLP branch's instance, through its last matrix's own change
+    ("prenorm", True, {     # the attention branch's instance, through its norm's open own change
         "stream stream's grown-map change is O(1) per step",
-        "residual op 'res_mlp' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln_mlp')",
-        "W_down's own change is not below its init scale",
+        "residual op 'res_attn' has imposed scale on input 1 (parameters 'W_o', 'W_v', 'ln_attn')",
+        "ln_attn's own change is not below its init scale",
     }),
 ])
 def test_half_depth_attention_tradeoff_is_structural(stream, qk_norm, decisive):
@@ -1319,9 +1313,8 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient(monkeypatch):
     assert not read.attained and not read.enforced and d.regimes()[read] == "unknown"
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
     assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and "B" in d.exempt
-    for key, how in positivity.ATTAINS.items():
-        if key[2] in (claims.SINKHORN_STEP_DERIVATIVE.name, claims.COEFFICIENT_GRADIENT.name) and how != "exact":
-            monkeypatch.setitem(positivity.ATTAINS, key, "exact")
+    read_rows(monkeypatch, "exact", *[key for key in positivity.ATTAINS if key[2] in (
+        claims.SINKHORN_STEP_DERIVATIVE.name, claims.COEFFICIENT_GRADIENT.name)])
     with (mock.patch.object(claims, "SINKHORN_STEP_DERIVATIVE", replace(claims.SINKHORN_STEP_DERIVATIVE, unattained="")),
           mock.patch.object(claims, "COEFFICIENT_GRADIENT", replace(claims.COEFFICIENT_GRADIENT, unattained=""))):
         forced = derive_for(conformance_graph(), ADAM)

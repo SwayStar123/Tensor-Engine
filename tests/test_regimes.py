@@ -481,7 +481,7 @@ def test_attained_changes_stop_where_the_gradient_is_unattained(monkeypatch):
     parts upstream rest there on updates that gradient drives (W_res's grown part, the part of x's change built through
     W_res^T), so they do not pass into S_res (`solve._carries_attained`) and the Sinkhorn read stays unknown; so does
     x's change, the hyper-residual stream's sum of writes (`solve._accumulation_checked`), and the norm reading the
-    stream, whose change keeps no attained role (`solve._role_gaps`). Carried, with that sum and those roles read
+    stream, whose change keeps no attained term (`solve._some_unattained`). Carried, with that sum and those terms read
     attained, the read would be marked reached (measured on an ungated build, S_res's change falls like width^-0.31:
     `tests/test_conformance_cases.py::test_primitive_case[hyper_residual-width-adam]`)."""
     from tensor_engine import solve
@@ -498,8 +498,8 @@ def test_attained_changes_stop_where_the_gradient_is_unattained(monkeypatch):
     assert not read.attained and regime == "unknown"        # the stream's sum still witnesses nothing
     monkeypatch.setattr(solve, "_accumulation_checked", lambda graph, stream: True)
     read, regime = sinkhorn()
-    assert not read.attained and regime == "unknown"        # the norm xh's change keeps no attained role
-    monkeypatch.setattr(solve, "_role_gaps", lambda readings: False)
+    assert not read.attained and regime == "unknown"        # the norm xh's change keeps no attained term
+    monkeypatch.setattr(solve, "_some_unattained", lambda readings: False)
     read, regime = sinkhorn()
     assert read.attained and regime is None
 

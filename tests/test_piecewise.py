@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 from scipy.optimize import linprog
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, exponents, solve
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, core, derive_for, exponents, solve
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, free, mono_max,
                                         mono_min, witness)
@@ -241,14 +241,29 @@ def _routed_block(score_scale: Mono) -> Graph:
 def test_a_routed_block_with_small_scores_reads_them_at_their_scale():
     """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
     The router's own update sums over the positions selecting each expert, their effective count two-sided in the
-    exposure's law (claims.ROUTED_EFFECTIVE_POSITIONS): attained, its Theta(1) change makes the read nondegenerate and
-    the enforced solve non-lazy."""
+    exposure's law (claims.ROUTED_EFFECTIVE_POSITIONS): attained, its Theta(1) change makes the read nondegenerate. The
+    experts' own updates are attained where they are (`core.attained_terms`), so their changes are whole at the order's
+    point: nothing is enforced."""
     d = derive_for(_routed_block(-N), ADAM)
     assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
     assert d.delta["routed"] == ONE
     assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE
+    assert all(d.attained_own[p] == d.delta[p] == ONE for p in ("W_up", "W_down"))
     read = next(read for read in d.reads if read.op == "gate")
-    assert d.regimes()[read] is None and d.unmet() == {} and d.enforced == {"non_lazy": ("width",)}
+    assert d.regimes()[read] is None and d.unmet() == {} and d.enforced == {}
+
+
+def test_a_routed_read_the_core_does_not_attain_is_left_unknown(monkeypatch):
+    """Where the verified core finds no replay term attained (`core.attained_terms`' fallback, the path without the
+    compiled core), the routed block's router read rests on its vanishing init: left unknown, its nondegeneracy unmet,
+    and no conflict is claimed from the witnessed terms alone (the order's solution is kept)."""
+    monkeypatch.setattr(core, "attained_terms", core.FALLBACKS["attained_terms"])
+    d = derive_for(_routed_block(-N), ADAM)
+    assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
+    assert all(d.attained_delta.get(p) is None for p in ("W_router", "W_up", "W_down", "routed"))
+    read = next(read for read in d.reads if read.op == "gate")
+    assert d.regimes()[read] == "unknown" and set(d.unmet()) == {"nondegenerate", "coupled"}
+    assert d.unmet()["nondegenerate"] == {read: d.forward["W_router"]} and not d.desiderata_conflicts
 
 
 # ----- sampled projections agree with one-axis evaluations ----------------------------------------------------------
