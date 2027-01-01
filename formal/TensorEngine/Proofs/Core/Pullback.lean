@@ -1,5 +1,6 @@
 /- The broadcast pullback passes the gradients `Rules.passes` names, so there `Rules.backward`'s gradient is its rule
-   set's (`backward_passes`): the one the update-attainment decision reads (`Core/Attained.lean`'s `gradNode`). -/
+   set's expression evaluated at that input (`backward_passes`): the expression `Core/Attained.lean`'s `gradNode`
+   reads an edge's attainment from (trusted: that it reads it as `RuleSet.runBackward` does). -/
 import TensorEngine.Rules.Backward
 
 namespace TensorEngine.Rules
@@ -39,7 +40,7 @@ private theorem mapM_run {α β : Type} {f : α → RuleM β} {l : List α} {out
 
 /-- Gradient `i` of `gs` is `pullback`'s where `passes` holds. -/
 theorem pullback_passes {op : OpInfo} {a : Assumptions} {gs out : List (Option Exp)} {s s' : Effects}
-    (h : (pullback op a gs).run s = .ok (out, s')) {i : Nat} (hp : passes op gs.length i = true) :
+    (h : (pullback op a gs).run s = .ok (out, s')) {i : Nat} (hp : passes op i = true) :
     out[i]? = gs[i]? := by
   unfold pullback at h
   split at h
@@ -70,16 +71,36 @@ theorem pullback_passes {op : OpInfo} {a : Assumptions} {gs out : List (Option E
     cases hf
     rfl
 
-/-- Where `passes` holds, `backward`'s gradient is `ruleBackward`'s: the rule set's, before the pullback. -/
+/-- Where `passes` holds, `backward`'s gradient is its rule set's expression at that input, before the pullback. -/
 theorem backward_passes {op : OpInfo} {xs : List Exp} {g : Exp} {p : Option ParamScales} {factor : Option Exp}
-    {a : Assumptions} {out : List (Option Exp)} {s s' : Effects}
-    (h : (backward op xs g p factor a).run s = .ok (out, s')) :
-    ∃ gs t, (ruleBackward op xs g p factor a).run s = .ok (gs, t) ∧
-      ∀ i, passes op gs.length i = true → out[i]? = gs[i]? := by
+    {a : Assumptions} {rs : RuleSet} {out : List (Option Exp)} {s s' : Effects}
+    (hrs : Gen.backwardRules op.kind = some rs) (h : (backward op xs g p factor a).run s = .ok (out, s'))
+    {i : Nat} (hp : passes op i = true)
+    {env : Env} {e : Expr} (he : match rs.backward with
+      | .each body => i < op.inputSizes.length ∧ e = body ∧
+          env = { op, xs, g := some g, p, ctx := { assumptions := a, factor }, item := some i }
+      | .inputs es => es[i]? = some e ∧ env = { op, xs, g := some g, p, ctx := { assumptions := a, factor } }) :
+    ∃ v t t', (eval env e).run t = .ok (v, t') ∧ out[i]? = some (Exp.maxList v) := by
   simp only [backward, StateT.run_bind] at h
   rcases hr : (ruleBackward op xs g p factor a).run s with _ | ⟨gs, t⟩
   · simp [hr, bind, Except.bind] at h
   simp only [hr] at h
-  exact ⟨gs, t, rfl, fun _ hp => pullback_passes h hp⟩
+  rw [pullback_passes h hp]
+  simp only [ruleBackward, hrs, RuleSet.runBackward] at hr
+  split at hr <;> rename_i heq <;> simp only [heq] at he
+  · obtain ⟨hi, rfl, rfl⟩ := he
+    obtain ⟨r, t0, t1, hg, hf⟩ := (mapM_run hr).2 i i (by simp [hi])
+    simp only [StateT.run_bind] at hf
+    rcases hv : (eval _ _).run t0 with _ | ⟨v, t2⟩ <;> rw [hv] at hf
+    · cases hf
+    cases hf
+    exact ⟨v, t0, t2, hv, hg⟩
+  · obtain ⟨hi, rfl⟩ := he
+    obtain ⟨r, t0, t1, hg, hf⟩ := (mapM_run hr).2 i e hi
+    simp only [StateT.run_bind] at hf
+    rcases hv : (eval _ _).run t0 with _ | ⟨v, t2⟩ <;> rw [hv] at hf
+    · cases hf
+    cases hf
+    exact ⟨v, t0, t2, hv, hg⟩
 
 end TensorEngine.Rules
