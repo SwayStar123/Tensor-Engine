@@ -19,7 +19,7 @@ from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, deri
 from tensor_engine.along import Along
 from tensor_engine.assumptions import Stated
 from tensor_engine.buffers import BufferFamily
-from tensor_engine.calculus import MomentStatistic, Sphere
+from tensor_engine.calculus import Chain, MomentStatistic, Sphere
 from tensor_engine.claims import clt
 from tensor_engine.claims.coefficients import _smooth_readout_bracket_claim
 from tensor_engine.claims.core import Claim, regimes_read
@@ -435,6 +435,29 @@ def _backward(fault=None, build=_mlp, grown=None, targets=TOKENS, objective=CROS
     return model.backward(targets, **how)
 
 
+def _clocked(decay: float | None = None, base: tuple = (0.9, 0.99), **rule):
+    """The betas of W_in's limit under its SGD rule, its clocks at factor 1 and ``rule`` replaced; ``decay``: a coupled
+    L2 lambda the descriptor declares."""
+    model = _forwarded()
+    found = replace(model.rules["W_in"], **{"one_minus_beta1": Mono(), "one_minus_beta2": Mono(), **rule})
+    optimizer = SGD if decay is None else Chain(SGD.transform, coupled_decay=decay, gradient_coupled_l2=True)
+    return model._betas("W_in", found, optimizer, model.graph.params["W_in"], param_geometry(model.graph)["W_in"], base)
+
+
+def _convolved(kernel: int):
+    """A forward through a convolution by a weight whose two sides grow, its window ``kernel`` wide."""
+    g = Graph()
+    fixed, d, out = g.dim("in", base_size=2), g.dim("d", width=1, base_size=2), g.dim("out", base_size=2)
+    h = g.linear(g.input("x", fixed, encoding="dense"), d, "W_in")
+    g.loss(g.linear(g.conv(h, d, g.dim("kernel", base_size=kernel), "C"), out, "W_out"))
+    return _limit(g).forward(TOKENS, inputs=DENSE)
+
+
+def _stored_order(fault: str | None = None):
+    model = _limit(_mapped(fault))
+    return model.stored_order(model.graph.params["V"])
+
+
 @functools.cache
 def _forwarded() -> LimitModel:
     """The dense chain's limit after an init forward pass (its checks read it, never change it)."""
@@ -528,6 +551,13 @@ LIMIT = {
         *_keyed(_backward, [{"grown": "W_out"}], LogitsGrow),
         *_keyed(_backward, [{"fault": "counts"}, {"build": _scores, "objective": VALUE},
                             {"objective": MSE, "weights": torch.ones(2, 3)}], LimitRefusal)),
+    "tensor_engine.tp.program:LimitModel._betas": guards(
+        _clocked, (), [(0.1,), (None, (1.0, 0.99))], LimitRefusal),      # a coupled lambda; a beta rendered outside [0, 1)
+    "tensor_engine.tp.program:LimitModel._betas.<locals>.read": _keyed(
+        _clocked, [{"one_minus_beta1": Undetermined("open")}], LimitRefusal),
+    "tensor_engine.tp.program:LimitModel.stored_order": _keyed(_stored_order, [{"fault": "drops"}], LimitRefusal),
+    "tensor_engine.primitives.linear:_product": Plant(lambda: _convolved(3), lambda: _convolved(1),
+                                                      raises=LimitRefusal),
     "tensor_engine.tp.program:LimitModel._law_seed": Plant(
         lambda: _backward(objective=MSE), lambda: _backward(objective=MSE, targets=LOSS_GRADS["W_out"]),
         raises=ValueError),
