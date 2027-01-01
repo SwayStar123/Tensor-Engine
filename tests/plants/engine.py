@@ -30,10 +30,10 @@ from tensor_engine.defn.structure import support
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.claims.core import BetaPowerStep
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
-from tensor_engine.graph import AVERAGED, SUMMED, Reduction
+from tensor_engine.graph import AVERAGED, DENSE, SUMMED, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.onset import DegenerateInit, onset, rows_recur
@@ -1112,8 +1112,22 @@ def _unlocated(positions) -> str | None:
 
 
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
+def _init_branch(fan_in: float, crossed: bool = True):
+    """`finite_width.init_branch` of a use of 8 -> 16 at the build ratio ``fan_in``, its envelope the crossed-fan bound
+    (``crossed``, meeting at 2x) or another two-branch min."""
+    g = Graph()
+    fan, out = g.dim("fan", base_size=8, fan=1), g.dim("out", base_size=16, out=1)
+    g.linear(g.input("x", fan, encoding=DENSE), out, "W")
+    m, n = Mono.of(fan=1), Mono.of(out=1)
+    value = mono_min([n / 2 - m if crossed else -n, -m / 2])
+    return finite_width.init_branch(g, "W", value, {"fan": fan_in, "out": 1.0}, "W.init_std")
+
+
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
+                # faults: a min that is not the use's crossed-fan bound, builds straddling its meeting
+                "tensor_engine.finite_width:init_branch": guards(_init_branch, (1.5,), [(1.5, False), (4.0,)],
+                                                                 OpenBranchConstants),
                 # faults: the down experts' uses at two exposures (one read, one P_eff), a build along no axis of
                 # the graph; clean: their own, at the base
                 "tensor_engine.finite_width:counted": guards(_counted_reads, (None,),

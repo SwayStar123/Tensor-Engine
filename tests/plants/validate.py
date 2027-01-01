@@ -14,7 +14,7 @@ from unittest import mock
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, derive_for, exponents, parameterize, validate, verification
+from tensor_engine import ADAM, SGD, derive_for, exponents, finite_width, parameterize, validate, verification
 from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, GradientScale
 from tensor_engine.bounds import UNDETERMINED, Bound
 from tensor_engine.calculus import Chain, Elementwise
@@ -539,6 +539,17 @@ PLANTS = {
         Plant(lambda: _follows_one(replace(MISSED, misses=("param V: off", *MISSED.misses)), MISSED),
               lambda: _follows_one(replace(MISSED, misses=(*MISSED.misses, "param V: off")), MISSED))),
 } | (OWN_ROWS if FORKS else {})
+
+def _premised(coefficient: str) -> tuple:
+    """The premises of an unreached row where one parameter's ``coefficient`` executed a decided branch."""
+    branch = finite_width.Branch(Mono(), "after", "", (finite_width.CROSSED_FAN_CONSTANTS,))
+    executed = validate.Executed((0.0,), None, True, branches={("W", coefficient): branch})
+    return validate._premised_row(executed, AT)
+
+
+# fault: a decided init's premise reaches every row; clean: an lr's only the rows its first update reaches
+PLANTS["tensor_engine.validate:_premised_row"] = Plant(
+    lambda: _premised("init_std"), lambda: _premised("lr"), fired=bool, silent=lambda found: found == ())
 
 NOT_CHECKS = {
     "tensor_engine.validate:_domain_checks": "formats the refusal already decided by the graph-wide domain",

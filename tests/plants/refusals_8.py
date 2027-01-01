@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law,
+from tensor_engine import (ADAM, SGD, Mono, core, compounding, constants, derive, derive_for, init_law,
                            parameterize, parametric_explore)
 from tensor_engine.along import Along
 from tensor_engine.assumptions import Stated
@@ -26,7 +26,8 @@ from tensor_engine.claims.core import Claim, regimes_read
 from tensor_engine.compounding import Base, GroupExponents
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
-from tensor_engine.exponents import Envelope
+from tensor_engine.defn import term
+from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.formats import E4M3, FP16
 from tensor_engine.frontend import ParameterMap, trace
 from tensor_engine.gradient_spectrum import spread_exponent
@@ -46,7 +47,7 @@ from tensor_engine.parametric_explore import (AtlasUncertified, _SparseFactoriza
 from tensor_engine.precision import stagnation
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives import feature_softmax, lerp
+from tensor_engine.primitives import feature_softmax, lerp, scan
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.route import _exposure, executed_k, route
@@ -906,6 +907,23 @@ def _scan(fn="sum", axis=1, source="input"):
     return g.scan(x, "scanned", fn, axis)
 
 
+def _scan_check(fn="sum", count: Mono = ONE, write: int = 1, available: bool = True):
+    """`primitives.scan._check` of a position recurrence on a prefix of count ``count``, writing its state plus its
+    input (``write`` 1) or the input alone."""
+    d = term.feature(Graph().dim("d"))
+    labels = (term.B, term.Label("p", term.POSITION, extent="infer", count=count), d)
+    rec = term.recurrence((term.Input(labels, 0),), (term.B, d), labels, ONE,
+                          lambda s, v: (term.co("add", s, v) if write else v,) * 2, "prefix")
+    with mock.patch.object(core, "available", lambda: available):
+        return scan._check(rec, fn, 1, labels)
+
+
+def _scan_defn(program):
+    """`Scan.defn` of a fixed prefix sum whose recorded program is ``program``."""
+    op = _scan().producer
+    return PRIMITIVES["scan"].defn(replace(op, attrs={**op.attrs, "program": program}))
+
+
 def _spatial(transform, input_shape=None):
     g = Graph()
     return g.spatial_transform(g.input("x", g.dim("c", base_size=2), encoding="dense"), "t", transform, input_shape)
@@ -995,6 +1013,11 @@ PRIMITIVE = {
     "tensor_engine.primitives.scan:Scan.scan": (
         *_keyed(_scan, [{"fn": "max"}, {"source": "unverified"}, {"axis": 5}]),
         *_keyed(_scan, [{"axis": 0}, {"axis": 2, "source": "wide"}, {"source": "long"}], DerivationError)),
+    "tensor_engine.primitives.scan:Scan.defn": guards(_scan_defn, (None,), [("unchecked",)], DerivationError),
+    # no core; a position count that is no fixed nonempty one; no position sum; a write that reads no state
+    "tensor_engine.primitives.scan:_check": guards(
+        _scan_check, (), [("sum", ONE, 1, False), ("sum", Mono.of(seq=1)), ("prod",), ("sum", ONE, 0)],
+        DerivationError),
     "tensor_engine.primitives.spatial_transform:SpatialTransform.spatial_transform": guards(
         _spatial, (("roll", (1,), (1,)), ("batch", 3, 2)), [(("roll", (1,), (1,)),)]),
     "tensor_engine.primitives.spatial_transform:SpatialTransform.defn": guards(

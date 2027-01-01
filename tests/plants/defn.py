@@ -206,6 +206,15 @@ def _extent(known):
     return _Interpreter(None, [], None, None)._shape(axis)
 
 
+def _unrolled(steps: int):
+    """`_unrolled` of a recurrence whose operand has ``steps`` positions."""
+    from tensor_engine.defn.run import _unrolled as unrolled, _Value
+    f = term.feature(Graph().dim("d"))
+    labels = (term.B, term.Label("p", term.POSITION), f)
+    rec = term.recurrence((term.Input(labels, 0),), (term.B, f), labels, ONE, lambda s, v: (v, s), "memory")
+    return unrolled(rec, [_Value(torch.zeros(2, steps, 3), [(lab, 1) for lab in labels])], lambda lab, args: 1)
+
+
 NOT_CHECKS = {"tensor_engine.defn.bases:_extent.<locals>.leaf":
               "An unresolved extent returns an unknown base count, not a refusal.",
               "tensor_engine.defn.reads:_ix": "a predicate's wire expression, or None (sent without "
@@ -434,6 +443,8 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
               _movement, (term.Aff(term.P, term.P),),
               [(term.Aff(term.P, term.P, kernel=(1, 1)),), (term.Aff(term.P, term.P, kernel=2),),
                (term.Drop(term.P),)]),
+          # a recurrence over no position stacks no output
+          "tensor_engine.defn.run:_unrolled": guards(_unrolled, (4,), [(0,)], raises=DerivationError),
           "tensor_engine.defn.run:_affine": guards(
               _movement, (term.Aff(term.P, term.P),), [(term.Aff(term.P, term.P, mode="invalid"),)]),
           "tensor_engine.defn.term:feature_order": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
