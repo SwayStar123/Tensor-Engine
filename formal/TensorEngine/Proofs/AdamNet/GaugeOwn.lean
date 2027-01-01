@@ -15,16 +15,17 @@ open TensorEngine.Programs.Outer (matM trM sigM ordM ket exRows)
 open private plx_cols plx_events pln_pair from TensorEngine.Proofs.AdamNet.ProductRows
 
 private lemma ms_transfer {M : ℕ} {X Y : RVec M} {c : ℝ} (h : Close X Y)
-    (hy : ToConst (fun n W => Stab.ms (Y n W)) c) :
-    ToConst (fun n W => Stab.ms (X n W)) c := by
+    (hy : CvP (matsLaw M) (fun n W => Stab.ms (Y n W)) c) :
+    CvP (matsLaw M) (fun n W => Stab.ms (X n W)) c := by
   have hb : MsBdd Y := hy.bdd
-  refine hy.of_toZero ?_
-  simpa only [Stab.ms, sq] using avg_mul_close h h hb hb
+  refine (((avg_mul_close h h hb hb).add hy).congr fun n W => ?_).congr_lim (zero_add c)
+  simp only [Stab.ms, sq]
+  ring
 
 private lemma good_ms {M k j : ℕ} {R : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ}
     {Z : (Fin j → ℝ) → Fin k → ℝ} (hg : GenX.Good R Z)
     (f : (Fin k → ℝ) → ℝ) {L : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f L p) :
-    ToConst (M := M) (fun n W => Stab.ms fun i => f (R n W i))
+    CvP (matsLaw M) (fun n W => Stab.ms fun i => f (R n W i))
       (∫ ξ, f (Z ξ) ^ 2 ∂stdPi j) := by
   unfold Stab.ms
   exact hg.2 (fun x => f x ^ 2) _ _ hf.sq
@@ -33,7 +34,7 @@ private lemma outer_ms {M k j : ℕ} {R : (n : ℕ) → (Idx M n → ℝ) → Fi
     {Z : (Fin j → ℝ) → Fin k → ℝ} (hg : GenX.Good R Z)
     {q : (Fin k → ℝ) × (Fin 1 → Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hpl : Limits.PLn q L p) :
     let F (x : Fin k → ℝ) := Programs.Outer.vlim Z 1 (fun w => q (x,w))
-    ToConst (M := M)
+    CvP (matsLaw M)
       (fun n W => Stab.ms fun i => Programs.Outer.vstat (fun w => q (R n W i,w)) (R n W))
       (∫ ξ, F (Z ξ) ^ 2 ∂stdPi j) := by
   intro F
@@ -48,7 +49,7 @@ private theorem pair_energy {M k j : ℕ} {R : (n : ℕ) → (Idx M n → ℝ) �
     {Z : (Fin j → ℝ) → Fin k → ℝ} (hg : GenX.Good R Z)
     (Q : (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
     (hp : Plx fun x : Fin (k+k) → ℝ => Q (fun i => x (Fin.castAdd k i)) (fun i => x (Fin.natAdd k i))) :
-    ToConst (M := M) (fun n W => Stab.ms fun i => (∑ l, Q (R n W i) (R n W l)) / n)
+    CvP (matsLaw M) (fun n W => Stab.ms fun i => (∑ l, Q (R n W i) (R n W l)) / n)
       (∫ ξ, (∫ ζ, Q (Z ξ) (Z ζ) ∂stdPi j) ^ 2 ∂stdPi j) := by
   obtain ⟨L,p,hpl⟩ := pln_pair (0 : Fin 1) Q hp
   have h := outer_ms hg hpl
@@ -103,7 +104,7 @@ include hp
 theorem own_limitW (ht : t+1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec} (ha : net.ins a = .fwd k e) :
     let K := 2 * net.K T
     let Z := ket (matM (net.pMat T)) (trM net.pTr) (sigM fun _ => 1) ordM (net.kernelW s) K K
-    ToConst (M := net.nMat T) (fun n W => Stab.ms (Ops.linear (1 / Real.sqrt n)
+    CvP (matsLaw (net.nMat T)) (fun n W => Stab.ms (Ops.linear (1 / Real.sqrt n)
       (fun i j => (net.executedW s T W (t+1)).W k i j - (net.executedW s T W t).W k i j)
       (net.trainedW s T W (t+1) e)))
       (∫ ξ, (∫ ζ, net.ownPair s k a e t (tape K (Z ξ)) (tape K (Z ζ)) ∂stdPi K) ^ 2 ∂stdPi K) := by
@@ -124,13 +125,13 @@ theorem own_limitW (ht : t+1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec} (ha : n
     have hs := shift_pl hp s (plx_cols hu) (plx_events hu) (plx_cols hv) (plx_events hv) k
     exact ((plx_const _).mul (plx_cols hu _)).sub ((plx_const _).mul
       (((hs (t+1)).sub (hs t)).mul (hp.readW s (t+1) he _ _ _ (plx_cols hv) (plx_events hv))))
-  refine toConst_congr ?_ (pair_energy hg Q hpl)
+  refine CvP.congr_pos ?_ (pair_energy hg Q hpl)
   intro n _ W
   exact congrArg Stab.ms (funext fun i => (ownPair_eq s hwf ht ha W i).symm)
 
 /-- The limit for every actual moment instruction. -/
 theorem mom_limitW (ht : t ≤ T) {a : Tag} {e f : RE Tag Vec} (ha : net.ins a = .mom e f) :
-    ToConst (M := net.nMat T) (fun _ W =>
+    CvP (matsLaw (net.nMat T)) (fun _ W =>
       net.momW (net.executedW s T W t).W (net.executedW s T W t).w a)
       (∫ ξ, net.limitW s T t e ξ * net.limitW s T t f ξ ∂stdPi (2 * net.K T)) := by
   have he : e.Poly ∧ f.Poly := by

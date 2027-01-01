@@ -62,7 +62,7 @@ theorem flat_limit (hp : R.Poly) (ht : t ≤ T) {d : ℕ} (hpos : 0 < d)
     (dy gate : Fin d → RE Tag Vec) (hd : ∀ a, (dy a).Poly) (hb : ∀ a, (gate a).Poly) :
     let Z := fun e => R.compile.productRow T t (rename R.main e)
     let c := (∑ a, ∫ ξ, Ops.mulElem (Z (dy a) ξ) (Z (gate a) ξ) ^ 2 ∂stdPi (2 * R.compile.K T)) / d
-    InProb.ToConst (M := R.compile.nMat T) (fun n Ws =>
+    CvP (matsLaw (R.compile.nMat T)) (fun n Ws =>
       Ops.meanSquare (n * d) (Blocks.flatIn n d fun i a =>
         Ops.mulElem (R.trained T t (dy a) Ws i) (R.trained T t (gate a) Ws i))) c ∧
     (0 < c ↔ ∃ a ξ, Z (dy a) ξ ≠ 0 ∧ Z (gate a) ξ ≠ 0) := by
@@ -73,14 +73,10 @@ theorem flat_limit (hp : R.Poly) (ht : t ≤ T) {d : ℕ} (hpos : 0 < d)
   constructor
   · let X := fun a (n : ℕ) (Ws : Idx (R.compile.nMat T) n → ℝ) =>
       (∑ i, Ops.mulElem (R.trained T t (dy a) Ws i) (R.trained T t (gate a) Ws i) ^ 2) / n
-    have hs := InProb.toZero_sum Finset.univ (Y := fun a n Ws => X a n Ws - C a)
-      (P := matsLaw (R.compile.nMat T)) (fun a _ => (h a).2.1.empirical)
-    unfold InProb.ToConst
-    convert InProb.toZero_const_mul hs (d : ℝ)⁻¹ using 1
-    funext n Ws
-    dsimp only
-    rw [Ops.meanSquare_eq, Blocks.sum_flat, Finset.sum_comm, Nat.cast_mul, Finset.sum_sub_distrib]
-    simp only [Blocks.flatIn_flat (le_refl d), Fin.castLE_refl, X, ← Finset.sum_div, c, C]
+    have hs := CvP.finset_sum Finset.univ (X := X) (a := C) (fun a _ => (h a).2.1.empirical)
+    refine CvP.congr (fun n Ws => ?_) ((CvP.const (d : ℝ)⁻¹).mul hs) |>.congr_lim (by simp only [c, C]; ring)
+    rw [Ops.meanSquare_eq, Blocks.sum_flat, Finset.sum_comm, Nat.cast_mul]
+    simp only [Blocks.flatIn_flat (le_refl d), Fin.castLE_refl, X, ← Finset.sum_div]
     ring
   · have hC (a) : 0 < C a ↔ ∃ ξ, Z (dy a) ξ ≠ 0 ∧ Z (gate a) ξ ≠ 0 := (h a).2.2
     change 0 < (∑ a, C a) / d ↔ _

@@ -44,7 +44,7 @@ private lemma rename_reg (f : Tag → G) (ker : NonSmooth.PExpr 1 → Prop) (bdd
   | sum es ih => exact fun h j => ih j (h j)
   | scl _ _ _ ih | lip _ _ ih | vmul _ _ ih => exact fun h => ⟨h.1, ih h.2⟩
   | bmul _ _ _ ih ih' => exact fun h =>
-    ⟨h.1, h.2.1, h.2.2.1, ih h.2.2.2.1, ih' h.2.2.2.2⟩
+    ⟨h.1, h.2.1, ih h.2.2.1, ih' h.2.2.2⟩
 
 lemma rename_poly (f : Tag → G) (e : RE Tag Vec) : e.Poly → (rename f e).Poly := by
   induction e with
@@ -134,7 +134,7 @@ structure Regular (P : RE Tag Vec → Prop) : Prop where
 abbrev RegWith (ker : NonSmooth.PExpr 1 → Prop) :=
   R.Regular (RE.RegWith ker (fun v => (R.vinit v).isSome))
 
-abbrev RegPW := R.RegWith (fun _ => True)
+abbrev RegPW := R.RegWith KerPW
 
 def Poly := 0 ≤ R.β₁ ∧ R.β₁ < 1 ∧ R.Regular RE.Poly
 

@@ -63,7 +63,7 @@ COHERENT_SUM = Claim(
 """,
     rests=(COHERENT_AVERAGE,),
     lower=LowerCredit(
-        conditions=(COHERENT_AVERAGE.name,),
+        premises=(COHERENT_AVERAGE,),
         lean=PROBABILITY + """
   (n : ℕ) (u : Fin n → Ω → ℝ) (hr_memlp_two : ∀ i, MemLp (u i) 2 volume) (μ C : ℝ) (hd_nonnegative_constant : 0 ≤ C)
   (hp_coherent_averages : 0 < μ) (hp_coherent_averages : ∀ i, μ ≤ ∫ ω, u i ω)

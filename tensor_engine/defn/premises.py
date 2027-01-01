@@ -89,7 +89,7 @@ def post_solve_premises(primitive, op, d, readers):
     learned = w.product.learned
     premise = w.product.evidence.premise
     try:
-        over = core.scale_add(d.forward[learned.name], w.depth)
+        over = d.forward[learned.name] + w.depth
         holds = core.le(over, ONE)
     except (KeyError, core.CoreError):
         holds = core.UNKNOWN

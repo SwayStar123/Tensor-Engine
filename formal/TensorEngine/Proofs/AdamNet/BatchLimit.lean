@@ -54,7 +54,7 @@ theorem avg_limitW {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ)
 
 theorem mom_limitW (ht : t ≤ T) {a : Tag} {e f : RE Tag Vec}
     (ha : (B.panel (index T t)).ins a = .mom e f) :
-    ToConst (M := B.union.nMat T) (fun _ Z =>
+    CvP (matsLaw (B.union.nMat T)) (fun _ Z =>
       (B.panel (index T t)).momW (B.executedW s Z t).W (B.executedW s Z t).w a)
       (∫ ξ, B.limitW s t e ξ * B.limitW s t f ξ ∂stdPi (2 * B.union.K T)) := by
   let d := index T t
@@ -77,7 +77,7 @@ theorem own_limitW (ht : t+1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec}
     let c := clocks s T
     let K := 2 * N.K T
     let Z := ket (matM (N.pMat T)) (trM N.pTr) (sigM fun _ => 1) ordM (N.kernelW c) K K
-    ToConst (M := N.nMat T) (fun n W => Stab.ms (Ops.linear (1 / Real.sqrt n)
+    CvP (matsLaw (N.nMat T)) (fun n W => Stab.ms (Ops.linear (1 / Real.sqrt n)
       (fun i j => (B.executedW s W (t+1)).W k i j - (B.executedW s W t).W k i j)
       (B.trainedW s W (t+1) e)))
       (∫ ξ, (∫ ζ, N.ownPair c k (d,a) (copy d e) t (Net.tape K (Z ξ)) (Net.tape K (Z ζ))

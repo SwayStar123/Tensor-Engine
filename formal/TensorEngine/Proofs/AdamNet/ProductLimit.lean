@@ -20,7 +20,7 @@ variable {M : ℕ}
 structure RowStats (F : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ) (c : ℝ) : Prop where
   integrable : ∀ n i, Integrable (fun W => F n W i) (matsLaw M n)
   entry : ∀ ε > 0, ∀ᶠ n in atTop, ∀ i, |(∫ W, F n W i ∂matsLaw M n) - c| < ε
-  empirical : InProb.ToConst (fun n W => (∑ i, F n W i) / n) c
+  empirical : CvP (matsLaw M) (fun n W => (∑ i, F n W i) / n) c
   powers : ∀ q : ℕ, 1 ≤ q → MeanPower (matsLaw M) (fun n W => (∑ i, F n W i) / n) c q
 
 namespace Net

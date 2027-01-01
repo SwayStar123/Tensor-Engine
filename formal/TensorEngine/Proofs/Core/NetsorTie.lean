@@ -2,7 +2,7 @@
    the network the engine's rules describe there (each weight its base constant times
    n^(σ_y + α_y + its fixed factor)) is `compile`'s program at x* run with its base constants
    moved by `gaugeGain` (`compile_sound`, `CompileSound` at `y`), the program `ub_lift` lifts (`gaugeGain_bwdClass`). -/
-import TensorEngine.Proofs.Core.NetsorTermSound
+import TensorEngine.Proofs.Core.NetsorTermPasses
 
 noncomputable section
 

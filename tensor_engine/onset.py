@@ -274,6 +274,8 @@ def _leaf(value) -> frozenset[str]:
     """The certified signs of a known value (`Uniform`, exact and executed) or an unevaluated one."""
     if isinstance(value, _Unevaluated):
         return value.signs
+    if value.exact is None:         # an underived exact value: its executed points certify no sign
+        return _closed({FINITE})
     points = [x for x, _ in value.points()]
     return _closed({FINITE} | ({NONNEG} if all(x >= 0 for x in points) else set())
                    | ({NONZERO} if all(x != 0 for x in points) else set()))
