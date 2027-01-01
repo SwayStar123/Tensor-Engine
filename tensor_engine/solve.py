@@ -1979,17 +1979,19 @@ def _init_structure(graph: Graph, zero: set[str], a: Assumptions) -> InitStructu
 
 def build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
           with_desiderata: bool = False) -> Build:
-    """`_build_rows`, its rows' provenance logged where a `row_log` is live."""
+    """`_build_rows`, its rows' provenance logged where a `row_log` is live; a standalone build in a derivation's memo
+    scopes (`_standalone`)."""
     log = _row_log.get()
-    if log is None:
-        return _build_rows(graph, a, known, zero, grown, with_desiderata)
-    log.begin()
-    try:
-        built = _build_rows(graph, a, known, zero, grown, with_desiderata)
-    finally:
-        log.building = False
-    log.keep(built)
-    return built
+    with _standalone():
+        if log is None:
+            return _build_rows(graph, a, known, zero, grown, with_desiderata)
+        log.begin()
+        try:
+            built = _build_rows(graph, a, known, zero, grown, with_desiderata)
+        finally:
+            log.building = False
+        log.keep(built)
+        return built
 
 
 def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
@@ -5579,7 +5581,8 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
                                          hold_inits, limits=limits),
             floated=None if hold_inits else lambda d: d.floated_inits, implied=implied)
-    with rule_memo.scope(), built_ceilings():         # one memo and one record of refused budgets for both attempts
+    # one memo and one record of refused budgets for both attempts; a standalone call's init provenance read once too
+    with _scoped({}), rule_memo.scope(), built_ceilings():
         _check_gradient_free_rays(graph)
         try:
             return held(False)
@@ -8005,6 +8008,18 @@ def _scoped(init: dict):
     """The enclosing derivation's zero set, else ``init``, its init provenance read once, not once per forward op."""
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
     return nullcontext() if memoized_state() is not None else memoized(init)
+
+
+@contextmanager
+def _standalone():
+    """Outside a derivation (no init provenance scope open), the scopes `derive_for` opens, at the declared zero set:
+    each reading then runs once, as inside one. Inside one, nothing: a suspended rule memo stays suspended."""
+    from .provenance import memoized, memoized_state     # cycle: provenance imports solve
+    if memoized_state() is not None:
+        yield
+        return
+    with memoized({}), rule_memo.scope():
+        yield
 
 
 UNSETTLED_SHARES = "the built shares of the changes "
