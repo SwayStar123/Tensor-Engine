@@ -379,7 +379,8 @@ def recorded_index(t: Tensor) -> int | None:
 def fold_covers(x: Tensor, y: Tensor) -> bool:
     """Whether a regroup of ``x``'s recorded layout into ``y``'s reads every point ``x``'s reads distinguish from a
     point ``y``'s reads distinguish (the core's `foldCovers`, premise `Map.covers`)."""
-    if x.physical_layout is None or y.physical_layout is None:
+    layouts = (x.physical_layout, y.physical_layout)
+    if None in layouts or any("infer" in layout for layout in layouts):     # an unknown extent names no one quantity
         return False
     enc = _Encoder()
     sides = [" ".join([str(len(t.physical_layout)), *(f"{enc.expr(_packed(a))} {int(s)}" for a, s in

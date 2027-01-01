@@ -1,9 +1,10 @@
 /- The verified core's cover test for a fold between positions and features (`Map.covers` of a row-major reshape,
    `primitives/reshape.py`): the input's executed axes regrouped row-major into the output's, each axis seen by the read
-   analysis' view (the position axis, a feature dim named once) or hidden in the entry (the batch, other lead axes,
-   repeated dims). The axes split into consecutive groups whose extent products are equal at every shape; the fold
-   covers where every group holding a seen input axis holds only seen output axes, so an output entry's seen
-   coordinates fix its input entry's. Soundness: `Proofs/Core/Cover.lean`. -/
+   analysis' view (the position axis, a feature dim named once; an input recording no position axis, every lead axis
+   but the first) or hidden in the entry (the batch, other lead axes, repeated dims). The axes split into consecutive
+   groups whose extent products are equal at every shape; the fold covers where every group holding a seen input axis
+   holds only seen output axes, so an output entry's seen coordinates fix its input entry's. Soundness:
+   `Proofs/Core/Cover.lean`. -/
 import TensorEngine.Core.Reads
 
 namespace TensorEngine.Core.Reads
