@@ -7,8 +7,9 @@ import inspect
 from fractions import Fraction
 
 _caches = []
-# freeze each filled entry (and every survivor) out of collections until `conftest.module_boundary`: CPython <= 3.13
-# counts unfrozen objects only, so a derivation's millions would otherwise hold off the full collections fx cycles need
+# freeze each filled entry (and every survivor) out of collections until `conftest.module_boundary` collects the frozen
+# heap: CPython <= 3.13 counts unfrozen objects only, so a derivation's millions would otherwise hold off the full
+# collections fx cycles need
 freezing = False
 
 

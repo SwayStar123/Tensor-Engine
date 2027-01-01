@@ -1,13 +1,13 @@
 """`tests/cached.py`: the key binds arguments with defaults applied, `copied` hands out independent copies, a
-signature the key cannot be built from is refused, and a fill in a freezing run freezes after collecting."""
+signature the key cannot be built from is refused, a fill in a freezing run freezes after collecting, and a module
+boundary collects frozen garbage once it holds `conftest.FULL_COLLECT_GIB`."""
 import copy
 import gc
 import weakref
 
 import pytest
 
-from tests import cached
-
+from tests import cached, conftest
 
 
 def test_default_and_explicit_arguments_share_an_entry():
@@ -56,6 +56,28 @@ def test_a_freezing_fill_collects_then_freezes(monkeypatch):
         if enabled:
             gc.enable()
     assert frozen == [True]
+
+
+def frozen_cycle(payload):
+    """A weak reference to a dropped, frozen reference cycle holding ``payload``."""
+    cycle = _Node()
+    cycle.me, cycle.payload = cycle, payload
+    gc.freeze()
+    return weakref.ref(cycle)
+
+
+def test_a_boundary_collects_the_frozen_heap_only_once_its_garbage_holds_the_threshold(pytestconfig):
+    if not pytestconfig.stash[conftest.FREEZING]:
+        pytest.skip("the run does not own its freezes: a boundary here would freeze its caller's heap")
+    config = type("Config", (), {"stash": pytest.Stash()})()
+    config.stash[conftest.FREEZING] = True
+    conftest.module_boundary(config)
+    small = frozen_cycle(b"x" * 2**10)
+    conftest.module_boundary(config)
+    assert small() is not None, "a boundary walked the frozen heap for garbage below the threshold"
+    large = frozen_cycle(b"x" * int(2 * conftest.FULL_COLLECT_GIB * 2**30))
+    conftest.module_boundary(config)
+    assert (small(), large()) == (None, None)
 
 
 @pytest.mark.parametrize("variadic", ["*args", "**kwargs"])
