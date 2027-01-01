@@ -13,7 +13,7 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from ..activations import ACTIVATIONS
+from ..activations import ACTIVATIONS, resolve
 from . import term
 from .memo import dependent
 
@@ -508,12 +508,8 @@ def uniform(op, defn, values):
                 ctx = SimpleNamespace(factor=lambda o: o.attrs.get("base_factor", 1.0))     # a series factor is ONE
                 return defn.executes_as(list(xs), None, ctx)
             return Uniform.through(xs, execute, series.value[0])
-    if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
-        v = values[t.args[0].index]
-        if v is not None:
-            points = _list(_number(x) for x, _ in v.points())
-            reply = core.ask(f"scalar.flat {_function(t)} {points}")
-            if reply != "_":
-                exact, *executed = reply.split()
-                return Uniform(Fraction(exact), tuple(float(Fraction(x)) for x in executed))
+    # a piecewise-rational activation's exact value from the core, its executed ones from its kernel
+    if (a := activation(t)) and (v := values[t.args[0].index]) is not None:
+        if (reply := core.ask(f"scalar.value {_function(t)} {_number(v.exact)}")) != "_":
+            return Uniform.through([v], resolve(a.torch), Fraction(reply))
     return None

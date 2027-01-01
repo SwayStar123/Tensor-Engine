@@ -1663,7 +1663,7 @@ formal/TensorEngine/Proofs/Core/ScalarAffine.lean
 formal/TensorEngine/Proofs/Core/ScalarBounds.lean
 formal/TensorEngine/Proofs/Core/ScalarDirection.lean
 formal/TensorEngine/Proofs/Core/ScalarEntry.lean
-formal/TensorEngine/Proofs/Core/ScalarFlat.lean
+formal/TensorEngine/Proofs/Core/ScalarValue.lean
 formal/TensorEngine/Proofs/Core/ScalarInit.lean
 formal/TensorEngine/Proofs/Core/ScalarJet.lean
 formal/TensorEngine/Proofs/Core/ScalarKeys.lean

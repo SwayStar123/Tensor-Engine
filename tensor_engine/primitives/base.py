@@ -1693,7 +1693,8 @@ class Primitive:
 
     def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:
         """(per input, the parameter's) whether the output's Jacobian in it is exactly zero in ``graph`` at the inputs'
-        one values (`forward_value`'s; None: not known one), beyond `backward_zero`."""
+        one values (`forward_value`'s, or an `Unevaluated` one's signs; None: not known one), beyond `backward_zero`;
+        None: not decided at an `Unevaluated` input."""
         from ..defn import rows
         if d := term_for(self, op):
             return rows.flat_at(op, d, values, graph)

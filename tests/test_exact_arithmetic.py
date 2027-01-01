@@ -22,6 +22,7 @@ from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIEN
 from tensor_engine.calculus import Elementwise, ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.errors import DerivationError
 from tensor_engine.onset import DegenerateInit, block_null, invariant_layers, onset, orders, untrained
 from tensor_engine.parameterization import Status, parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -101,15 +102,21 @@ def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made()
         derive_for(saddle, ADAM)
 
 
-def _shifted(act: str, offsets: tuple[float, ...], zero_init: bool = True) -> Graph:
-    """phi(first(embed(x)) + c_1 + c_2 ...) read by ``last``, ``first`` zero at init."""
+def _chain(steps: tuple, zero_init: bool = True) -> Graph:
+    """first(embed(x)) through ``steps`` (a number: an offset by it; a name: that activation), read by ``last``,
+    ``first`` zero at init."""
     g = Graph()
     vocab, n = g.dim("vocab"), g.dim("hidden", width=1)
     x = g.linear(g.linear(g.input("x", vocab), n, "embed"), n, "first", zero_init=zero_init)
-    for i, c in enumerate(offsets):
-        x = g.offset(x, f"off{i}", value=c)
-    g.loss(g.linear(g.act(x, act, "h"), vocab, "last"))
+    for i, step in enumerate(steps):
+        x = g.act(x, step, f"h{i}") if isinstance(step, str) else g.offset(x, f"off{i}", value=step)
+    g.loss(g.linear(x, vocab, "last"))
     return g
+
+
+def _shifted(act: str, offsets: tuple[float, ...], zero_init: bool = True) -> Graph:
+    """phi(first(embed(x)) + c_1 + c_2 ...) read by ``last``, ``first`` zero at init."""
+    return _chain((*offsets, act), zero_init)
 
 
 # phi'(c) = 0: a flat piece, a breakpoint torch differentiates as 0 (hardsigmoid's +-3, relu6's 6, hardswish's -3,
@@ -140,6 +147,17 @@ def test_a_constant_on_an_activations_live_piece_keeps_the_path_live(act, offset
     g = _shifted(act, offsets)
     assert onset(g).update == {"embed": 2, "first": 1, "last": 1}
     derive_for(g, ADAM)
+
+
+def test_a_path_through_an_activation_at_a_constant_is_dead_only_where_its_derivative_is_zero():
+    """relu(10) = 10 exactly (the core's piecewise value) puts relu6 on its flat piece: an exact saddle. sigmoid(0) + 6
+    is a value the engine does not evaluate, known only positive, and relu6 is flat on [6, inf): not decided, so
+    refused rather than read live. sigmoid(0) > 0 avoids relu's flat piece: live."""
+    assert {"embed", "first"} <= set(onset(_chain((10.0, "relu", "relu6")), strict=False).never)
+    with pytest.raises(DerivationError, match=r"h2: whether its Jacobian in off1 is zero at a value the engine does "
+                                              r"not evaluate is not derived"):
+        onset(_chain(("sigmoid", 6.0, "relu6")))
+    assert onset(_chain(("sigmoid", "relu"))).update == {"embed": 2, "first": 1, "last": 1}
 
 
 def test_an_unknown_input_value_is_not_a_saddle():

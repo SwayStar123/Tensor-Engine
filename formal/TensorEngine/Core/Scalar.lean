@@ -72,16 +72,34 @@ def activation (fn : String) (x : Range) : Range :=
   | "floor" | "ceil" | "round" | "trunc" => { sign := { nn := x.sign.nn, np := x.sign.np } }
   | _ => unknown
 
-/-- Uniform pieces, including endpoints. Interior values elsewhere are not evaluated. -/
-def flat (fn : String) (x : Rat) : Option Rat :=
+def relu6 (x : Rat) : Rat := min (max x 0) 6
+
+/-- The piecewise-rational activations' exact values; none for any other function. -/
+def value (fn : String) (x : Rat) : Option Rat :=
   match fn with
-  | "relu" => if x ≤ 0 then some 0 else none
-  | "relu6" => if x ≤ 0 then some 0 else if 6 ≤ x then some 6 else none
-  | "hardsigmoid" => if x ≤ -3 then some 0 else if 3 ≤ x then some 1 else none
-  | "hardswish" => if x ≤ -3 then some 0 else none
+  | "relu" => some (max x 0)
+  | "relu6" => some (relu6 x)
+  | "hardsigmoid" => some (relu6 (x + 3) / 6)
+  | "hardswish" => some (x * relu6 (x + 3) / 6)
   | _ => none
 
-def uniformValues (fn : String) (values : List Rat) := values.mapM (flat fn)
+/-- Certified signs of a real constant of unknown value. -/
+structure Signs where
+  pos : Bool
+  nonneg : Bool
+  nonzero : Bool
+
+/-- A closed interval; `none` is an infinite end. -/
+structure Closed where
+  lo : Option Rat
+  hi : Option Rat
+
+/-- Whether every real with signs `s` lies outside `I`. -/
+def Signs.avoids (s : Signs) (I : Closed) : Bool :=
+  if s.pos || (s.nonneg && s.nonzero) then I.hi.any (· ≤ 0)
+  else if s.nonneg then I.hi.any (· < 0)
+  else if s.nonzero then I.lo == some 0 && I.hi == some 0
+  else false
 
 /-- A positive, non-empty selection can lose strictness entrywise, but not in its sum. -/
 structure Selection where

@@ -181,6 +181,21 @@ def image(out):
     return a if a is not None and _function(out) != "?" else None
 
 
+def derivative_live(a, c) -> bool:
+    """Whether phi' is nonzero at the exact value of every entry of ``c`` (`Unevaluated`), from its signs alone: they
+    avoid phi's flat pieces' closures, the points where its executed derivative is 0 and its stated `stationary` points
+    (`Signs.avoids` in `Core/Scalar.lean`)."""
+    from ..uniform_value import DTYPES
+    if a.stationary is None or not c.finite or not core.available():
+        return False
+    points = {*a.breakpoints, 0.0, *a.stationary}
+    dead = [*a.flat, *((x, x) for x in sorted(points)
+                       if x in a.stationary or any(a.derivative_vanishes(x, d) for d in DTYPES))]
+    ends = " ".join("_" if math.isinf(x) else _number(x) for piece in dead for x in piece)
+    signs = " ".join(str(int(f)) for f in (c.positive, c.nonnegative, c.nonzero))
+    return core.ask(f"scalar.avoids {signs} {len(dead)} {ends}") == "1"
+
+
 def noncancelling(op, out):
     from ..primitives import of
     from ..primitives.base import entry_floor

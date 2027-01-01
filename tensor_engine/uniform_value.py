@@ -1,7 +1,7 @@
-"""A tensor's one value at every entry at init (`Primitive.forward_value`), exactly and as executed in each float dtype:
-the structural-zero analysis (`onset`) reads an activation's derivative there (`Primitive.flat_at`). Not
-`Primitive.constants`, which reads one executed tape at concrete shapes in float64: this is graph-level, per step,
-exact and in four dtypes."""
+"""A tensor's one value at every entry at init (`Primitive.forward_value`), exactly and as executed in each float dtype,
+or the certified signs of one it does not evaluate: the structural-zero analysis (`onset`) reads an activation's
+derivative there (`Primitive.flat_at`). Not `Primitive.constants`, which reads one executed tape at concrete shapes in
+float64: this is graph-level, per step, exact and in four dtypes."""
 from __future__ import annotations
 
 import math
@@ -37,3 +37,12 @@ class Uniform:
 
 
 ZERO_VALUE = Uniform(Fraction(0), (0.0,) * len(DTYPES))
+
+
+@dataclass(frozen=True)
+class Unevaluated:
+    """A value the engine does not evaluate, with the signs every entry's exact value certainly has."""
+    positive: bool
+    nonnegative: bool
+    nonzero: bool
+    finite: bool

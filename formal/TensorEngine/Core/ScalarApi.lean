@@ -151,13 +151,23 @@ def powers : Parser String := do
   let (repeated, even) := multiplicities ns
   return bit repeated ++ bit even
 
-def uniform : Parser String := do
+def exact : Parser String := do
   let fn ← token
-  let values ← boundedList rat
+  let x ← rat
   if !(← get).isEmpty then throw "trailing input"
-  match uniformValues fn values with
-  | none => return "_"
-  | some qs => return " ".intercalate (qs.map fun q => toString q.num ++ "/" ++ toString q.den)
+  return (value fn x).elim "_" fun q => toString q.num ++ "/" ++ toString q.den
+
+def endpoint : Parser (Option Rat) := do
+  match (← get).head? with
+  | some "_" => do let _ ← token; pure none
+  | _ => some <$> rat
+
+/-- `<pos> <nonneg> <nonzero> <n> (<lo> <hi>)…`: whether the signs avoid every interval. -/
+def avoids : Parser String := do
+  let s : Signs := ⟨← flag, ← flag, ← flag⟩
+  let intervals ← boundedList (Closed.mk <$> endpoint <*> endpoint)
+  if !(← get).isEmpty then throw "trailing input"
+  return bit (intervals.all s.avoids)
 
 /-- The extra layout facts used by the guard on weighted windows. -/
 def window : Parser String := do

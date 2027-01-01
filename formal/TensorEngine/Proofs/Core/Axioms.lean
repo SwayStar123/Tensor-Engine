@@ -29,7 +29,7 @@ import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
-import TensorEngine.Proofs.Core.ScalarFlat
+import TensorEngine.Proofs.Core.ScalarValue
 import TensorEngine.Proofs.Core.ScalarSeries
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarRows
@@ -170,7 +170,8 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sample.atInit_passes
 #print axioms Scalar.Sample.liveSlots_dead
 #print axioms Scalar.multiplicities_sound
-#print axioms Scalar.uniform_sound
+#print axioms Scalar.value_sound
+#print axioms Scalar.avoids_sound
 #print axioms ScalarMap.degree_sound
 #print axioms ScalarMap.scalar_sound
 #print axioms ScalarMap.Series.compute_sound

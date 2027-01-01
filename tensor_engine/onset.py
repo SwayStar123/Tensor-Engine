@@ -47,7 +47,7 @@ from .primitives import of
 from .primitives.base import (ALL, ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, couples_slots,
                               default_start, gets_gradient, pairwise_contractions, passes, sign_symmetric_draw,
                               signed, term_for, unknown_value)
-from .uniform_value import ZERO_VALUE
+from .uniform_value import ZERO_VALUE, Uniform, Unevaluated
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales,
                     forward_premises, state, upstream_params)
@@ -219,7 +219,7 @@ def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
 
 
 def _zero_flags(values: dict) -> dict[str, bool]:
-    return {t: v is not None and v.zero for t, v in values.items()}
+    return {t: isinstance(v, Uniform) and v.zero for t, v in values.items()}
 
 
 _UNDECIDED: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("undecided", default=None)
@@ -333,7 +333,12 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
                 carried[name] = _History.ZERO
             elif name in carried:
                 carried[name] = _History.UNKNOWN
-    return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
+    return {name: _exported(v) if isinstance(v, _Unevaluated) else v for name, v in values.items()}
+
+
+def _exported(v: _Unevaluated) -> Unevaluated | None:
+    """An unmoved unevaluated value's signs (`Primitive.flat_at` reads them); a moved one's are not its entries'."""
+    return None if v.moved else Unevaluated(POS in v.signs, NONNEG in v.signs, NONZERO in v.signs, FINITE in v.signs)
 
 
 def _uses_motion(values) -> bool:
@@ -376,7 +381,8 @@ def _op_signs(op: Op, known: list, param: frozenset[str]) -> frozenset[str]:
     defn = term_for(of(op), op)
     factor = op.attrs.get("base_factor", 1.0)          # the multiplier: its base value times a positive power
     leaves = {"param": param, "factor": _closed({POS} if factor > 0 else {NONZERO} if factor else set()),
-              "divisor": _closed({NONZERO} if of(op).divisor_nonzero(op, [_zero(v) for v in known]) else set())}
+              "divisor": _closed({NONZERO} if of(op).divisor_nonzero(op, [_zero(v) for v in known]) else set()),
+              "values": known}
     if defn is None:
         return frozenset()
     inputs = [_leaf(v) for v in known]
@@ -433,19 +439,20 @@ def _closed(signs: set[str]) -> frozenset[str]:
     return frozenset(signs)
 
 
-def _signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]], memo: dict | None = None
+def _signs(t, inputs: list[frozenset[str]], leaves: dict, memo: dict | None = None
            ) -> frozenset[str]:
     """The signs every entry of term ``t`` certainly has: an exact-arithmetic rule per node (none for an unlisted one),
-    so an output certified `SOME` is not identically zero. ``leaves``: the parameter's and the multiplier's; ``memo``:
-    by node, its signs (a term shares subterms)."""
+    so an output certified `SOME` is not identically zero. ``leaves``: the parameter's and the multiplier's signs, the
+    op's input values; ``memo``: by node, its signs (a term shares subterms)."""
     memo = {} if memo is None else memo
     if id(t) not in memo:
         memo[id(t)] = _node_signs(t, inputs, leaves, memo)
     return memo[id(t)]
 
 
-def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]], memo: dict) -> frozenset[str]:
+def _node_signs(t, inputs: list[frozenset[str]], leaves: dict, memo: dict) -> frozenset[str]:
     from .defn import term
+    from .defn.bounds import CountRatio, NominalCount
     if isinstance(t, term.Input):
         return inputs[t.index]
     if isinstance(t, term.Param):
@@ -456,6 +463,8 @@ def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str
         mean, second = t.law.moments(_BASE_STEP)
         return _closed({FINITE, POS}) if second == mean ** 2 and mean > 0 else frozenset()    # no variance: its mean
     if isinstance(t, term.Const):
+        if isinstance(t.value, (CountRatio, NominalCount)):      # a ratio of counts, positive at every build
+            return _closed({POS, FINITE})
         try:
             v = t.resolve(_BASE_STEP)
         except (AttributeError, KeyError, TypeError):      # it reads more of a step than the base gives: no sign
@@ -487,7 +496,7 @@ def _varying(t, args: list[frozenset[str]]) -> set[str]:
     return {DEP} | ({GEN} if varies else set())
 
 
-def _arith(t, args: list[frozenset[str]], leaves: dict[str, frozenset[str]]) -> frozenset[str]:
+def _arith(t, args: list[frozenset[str]], leaves: dict) -> frozenset[str]:
     """The exact signs of an arithmetic node from its operands'."""
     from .activations import ACTIVATIONS
     from .defn import term
@@ -522,9 +531,25 @@ def _arith(t, args: list[frozenset[str]], leaves: dict[str, frozenset[str]]) -> 
     if fn == "rsqrt":
         return _closed({POS, FINITE} if POS in args[0] and FINITE in args[0] else set())
     a = ACTIVATIONS.get(fn.partition("@")[0])
-    if a is not None and a.strictly_positive and FINITE in args[0]:
-        return _closed({POS})                               # its finite outputs are positive
-    return frozenset()
+    if a is None:
+        return frozenset()
+    finite = {FINITE} if FINITE in args[0] and not a.floored else set()      # a real function on all of R
+    if a.strictly_positive and FINITE in args[0]:
+        return _closed({POS} | finite)                      # its finite outputs are positive
+    nonzero = _off_zeros(a, args[0], leaves["values"][t.args[0].index] if isinstance(t.args[0], term.Input) else None)
+    return _closed(finite | ({NONNEG} if a.nonnegative else set()) | ({NONZERO} if nonzero else set()))
+
+
+def _off_zeros(a, x: frozenset[str], value) -> bool:
+    """Whether activation ``a`` is exactly nonzero at every entry of an operand with signs ``x``, at a known value's
+    points (`Uniform.points`: rounding onto a zero counts) where known (`Activation.zero_at`)."""
+    if a.zeros is None:
+        return False
+    if value is not None and not isinstance(value, _Unevaluated):
+        return not any(a.zero_at(p) for p, _ in value.points())
+    ends = {*a.zeros, *(high for _, high in a.zero_pieces)}      # isolated zeros, zero pieces' right ends
+    at_most_origin = not a.zero_pieces and ends <= {0}
+    return FINITE in x and (NONZERO in x and at_most_origin or POS in x and max(ends, default=0) <= 0)
 
 
 def _number_signs(v) -> frozenset[str]:
@@ -1066,6 +1091,12 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], cuts: In
         flags, param_zero = of(op).backward_zero(op, [z[t.name] for t in op.inputs],
                                                  pzero[op.param.name] if op.param else None)
         flats, param_flat = of(op).flat_at(op, [values[t.name] for t in op.inputs], graph)
+        if None in flats:       # read live below once the refusal is collected
+            error = DerivationError(f"{op.output.name}: whether its Jacobian in "
+                                    f"{op.inputs[flats.index(None)].name} is zero at a value the engine does not "
+                                    "evaluate is not derived; need its signs to avoid where the derivative may be zero")
+            if not _collected(error, graph, pzero):
+                raise error
         param_zero = param_zero or (param_flat if param_zero is not None else None)
         if gets_gradient(op, param_zero) and (cuts is None or
                 not cuts.null[op.param.name] and op.output.name not in cuts.null_uses):

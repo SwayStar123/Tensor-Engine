@@ -128,7 +128,8 @@ def proved : List (String × List String) :=
    ("scalar.bounds", ["TensorEngine.Core.Scalar.scaled_sound", "TensorEngine.Core.Scalar.carriesStrict_sound",
      "TensorEngine.Core.Scalar.hazards_sound", "TensorEngine.Core.Scalar.evenPart_sound",
      "TensorEngine.Core.Scalar.shiftedMean_sound", "TensorEngine.Core.Scalar.strictImage_sound", "TensorEngine.Core.Scalar.known_sound"]),
-   ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
+   ("scalar.value", ["TensorEngine.Core.Scalar.value_sound"]),
+   ("scalar.avoids", ["TensorEngine.Core.Scalar.avoids_sound"]),
    ("step.leaf", ["TensorEngine.Core.Step.leaf_sound", "TensorEngine.Core.Step.change_sound",
      "TensorEngine.Core.Step.value_sound"]),
    ("chart", ["TensorEngine.Core.Chart.compute_sound"]),
@@ -239,7 +240,8 @@ def query (request : String) : Except String String :=
     | some "scalar.affine" => ScalarApi.affinity.run' tokens.tail
     | some "slots" => Slots.answer.run' tokens.tail
     | some "scalar.bounds" => ScalarApi.bounds.run' tokens.tail
-    | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
+    | some "scalar.value" => ScalarApi.exact.run' tokens.tail
+    | some "scalar.avoids" => ScalarApi.avoids.run' tokens.tail
     | some "step.leaf" => Step.run.run' tokens.tail
     | some "chart" => Chart.run.run' tokens.tail
     | some "chart.carrier" => Chart.runCarrier.run' tokens.tail

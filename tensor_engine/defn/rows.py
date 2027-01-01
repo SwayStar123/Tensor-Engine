@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from .. import core
+from ..uniform_value import Uniform, Unevaluated
 from . import bounds, contractions, term
 from .canonical import number, rebuild
 from .memo import dependent, fact, term_for
@@ -127,8 +128,10 @@ def flat_at(op, defn, values, graph):
     if core.available() and (image := bounds.image(out)):
         i = out.args[0].index
         c = values[i]
+        if isinstance(c, Unevaluated) and not bounds.derivative_live(image, c):
+            return [None if j == i else False for j in range(len(values))], False
         # The registry supplies the executed derivative certificate, including torch's breakpoint convention.
-        if c is not None and all(image.derivative_vanishes(x, dtype) for x, dtype in c.points()):
+        if isinstance(c, Uniform) and all(image.derivative_vanishes(x, dtype) for x, dtype in c.points()):
             return [j == i for j in range(len(values))], False
     if (r := row(op, defn, graph)) and any(r.flat) and divisor(op, defn, ()):
         return list(r.flat[:-1]), r.flat[-1]
