@@ -25,13 +25,9 @@ from tests.read_levels_grid import FEATURES, GRID, Programs
 pytestmark = pytest.mark.skipif(not core.available(), reason="the verified core is not built")
 
 LENGTHS = (4, 6)        # the positions of the executed inputs (rows and columns of an image)
-GRAPH_CHECK = "graph check parameter gradient differs"      # the frontend's graph-equals-model check refuses the trace
 SELECTION = "selection on multiple or nonstandard position axes"
 LAYOUT = "position selection requires a canonical token layout"
-REFUSED = {**dict.fromkeys(("cat features, first part", "cat features, second part", "cat features, chunked, first",
-                            "cat features, chunked, second", "image cat features, first part",
-                            "image cat features, second part"), GRAPH_CHECK),
-           "stack slots, first": SELECTION, "stack slots, second": SELECTION,
+REFUSED = {"stack slots, first": SELECTION, "stack slots, second": SELECTION,
            "stack positions, first": LAYOUT, "stack positions, second": LAYOUT}
 # the true certificates (the executed support reaches the projection) the analysis keeps, of 19 master had
 KEPT = (("cat features, one position, first part", "p"), ("cat features, half of the first part", "p"),
