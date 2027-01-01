@@ -112,6 +112,8 @@ class SliceView(torch.Tensor):
             return args[0].slices.totals[list(args[0].ids)].sum()
         if func in PERMUTES:
             return _permuted(func, args[0], args[1:])
+        if func in VIEWS and tuple(args[1]) == tuple(args[0].shape):      # a view to its own shape: the view itself
+            return SliceView(args[0].slices, args[0].ids)
         if func is torch.ops.aten.index.Tensor and isinstance(args[0], SliceView):
             return _gathered(args[0], args[1])
         if torch.Tag.pointwise in func.tags:
@@ -122,6 +124,7 @@ class SliceView(torch.Tensor):
 
 
 PERMUTES = (torch.ops.aten.t.default, torch.ops.aten.transpose.int, torch.ops.aten.permute.default)
+VIEWS = (torch.ops.aten.view.default, torch.ops.aten._unsafe_view.default)
 
 
 def _permuted(func, view: SliceView, dims: tuple) -> SliceView:
