@@ -2789,13 +2789,15 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
         rules_ = parameterize(d, opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
         # The unrestricted sigmoid can have a mixed term that is not a softmax rule. Under Adam the raw softmax enforces
-        # non-lazy on width, where the sigmoid's desiderata conflict (it keeps its order's point): width moves too.
+        # non-lazy on width, where only the sigmoid's witnessed terms conflict with stability (it keeps its order's
+        # point, no conflict proved): width moves too.
         differ = {axis for axis in axes if coefficients_on_axis(rules_, axis) != coefficients_on_axis(reference, axis)}
         enforced_apart = {"width"} if (opt is ADAM and not normalize) else set()
         assert (enforced_on(d) ^ enforced_on(sigmoid_d)) & set(axes) == enforced_apart, opt.name
         for axis in enforced_apart:
             lax = sigmoid_d if axis in enforced_on(d) else d
-            assert ray_label({axis: Fraction(1)}) in lax.desiderata_conflicts, (opt.name, axis)
+            assert ray_label({axis: Fraction(1)}) in lax.coupled_unmet, (opt.name, axis)
+            assert not lax.desiderata_conflicts, (opt.name, axis)
         assert differ == (set() if normalize else {"experts"}) | enforced_apart, (opt.name, differ)
     d, rules_ = _traced_case("softmax", ADAM, normalize)
     assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
