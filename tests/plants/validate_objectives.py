@@ -347,6 +347,7 @@ def _wrong_extents():
 MISUSES = ((ValueError, lambda: _misused(steps=0)), (ValueError, lambda: _misused(seeds=0)),
            (ValueError, lambda: _misused(lambda: BiaslessMLP(16), axes={})),
            (ValueError, lambda: _misused(Identity, lambda model: (torch.randn(4, model.width),), law=CROSS_ENTROPY)),
+           (ValueError, lambda: _misused(rows=[])), (ValueError, lambda: _misused(rows=[("forward", "bogus")])),
            (ValueError, lambda: _misused(ratios={"bogus": (1, 2, 4)})), (ValueError, lambda: _misused(ratios=(1, 2))),
            (ValueError, lambda: _misused(ratios=(0, 1, 2))), (ValueError, lambda: _misused(ratios=(1, 1.03, 2))),
            (ValueError, lambda: _misused(ReluStack, _stack_example, "BTF", {"width": (8, 16), "depth": (1, 2)},
