@@ -373,7 +373,8 @@ PLANTS = {
         *guards(_objective, (), {
             (MSE,): ValueError, (CROSS_ENTROPY, 2, torch.ones(2, 3, 5, 5)): U,
             (CROSS_ENTROPY, 1, LOGITS, torch.zeros(2, dtype=torch.long)): ValueError}),
-        Plant(lambda: _objective(targets=LOGITS[:1] / 5), lambda: _objective(targets=LOGITS / 5), raises=ValueError)),
+        Plant(lambda: _objective(targets=LOGITS.reshape(3, 2, 5) / 5), lambda: _objective(targets=LOGITS / 5),
+              raises=ValueError)),
     "tensor_engine.validate:_mean": guards(_two_losses, (3,), [(5,)], U),
     "tensor_engine.validate:_seeded": guards(
         lambda law, ratios: V._seeded(*_boundary(law, grows=True), ratios), (CROSS_ENTROPY, None),
