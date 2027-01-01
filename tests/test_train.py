@@ -430,7 +430,8 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the
     in b0, which fails others of its unit. Master reruns alone on the 3 workers, then b0 and b1 beside each other on
     3 // 2 each; their plain tests overlap, their Lean ones never do.
     Both branches add a unit, which has no row until the land writes it: the rows test fails only the one leaving a row
-    of no unit. A row the base has is still missed."""
+    of no unit, and the one whose new unit only skips (no row to write) is dropped. A row the base has is still
+    missed."""
     bare, clone, home = toy
     units = [f"tests/test_{name}.py" for name in ("big", "core", "fake", "import", "needs", "rows")]
     rows = {unit: [0.1, 1] for unit in units}
@@ -442,19 +443,24 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the
     branch(clone, "red", {"tests/test_order.py": order,
                           **({"x.txt": "x", "tests/file_times.json": stale} if fault else {})})
     branch(clone, "good", {"tests/test_other.py": NOTED.replace("{name}", "other")})
-    done = start(clone, home, "red", "good", workers=3)
+    idle = [] if fault else ["idle"]
+    for name in idle:
+        branch(clone, name, {"tests/test_idle.py": SKIPPED})
+    done = start(clone, home, "red", "good", *idle, workers=3)
     assert done.returncode == 0, done.stdout + done.stderr
     assert log(bare)[1:] == ["work"] * (1 if fault else 2) + ["other", "init"]
     assert ("skipped red (fails alone on master: tests/test_big.py::test_lean, tests/test_big.py::test_plain, "
             "tests/test_import.py, tests/test_needs.py::test_b, tests/test_order.py::test_b, "
             "tests/test_rows.py::test_rows (see" in report(home)) == fault
-    assert ("2 rounds" in report(home)) == fault
+    assert "2 rounds" in report(home)
+    assert ("skipped idle (adds units the land can write no row for (nothing ran, or Lean skipped): "
+            "tests/test_idle.py)" in report(home)) != fault
     monkeypatch.setattr(schedule, "ROOT", clone)        # the clone's master is the base: a deleted row is missed
     monkeypatch.setenv(schedule.ROWS_BASE, "master")
     table = clone / "tests/file_times.json"
     table.write_text(json.dumps({"seconds": {unit: row for unit, row in rows.items() if unit != "tests/test_fake.py"}}))
     assert schedule.row_mismatches({*units, "tests/test_new.py"}, table, "seconds") == (["tests/test_fake.py"], [])
-    assert runs(home).count("other") == (3 if fault else 2)       # the cost run, then each verify round
+    assert runs(home).count("other") == 3       # the cost run, then each verify round
     if not fault:
         return
     lines = [line.split(":") for line in runs(home) if ":" in line]
@@ -924,7 +930,10 @@ def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
     train.python = record
     train.write_tables()
     assert calls == [("adjust", {"a": a, "c": c}, "m0"), ("adjust", {"b": b}, "m1")]
-
+    # only a train yet to write its tables excuses missing rows: not a baseline, not once land committed them
+    for state, base in (({}, "base"), ({"final": "x"}, None), ({"baseline": True}, None)):
+        train.state = {"base": "base", **state}
+        assert train.env(train.tree).get(schedule.ROWS_BASE) == base
 
 def test_a_branch_changing_a_shared_helper_is_not_timed_and_one_changing_test_files_is(cost_train, monkeypatch,
                                                                                       tmp_path):

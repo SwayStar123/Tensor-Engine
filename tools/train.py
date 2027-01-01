@@ -21,7 +21,8 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   at a time across the trees): master failing it excepts it (reported, never blamed); a branch reproducing it is
   dropped; else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new round.
   Until land writes the tables, the rows test misses no row for a unit without one on the base
-  (`schedule.ROWS_BASE`); a stale or deleted row fails it.
+  (`schedule.ROWS_BASE`); a stale or deleted row fails it. A branch adding a unit land can write no row for (nothing
+  ran, or Lean skipped) is dropped.
 - land: re-squash onto a moved master (`follow`); write the tables, drop the known reds that passed, check the tests
   reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
 - postmerge: the whole suite on the pushed master, once: a normal run, its tables (the suite budget ratcheted down
@@ -632,11 +633,27 @@ class Train:
                 "cleared": sorted(reds & set(summary["passed"])),
                 "masters": sorted(failed & (self.excepted() - reds)) if not self.state["baseline"] else [],
                 "listed": sorted(known_reds(self.tree / KNOWN_REDS) - reds), "logs": logs}
-            if not judged["drop"]:
+            if not (drop := self.unrowed(summary) | judged["drop"]):
                 return
-            self.state["dropping"] = judged["drop"]
+            self.state["dropping"] = drop
             self.save()
             self.rebuild()
+
+    def unrowed(self, summary: dict) -> dict:
+        """The branches touching a test file with a new unit the land can write no row for, which `tables_hold` would
+        refuse: nothing in it failed, yet it is unsettled (nothing ran, or Lean skipped)."""
+        if self.state["baseline"]:
+            return {}
+        rows = json.loads(git(self.repo, "show", f"{self.state['base']}:{MEASURED[0]}"))["seconds"]
+        units = [unit for unit in summary["unsettled"]
+                 if unit not in rows and not set(summary["units"][unit]) & set(summary["failed"])]
+        drop = {}
+        for branch, _ in self.state["train"]:
+            changed = git(self.repo, "diff", "--name-only", self.state["base"], self.state["alone"][branch][1]).split()
+            if mine := [unit for unit in units if premerge.schedule.file_of(unit) in changed]:
+                drop[branch] = f"adds units the land can write no row for (nothing ran, or Lean skipped): " \
+                               f"{', '.join(mine)}"
+        return drop
 
     def judge(self, summary: dict, nodes: list[str]) -> dict:
         """Rerun ``nodes`` (failures not excepted) on the train tree, then on master, then on each branch alone on
