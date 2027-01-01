@@ -442,7 +442,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_INIT_DRAWS, ORTHOGONAL_ADDENDS,
                                                RANDOM_FORWARD_INDEPENDENCE, RELU_CHANGE_UNMASKED, SPLIT_DRAW_LAW,
-                                               SUM_TERM_MOMENTS, UNBUILT_CHANGE_INDEPENDENCE)
+                                               SUM_TERM_MOMENTS, TERM_READ_FIELDS, UNBUILT_CHANGE_INDEPENDENCE)
         from tensor_engine.provenance import PROJECTION_MOMENTS
         from tensor_engine.claims.positivity import READINGS, SIGN_OWN_UPDATE_READINGS
         # a sign step's own update readings, a grouped twin's (emitted) included, are its transform's
@@ -452,8 +452,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         # the program's kernel regularity, read off the graph and the step's sign type (`kernel_regularity.stated`)
         # a linear map's init law and propagation split (`primitives/linear.py`, `rules.py`); an activation's attained
         # backward row's gradient independence (`positivity`); a matrix's projection law (`solve._stated`), an add's
-        # read operands (`defn.rules`) and a fixed-count sum's terms (`claims.core`)
-        primitive = {PROJECTION_MOMENTS, ORTHOGONAL_ADDENDS, SUM_TERM_MOMENTS, VANISHING_Z_DOT,
+        # read operands (`defn.rules`), a fixed-count sum's terms (`claims.core`) and an op's term reads (`defn.reads`)
+        primitive = {TERM_READ_FIELDS, PROJECTION_MOMENTS, ORTHOGONAL_ADDENDS, SUM_TERM_MOMENTS, VANISHING_Z_DOT,
                      TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE, SUMMED_BACKWARD_NONCANCELLATION,
                      BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
                      RANDOM_FORWARD_INDEPENDENCE, FIXED_ID_LAW, BROAD_PREMISE_EXPORT, UPDATE_INPUT_ALIGNMENT,
