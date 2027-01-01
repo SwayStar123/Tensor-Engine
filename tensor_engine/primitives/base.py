@@ -1677,7 +1677,10 @@ class Primitive:
 
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
-        not known one). Default: zero where `forward_zero` holds."""
+        not known one). Default: zero where `forward_zero` holds; a zero read by a floored activation refuses."""
+        from ..defn.regions import floored_ports
+        if any(values[i] is not None and values[i].zero for i in floored_ports(_out(self, op))):
+            raise DerivationError(f"{op.output.name}: a zero input at onset contradicts the positive input floor")
         if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
             return ZERO_VALUE
         defn = term_for(self, op)

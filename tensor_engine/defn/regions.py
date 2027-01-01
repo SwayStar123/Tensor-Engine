@@ -317,7 +317,9 @@ def _coordinates(out):
             if n.labels != out.labels:
                 return False
         elif isinstance(n, term.Co):
-            if (leaf := REGISTERED.get(n.fn)) is not None and not _original(n.fn, leaf):
+            leaf = REGISTERED.get(n.fn)
+            # None: a registry entry replaced or shadowed the chart function of this name.
+            if _degree_kernel(n.fn) is None or leaf is not None and not _original(n.fn, leaf):
                 return False
         elif number(n) is None:
             return False
@@ -335,6 +337,14 @@ def nonnegative(out):
         return witness is not None and witness.nonnegative
     return (_coordinates(out) and proved(out) and
             all(proved(rounded) for _, rounded, _ in _executed_constants(out, out)))
+
+
+def floored_ports(out):
+    """Input slots a floored activation (`Activation.floored`) reads directly."""
+    return () if out is None else tuple(
+        n.args[0].index for n in term.walk(out, bodies=False)
+        if isinstance(n, term.Co) and len(n.args) == 1 and isinstance(n.args[0], term.Input)
+        and (leaf := ACTIVATIONS.get(n.fn)) is not None and leaf.floored)
 
 
 def _original(key, leaf):

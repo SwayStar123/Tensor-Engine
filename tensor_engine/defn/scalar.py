@@ -298,6 +298,7 @@ def powers(inputs):
 
 def lower(op, defn, floors, precision="exact"):
     from .bounds import scaled
+    from .regions import nonnegative
     if precision == "exact" and (result := scaled(op, defn.out, tuple(floors))):
         return result.lower
     bound = scalar(op, defn, floors, None, (), precision).lower
@@ -305,6 +306,8 @@ def lower(op, defn, floors, precision="exact"):
         facts = powers([op.inputs[i] for i, _ in slots])
         if facts is not None and facts[1]:
             return "nonnegative"
+    if bound is None and precision == "exact" and nonnegative(defn.out):
+        return "nonnegative"
     return bound
 
 

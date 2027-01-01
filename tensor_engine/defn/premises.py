@@ -3,13 +3,16 @@
 Only structural bindings are intrinsic. Capture laws, optimiser choices, readers and
 solved scales belong to the current use, not to the term.
 """
-from .. import provenance
+from .. import core, provenance
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CONTRACTED_CONCAT_AXIS, FIXED_NORM_GROUP_ENTRIES,
                            INPUT_PROPORTIONAL_UPDATE, JOINT_CAPTURE_INDEPENDENCE, UNCORRELATED_WRITES)
 from ..capture import Law
-from . import contractions, fold, normalise, rules, scan, selection, structure, term
+from ..exponents import ONE
+from . import contractions, fold, normalise, regions, rules, scan, selection, structure, term
 from .contract_premises import product
+from .correspondence import reduction_input, single_support
 from .memo import fact
+from .program import require
 
 
 @fact
@@ -76,9 +79,23 @@ def upstream_stated(out, primitive, op, d, optimizer):
     return ()
 
 
+def _reduction_floors(out, op, d):
+    """A floor stated on a reduction (`primitives.act.range_premises`) must survive onset at the solved scales."""
+    from ..primitives.base import POSITIVE, entry_floor
+    for slot in regions.floored_ports(out):
+        x = op.inputs[slot]
+        if entry_floor(x) == POSITIVE:
+            continue
+        source = reduction_input(x)
+        require(source is not None and single_support(source, d), out,
+                "a reduction floor through changes of support at onset")
+        require(core.le(ONE, d.forward[x.name]) is True, out, "a nonshrinking initial statistic for the positive floor")
+
+
 def post_solve_premises(out, primitive, op, d, readers):
     from ..primitives.base import floor_read
     from ..solve import refute_premise
+    _reduction_floors(out, op, d)
     if projection := normalise.parts(out):
         if reason := normalise.centred_share_failure(op, d, projection):
             return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
