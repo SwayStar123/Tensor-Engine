@@ -566,7 +566,8 @@ def test_a_nested_pretraining_solve_reads_its_backward_regimes_under_its_own_zer
 
 def test_eps_sizing_reads_its_own_zero_set_inside_another_scope():
     """`parameterize` sizing a training-scale derivation's eps inside a scope zeroing W: the init-scale pass still draws
-    W at random, so V's regimes are those sized outside any scope."""
+    W at random, so V's regimes are those sized outside any scope. V's eps reads both scales: at init its gradient sums
+    the fresh products W0^T g and head0^T g, whose noncancellation rests on `RANDOM_BACKWARD_INDEPENDENCE`."""
     from tensor_engine import provenance, solve
 
     g = Graph()
@@ -577,7 +578,8 @@ def test_eps_sizing_reads_its_own_zero_set_inside_another_scope():
     alone = solve.eps_sized_for(d, ADAM)
     with provenance.memoized({"W": "zero"}):
         inside = solve.eps_sized_for(d, ADAM)
-    assert RANDOM_BACKWARD_INDEPENDENCE.name not in regimes(alone)["V"]
+    assert regimes(alone)["V"] == {RANDOM_BACKWARD_INDEPENDENCE.name, TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name,
+                                   PRODUCT_SCALE_COEFFICIENT.name}
     assert regimes(inside)["V"] == regimes(alone)["V"]
 
 

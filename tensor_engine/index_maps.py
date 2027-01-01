@@ -1084,11 +1084,27 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         thresholds.extend(recorded)
         return found
     from .onset import feedback_outputs
+    from .roles import feedback
     seeds = {t: seed(t) for t in graph.loss_inputs}
-    for t in feedback_outputs(graph):
-        seeds.setdefault(t, TOP)  # previous layers may read any position
-        demands.setdefault(t, set()).add("0")
+    # The next layer reads a block's last write where it reads the block's start: iterate to that fixpoint.
+    fed_back = set(feedback_outputs(graph))
+    starts = {y: s for s, y in feedback(graph).items() if y in fed_back}
+    for y in starts:
+        demands.setdefault(y, set()).add("0")
     name = "eventually" if at is EVENTUALLY else f"from {at}"
-    values, edges = dataflow.backward(graph, f"index reads {name} varied={varied}", seeds, pull, join, NONE, cut)
+    mark = len(thresholds)
+    for rounds in range(len(starts) + 2):
+        del thresholds[mark:]       # the final round's transfers only
+        values, edges = dataflow.backward(graph, f"index reads {name} varied={varied} fed {rounds}", seeds, pull,
+                                          join, NONE, cut)
+        fed = {y: join(values[y], values[s]) for y, s in starts.items()}
+        if all(fed[y] == values[y] for y in starts):
+            break
+        seeds |= {y: fed[y] if spans[y] == spans[s] else join(values[y], TOP) for y, s in starts.items()}
+    else:
+        del thresholds[mark:]
+        seeds |= {y: join(seeds.get(y, NONE), TOP) for y in starts}    # no fixpoint within the bound: any position
+        values, edges = dataflow.backward(graph, f"index reads {name} varied={varied} fed top", seeds, pull, join,
+                                          NONE, cut)
     # A cancelled total does not imply its individual consumers did not read it.
     return values | dict.fromkeys(dead, NONE), edges
