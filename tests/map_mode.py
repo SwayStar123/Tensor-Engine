@@ -297,7 +297,9 @@ def pytest_runtest_protocol(item, nextitem):
         _discover()     # (the caches imports made: their counts so far are no unit's)
     if _stack[-1][0] != f"unit:{unit}":
         _push(f"unit:{unit}")
-    journal = Path(tempfile.mkstemp(suffix=".reads")[1])
+    handle, name = tempfile.mkstemp(suffix=".reads")
+    os.close(handle)    # one open descriptor per test exhausted a worker's limit (EMFILE) in a full map run
+    journal = Path(name)
     os.environ[read_stamp.JOURNAL] = str(journal)
     try:
         return (yield)
