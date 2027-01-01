@@ -564,6 +564,7 @@ def extent_tensors(site: Site, out) -> list:
     return [(t, x) for t, x in pairs if unchecked_extent(site, t, x) is None]
 
 
+@rule_memo.scope()      # `index_maps.extents` once per call, not once per compared tensor
 def check_extents(site: Site):
     """The extents `index_maps.extents` derives from `Primitive.index_map`: each tensor's position axis (`count_value`
     at the site's executed sizes) is its executed one (`position_axis`), `FREE` none (tensors `unchecked_extent` names

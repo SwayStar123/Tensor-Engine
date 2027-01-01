@@ -11,7 +11,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, liveness, parameterize, soundness
+from tensor_engine import Graph, liveness, parameterize, rule_memo, soundness
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.index_maps import IndexMap, Map, exactly, pulled
@@ -702,11 +702,12 @@ UNCHECKED_EXTENTS = {
 
 def test_the_extents_not_compared_with_execution_are_the_listed_ones():
     unchecked = set()
-    for site, _ in results():
-        out = site.run()
-        for t, x in [(site.op.output, out)] + [(site.op.inputs[i], site.xs[i]) for i in site.free]:
-            if (why := soundness.unchecked_extent(site, t, x)) is not None:
-                unchecked.add((site.op.kind, "output" if t is site.op.output else "input", why))
+    with rule_memo.scope():         # each graph's `index_maps.extents` once
+        for site, _ in results():
+            out = site.run()
+            for t, x in [(site.op.output, out)] + [(site.op.inputs[i], site.xs[i]) for i in site.free]:
+                if (why := soundness.unchecked_extent(site, t, x)) is not None:
+                    unchecked.add((site.op.kind, "output" if t is site.op.output else "input", why))
     assert unchecked == UNCHECKED_EXTENTS
 
 
