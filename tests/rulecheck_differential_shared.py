@@ -736,7 +736,6 @@ def _axes(op, *monos) -> list[str]:
 _RULE_ARMS: list[set] = []      # sinks for the rule-set arms taken inside query calls (`_build_attribute_corpus`)
 # sinks for the (rule, op kind, role, axis) keys the recorded calls read and those moved (`_build_attribute_corpus`)
 _MOVE_COVERAGE: list[tuple[set, set]] = []
-_SHARED_MOVES: list[tuple[set, set]] = []     # the move sets `_record` shares across one corpus build's evaluations
 
 
 @contextlib.contextmanager
@@ -870,9 +869,8 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
     grown: dict = {}
     along_assumed: dict = {}
     done: dict = {}         # `once`'s: key -> (the objects whose ids are in it, the logs of its run)
-    # (rule, op kind, assumptions, channel, copy axis, role, axis): the moves recorded; (rule, op kind, role, axis): those
-    # moved in any context. Shared by the evaluations of one corpus build (`_SHARED_MOVES`), else this one's own.
-    moved, read = _SHARED_MOVES[-1] if _SHARED_MOVES else (set(), set())
+    moved: set = set()      # (rule, op kind, assumptions, channel, copy axis, role, axis): the moves recorded
+    read: set = set()       # (rule, op kind, role, axis): those moved in any context
     answers: dict = {}      # `answer`'s: argument key -> (the objects whose ids are in it, the call's query and answer)
 
     def once(key, keep, compute) -> None:
@@ -905,7 +903,9 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
         return along_assumed[key][1]
 
     def answer(fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs) -> tuple:
-        """`_call` once per argument key, as `once` (the rays of different calls often coincide)."""
+        """`_call` once per argument key with ``memoise``, as `once` (the rays of different calls often coincide)."""
+        if not memoise:
+            return _call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)
         key = (fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
                exact_key(factor), exact_key(exact), id(a), channel, axis,
                None if devs is None else tuple(None if d is None else exact_key(list(d)) for d in devs))
@@ -948,7 +948,7 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
             axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
             scaled = [(role, ax) for role, m in _scales(xs, dxs, g, p, factor, copies[1]) if m is not None
                       for ax in axes]
-            reached = {(fn, op.kind, a, channel, copies[0], role, ax) for role, ax in scaled}
+            reached = {(fn, op.kind, id(a), channel, copies[0], role, ax) for role, ax in scaled}
             kind_read = {(fn, op.kind, role, ax) for role, ax in scaled}
             for reads, _ in _MOVE_COVERAGE if moves else ():
                 reads |= kind_read
@@ -3049,7 +3049,6 @@ def _build_attribute_corpus(units=None):
     coverage = (set(), set())
     _RULE_ARMS.append(rule_arms)
     _MOVE_COVERAGE.append(coverage)
-    _SHARED_MOVES.append((set(), set()))
     try:
         with _attribute_accesses(active_reads):
             if HAVE_MONITORING:
@@ -3064,7 +3063,6 @@ def _build_attribute_corpus(units=None):
         module._call = real
         _RULE_ARMS.remove(rule_arms)
         _MOVE_COVERAGE.remove(coverage)
-        _SHARED_MOVES.pop()
     return queries, failed, arms, tuple(calls.values()), frozenset(rule_arms), coverage
 
 
