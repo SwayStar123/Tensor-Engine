@@ -1088,7 +1088,10 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
     seeds = {t: seed(t) for t in graph.loss_inputs}
     # The next layer reads a block's last write where it reads the block's start: iterate to that fixpoint.
     fed_back = set(feedback_outputs(graph))
-    starts = {y: s for s, y in feedback(graph).items() if y in fed_back}
+    starts: dict = {}
+    for s, y in feedback(graph).items():
+        if y in fed_back:
+            starts.setdefault(y, []).append(s)
     for y in starts:
         demands.setdefault(y, set()).add("0")
     name = "eventually" if at is EVENTUALLY else f"from {at}"
@@ -1097,10 +1100,11 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         del thresholds[mark:]       # the final round's transfers only
         values, edges = dataflow.backward(graph, f"index reads {name} varied={varied} fed {rounds}", seeds, pull,
                                           join, NONE, cut)
-        fed = {y: join(values[y], values[s]) for y, s in starts.items()}
+        fed = {y: functools.reduce(join, (values[s] for s in ss), values[y]) for y, ss in starts.items()}
         if all(fed[y] == values[y] for y in starts):
             break
-        seeds |= {y: fed[y] if spans[y] == spans[s] else join(values[y], TOP) for y, s in starts.items()}
+        seeds |= {y: fed[y] if all(spans[y] == spans[s] for s in ss) else join(values[y], TOP)
+                  for y, ss in starts.items()}
     else:
         del thresholds[mark:]
         seeds |= {y: join(seeds.get(y, NONE), TOP) for y in starts}    # no fixpoint within the bound: any position
