@@ -26,7 +26,7 @@ EXPECTED_LABELS = (
     | {f"geometry/{geometry}" for geometry in GEOMETRIES}
 )
 CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: every case of the "
-            "stability and desiderata constraints is infeasible; conflicting {}: {})")
+            "stability and desiderata constraints is infeasible; conflicting rows: {})")
 # CompleteP's literal 1/N score factor caps the scores' change at N^-1 times the O(1) q / k changes (b_q, b_k: the
 # biased projections), while ALiBi keeps scores_alibi Theta(1): non-lazy scores_alibi is infeasible on width
 SCORES = ("b_q is O(1) at init; b_q changes by O(1) per step; b_k is O(1) at init; b_k changes by O(1) per step, "
@@ -35,26 +35,13 @@ SCORES = ("b_q is O(1) at init; b_q changes by O(1) per step; b_k is O(1) at ini
 # The stream rows bound its grown-map change, read coherently over depth.
 STREAM = "stream stream's grown-map change is O(1) per step"
 GROWN = "grown-map change of stream stream"
-# QK conflicts: known defect (todo: Desiderata on a partial witness); pin current output until fixed to report open.
-FIXED_HEADS = {
-    "width=1": CONFLICT.format(
-        "rows", f"term of Dshared[embed]; {GROWN}; term of Dprop_grown[ln_attn]; term of Dprop[W_q]; "
-        "term of Dprop[q_norm]; term of F[k_norm]; term of Dprop[scores]; scores changes by O(1) per step, "
-        "with desiderata: saturated change of ln_attn; saturated change of q_norm; embed's own change is not "
-        "below its init scale; scores is Theta(1) in training (read by probs)"),
-    "depth=1, width=1": CONFLICT.format(
-        "desiderata", "scores is Theta(1) in training (read by probs), under the pinned values of alpha[scores], "
-        "sigma[k_norm], sigma[q_norm]"),
-}
+# QK-norm scores: only the witnessed terms conflict with stability; every visible term refutes nothing (open).
+WITNESSED_ONLY = ("order solution kept: only the witnessed terms conflict with stability (the desiderata are not "
+                  "shown unattainable)")
+OPEN = {"deep_transformer_fixed_heads": ("width=1", "depth=1, width=1"),
+        "deep_transformer_gqa_fixed_heads": ("width=1", "depth=1, width=1"), "transformer_qk_norm": ("width=1",)}
 CONFLICT_ROWS = {
     "completep_transformer": {"width=1": SCORES, "depth=1, width=1": SCORES},
-    "transformer_qk_norm": {
-        "width=1": (
-            "term of Dshared[embed]; term of Dshared[ln_attn0]; term of Dlocal[W_q0]; term of Dlocal[q_norm0]; "
-            "term of F[k_norm0]; term of Dlocal[scores0]; scores0 changes by O(1) per step, with desiderata: "
-            "saturated change of ln_attn0; saturated change of q_norm0; embed's own change is not below its init "
-            "scale; scores0 is Theta(1) in training (read by probs0)"),
-    },
     "deep_transformer_alpha_half": {
         "depth=1": (
             f"{STREAM}; term of Dshared[ln_attn]; term of Dlocal[W_v]; term of F[probs]; term of Dlocal[attn]; "
@@ -85,10 +72,8 @@ CONFLICT_ROWS = {
             "not below its init scale, under the pinned values of sigma[W]"),
     },
 }
-CONFLICTS = {model: {ray: CONFLICT.format("rows", witness) for ray, witness in rays.items()}
+CONFLICTS = {model: {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
              for model, rays in CONFLICT_ROWS.items()}
-CONFLICTS["deep_transformer_fixed_heads"] = FIXED_HEADS
-CONFLICTS["deep_transformer_gqa_fixed_heads"] = FIXED_HEADS
 
 
 def test_shipped_derivation_desiderata_outcomes_are_stable():
@@ -100,6 +85,8 @@ def test_shipped_derivation_desiderata_outcomes_are_stable():
     for optimizer in OPTIMIZERS:
         for model, rays in CONFLICTS.items():
             expected[f"model_zoo/{model}/{optimizer}"]["conflicts"] = rays
+        for model, rays in OPEN.items():
+            expected[f"model_zoo/{model}/{optimizer}"]["coupled_unmet"] = dict.fromkeys(rays, WITNESSED_ONLY)
         # Wt and Wf need the tied init lowered from n^-1/2 to n^-1 to match their attained own changes.
         expected[f"model_zoo/tied_roundtrip/{optimizer}"]["enforced"] = {"non_lazy": ("width",)}
         # ab0adca77 checks each attained change: even after enforcement W_pre0 has only a gradient bound.
