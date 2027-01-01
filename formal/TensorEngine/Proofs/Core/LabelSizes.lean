@@ -5,7 +5,8 @@
    sized otherwise (another spelling of one monomial is refused too), so each dim has one size and every entry is one.
    What rests where: a dim's size on the trace (`dim` lines are graph data); which dim a label is on, and a literal
    extent's value, on the term, bound by its witness (`TermBind.extentFault`: dims at their extents, literals at
-   theirs). -/
+   theirs), except a literal witnessed off its value where the term is natural in it, whose value rests on the trace
+   (`Label.base`). -/
 import TensorEngine.Core.NetsorTermCompile
 
 namespace TensorEngine.Core.Cert

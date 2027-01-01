@@ -128,6 +128,7 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .co "mul" => product i j x y
   | .sharedMul => { combine x y with range := { sign := { nn := true } } }
   | .co "div" => divide x y
+  | .co "pow" => power x y
   | .co "rsqrt" =>
     let statZero := match x.form with
       | .shifted k _ _ => (get k).hasZeroSlice

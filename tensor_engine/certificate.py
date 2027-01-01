@@ -298,12 +298,19 @@ class Trainer:
         if self.schedule is not None:
             if len(self.schedule) != self.steps:
                 raise ValueError("the schedule must supply one lr multiplier per step")
-            schedule = ",".join(str(Fraction(rate)) for rate in self.schedule)
+            schedule = ",".join(map(_rate, self.schedule))
         clip = "-" if self.clip is None else str(Fraction(self.clip))
         run = f"{clock}:{index(self.steps)}:{index(self.seq)}:{x}:{y}"
         # Execution premises are bound, but never available as proof premises for coefficient credit.
         setup = "|".join(dict.fromkeys(token(p.line) for p in plan.stated)) or "-"
         return f" adRun={run} adBatch={source} adSchedule={schedule} adClip={clip} adSetup={setup}", fields
+
+
+def _rate(rate) -> str:
+    """A schedule entry (`AdamCompile.rateOf`): ``m:k`` for a dyadic m / 2^k (every float), else the fraction."""
+    q = Fraction(rate)
+    k = q.denominator.bit_length() - 1
+    return f"{q.numerator}:{k}" if q.denominator == 1 << k else str(q)
 
 
 def _floor_policy(traced: Traced, op: Op) -> str:

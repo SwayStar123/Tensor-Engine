@@ -215,7 +215,8 @@ def test_transpose_swaps_base_sizes_even_when_both_powers_are_equal():
     assert "tall_backward_scale" in report.step_reads[key][0]
     edited = [l.replace(" transpose=1 ", " transpose=0 ") if l == line else l for l in e.text.splitlines()]
     assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in _check_edit(e, edited).steps[key]
-    # `first` reads `shared`'s rows past a fresh map only while that map is a single i.i.d. use (`Split.freshMaps`)
+    # `first` reads `shared`'s rows past a fresh map only while that map is an i.i.d. draw (`Traced.iid`; its single use
+    # is `Split.freshMaps_spec`'s)
     first, = [l for l in e.text.splitlines() if " out=first " in l]
     assert " reused=0 " in first
     edited = [l.replace(" reused=0 ", " reused=1 ") if l == first else l for l in e.text.splitlines()]

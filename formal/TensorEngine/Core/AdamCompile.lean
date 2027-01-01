@@ -429,9 +429,17 @@ structure Run where
 def Run.rate (r : Run) (t : Nat) : Rat :=
   if ht : t < r.steps then r.rates ⟨t,ht⟩ else 0
 
+/-- A schedule entry: a fraction, or `m:k` for the dyadic m / 2^k (a float's exact value, written short). -/
+private def rateOf (s : String) : Except String Rat :=
+  match s.splitOn ":" with
+  | [m, k] => match m.toInt?, k.toNat? with
+    | some m, some k => pure (mkRat m (2 ^ k))
+    | _, _ => throw s!"a malformed dyadic rate {s}"
+  | _ => rat s
+
 private def scheduleOf (steps : Nat) (s : String) : Except String (Fin steps → Rat) := do
   if s == "-" then return fun _ => 1
-  let rates := (← ((s.splitOn ",").mapM rat).mapError fun e => s!"adSchedule: {e}").toArray
+  let rates := (← ((s.splitOn ",").mapM rateOf).mapError fun e => s!"adSchedule: {e}").toArray
   if rates.any (· < 0) then throw "negative lr schedule multiplier"
   if h : rates.size = steps then
     return fun t => rates[t.val]'(h.symm ▸ t.isLt)

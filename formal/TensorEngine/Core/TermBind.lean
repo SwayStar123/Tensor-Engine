@@ -2,7 +2,9 @@
    writes the certificate's `wit` lines; `vtBinding`, `progBinding`).
 
    Soundness statement. An op's valued term (`vt`) is bound when, at its witness: every label holds extent ≥ 2, a
-   label on a dim the dim's one extent (distinct dims distinct extents) and a fixed label its literal; `Valued.eval`
+   label on a dim the dim's one extent (distinct dims distinct extents, across the solve's ops too) and a fixed label
+   its literal, or one extent of its own where the term and program are natural in it (`Term.natural`: one program
+   at every extent, reading no coordinate or size of it; its literal's value then rests on the trace); `Valued.eval`
    (`Core/TermEval`, Float) equals the executed output and `Valued.vjp` at the fixed `cotangent` equals each input's
    and the parameter's witnessed gradient (one with no autograd path: exactly zero), each entry finite and within
    `tol · max(m, tiny)`, `m` the largest witnessed magnitude of that tensor; the output, every gradient
@@ -24,6 +26,7 @@
    the witnessed values are Python's torch run (trace faithfulness), compared in floats. `tol` = 10⁻¹²: float64
    round-off at these extents is ~10⁻¹⁶ of the scale (largest seen on llama-dense and the model zoo: 6·10⁻¹⁶). -/
 import TensorEngine.Core.CertData
+import TensorEngine.Core.TermNatural
 
 namespace TensorEngine.Core.TermBind
 
@@ -131,18 +134,40 @@ def anyNonzero (a : Array Float) : Bool := a.any (· != 0)
 /-- Two entries differ. -/
 def varies (a : Array Float) : Bool := (a[0]?).any fun v => a.any (· != v)
 
-/-- Why the extents break the labels' own: a label on a dim at another extent than another label on it, or at the
-    extent of another dim's label, or a fixed label at another extent than its literal. -/
-def extentFault (t : Valued) (ext : Nat → Nat) : Option String := Id.run do
+/-- A label's identity its witness extent must tell apart (`extentFault`): its dim, or a fixed label's literal where it
+    is witnessed off it. -/
+def key (t : Valued) (ext : Nat → Nat) (l : Nat) : Option String :=
+  match (labelOf t.term l).extent with
+  | .dim d => some s!"dim {d}"
+  | .lit n => if (ext l : Int) != n then some s!"lit {n}" else none
+  | _ => none
+
+/-- Each keyed label's key and witness extent. -/
+def keys (t : Valued) (ext : Nat → Nat) : List (String × Nat) :=
+  (List.range t.term.labels.size).filterMap fun l => (key t ext l).map (·, ext l)
+
+/-- Some key of `ks` at another extent than in `all`, or at one another key of `all` holds. -/
+def clash (ks all : List (String × Nat)) : Bool :=
+  ks.any fun (a, e) => all.any fun (b, f) => (a == b) != (e == f)
+
+/-- Why the extents break the labels' own: two keys (`keys`: dims, moved literals) at one extent or one at two; a
+    fixed label off its literal unless it may move (`moved`: its op's table has no padding row), its literal is at
+    least 2 and its traced size (`base`), the term is natural in it (`Term.natural`) and no unmoved literal label of the
+    term holds its extent. A moved literal's value then rests on the trace, as `base` does. -/
+def extentFault (t : Valued) (ext : Nat → Nat) (moved : Bool) : Option String := Id.run do
   let ls := List.range t.term.labels.size
+  if clash (keys t ext) (keys t ext) then return some "its extents do not tell its dims apart"
   for l in ls do
-    match (t.term.labels.getD l default).extent with
-    | .lit n => if (ext l : Int) != n then return some s!"a fixed label of extent {n} witnessed at {ext l}"
-    | .dim d =>
-      for m in ls do
-        match (t.term.labels.getD m default).extent with
-        | .dim e => if (d == e) != (ext l == ext m) then return some "its extents do not tell its dims apart"
-        | _ => pure ()
+    let lab := labelOf t.term l
+    match lab.extent with
+    | .lit n =>
+      if (ext l : Int) != n then
+        if !moved || n < 2 || (lab.base : Int) != n || !natural t l then
+          return some s!"a fixed label of extent {n} witnessed at {ext l}"
+        if ls.any fun m => match (labelOf t.term m).extent with
+            | .lit k => (ext m : Int) == k && ext m == ext l
+            | _ => false then
+          return some "a moved fixed label at another's extent"
     | _ => pure ()
   return none
 
@@ -280,6 +305,16 @@ def labelMap (p : Scalar.Program) (t : Valued) (pm : List (Option Nat)) : Option
         | none, some _ => none
         | none, none => some ((v, q) :: acc)) acc) []
 
+/-- The sign an index expression's every value has: an extent positive, a coordinate nonnegative. -/
+def ixSign : Ix → Scalar.Sign
+  | .size _ => Scalar.positive
+  | .coord _ => { nn := true }
+  | _ => {}
+
+/-- Every flag of sign `s` is one of `known`'s. -/
+def implied (s known : Scalar.Sign) : Bool :=
+  (!s.nn || known.nn) && (!s.np || known.np) && (!s.pos || known.pos) && (!s.neg || known.neg)
+
 /-- A scalar program as a valued term over `count` labels, each instruction the `Term` node it computes; a data-free
     move or leaf the `vt` node it shares (`pm`), renamed; a mask a leaf at −∞ (`Point.hidden`). -/
 def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option Nat)) : Except String Valued := do
@@ -295,9 +330,12 @@ def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option
     | .const q => pure (.leaf ls, .lit q)
     | .epsilon => pure (.leaf ls, .lit (1 / 2 ^ 52))     -- float64's: the witness runs in float64
     | .mask => pure (.leaf ls, .buffer)
-    -- a table or predicate leaf: the `vt` node it shares, which computes it or reads its witnessed values
-    | .leaf .. => match (pm.getD i none).map fun m => (t.nd m, t.val m) with
-      | some (.pred _ _, .pred e) => match renameIx toProgram e with
+    -- a table or predicate leaf: the `vt` node it shares, which computes it or reads its witnessed values; a
+    -- predicate's sign only what its expression gives (`ixSign`)
+    | .leaf sign _ => match (pm.getD i none).map fun m => (t.nd m, t.val m) with
+      | some (.pred _ _, .pred e) =>
+        if !implied sign (ixSign e) then throw "a predicate leaf's sign its expression does not give"
+        match renameIx toProgram e with
         | some e => pure (.pred ls .other, .pred e)
         | none => throw "not evaluable: a leaf whose labels do not rename"
       | some (.leaf _, .lit q) => pure (.leaf ls, .lit q)
@@ -347,17 +385,44 @@ def floorFault (p : Scalar.Program) (w : Witness) : Option String :=
       | _ => false then some "an input floor the witnessed input breaks"
   else none
 
-/-- Each op's witness by index (`wit` lines among the bound ones; `emit` puts them in a derivation's first solve), or
-    why it has none. -/
-def witnesses (c : Cert) : Array (Except String Witness) :=
-  c.graph.foldl (fun acc l => match (l.splitOn " ").filter (!·.isEmpty) with
-    | "wit" :: i :: fs => match i.toNat? with
-      | some k => match acc[k]? with
-        | some (.error "no witness") => acc.set! k (Witness.read fs)
-        | some _ => acc.set! k (.error "two witnesses")
-        | none => acc
-      | none => acc
-    | _ => acc) (Array.replicate c.ops.length (.error "no witness"))
+/-- Whether ops `g` and `h` run one kernel as far as the certificate tells: one kind, term, program, input encodings,
+    factor, padding and fused literals (`adUse`, `adFactor`): every binding check but `foldFault` reads only these. That their kernels agree past these (the op attributes the term does not
+    read) is the trace's claim, as each witness's values are. -/
+def sameKernel (g h : GOp) : Bool :=
+  let f := fun (g : GOp) => (g.prog, g.encs, g.param.isSome, g.factor,
+    ["kind", "vt", "adUse", "adFactor", "pad"].map (Rules.Protocol.str g.fields · "-"))
+  f g == f h
+
+/-- `ws` with op `k`'s own witness line (`fields`) read in: two lines for one op are refused. -/
+def readOwn (ws : Array (Except String Witness)) (k : Nat) (fields : List String) : Array (Except String Witness) :=
+  match ws[k]? with
+  | some (.error "no witness") => ws.set! k (Witness.read fields)
+  | some _ => ws.set! k (.error "two witnesses")
+  | none => ws
+
+/-- Each op's witness by index, or why it has none (`wit` lines among the bound ones; `emit` puts them in a
+    derivation's first solve), and the shares it admits: `wit i as=j` gives op `i` an earlier op `j`'s where they run
+    one kernel (`sameKernel`). -/
+def witnessTable (c : Cert) : Array (Except String Witness) × List (Nat × Nat) :=
+  let (ws, shared) := c.graph.foldl (fun (acc, shared) l => match (l.splitOn " ").filter (!·.isEmpty) with
+    | "wit" :: i :: fs => match i.toNat?, fs with
+      | some k, [a] => match (a.dropPrefix? "as=").bind (·.toString.toNat?) with
+        | some j => (acc, (k, j) :: shared)
+        | none => (readOwn acc k fs, shared)
+      | some k, _ => (readOwn acc k fs, shared)
+      | none, _ => (acc, shared)
+    | _ => (acc, shared)) (Array.replicate c.ops.length (.error "no witness"), [])
+  let valid := fun (k j : Nat) => match (ws[k]? : Option (Except String Witness)), c.ops[k]?, c.ops[j]? with
+    | some (.error e), some g, some h =>
+      e == "no witness" && j < k && sameKernel g h && (shared.filter (·.1 == k)).length == 1
+    | _, _, _ => false
+  (ws.mapIdx fun k w => match shared.lookup k with
+    | none => w
+    | some j => if valid k j then ws.getD j (.error "no witness") else .error "a witness shared amiss",
+   shared.filter fun (k, j) => valid k j)
+
+/-- Each op's witness by index, or why it has none (`witnessTable`). -/
+def witnesses (c : Cert) : Array (Except String Witness) := (witnessTable c).1
 
 /-- Its valued term (`vt`), none without one. -/
 def vtTerm (g : GOp) : Option (Except String Valued) :=
@@ -411,13 +476,55 @@ def foldFault (c : Cert) (g : GOp) (t : Valued) : Option String :=
       | _ => false then none
   else some "a fold not carrying its op's stream input"
 
+/-- Every witnessed op's dims' witness extents (the witness runs twice, `term_witness.witnesses`, so a dim may hold
+    two). -/
+def dimExtents (c : Cert) (ws : Array (Except String Witness)) : List Nat :=
+  c.ops.zipIdx.flatMap fun (g, i) => match witnessed g i ws with
+    | .ok (t, w) => (keys t (w.ve.getD · 0)).filterMap fun (k, e) => if k.startsWith "dim " then some e else none
+    | .error _ => []
+
+/-- Why op `g`'s witness extents break its term's labels (`extentFault`), or a moved literal of it holds an extent some
+    dim holds in the solve (`dimExtents`): no scaling dim stands in for a moved literal. -/
+def extents (g : GOp) (t : Valued) (w : Witness) (dims : List Nat) : Option String :=
+  let ext := (w.ve.getD · 0)
+  (extentFault t ext (Rules.Protocol.str g.fields "pad" "0" == "0")).orElse fun _ =>
+    if (keys t ext).any fun (k, e) => k.startsWith "lit " && dims.contains e then
+      some "a moved fixed label at a dim's extent in the solve"
+    else none
+
+/-- Why a moved literal (`keys`) is not natural in the program too: each program label at a moved extent, or at a
+    multiple of one (a packed label), is the program label of a moved term label (`labelMap`) at that extent, and the
+    program, read as a term (`ofProgram`), is natural in it. -/
+def movedFault (p : Scalar.Program) (t : Valued) (w : Witness) : Option String := do
+  let moved := (List.range t.term.labels.size).filter fun l => (key t (w.ve.getD · 0) l).any (·.startsWith "lit ")
+  if moved.isEmpty then none
+  let ms := moved.map (w.ve.getD · 0)
+  let shared := (labelMap p t w.pm).getD []
+  let q := (ofProgram p w.pe.length t w.pm).toOption
+  let images := moved.filterMap fun l => shared.find? (·.1 == l) |>.map (·.2)
+  let packed := (List.range w.pe.length).filter fun k => ms.any fun m => w.pe.getD k 0 % m == 0
+  if packed.all fun k => images.contains k && ms.contains (w.pe.getD k 0) && q.any (natural · k) then none
+  else some "a moved fixed label its program reads off its box"
+
+/-- Each op's binding verdict (`compute`) for the ops `has` holds of, an op sharing an earlier op's witness
+    (`witnessTable`) reading that op's verdict and its own `foldFault`, the one check reading more than `sameKernel`. -/
+def bindAll (c : Cert) (has : GOp → Bool) (compute : GOp → Nat → Option String) : List (Nat × Option String) :=
+  let shared := (witnessTable c).2
+  (c.ops.zipIdx.foldl (fun (done : List (Nat × Option String)) (g, i) => if !has g then done else
+    let own := fun _ : Unit => compute g i
+    let r := match (shared.lookup i).bind (fun j => done.lookup j), vtTerm g with
+      | some prev, some (Except.ok t) => prev.orElse fun _ => foldFault c g t
+      | _, _ => own ()
+    (i, r) :: done) []).reverse
+
 /-- Per op with a valued term (`vt`): none where its witness binds it, else why not. The witnesses sit in a
     derivation's first solve's certificate only: on a later solve every op reads `no witness`. -/
 def vtBinding (c : Cert) : List (Nat × Option String) :=
   let ws := witnesses c
-  c.ops.zipIdx.filterMap fun (g, i) => (vtTerm g).map fun _ => (i, match witnessed g i ws with
+  let all := dimExtents c ws
+  bindAll c (fun g => (vtTerm g).isSome) fun g i => (match witnessed g i ws with
     | .error e => some e
-    | .ok (t, w) => (extentFault t (w.ve.getD · 0)).orElse fun _ =>
+    | .ok (t, w) => (extents g t w all).orElse fun _ =>
       (factorFault g i t (vtLeaf w)).orElse fun _ => (foldFault c g t).orElse fun _ =>
       mismatch (evaluated t) w ⟨w.ve, vtLeaf w, fun n => (t.nd n) matches .masked⟩)
 
@@ -435,10 +542,13 @@ def sharedFault (p : Scalar.Program) (t : Valued) (w : Witness) : Option String 
     certificate only, as `vtBinding`. -/
 def progBinding (c : Cert) : List (Nat × Option String) :=
   let ws := witnesses c
-  c.ops.zipIdx.filterMap fun (g, i) => g.term.map fun (p, _) => (i, match witnessed g i ws with
+  let all := dimExtents c ws
+  bindAll c (fun g => g.term.isSome) fun g i => (match g.term with
+  | none => some "no program"
+  | some (p, _) => match witnessed g i ws with
     | .error e => some e
-    | .ok (t, w) => (floorFault p w).orElse fun _ => (extentFault t (w.ve.getD · 0)).orElse fun _ =>
-      (sharedFault p t w).orElse fun _ =>
+    | .ok (t, w) => (floorFault p w).orElse fun _ => (extents g t w all).orElse fun _ =>
+      (sharedFault p t w).orElse fun _ => (movedFault p t w).orElse fun _ =>
       let leaf := fun n => (w.pm.getD n none).bind (vtLeaf w)
       let hidden := fun n => (p.nodes[n]?).any (·.op matches .mask)
       match ofProgram p w.pe.length t w.pm with

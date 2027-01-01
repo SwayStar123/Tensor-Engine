@@ -66,6 +66,7 @@ import TensorEngine.Proofs.Core.Step
 import TensorEngine.Proofs.Core.StepCoef
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
+import TensorEngine.Proofs.Core.TermNatural
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramMean
 import TensorEngine.Proofs.Core.TimeProgramPremises
@@ -1315,3 +1316,18 @@ namespace TensorEngine.Core.Optim
 #print axioms step_weight_free
 
 end TensorEngine.Core.Optim
+
+namespace TensorEngine.Core.Term
+
+#print axioms Valued.values_natural
+#print axioms Valued.eval_natural
+#print axioms Valued.cotangents_natural
+#print axioms Valued.permuted_permute
+
+end TensorEngine.Core.Term
+
+namespace TensorEngine.Core.Scalar
+
+#print axioms power_sound
+
+end TensorEngine.Core.Scalar

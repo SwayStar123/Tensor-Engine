@@ -164,6 +164,8 @@ def _encode(op, out, floors, ceilings, precision):
                 return table(t.recorded)
             sign = {"positive": "1 0 1 0", "nonnegative": "1 0 0 0", None: "0 0 0 0"}[t.floor]
             return f"leaf {sign} {int(not t.moving)}"
+        if isinstance(t, term.Pred) and t.pred[0] in ("size", "coord"):
+            return "leaf 1 0 1 0 1" if t.pred[0] == "size" else "leaf 1 0 0 0 1"     # an extent, a coordinate
         if isinstance(t, (term.Fac, term.Pred)):
             return "leaf 0 0 0 0 1"
         if isinstance(t, term.Draw):

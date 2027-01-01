@@ -63,7 +63,7 @@ def activation (fn : String) (x : Range) : Range :=
   | "relu6" => { sign := nn, bounds := some (0, 6) }
   | "relu" | "abs" | "sq" => { sign := { nn with np := x.sign.nn && x.sign.np } }
   | "sqrt" | "sqrt0" => { sign := { nn := x.sign.nn, np := x.sign.nn && x.sign.np, pos := x.sign.pos }, finite := x.sign.nn }
-  | "sin" | "tanh" => { bounds := some (-1, 1) }
+  | "sin" | "cos" | "tanh" => { bounds := some (-1, 1) }
   | "neg" => { sign := x.sign.flip }
   | "identity" => x
   | "gelu" | "gelu_tanh" | "silu" | "hardswish" | "leaky_relu" => {}
@@ -172,6 +172,11 @@ def reciprocalRoot (x : Fact) (statZero : Bool) : Fact :=
   { x with
     form, floor, safe := x.safe && x.sign.pos, dominated := statZero && floor == some true,
     raw := false, range := { sign := positive, finite := x.range.finite && x.sign.pos } }
+
+/-- A positive base to a finite power: positive and finite over the reals. -/
+def power (x y : Fact) : Fact :=
+  let safe := x.safe && y.safe && x.sign.pos && x.range.finite && y.range.finite
+  if safe then { combine x y with range := { sign := positive } } else top
 
 def divide (x y : Fact) : Fact :=
   let safe := x.safe && y.safe && y.sign.nonzero

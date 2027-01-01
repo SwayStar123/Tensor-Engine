@@ -12,7 +12,7 @@ from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import pytest
 
@@ -1615,12 +1615,24 @@ def test_frozen_keys_cannot_bypass_the_softmax_regime(shift):
 
 
 @needs_core
-def test_rows_not_shown_finite_carry_nothing():
-    """A softmax's rows carry (`Overlap.carries`) only where the core shows its row finite and nonempty (`hidden`):
-    rope's program (`pow` of a leaf ratio) is not shown finite, so the rotated heads' average is undecided and their
-    scores' divisor rests on its attainment premise, where the unrotated heads certify."""
-    assert _head_gradient(_frozen_heads()) == "certified"
-    assert "divisor rests on attained divisors at scores" in _head_gradient(_frozen_heads(True))
+def test_rope_rows_are_visible_by_their_leaves_signs():
+    """The core shows a row finite (`hidden`, which rows carries read) through rope's program, which divides by its
+    pair extent: finite because the extent leaf is positive, a sign `TermBind.ofProgram` holds to its expression
+    (`ixSign`). An unsigned extent leaf leaves the row possibly non-finite; a coordinate leaf claimed positive is not
+    bound."""
+    e = _heads_split_emitted(True)
+    rope = next(i for i, line in enumerate(l for l in e.text.splitlines() if l.startswith("op ")) if " kind=rope" in line)
+
+    def edited(old, new):
+        lines = [line.replace(quote(old), quote(new)) if line.startswith("op ") and " kind=rope" in line else line
+                 for line in e.text.splitlines()]
+        assert lines != e.text.splitlines()
+        return term_witness.bindings("\n".join(lines))
+
+    clean = term_witness.bindings(e.text)
+    assert set(clean["row"].values()) == {"ok"} and clean["prog"][rope] == "ok"
+    assert "non-finite" in next(iter(edited("leaf 1 0 1 0 1", "leaf 0 0 0 0 1")["row"].values()))
+    assert "sign its expression does not give" in edited("leaf 1 0 0 0 1", "leaf 1 0 1 0 1")["prog"][rope]
 
 
 @needs_core
@@ -1895,6 +1907,30 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     attention, masked = M.attention_block(), self_masked_attention("blocks", False, grown=False)
     assert decided(attention, frozenset())["attn"][0] == Mono() and "attn" not in decided(attention, {"embed"})
     assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
+
+
+@needs_core
+def test_the_carries_read_the_factor_padding_and_epsilon_the_lines_send():
+    """`Overlap.carries`' traced facts: gpt's first attend is decided past its embedding sum, norm and lookup (clean);
+    the sum sent with a factor of its own, the lookup's table with a padding row (`pad`), or its first norm's
+    stabilizer a buffer beside no program epsilon each undecide it, where a buffer beside one (`eps`) keeps it."""
+    lines = certificate.overlap_lines(M.gpt(), frozenset())
+    names = {re.search(r" out=(\S+)", line)[1]: i for i, line in enumerate(lines) if line.startswith("op ")}
+
+    def decided(*edits):
+        edited = list(lines)
+        for name, old, new in edits:
+            assert old in edited[names[name]], old
+            edited[names[name]] = edited[names[name]].replace(old, new)
+        return core.overlaps("\n".join(edited)).get("attn0", (None, None))[0] is not None
+
+    q = re.search(r"const (\S+ \S+) 0", unquote(lines[names["ln1_0"]]))[1]
+    eps, lit = quote(f"const {q} 0", safe=""), quote(f"c {q}", safe="")
+    assert decided()
+    assert not decided(("embed", " factor=_ ", " factor=1 "))
+    assert not decided(("wte", " pad=0 ", " pad=1 "))
+    assert decided(("ln1_0", lit, "b"), ("ln1_0", eps, quote("eps 0", safe="")))
+    assert not decided(("ln1_0", lit, "b"))
 
 
 def _summed_attention(growing: bool = False, dense_values: bool = False, growing_head_dim: bool = False,
@@ -2843,7 +2879,8 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
             core.ask("adam-compile\n" + re.sub(f" {field}=\\S+", "", e.text, count=1))
     rates = (0.25, 0.5, 0.75, 1., 0.75, 0.25, 0.)
     _, (scheduled,) = emit(schedule=rates)
-    assert list(map(Fraction, re.search(r" adSchedule=(\S+)", scheduled.text)[1].split(","))) == list(map(Fraction, rates))
+    sent = (r.split(":") for r in re.search(r" adSchedule=(\S+)", scheduled.text)[1].split(","))
+    assert [Fraction(int(m), 2 ** int(k)) for m, k in sent] == list(map(Fraction, rates))
     decay = replace(spec, base_weight_decay=0.02)
     _, (decayed,) = emit(groups=decay)
     for line in decayed.text.splitlines():
@@ -3503,6 +3540,11 @@ def _why(graph, line):
     return f"wit {i} why=planted" if line.startswith(f"wit {i} ") else line
 
 
+def _sharers(emitted, i: int) -> set[int]:
+    """The ops whose witness line shares op ``i``'s (`wit k as=i`)."""
+    return {int(k) for k, j in re.findall(r"^wit (\d+) as=(\d+)$", emitted.text, re.M) if int(j) == i}
+
+
 DIFFERS = "its output differs from its kernel's"
 # plant -> (edit, the kind of the op it plants at, the projection it unbinds, the core's reason)
 TERM_PLANTS = {
@@ -3556,12 +3598,28 @@ def test_every_mlp_term_and_program_binds_to_its_kernels_witness():
 def test_a_term_its_witness_does_not_bind_is_unbound_with_its_reason(plant):
     """A changed term, program or witness, a witness of the wrong shape, a degenerate, missing or doubled one, extents
     that break the term's labels, an untied factor leaf or a broken input floor leaves that op's term (or program)
-    unbound with its reason; every other op stays bound."""
+    unbound with its reason; every other op stays bound but those sharing its witness (`wit k as=i`), which read its
+    verdict or refuse the share."""
     edit, kind, key, reason = TERM_PLANTS[plant]
     i = _pick(kind)(_emitted()[0].graph)
+    shared = _sharers(_emitted()[1], i)
     bound = _bound_terms(edit)
     assert bound[key][i] == reason
-    assert set(bound[key].values()) - {reason} == {"ok"} and list(bound[key].values()).count(reason) == 1
+    assert all(v == "ok" for k, v in bound[key].items() if k != i and k not in shared), bound[key]
+    assert all(bound[key][k] in (reason, "a witness shared amiss") for k in shared), bound[key]
+
+
+@needs_core
+def test_an_op_shares_an_earlier_ops_witness_only_where_they_run_one_kernel():
+    """`TermBind.witnessTable`: mlp's repeated ops share their first's witness (`wit k as=j`) and bind; a share naming
+    an op of another kernel (`sameKernel`) or a later one is refused."""
+    text = _emitted()[1].text
+    k, j = map(int, re.search(r"^wit (\d+) as=(\d+)$", text, re.M).groups())
+    assert term_witness.bindings(text)["vt"][k] == "ok"
+    other = next(i for i in range(k) if i != j)
+    for target in (other, k + 1):
+        edited = text.replace(f"wit {k} as={j}", f"wit {k} as={target}")
+        assert term_witness.bindings(edited)["vt"][k] == "a witness shared amiss"
 
 
 def _program(op):
@@ -3649,10 +3707,11 @@ def test_a_gelu_term_binds_to_its_kernel_and_another_function_does_not(plant):
     """`TermEval`'s gelu (erf: `Ops.floatErf`) binds the exact GELU's kernel, term and program; either read as silu
     differs from it."""
     i = _first(_local_emitted("gelu_mlp")[0].graph, "act")
+    sharers = {k: "a witness shared amiss" for k in _sharers(_local_emitted("gelu_mlp")[1], i)}
     for key in ("vt", "prog"):
         edit = None if plant is None else _line_edit("act", "op", _field(key, lambda op, w: w.replace(" gelu ", plant)))
         unbound = {j: v for j, v in _bound_terms(edit, "gelu_mlp")[key].items() if v != "ok"}
-        assert unbound == ({} if plant is None else {i: DIFFERS})
+        assert unbound == ({} if plant is None else {i: DIFFERS} | sharers)
 
 
 BOUND_VALUE = "a factor leaf not its bound value"
@@ -3839,9 +3898,26 @@ def test_an_op_with_a_fixed_dim_above_the_first_runs_is_witnessed_at_its_extent_
     assert term_witness.bindings(emitted.text)["vt"][0] == "ok"
 
 
-def test_an_op_with_a_fixed_dim_above_the_second_runs_keeps_the_moved_refusal():
-    """A fixed dim of 200 (above `FIXED_MAX`) is moved in both runs: no witness data, the moved reason."""
-    assert term_witness.witnesses(_fixed_head(200))[0] == "its fixed dims ['f'] are witnessed at other extents"
+@needs_core
+def test_a_fixed_dim_above_the_second_runs_binds_moved_where_the_term_is_natural_in_it():
+    """A fixed dim of 200 (above `FIXED_MAX`) is witnessed moved, at a prime: the linear's term is natural in it
+    (`Term.natural`), so it binds (`TermBind.extentFault`); its table declared with a padding row (`pad`), or the
+    moved literal at the growing dim's extent, is refused."""
+    _, (emitted, *_) = certificate.emit(lambda: derive_for(_fixed_head(200), ADAM))
+    lines = emitted.text.split("\n")
+    wit = next(l for l in lines if l.startswith("wit 0 "))
+    extents = re.search(r" ve=(\S+)", wit).group(1)
+    assert "200" not in extents.split(";")
+    assert term_witness.bindings(emitted.text)["vt"][0] == "ok"
+
+    def verdict(old, new, start):
+        edited = [l.replace(old, new) if l.startswith(start) else l for l in lines]
+        assert edited != lines
+        return term_witness.bindings("\n".join(edited))["vt"][0]
+
+    assert verdict(" pad=0 ", " pad=1 ", "op 0 ") == f"a fixed label of extent 200 witnessed at {extents.split(';')[-1]}"
+    d, f = extents.split(";")[-2:]
+    assert verdict(f" ve={extents} ", f" ve={extents[:-len(f)]}{d} ", "wit 0 ") == "its extents do not tell its dims apart"
 
 
 def test_a_second_run_that_fails_gives_its_reason_in_place_of_the_moved_one():

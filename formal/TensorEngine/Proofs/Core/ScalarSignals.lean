@@ -54,6 +54,15 @@ theorem Carries.combine (a : Carries P x) (b : Carries P y) : Carries P (Scalar.
       exact a.floor _ e
   · exact fun h => (Bool.or_eq_true_iff.mp h).elim a.dominated b.dominated
 
+/-- A power (`power`) carries its operands' signals: their combination, or none (`top`). -/
+theorem Carries.power (a : Carries P x) (b : Carries P y) : Backed P (Scalar.power x y) := by
+  unfold Scalar.power
+  by_cases hs : (x.safe && y.safe && x.sign.pos && x.range.finite && y.range.finite) = true
+  · simp only [hs, ite_true]
+    exact ⟨⟨(a.combine b).floor, (a.combine b).dominated⟩, by simp [Scalar.combine]⟩
+  · simp only [hs, ite_false, Bool.false_eq_true]
+    exact ⟨⟨by simp [top], by simp [top]⟩, by simp [top]⟩
+
 theorem fold_carries {f : Fact → Nat → Fact} (args : List Nat) (a : Carries P x)
     (step : ∀ t i, Carries P t → Carries P (f t i)) : Carries P (args.foldl f x) := by
   induction args generalizing x with
@@ -141,6 +150,7 @@ theorem transfer_backed {env st n}
       split <;> simp
     · exact product_origin _ _ (h _) (h _) (seed .rms)
     · exact ⟨⟨(a.combine b).floor, (a.combine b).dominated⟩, by simp [divide, combine]⟩
+    · exact a.power b
     · cases e : (atNode st (args.getD 0 st.size)).form with
       | shifted k rms floor =>
         simp only [List.getD] at e

@@ -12,11 +12,13 @@ needs_core = pytest.mark.skipif(not core.available(), reason="the verified core 
 
 
 def _emitted(name: str):
+    """``name``'s certificates without step or trainer lines: the cuts read only its op and dim lines."""
     if name in GRAPHS:
-        return certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))
-    base, trainer = inputs(name)
-    graph = base.graph if trainer is None else trainer.traced.graph
-    return certificate.emit(lambda: derive_for(graph, ADAM), ADAM, trainer=trainer)
+        graph = GRAPHS[name]()
+    else:
+        base, trainer = inputs(name)
+        graph = base.graph if trainer is None else trainer.traced.graph
+    return certificate.emit(lambda: derive_for(graph, ADAM))
 
 
 @needs_core

@@ -227,6 +227,8 @@ def Exec (K : Kernel) (env : Env) (st : Array Fact) (v : Values) (n : Node) (out
   | .co "mul" => ∃ x y z, v i (some x) ∧ v j (some y) ∧ out = some z ∧ RoundProduct x y z
   | .sharedMul => ∃ x z, v i (some x) ∧ v j (some x) ∧ out = some z ∧ RoundProduct x x z
   | .co "div" => ∃ x y z, v i (some x) ∧ v j (some y) ∧ out = some z ∧ RoundProduct x y⁻¹ z
+  -- a positive base to a real power is positive and finite (`Real.rpow_pos_of_pos`; overflow is the presumption)
+  | .co "pow" => ∃ a b, v i a ∧ v j b ∧ ∀ x y, a = some x → b = some y → 0 < x → ∃ z, out = some z ∧ 0 < z
   | .co "rsqrt" => ∃ x : ℝ, out = some x ∧ 0 < x
   | .co fn => ∃ x, v i (some x) ∧ out = some (K.act fn x)
   | .clamp q => ∃ x y, v i (some x) ∧ Rounded env.precision q y ∧ out = some (max x y)
@@ -246,6 +248,26 @@ theorem Holds.inv {a x} (h : Holds a x) : Holds a x⁻¹ :=
 
 theorem model_sign {st v} (h : Models st v) {i x} (hx : v i (some x)) :
     Holds (atNode st i).sign x := (h i _ hx).2.1
+
+/-- A positive finite base to a finite power is positive and finite (`power`); else nothing is claimed. -/
+theorem power_sound {x y : Fact} {a b out : Option ℝ} (ha : Contains x.range a) (hb : Contains y.range b)
+    (hz : ∀ p q, a = some p → b = some q → 0 < p → ∃ z, out = some z ∧ 0 < z) :
+    Contains (power x y).range out := by
+  unfold power
+  by_cases hs : (x.safe && y.safe && x.sign.pos && x.range.finite && y.range.finite) = true
+  · rw [ite_eq_left hs]
+    simp only [Bool.and_eq_true] at hs
+    obtain ⟨⟨⟨⟨_, _⟩, hpos⟩, hfa⟩, hfb⟩ := hs
+    cases a with
+    | none => simp [Contains, hfa] at ha
+    | some p =>
+      cases b with
+      | none => simp [Contains, hfb] at hb
+      | some q =>
+        obtain ⟨z, rfl, hpz⟩ := hz p q rfl rfl (ha.2.1.pos hpos)
+        exact plain (positive_holds hpz)
+  · rw [ite_eq_right hs]
+    exact unknown_contains _
 
 theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K env st v n out) :
     Contains (transfer env st n).range out := by
@@ -353,6 +375,11 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
       subst fn
       obtain ⟨x,y,z,a,b,rfl,r⟩ := exec
       exact plain ((model_sign model a).mul (model_sign model b).inv r)
+    · rename_i h
+      injection h with e
+      subst fn
+      obtain ⟨a,b,ha,hb,hz⟩ := exec
+      exact power_sound (model _ _ ha) (model _ _ hb) hz
     · rename_i h
       injection h with e
       subst fn
