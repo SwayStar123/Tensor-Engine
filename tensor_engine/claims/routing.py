@@ -17,8 +17,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 The flip term a re-selection adds (`route_flip`) is in `claims/route_flips.py`."""
 from __future__ import annotations
 
-from ..assumptions import (ALIGNED_MEMBERS, BALANCED_EXPOSURE, NORMALIZER_EPS, ROUTED_SIGN_COHERENCE,
-                           ROUTER_OWN_DESCENT, SELECTED_MEAN_CENTERING_PREMISE, SOFTPLUS_RARE_STRADDLE,
+from ..assumptions import (ALIGNED_MEMBERS, BALANCED_EXPOSURE, NORMALIZER_EPS, ROUTER_OWN_DESCENT,
+                           SELECTED_MEAN_CENTERING_PREMISE, SOFTPLUS_RARE_STRADDLE,
                            SPREAD_ROUTING, UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from . import positivity
@@ -452,10 +452,9 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
 _TIES = TIES_CONDITIONAL
-# P_eff's bounds are two-sided in M's law (Lean; M from the exposure P k / N): a factor read at it is attained given the
-# coherence Theta(1 / M) over M, the premise its readings charge
-_POSITIONS = positivity.Typed(ROUTED_SIGN_COHERENCE, "P_eff = 1 / E[1 / M] is the sign update's effective count over "
-                              "the selecting positions (routed sign coherence)")
+# P_eff = 1 / E[1 / M] is two-sided in M's law (Lean; M from the exposure P k / N): its terms are attained; the sign
+# update's coherence over M at P_eff is sign_update_coherence's reading (`rules.tested_use_stated`: routed sign coherence)
+_POSITIONS = "exact: given balanced exposure"
 _OWN = "exact: given uncorrelated members' own changes"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----

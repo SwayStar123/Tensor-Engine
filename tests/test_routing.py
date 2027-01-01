@@ -188,8 +188,9 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     assert fixed_sgd["gate"].lr == minus_one
     assert fixed_topk_adam["gate"].init_std == minus_half
     assert fixed_topk_adam["gate"].multiplier == one
-    # eps: the gate's init gradient, the routed output's times the expert output it scales (n^-1/2 at init)
-    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == Mono.of(width=F_(-3, 2))
+    # eps: the gate's init gradient, the routed output's times the expert output it scales (Theta(1) at init: the
+    # experts' own updates are attained, so expert_down keeps its CLT init)
+    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_one
     assert fixed_topk_sgd["gate"].lr == minus_half
 
     # The paper agrees on effective init and epsilon-negligible Adam updates.
@@ -1452,12 +1453,14 @@ def test_normalised_routing_shrinks_the_routed_output_with_k():
 
 
 @pytest.mark.parametrize("normalize,alignment,scale", [
-    (True, "aligned", Mono()), (True, "independent", Mono.of(topk=F_(1, 2))),
+    (True, "aligned", Mono.of(width=F_(-1, 2))), (True, "independent", Mono.of(topk=F_(1, 2), width=F_(-1, 2))),
     (False, "aligned", Mono.of(topk=-1)), (False, "independent", Mono.of(topk=F_(-1, 2)))])
 def test_derived_route_scale(normalize, alignment, scale):
     """With the route scale left to the engine: when the k selected members' changes add aligned (they are trained by
-    the same output gradient), normalised weights need no scale (the change is k (1/k) dv); if they add independently,
-    the scale must grow like k^(1/2) (HyperP's SqrtGate, DeepSeek's route_scale ~ sqrt(k) are this choice)."""
+    the same output gradient), normalised weights need no scale in k (the change is k (1/k) dv); if they add
+    independently, the scale must grow like k^(1/2) (HyperP's SqrtGate, DeepSeek's route_scale ~ sqrt(k) are this
+    choice). Normalised, the members' coherent sum through the route is unwitnessed (only their local changes are), so
+    the non-lazy row enforced on width takes n^-1/2 on the scale against W_down's raised lr."""
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
     experts = g.dim("experts", base_size=2, topk=1, experts=1)
@@ -2788,16 +2791,13 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
         sigmoid_d, reference = _traced_case("sigmoid", opt)
         rules_ = parameterize(d, opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
-        # The unrestricted sigmoid can have a mixed term that is not a softmax rule. Under Adam the raw softmax enforces
-        # non-lazy on width, where only the sigmoid's witnessed terms conflict with stability (it keeps its order's
-        # point, no conflict proved): width moves too.
+        # The unrestricted sigmoid can have a mixed term that is not a softmax rule. Under Adam the sigmoid enforces
+        # non-lazy on width (its witnessed changes fall short at its order's point), where the softmax meets it at its
+        # order's point: width moves too.
         differ = {axis for axis in axes if coefficients_on_axis(rules_, axis) != coefficients_on_axis(reference, axis)}
-        enforced_apart = {"width"} if (opt is ADAM and not normalize) else set()
-        assert (enforced_on(d) ^ enforced_on(sigmoid_d)) & set(axes) == enforced_apart, opt.name
-        for axis in enforced_apart:
-            lax = sigmoid_d if axis in enforced_on(d) else d
-            assert ray_label({axis: Fraction(1)}) in lax.coupled_unmet, (opt.name, axis)
-            assert not lax.desiderata_conflicts, (opt.name, axis)
+        enforced_apart = {"width"} if opt is ADAM else set()
+        assert enforced_on(sigmoid_d) & set(axes) == enforced_apart and not enforced_on(d) & set(axes), opt.name
+        assert not d.desiderata_conflicts and not sigmoid_d.desiderata_conflicts, opt.name
         assert differ == (set() if normalize else {"experts"}) | enforced_apart, (opt.name, differ)
     d, rules_ = _traced_case("softmax", ADAM, normalize)
     assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)

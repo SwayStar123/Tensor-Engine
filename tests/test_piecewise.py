@@ -26,7 +26,6 @@ from tensor_engine.solve import _LPContext, evaluate
 from tensor_engine.assumptions import Assumptions, Checked, NotMaximal, Propagation
 from tests.cached import cache
 from tests.test_held_rules import clt_writes, crossed_fans
-from tests.test_regimes import _exempt
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 AXES = ("width", "depth", "batch", "tokens")
@@ -239,30 +238,16 @@ def _routed_block(score_scale: Mono) -> Graph:
     return g
 
 
-# the router's own update sums over the positions selecting each expert, whose effective count enters its gain
-# negatively: that role's rows are upper_only (`claims.routing`), so the attained re-run drops it (`solve._role_gaps`)
-ROUTED_OWN_UPDATE = tuple(("linear", "delta", "routed_effective_positions", term, "factor+gain+mu+x0")
-                          for term in (0, 1))
-
-
-def test_a_routed_block_with_small_scores_reads_them_at_their_scale(monkeypatch):
+def test_a_routed_block_with_small_scores_reads_them_at_their_scale():
     """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
-    The router's own update unattained (`ROUTED_OWN_UPDATE`), the read rests on its vanishing init: unknown, its
-    desideratum unmet; only its witnessed terms conflict with stability (no conflict proved: its change may reach
-    Theta(1)), so the order's solution is kept, W_down's attained change below its init scale (non-lazy unmet). Read
-    attained, its Theta(1) change makes the read nondegenerate and the enforced solve non-lazy."""
-    def derived():
-        d = derive_for(_routed_block(-N), ADAM)
-        assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
-        assert d.delta["routed"] == ONE
-        assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE
-        return d, next(read for read in d.reads if read.op == "gate")
-    d, read = derived()
-    unmet = d.unmet()
-    assert d.regimes()[read] == "unknown" and set(unmet) == {"coupled", "nondegenerate", "non_lazy"}
-    assert unmet["non_lazy"] == {"W_down": d.attained_own["W_down"]} and d.attained_own["W_down"].strictly_below(ONE)
-    _exempt(monkeypatch, *ROUTED_OWN_UPDATE)
-    d, read = derived()
+    The router's own update sums over the positions selecting each expert, their effective count two-sided in the
+    exposure's law (claims.ROUTED_EFFECTIVE_POSITIONS): attained, its Theta(1) change makes the read nondegenerate and
+    the enforced solve non-lazy."""
+    d = derive_for(_routed_block(-N), ADAM)
+    assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
+    assert d.delta["routed"] == ONE
+    assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE
+    read = next(read for read in d.reads if read.op == "gate")
     assert d.regimes()[read] is None and d.unmet() == {} and d.enforced == {"non_lazy": ("width",)}
 
 
