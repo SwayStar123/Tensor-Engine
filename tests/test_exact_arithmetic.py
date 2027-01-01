@@ -163,21 +163,32 @@ def test_a_path_through_an_activation_at_a_constant_is_dead_only_where_its_deriv
     assert onset(_chain(("sigmoid", "relu"))).update == {"embed": 2, "first": 1, "last": 1}
 
 
+def _unexplained(xs: list, ys: list, points: set) -> list:
+    """Consecutive nonzero samples of opposite sign with none of ``points`` between them."""
+    kept = [(x, y) for x, y in zip(xs, ys) if y != 0 and math.isfinite(y)]
+    return [(lo, hi) for (lo, s), (hi, t) in zip(kept, kept[1:])
+            if s * t < 0 and not any(lo <= p <= hi for p in points)]
+
+
 @pytest.mark.parametrize("fn", [fn for fn, a in ACTIVATIONS.items() if a.stationary is not None])
 def test_a_declared_stationary_set_misses_no_sign_change_of_the_derivative(fn):
-    """`stationary` with the flat closures and breakpoints is every point phi' may vanish (`bounds.derivative_live`
-    reads an avoided one as live): phi' keeps its sign between consecutive grid points holding none, and is 0 at each."""
+    """On a dyadic grid over [-12, 12], phi' changes sign only across a declared point where it may vanish (`flat`
+    ends, breakpoints, `stationary`, which `bounds.derivative_live` reads), phi only across its `zeros` and zero pieces'
+    ends (`onset._off_zeros`), and both are 0 at the declared points."""
     a = ACTIVATIONS[fn]
     phi = resolve(a.torch)
-    x = torch.linspace(-12, 12, 24001, dtype=torch.float64, requires_grad=True)
-    (d,) = torch.autograd.grad(phi(x).sum(), x)
-    dead = sorted({*a.breakpoints, *a.stationary, *(e for piece in a.flat for e in piece if math.isfinite(e))})
-    xs, signs = x.detach().tolist(), torch.sign(d).tolist()
-    flips = [(lo, hi) for lo, hi, s, t in zip(xs, xs[1:], signs, signs[1:]) if s * t < 0]
-    assert all(any(lo <= p <= hi for p in dead) for lo, hi in flips), flips
-    if a.stationary:
-        at = torch.tensor(a.stationary, dtype=torch.float64, requires_grad=True)
-        assert not torch.autograd.grad(phi(at).sum(), at)[0].any()
+    x = torch.linspace(-12, 12, 24 * 1024 + 1, dtype=torch.float64, requires_grad=True)
+    y = phi(x)
+    (d,) = torch.autograd.grad(y.sum(), x)
+    xs = x.detach().tolist()
+    flat = {e for piece in a.flat for e in piece if math.isfinite(e)}
+    assert not _unexplained(xs, d.tolist(), {*a.breakpoints, *a.stationary, *flat})
+    if a.zeros is not None:
+        assert not _unexplained(xs, y.detach().tolist(), {*a.zeros, *(e for p in a.zero_pieces for e in p)})
+    at = torch.tensor([*a.stationary, *(a.zeros or ())], dtype=torch.float64, requires_grad=True)
+    values = phi(at)
+    (slopes,) = torch.autograd.grad(values.sum(), at)
+    assert not slopes[:len(a.stationary)].any() and not values[len(a.stationary):].any()
 
 
 def test_an_unknown_input_value_is_not_a_saddle():
