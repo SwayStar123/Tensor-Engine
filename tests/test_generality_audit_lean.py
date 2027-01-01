@@ -211,8 +211,8 @@ def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
     activation's, and its change (a Lipschitz bound, ACT_LIPSCHITZ) is upper-only as for every non-identity
     activation."""
     table = attainment.attains_table()
-    _, sets = nd.witnesses(lambda: derive_for(mlp(act="relu6"), ADAM))
-    rows = [r for ws in sets for r in ws.rows if r.op_kind == "act" and r.why.startswith("term of ")]
+    _, _, infos = nd.row_infos(lambda: derive_for(mlp(act="relu6"), ADAM))
+    rows = [r for solve_rows in infos for r in solve_rows if r.op_kind == "act" and r.why.startswith("term of ")]
     assert any(r.init for r in rows) and any(not r.init for r in rows)
     others = {detail for key, (how, detail) in table.items()
               if key[0] == "act" and how == "lower" and not key[4].startswith("relu6: ")}
@@ -237,10 +237,11 @@ def test_forward_attainment_reads_the_proved_lower_moment(key, claim):
     assert attainment.attains_table()[key] == ("lower", claim)
 
 
-def _assert_every_row_cited(sets):
+def _assert_every_row_cited(infos):
+    """The engine's own rows (a solver desideratum is never uncited)."""
     table = attainment.attains_table()
     gaps = {(r.op_kind, r.channel, r.symbols, r.cited)
-            for s in sets for r in s.rows if nd.row_status(r, table)[0] == "uncited"}
+            for solve_rows in infos for r in solve_rows if nd.row_status(r, table)[0] == "uncited"}
     assert not gaps, sorted(gaps, key=str)[:20]
 
 
@@ -248,8 +249,8 @@ def _assert_every_row_cited(sets):
 def test_every_witness_row_reads_an_attains_role(make):
     """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
     positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""
-    _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
-    _assert_every_row_cited(sets)
+    _, _, infos = nd.row_infos(lambda: derive_for(make(), ADAM))
+    _assert_every_row_cited(infos)
 
 
 @pytest.mark.parametrize("name", sorted(CONFIGURATIONS))
@@ -266,8 +267,8 @@ def test_every_configuration_with_a_downstream_divisor_derives(name):
         with pytest.raises(Infeasible, match=INFEASIBLE[name]):
             derive_for(CONFIGURATIONS[name](), ADAM)
         return
-    d, sets = nd.witnesses(lambda: derive_for(CONFIGURATIONS[name](), ADAM))
-    _assert_every_row_cited(sets)
+    d, _, infos = nd.row_infos(lambda: derive_for(CONFIGURATIONS[name](), ADAM))
+    _assert_every_row_cited(infos)
     if name.startswith("act-"):
         stated = {s.family for s in d.stated}
         # stated exactly where the activation's forward rows are upper bounds only

@@ -372,18 +372,26 @@ def _zero(derivation: solve.Derivation) -> list[str]:
     return [name for name, r in derivation.params.items() if r.sigma is None]
 
 
+def row_infos(run) -> tuple[solve.Derivation, list[sc.LexSolve], list[list[RowInfo]]]:
+    """(derivation, its lexicographic solves, each solve's engine rows classified and cited) for ``run()``, a call of
+    `derive` / `derive_for`: `witnesses` without the certificates and duals."""
+    result = {}
+    calls, builds = _capture(lambda: result.setdefault("d", run()))
+    derivation = result["d"]
+    init = attainment.InitStructure(derivation.graph, *zero_at_init(derivation.graph, _zero(derivation)),
+                                   derivation.assumptions)
+    cache, symbolic = {}, attainment.Symbolic()
+    return derivation, calls, [_row_infos(call, builds[id(call.rows)], init, symbolic, cache) for call in calls]
+
+
 def witnesses(run, penalty: dict[str, float] | None = None):
     """(derivation, [WitnessSet per lexicographic solve]) for ``run()``, a call of `derive` / `derive_for`.
 
     Every witness is an exact dual certificate on its selected piece; union optimality needs
     `lp.verify` with matching uniqueness data."""
     penalty = {**PENALTY, **(penalty or {})}
-    result = {}
-    calls, builds = _capture(lambda: result.setdefault("d", run()))
-    init = attainment.InitStructure(result["d"].graph, *zero_at_init(result["d"].graph, _zero(result["d"])),
-                                   result["d"].assumptions)
-    sets, cache, symbolic = [], {}, attainment.Symbolic()
-    infos_of = [_row_infos(call, builds[id(call.rows)], init, symbolic, cache) for call in calls]
+    derivation, calls, infos_of = row_infos(run)
+    sets = []
     for k, (call, infos) in enumerate(zip(calls, infos_of)):
         cert = sc.certify(call, f"lp{k}")
         # the rows after the engine's own: the solver's single-alternative desiderata (`Assumptions.desiderata`)
@@ -405,7 +413,7 @@ def witnesses(run, penalty: dict[str, float] | None = None):
         if problems:
             raise RuntimeError(f"{chosen.label}: preferred duals do not verify: {problems}")
         sets.append(WitnessSet(cert.label, call.axis, chosen, infos, found))
-    return result["d"], sets
+    return derivation, sets
 
 
 # =============================================================================================================
