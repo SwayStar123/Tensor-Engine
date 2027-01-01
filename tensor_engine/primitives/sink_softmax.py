@@ -28,7 +28,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
 from ..exponents import ONE, Mono
 from ..defn import term
@@ -124,9 +124,6 @@ class SinkSoftmax(Primitive):
 
     def dependence(self, op):
         return Dependence()     # as softmax
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     def lipschitz(self, op, xs, weight, ctx):
         # softmax over the keys and the sink slot: its weights' l1 change is at most the largest change of a logit
