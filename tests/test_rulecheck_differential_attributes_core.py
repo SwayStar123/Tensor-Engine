@@ -18,4 +18,5 @@ from tests.rulecheck_differential_shared import (
     test_shared_copies_share_a_graph_until_a_copied_object_changes,
     test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_version,
     test_the_queries_reach_every_kind_channel_and_reading,
+    test_the_dropped_cells_reach_no_new_feature,
 )

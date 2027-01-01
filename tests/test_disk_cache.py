@@ -272,9 +272,10 @@ def test_a_fresh_entry_that_fails_its_checksum_is_an_error(root, monkeypatch):
 def canonical(payloads):
     """Everything the corpus' consumers read, in comparable form."""
     summary, calls = payloads
-    queries, failed, arms, rule_arms, (reads, moves) = shared._loaded(summary)
+    queries, failed, arms, rule_arms, (reads, moves), features = shared._loaded(summary)
     return (sorted((q, repr(a)) for q, a in queries.items()), failed, sorted(map(repr, arms)), sorted(rule_arms),
             sorted(map(repr, reads)), sorted(map(repr, moves)),
+            sorted((kind, sorted(map(repr, reached))) for kind, reached in features.items()),
             [(shared._call(*args)[0],
               sorted((repr(sorted(o.attrs.items())), sorted(attrs)) for o, attrs in reads.items()))
              for args, reads in shared._calls_of(calls)])
@@ -295,7 +296,7 @@ def test_a_corpus_hit_equals_a_fresh_build(root, monkeypatch):
 def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
     # Both encodings share a recording whose determinism is checked by test_a_corpus_hit_equals_a_fresh_build.
     record = cache(shared._build_attribute_corpus)
-    monkeypatch.setattr(shared, "_build_attribute_corpus", lambda units: record(tuple(units)))
+    monkeypatch.setattr(shared, "_build_attribute_corpus", lambda units, keep_calls: record(tuple(units), keep_calls))
 
     def payloads(chunk_size):
         monkeypatch.setattr(shared, "CALLS_PER_CHUNK", chunk_size)
@@ -317,7 +318,7 @@ def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
 
 def exact(payloads):
     """`canonical`, with the order of the queries and of the branch arms kept and the answers' Lean readings."""
-    queries, failed, arms, rule_arms, _ = shared._loaded(payloads[0])
+    queries, failed, arms, rule_arms, *_ = shared._loaded(payloads[0])
     return ([(q, repr(a), repr(getattr(a, "lean", None))) for q, a in queries.items()], failed, arms, rule_arms,
             canonical(payloads)[-1])
 

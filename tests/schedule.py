@@ -66,6 +66,7 @@ READERS = frozenset({
     "tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions",
     "tests/test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised",
     "tests/test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised",
+    "tests/test_rulecheck_differential_attributes_core.py::test_the_dropped_cells_reach_no_new_feature",
     "tests/test_rulecheck_differential_attributes_core.py::test_the_queries_reach_every_kind_channel_and_reading",
     "tests/test_rulecheck_differential_attributes_helpers_d.py",
     "tests/test_rulecheck_differential_attributes_mutation.py",

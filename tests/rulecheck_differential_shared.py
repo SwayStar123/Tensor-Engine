@@ -628,6 +628,16 @@ SLOW = {"hdit": ("adam", "hyperp"), "moe": ("adam",), "moe_unnormalized": ("adam
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
 SHARDS = 12    # the corpus' shards: each is built, and compared with the Lean model, as its own test
+# the corpus' cells: (assumptions, optimizer) on every graph run with it, or (graph, assumptions, optimizer); together
+# they reach every feature (`_features`) of the whole grid (`_grid_cells`), which
+# `test_the_dropped_cells_reach_no_new_feature` checks; the dropped cells' values (rule answers, sweeps) are not
+# compared with the Lean model
+KEPT = {("default", "adam"), ("init_grads", "adam"),
+        ("attn_plain", "indep_act_beta_half", "adam"),
+        ("frontier_shortconv_growing_zero", "indep_act_beta_half", "adam"),
+        ("moe", "weak_shares", "adam"), ("frontier_route_unnormalized", "default", "muon"),
+        ("frontier_grouped", "default", "sgd")}
+DROPPED_SHARDS = 4     # the dropped cells' feature builds, each its own test (`test_the_dropped_cells_derive`)
 
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Query.lean) -------------------------------------------
@@ -1561,22 +1571,27 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
 }
 
 
-def _cells(gname: str) -> list[tuple[str, str]]:
-    """The graph's (assumptions, optimizer) cells: Adam under default assumptions and under every other assumption set
-    the graph is run with; for a `FULL` or `RANKED` graph also every other optimizer under default assumptions (the
-    `RANK_OPTS` only for a `RANKED` one). Branch-level only: the gates (`UNEXERCISED_BRANCHES`,
-    `UNEXERCISED_RULE_ARMS`, listed from the whole grid) pin the taken branch and rule-set arm sets to the whole
-    grid's, but the dropped cells' values (rule answers, sweeps, derivation failures) are not compared."""
+def _grid_cells(gname: str) -> list[tuple[str, str]]:
+    """The graph's (assumptions, optimizer) cells in the whole grid: Adam under default assumptions and under every
+    other assumption set the graph is run with; for a `FULL` or `RANKED` graph also every other optimizer under
+    default assumptions (the `RANK_OPTS` only for a `RANKED` one)."""
     assumed = [a for a in ASSUME if a == "default" or gname in ASSUMPTION_GRAPHS.get(a, FULL)]
     opts = [o for o in OPTS if o != "adam" and o in SLOW.get(gname, OPTS) and (o not in RANK_OPTS or gname in RANKED)]
     return [(a, "adam") for a in assumed] + [("default", o) for o in opts if gname in FULL or gname in RANKED]
 
 
-def _units(graphs=None, builtin: bool = True) -> list:
+def _cells(gname: str, dropped: bool = False) -> list[tuple[str, str]]:
+    """The graph's cells of the corpus (`KEPT`), or those of the whole grid it drops."""
+    return [(a, o) for a, o in _grid_cells(gname) if ((a, o) in KEPT or (gname, a, o) in KEPT) != dropped]
+
+
+def _units(graphs=None, builtin: bool = True, dropped: bool = False) -> list:
     """The independent pieces of `collect`, in its order: a (graph, assumptions, optimizer) cell (`_cells`), then the
-    named extras."""
+    named extras; ``dropped``: only the grid's cells the corpus drops."""
     units: list = [(gname, aname, oname) for gname in GRAPHS if graphs is None or gname in graphs
-                   for aname, oname in _cells(gname)]
+                   for aname, oname in _cells(gname, dropped)]
+    if dropped:
+        return units
     units += [name for name, (selected, _) in _FRONTIER_UNITS.items()
               if graphs is None or set(selected) & set(graphs)]
     if builtin:
@@ -2996,11 +3011,12 @@ def _fields(obj) -> dict:
     return fields
 
 
-def _build_attribute_corpus(units=None):
+def _build_attribute_corpus(units=None, keep_calls: bool = True):
     """The corpus of these ``units`` of `collect` (default all): its queries, failures, branch arms, the rule calls
-    with the attributes each read, the rule-set arms, and the move coverage (the (rule, op kind, role, axis) keys read,
-    those moved)."""
+    with the attributes each read (none without ``keep_calls``), the rule-set arms, the move coverage (the (rule, op
+    kind, role, axis) keys read, those moved), and the attribute reads' features (`_features`)."""
     calls = {}
+    attributes = set()
     snapshots = {}
     copies = _SharedCopies()
     real = _call
@@ -3027,6 +3043,10 @@ def _build_attribute_corpus(units=None):
         finally:
             module._call = record
         original = args[2]
+        attributes.update((args[1], original.kind, type(owner).__name__, owner is original, attr)
+                          for owner, attrs in reads.items() for attr in attrs)
+        if not keep_calls:
+            return result
         versions = snapshots.setdefault(id(original), [])
         state = {owner: owner.attrs.copy() for owner in (*reads, original)}
         version = next((version for version in versions if version[0] == state), None)
@@ -3063,7 +3083,7 @@ def _build_attribute_corpus(units=None):
         module._call = real
         _RULE_ARMS.remove(rule_arms)
         _MOVE_COVERAGE.remove(coverage)
-    return queries, failed, arms, tuple(calls.values()), frozenset(rule_arms), coverage
+    return queries, failed, arms, tuple(calls.values()), frozenset(rule_arms), coverage, frozenset(attributes)
 
 
 @contextlib.contextmanager
@@ -3120,20 +3140,43 @@ UNITS_PER_TASK = 12             # units of `collect` built in one process (the r
 TASK_NUMBERS = 1 << 32          # `_TensorSource` numbers of one task
 
 
-def _corpus_task(graphs, builtin: bool, picked: range):
-    """The corpus of the ``picked`` units of ``_units(graphs, builtin)``: (queries, failures, arms, rule arms by node
-    number, move coverage, its calls in chunks), each chunk pickled on its own with its sources numbered from
-    ``picked[0] * TASK_NUMBERS``."""
-    units = _units(graphs, builtin)
-    queries, failed, arms, calls, rule_arms, coverage = _build_attribute_corpus([units[i] for i in picked])
+def _query_kind(query: str) -> tuple:
+    """A query's rule, op kind and channel (absent: None)."""
+    fields = dict(token.split("=", 1) for token in query.split(" ")[1:] if "=" in token)
+    return query.split(" ", 1)[0], fields.get("kind"), fields.get("channel")
+
+
+def _features(queries, arms, rule_arms, coverage, attributes) -> dict[str, frozenset]:
+    """What a build of the corpus reaches, by kind, in graph-independent keys: the modelled rules' taken branches, the
+    rule-set arms (by node number), the scales read and moved (`_record`), the ``attrs`` keys each rule reads of each
+    kind of owner (rule, op kind, owner class, whether the owner is the op, key), and the query kinds
+    (`_query_kind`)."""
+    return {"branch": frozenset(arm.key for arm, taken in arms or () if taken),
+            "rule arm": frozenset(rule_arms),
+            "read": frozenset(coverage[0]),
+            "move": frozenset(coverage[1]),
+            "attribute": attributes,
+            "query": frozenset(map(_query_kind, queries))}
+
+
+def _corpus_task(graphs, builtin: bool, picked: range, dropped: bool = False):
+    """The corpus of the ``picked`` units of ``_units(graphs, builtin, dropped)``: (queries, failures, arms, rule arms
+    by node number, move coverage, `_features`, its calls in chunks), each chunk pickled on its own with its sources
+    numbered from ``picked[0] * TASK_NUMBERS``."""
+    units = _units(graphs, builtin, dropped)
+    queries, failed, arms, calls, rule_arms, coverage, attributes = _build_attribute_corpus(
+        [units[i] for i in picked], not dropped)
     numbers = _node_numbers()
     rule_arms = frozenset((name, direction, numbers[node_id], arm) for name, direction, node_id, arm in rule_arms)
+    features = _features(queries, arms, rule_arms, coverage, attributes)
+    if dropped:
+        return failed, features
     chunks, sources = [], {}
     for start in range(0, len(calls), CALLS_PER_CHUNK):
         out = io.BytesIO()
         _SourcePickler(out, sources, picked[0] * TASK_NUMBERS).dump(calls[start:start + CALLS_PER_CHUNK])
         chunks.append(out.getvalue())
-    return queries, failed, arms, rule_arms, coverage, chunks
+    return queries, failed, arms, rule_arms, coverage, features, chunks
 
 
 def _merged_arms(arms_lists) -> list | None:
@@ -3147,6 +3190,10 @@ def _merged_arms(arms_lists) -> list | None:
     merged = [(arm, arm in taken) for arm, _ in BranchRecorder(modules, functions | counted).arms()]
     assert {arm for arms in arms_lists for arm, _ in arms} <= {arm for arm, _ in merged}
     return merged
+
+
+def _merged_features(features_list) -> dict[str, frozenset]:
+    return {kind: frozenset().union(*(features[kind] for features in features_list)) for kind in features_list[0]}
 
 
 def _build_corpus_payloads(graphs=None, builtin: bool = True, per_task: int = UNITS_PER_TASK, shard: int = 0,
@@ -3172,13 +3219,49 @@ def _build_corpus_payloads(graphs=None, builtin: bool = True, per_task: int = UN
             assert queries.setdefault(query, expected) == expected, query
     failed = [line for _, part, *_ in results for line in part]
     arms = _merged_arms([arms for _, _, arms, *_ in results])
-    rule_arms = frozenset().union(*(rule_arms for *_, rule_arms, _, _ in results))
-    coverage = tuple(set().union(*(coverage[i] for *_, coverage, _ in results)) for i in range(2))
-    parts = [pickle.dumps((queries, failed, arms, rule_arms, coverage)),
+    rule_arms = frozenset().union(*(rule_arms for *_, rule_arms, _, _, _ in results))
+    coverage = tuple(set().union(*(coverage[i] for *_, coverage, _, _ in results)) for i in range(2))
+    features = _merged_features([features for *_, features, _ in results])
+    parts = [pickle.dumps((queries, failed, arms, rule_arms, coverage, features)),
              *(chunk for *_, chunks in results for chunk in chunks)]
-    del queries, failed, arms, rule_arms, coverage
+    del queries, failed, arms, rule_arms, coverage, features
     header = b"".join(n.to_bytes(8, "big") for n in (len(parts), *map(len, parts)))
     return b"".join([header, *parts])
+
+
+def _build_dropped_features(shard: int, shards: int) -> bytes:
+    """Shard ``shard`` of ``shards`` of the grid's cells the corpus drops, built as the corpus is: per run of
+    `UNITS_PER_TASK` cells (its units, the derivations that failed, its `_features`), pickled."""
+    units = _units(dropped=True)
+    picked = range(shard, len(units), shards)
+    runs = [picked[lo:lo + UNITS_PER_TASK] for lo in range(0, len(picked), UNITS_PER_TASK)]
+    return pickle.dumps([([units[i] for i in run], *_corpus_task(None, True, run, dropped=True)) for run in runs])
+
+
+def _dropped_entry(shard: int):
+    return disk_cache.payload("corpus-dropped", f"{__name__}:_build_dropped_features", (shard, DROPPED_SHARDS))
+
+
+@pytest.mark.parametrize("shard", range(DROPPED_SHARDS))
+def test_the_dropped_cells_derive(shard):
+    """Builds shard ``shard`` of the dropped cells' features (`test_the_dropped_cells_reach_no_new_feature` reads them);
+    every cell derives."""
+    failed = [line for _, lines, _ in _loaded(_dropped_entry(shard)) for line in lines]
+    assert not failed, failed
+
+
+@READS
+def test_the_dropped_cells_reach_no_new_feature():
+    """The grid's cells the corpus drops (`KEPT`) reach no feature (`_features`) its own units do not: the corpus'
+    gates over taken branches, rule-set arms, moves, attribute reads and query kinds see the whole grid's. A feature
+    only a dropped cell reaches fails here: add its cell to `KEPT`."""
+    kept = _attribute_summary()[5]
+    runs = [run for shard in range(DROPPED_SHARDS) for run in _loaded(_dropped_entry(shard))]
+    assert all(kept.values()) and all(_merged_features([features for *_, features in runs]).values())    # non-vacuous
+    missing = [(kind, feature, units) for units, _, features in runs for kind in sorted(features)
+               for feature in sorted(features[kind] - kept[kind], key=repr)]
+    assert not missing, (f"{len(missing)} features only dropped cells reach (kind, feature, the run of cells reaching "
+                         "it); keep a cell reaching them:\n" + "\n".join(map(str, missing[:20])))
 
 
 def _split_corpus_payloads(body):
@@ -3222,8 +3305,8 @@ def _loaded(payload):
 
 
 def _attribute_summary():
-    """A fresh copy of the corpus' queries, failures, branches, rule-set arms and move coverage (each shard's merged),
-    without its calls."""
+    """A fresh copy of the corpus' queries, failures, branches, rule-set arms, move coverage and `_features` (each
+    shard's merged), without its calls."""
     summaries = [summary for summary, _ in corpus()]    # built before the load's gc pause
     parts = [_loaded(summary) for summary in summaries]
     queries: dict = {}
@@ -3233,7 +3316,8 @@ def _attribute_summary():
     failed = [line for _, part, *_ in parts for line in part]
     arms = _merged_arms([arms for _, _, arms, *_ in parts])
     coverage = tuple(set().union(*(part[4][i] for part in parts)) for i in range(2))
-    return queries, failed, arms, frozenset().union(*(rule_arms for *_, rule_arms, _ in parts)), coverage
+    return (queries, failed, arms, frozenset().union(*(part[3] for part in parts)), coverage,
+            _merged_features([part[5] for part in parts]))
 
 
 def _calls_of(chunks):
