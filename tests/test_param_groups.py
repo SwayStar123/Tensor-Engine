@@ -18,7 +18,8 @@ from tensor_engine.frontend import trace
 from tensor_engine.sde import B, D, Undetermined
 from tensor_engine.geometry import PRESETS
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.torch_bridge import param_groups, stream_sides
+from tensor_engine.roles import stream_sides
+from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -53,10 +54,13 @@ def radii(groups):
 def test_traced_module_trains_with_engine_optimizer_on_the_sphere():
     optimizer = PRESETS["hyperp"].optimizer
     t, rules = traced_gpt(optimizer)
+    with pytest.raises(DerivationError, match="which the base build lies off"):     # the rank reading's onset
+        t.param_groups(GPT(64, n_layer=2), rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
+                       base_betas=(0.9, 0.99), reference=t.bases)
     torch.manual_seed(0)
-    model = GPT(64, n_layer=2)
-    t.init_(model, rules, {"width": 64, "depth": 2})
-    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
+    model = GPT(32, n_layer=2)      # the base width: the lr's rank branch holds only past ~63x it
+    t.init_(model, rules, {"width": 32, "depth": 2})
+    groups = t.param_groups(model, rules, {"width": 32, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
                             base_betas=(0.9, 0.99), reference=t.bases)
     assert {g["name"] for g in groups} == {name for name, _ in model.named_parameters()}
     assert any(g["sphere"] for g in groups)
@@ -90,10 +94,10 @@ def test_frozen_parameters_get_no_group():
     optimizer = PRESETS["hyperp"].optimizer
     t = trace(lambda w: frozen_gpt(w, 1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
     rules = parameterize(derive_for(t.graph, optimizer), optimizer)
-    model = frozen_gpt(64, 2)
+    model = frozen_gpt(32, 2)
     frozen = {name for name, p in model.named_parameters() if not p.requires_grad}
     assert frozen == {"h.0.c_attn.weight", "h.0.c_fc.weight", "h.1.c_attn.weight", "h.1.c_fc.weight"}
-    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
+    groups = t.param_groups(model, rules, {"width": 32, "depth": 2}, 1e-2, 1e-8, optimizer=optimizer,
                             base_betas=(0.9, 0.99), reference=t.bases)
     assert {g["name"] for g in groups} == {n for n, _ in model.named_parameters()} - frozen
     opt = EngineOptimizer(groups)
@@ -277,9 +281,9 @@ def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
     """``base_weight_decay`` x the rule's `Rule.weight_decay` per group (0 without it); a sphere's rule has none,
     so EngineOptimizer (which refuses decay on a sphere) takes the groups."""
     t, rules = traced_gpt(ADAM)
-    model = GPT(64, n_layer=2)
-    ratios = t.ratios({"width": 64, "depth": 2})
-    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=ADAM, base_weight_decay=0.1,
+    model = GPT(32, n_layer=2)
+    ratios = t.ratios({"width": 32, "depth": 2})
+    groups = t.param_groups(model, rules, {"width": 32, "depth": 2}, 1e-2, 1e-8, optimizer=ADAM, base_weight_decay=0.1,
                             base_betas=(0.9, 0.99), reference=t.bases)
     for g in groups:
         assert g["weight_decay"] == 0.1 * rules[t.engine_name(g["name"])].weight_decay.value(ratios), g["name"]
@@ -289,7 +293,7 @@ def test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer():
 
     hyperp = PRESETS["hyperp"].optimizer
     t, rules = traced_gpt(hyperp)
-    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=hyperp,
+    groups = t.param_groups(model, rules, {"width": 32, "depth": 2}, 1e-2, 1e-8, optimizer=hyperp,
                             base_weight_decay=0.1, base_betas=(0.9, 0.99), reference=t.bases)
     assert all(g["weight_decay"] == 0.0 for g in groups if g["sphere"])
     assert any(g["weight_decay"] > 0 for g in groups if not g["sphere"])
