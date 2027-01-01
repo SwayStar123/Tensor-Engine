@@ -80,6 +80,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .defn.contractions import contracts_joined_axis
+from .defn.reads import rests_on_terms
 from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
 from .primitives.route import (coherence_bands, coherence_crossovers, refresh_routed_support, selection_crossovers,
                                support_stated)
@@ -98,7 +99,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           PROPAGATION_START,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
-                          SMOOTH_ZDOT_INPUT, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT,
+                          SMOOTH_ZDOT_INPUT, TERM_READ_FIELDS, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT,
                           UNREACHED_PARAMETER, USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION,
                           ZDOT_OWN_TERM, ZERO_PRODUCTS, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
@@ -6296,9 +6297,9 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
-    """`_fill_derived` in one provenance scope (outside a derive: the graph's declared zero set), so its reads share one
-    `init_provenance` per graph."""
-    with _scoped({}):
+    """Share structural terms and provenance across all assumption reads, even outside a derive
+    (the graph's declared zero set)."""
+    with _scoped({}), structural.scope():
         return _fill_derived(graph, assumptions)
 
 
@@ -9628,6 +9629,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(BLOCKS_FIT)
     if index_maps.rests_on_counts(graph, _branched(graph)):
         stated.append(EXTENTS_AT_LEAST_ONE)
+    if rests_on_terms(graph):
+        stated.append(TERM_READ_FIELDS)
     return tuple(dict.fromkeys(stated))
 
 

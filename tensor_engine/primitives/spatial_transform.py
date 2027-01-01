@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
 from ..defn.layout import source_layout
-from .. import provenance, rulelang
+from .. import rulelang
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, count_value
@@ -127,9 +127,6 @@ class SpatialTransform(Gather, Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out)]
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0]) if inserts_constant(op.attrs["transform"]) else xs[0]
 
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis
