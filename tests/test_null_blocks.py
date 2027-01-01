@@ -2,6 +2,8 @@
 a float64 cancellation (`validate._cancellations`), on the hyper-residual stack graph and on the traced mHC module."""
 import math
 from collections import Counter
+from contextlib import contextmanager
+from unittest import mock
 
 import pytest
 import torch
@@ -15,19 +17,21 @@ from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import NULL_RESIDUE
 
+from tests.cached import cache
 from tests.mhc_depth_cases import _FusedMHC
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
-DEPTHS = (1, 2, 4)      # of a base depth of 2 blocks
+RATIOS = (1, 2, 4)      # of a base depth of 2 blocks, or of the base width
 
 
-def _graph_measure(**kwargs):
+def _graph_measure(axis: str = "depth", **kwargs):
     graph = conformance_graph(random_biases=True, eps=1e-6)
-    return validate.measure(graph, ADAM, "depth", DEPTHS, BASE, {"stream": 2}, batch=2, seq=4, seeds=2,
+    return validate.measure(graph, ADAM, axis, RATIOS, BASE, {"stream": 2}, batch=2, seq=4, seeds=2,
                             init_independent_of=(), **kwargs)
 
 
-def _spied(monkeypatch) -> dict:
+@contextmanager
+def _spied():
     """Per pooled row, every block -> mean square map the executor hands `validate._live_blocks`, in call order."""
     calls, real = {}, validate._live_blocks
 
@@ -35,8 +39,15 @@ def _spied(monkeypatch) -> dict:
         calls.setdefault(key, []).append(dict(by_block))
         return real(key, by_block, flags, residues)
 
-    monkeypatch.setattr(validate, "_live_blocks", spy)
-    return calls
+    with mock.patch.object(validate, "_live_blocks", spy):
+        yield calls
+
+
+@cache
+def _spied_graph_measure(axis: str):
+    """`_graph_measure` along ``axis`` with its pooled blocks (`_spied`), shared by the tests reading the one run."""
+    with _spied() as calls:
+        return calls, _graph_measure(axis)
 
 
 def _assert_pooled_live(d, data, ratios, calls, nulls, slices=frozenset()):
@@ -58,10 +69,9 @@ def _assert_pooled_live(d, data, ratios, calls, nulls, slices=frozenset()):
     assert set(nulls.residues) == left | slices and differs, (set(nulls.residues) ^ (left | slices), differs)
 
 
-def test_the_graph_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch):
-    calls = _spied(monkeypatch)
-    d, _, data, executed = _graph_measure()
-    _assert_pooled_live(d, data, DEPTHS, calls, executed.nulls)
+def test_the_graph_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero():
+    calls, (d, _, data, executed) = _spied_graph_measure("depth")
+    _assert_pooled_live(d, data, RATIOS, calls, executed.nulls)
     assert executed.nulls.seeds == (0,), executed.nulls       # the float64 rerun: the first seed
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
 
@@ -79,37 +89,47 @@ def test_a_live_block_called_null_fails(monkeypatch):
         _graph_measure()
 
 
-def _module_run():
+MODULE_RATIOS = {"depth": (2, 4, 8), "width": (1, 2, 4)}
+
+
+def _module_run(axis: str = "depth"):
     torch.manual_seed(0)
     traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
                    axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
-    return d, validate._module_measure(
+    return traced, d, validate._module_measure(
         lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, parameterize(d, ADAM),
-        ADAM, "depth", (2, 4, 8), base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS,
+        ADAM, axis, MODULE_RATIOS[axis], base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS,
         seeds=2, steps=1, device="cpu", stack_sizes={"depth": 2})
 
 
-def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch):
-    calls, pooled, pooled_changes, real = _spied(monkeypatch), [], [], validate._change_rms
+@cache
+def _spied_module_run(axis: str):
+    """`_module_run` along ``axis`` with its pooled blocks (`_spied`) and each change row's copies and pooled RMS
+    (`validate._change_rms`), shared by the tests reading the one run."""
+    pooled, real = [], validate._change_rms
 
     def spy(key, changes, flags):
         found = real(key, changes, flags)
-        pooled.append((key, len(changes), found))
-        pooled_changes.append((key, list(changes), found))
+        pooled.append((key, list(changes), found))
         return found
-    monkeypatch.setattr(validate, "_change_rms", spy)
-    d, (data, executed, *_) = _module_run()
+    with _spied() as calls, mock.patch.object(validate, "_change_rms", spy):
+        return calls, pooled, _module_run(axis)
+
+
+def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero():
+    calls, pooled, (_, d, (data, executed, *_)) = _spied_module_run("depth")
     # the gate chain's change rows pool the later blocks only (the live blocks' RMS), and the row slice they rest on
     # cancels at block 0 on the training backward
     changed = onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d)).flags
     slices = {(*key, b) for key, null in changed.items() if key[0] == "grad" for b in range(2) if null[min(b, 1)]}
-    assert slices and {key for key, n, (_, count) in pooled if count < n} == {k for k in changed if k[0] == "delta"}
-    for key, changes, (value, count) in pooled_changes:
+    assert slices and {key for key, changes, (_, count) in pooled if count < len(changes)} == {
+        k for k in changed if k[0] == "delta"}
+    for key, changes, (value, count) in pooled:
         if key in changed:
             live = [float(x.double().pow(2).mean()) for b, x in enumerate(changes) if not changed[key][min(b, 1)]]
             assert count == len(live) and value == pytest.approx(math.sqrt(sum(live) / len(live)), rel=1e-6)
-    _assert_pooled_live(d, data, (2, 4, 8), calls, executed.nulls, slices)
+    _assert_pooled_live(d, data, MODULE_RATIOS["depth"], calls, executed.nulls, slices)
     assert executed.nulls.seeds == (0,), executed.nulls
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
 
@@ -121,7 +141,7 @@ def _every_slice(stepper, positions, changed_null, residues):
 def test_a_row_slice_without_a_training_gradient_leaves_its_rows_unchecked_not_pooled(monkeypatch):
     """No recorded slice gradient (forced): the change rows resting on it are unchecked with why, none pooled."""
     monkeypatch.setattr(validate, "_slices_unrecorded", _every_slice)
-    d, (data, _, unchecked, *_) = _module_run()
+    _, d, (data, _, unchecked, *_) = _module_run()
     rows = {k for k in onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d)).flags if k[0] == "delta"}
     assert rows and all("records no training gradient" in unchecked[k] for k in rows)
     assert not any(k in by_key for by_key in data.values() for k in rows)
@@ -173,16 +193,14 @@ def test_a_pooled_row_with_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(mo
 
     monkeypatch.setattr(validate, "measure", zeroed)
     with pytest.raises(UnsupportedMeasurementError, match="param W_pre: one seed alone is nonzero at a ratio"):
-        validate.conformance(conformance_graph(random_biases=True, eps=1e-6), ADAM, "depth", DEPTHS, BASE,
+        validate.conformance(conformance_graph(random_biases=True, eps=1e-6), ADAM, "depth", RATIOS, BASE,
                              {"stream": 2}, batch=2, seq=4, seeds=2, init_independent_of=())
 
 
-def _graph_copies(axis: str, ratios) -> dict:
-    """Per row, the copies a `GraphModel` of the hyper-residual graph stores or records at each ratio along ``axis``:
+def _graph_copies(d, axis: str, ratios) -> dict:
+    """Per row, the copies a `GraphModel` of derivation ``d``'s graph stores or records at each ratio along ``axis``:
     a parameter's stored layers (its gradient's and displacement's), a tensor's recorded layers, a parameter's own
     change's its uses' recorded layers."""
-    graph = conformance_graph(random_biases=True, eps=1e-6)
-    d = derive_for(graph, ADAM, init_independent_of=())
     rules, counts = parameterize(d, ADAM), {}
     for ratio in ratios:
         shape = Shape(BASE, validate._ratios(axis, ratio), {"stream": 2})
@@ -197,19 +215,18 @@ def _graph_copies(axis: str, ratios) -> dict:
                 counts.setdefault((quantity, name), set()).add(sum(k.rsplit("__", 1)[0] == name for k in model.params))
             counts.setdefault(("own", name), set()).add(sum(len(rec[op.output.name])
                                                             for op in validate.param_uses(d.graph, name)))
-    return d, counts
+    return counts
 
 
-@pytest.mark.parametrize("axis, ratios", [("depth", DEPTHS), ("width", (1, 2, 4))])
-def test_the_graph_executor_reads_varying_exactly_the_rows_whose_executed_copies_vary(axis, ratios):
+@pytest.mark.parametrize("axis", ["depth", "width"])
+def test_the_graph_executor_reads_varying_exactly_the_rows_whose_executed_copies_vary(axis):
     """`Executed.varying` along each axis: the rows whose copies a model stores or records change across the ratios
     (along depth the block rows; along width none), less those read at their earliest layer only (one copy) and the
     damped rows (each its limiting unit's, `validate.limiting_unit`: no pool of copies)."""
-    d, counts = _graph_copies(axis, ratios)
-    *_, data, executed = validate.measure(d.graph, ADAM, axis, ratios, BASE, {"stream": 2}, batch=2, seq=4, seeds=2,
-                                          derivation=d)
+    _, (d, _, data, executed) = _spied_graph_measure(axis)
+    counts = _graph_copies(d, axis, RATIOS)
     earliest = executed.earliest
-    expected = {key for key in data[ratios[0]] if key[0] != "damped" and len(counts[key]) > 1
+    expected = {key for key in data[RATIOS[0]] if key[0] != "damped" and len(counts[key]) > 1
                 and not (key[0] in ("grad", "param", "update") and key[1] in earliest)}
     assert executed.varying == expected and (bool(expected) == (axis == "depth")), executed.varying ^ expected
 
@@ -218,14 +235,8 @@ def test_the_graph_executor_reads_varying_exactly_the_rows_whose_executed_copies
 def test_the_module_executor_reads_varying_exactly_the_parameters_whose_copies_vary(axis):
     """On the traced mHC module: a parameter row is read varying exactly when its torch copies per build change across
     the ratios (the blocks along depth; none along width); along width no row is."""
-    traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
-                   axes={"width": (32, 64), "depth": (1, 2)})
-    d = derive_for(traced.graph, ADAM)
-    ratios = (2, 4, 8) if axis == "depth" else (1, 2, 4)
-    data, executed, *_ = validate._module_measure(
-        lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, parameterize(d, ADAM), ADAM,
-        axis, ratios, base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1,
-        device="cpu", stack_sizes={"depth": 2})
+    *_, (traced, _, (data, executed, *_)) = _spied_module_run(axis)
+    ratios = MODULE_RATIOS[axis]
     copies = {}
     for ratio in ratios:
         sizes = {"width": 32, "depth": 2, axis: round({"width": 32, "depth": 1}[axis] * ratio)}

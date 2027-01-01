@@ -437,25 +437,28 @@ def _family_derivation(family):
     return derive_for(graph, FAMILIES[family][0], init_independent_of=("depth",))
 
 
-@pytest.mark.parametrize("step", [1, 3])
-def test_the_damped_rows_hold_their_error_rate_under_the_null(step):
+def test_the_damped_rows_hold_their_error_rate_under_the_null():
     """The null at the operating point: the shipped engine on an MLP, SEED_SETS seed sets of each damped family held out
-    from the planted runs', measured at steps 1 and 3. The production gate (ERROR_RATE over the run's every test, plus
-    the finite-size allowance) rejects a damped row in at most the binomial 99.9% quantile of the runs at the damped
-    rows' share of that rate (underpowered rows are no rejection: the planted test holds their power at the fault's
-    size); the rows across an eps crossover (SOAP's matrices past step one) are undetermined, naming their premise."""
-    runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=step, derivation=_family_derivation(family),
-                                    base_betas=domain_betas(optimizer.transform),
-                                    seed_offset=MLP["seeds"] * (SEED_SETS * i + k + 1)))
-            for i, (family, (optimizer, _)) in enumerate(FAMILIES.items()) for k in range(SEED_SETS)]
-    for optimizer, checks in runs:
-        assert _gated(checks)[2] == _crossed(optimizer, step)
-        assert all(EIGENBASIS_DIAGONAL_GRADIENT.name in c.undetermined for c in _damped(checks) if c.undetermined)
+    from the planted runs', measured at steps 1 and 3 (one run per seed set, `conformance`'s tuple step). At each step
+    the production gate (ERROR_RATE over the run's every test, plus the finite-size allowance) rejects a damped row in
+    at most the binomial 99.9% quantile of the runs at the damped rows' share of that rate (underpowered rows are no
+    rejection: the planted test holds their power at the fault's size); the rows across an eps crossover (SOAP's
+    matrices past step one) are undetermined, naming their premise."""
+    measured = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=(1, 3),
+                                        derivation=_family_derivation(family),
+                                        base_betas=domain_betas(optimizer.transform),
+                                        seed_offset=MLP["seeds"] * (SEED_SETS * i + k + 1)))
+                for i, (family, (optimizer, _)) in enumerate(FAMILIES.items()) for k in range(SEED_SETS)]
     assert _crossed(SOAP, 3) and not _crossed(SOAP, 1)
-    share = max(ERROR_RATE * n_tests([c for c in _damped(checks) if c.undetermined is None]) / n_tests(checks)
-                for _, checks in runs)
-    rejections = sum(bool(_gated(checks)[0]) for _, checks in runs)
-    assert rejections <= scipy.stats.binom.ppf(0.999, len(runs), share)
+    for step in (1, 3):
+        runs = [(optimizer, by_step[step]) for optimizer, by_step in measured]
+        for optimizer, checks in runs:
+            assert _gated(checks)[2] == _crossed(optimizer, step)
+            assert all(EIGENBASIS_DIAGONAL_GRADIENT.name in c.undetermined for c in _damped(checks) if c.undetermined)
+        share = max(ERROR_RATE * n_tests([c for c in _damped(checks) if c.undetermined is None]) / n_tests(checks)
+                    for _, checks in runs)
+        rejections = sum(bool(_gated(checks)[0]) for _, checks in runs)
+        assert rejections <= scipy.stats.binom.ppf(0.999, len(runs), share), step
 
 
 def _planted(monkeypatch, family_class, shift):
