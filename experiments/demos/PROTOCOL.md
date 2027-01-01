@@ -221,7 +221,7 @@ Ranges over the laws:
 
 | variant | stated | arm | axis | predicted optimum drift | exponent-mismatch slope interval | mismatched updates | engine factors (unread) |
 |---|---|---|---|---|---|---|---|
-| dense | 197 | Engine | width | undetermined | not derived |  |  |
+| dense | 198 | Engine | width | undetermined | not derived |  |  |
 | dense |  | SP | width | falls | [-1, 0] | `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
 | dense |  | μP | width | undetermined | not derived |  |  |
 
@@ -320,3 +320,5 @@ priced.
   given their premises, K3's apply, and both have a release-tier gate (the replica coverage test); both
   stay not ready on it (lost coverage; DeepSeek also listed width misses). No plan change.
 - 2026-12-09, before any run (review): the readiness table cites its counts' sources. No plan change.
+- 2027-01-01, before any run (engine updated): the dense entry's stated premises regenerated (the read-key premises,
+  then train 12's term-read premise); predictions unchanged. No plan change.

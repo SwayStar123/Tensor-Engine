@@ -685,6 +685,7 @@
     "summed backward noncancellation",
     "summed terms not anticorrelated",
     "symmetric activation input",
+    "term reads hold of the executed op",
     "tested-use noncancellation",
     "traced power laws along width",
     "trained random backward independence",
