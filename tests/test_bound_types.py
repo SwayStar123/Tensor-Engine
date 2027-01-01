@@ -13,10 +13,22 @@ from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unattained, attains_table, gated,
                                              settled)
 from tensor_engine.claims.core import Bounds, shifted
+from tensor_engine.defn import memo
 from tensor_engine.exponents import carries_axis
 from tensor_engine.onset import zero_at_init
-from tests.test_claims_positivity import (GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops,
-                                          returned)  # noqa: F401  (`returned`: every key the rules return)
+from tensor_engine.provenance import memoized
+from tests.test_claims_positivity import (GRAPHS, _calls, _default_assumptions, _instrumented, _param_variants,
+                                          distinct_ops, rule_keys)
+
+
+@pytest.fixture(scope="module")
+def returned():
+    """Every key the rules return (`test_claims_positivity`'s fixture), instrumented and read in one memo scope, as a
+    derive reads them (outside one every reading reruns)."""
+    with memoized({}), memo.scope():
+        defaults = {}
+        return rule_keys(distinct_ops(((op, graph) for graph in _instrumented() for op in graph.ops), defaults),
+                         defaults)
 
 
 def test_every_claim_a_rule_reads_declares_its_bounds(returned):
@@ -38,11 +50,9 @@ def _exposure(factor) -> str:
     return "upper_only row of an EXACT or LOWER claim"
 
 
-def _upper_terms(op, graph, a, table):
+def _upper_terms(op, a, table, structure, unattained):
     """(call, role, exposure) of every term a rule call returns at op on symbolic inputs that rests on a factor every
     alternative of which is upper_only at op (`attainment.gated`), and whether the typed run tagged it."""
-    structure = InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
-    unattained = Unattained(graph, lambda: structure)
     found = []
     for params in _param_variants(op):
         for direction, channel, sign, present in _calls(op):
@@ -69,13 +79,18 @@ def _upper_terms(op, graph, a, table):
 def _untagged() -> dict[str, frozenset]:
     """Exposure -> the (op kind, direction, role) of the upper_only-settled terms the typed run leaves untagged, over
     every op signature of the positivity graphs at their default assumptions."""
-    table, defaults = attains_table(), {}
-    ops = distinct_ops(((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops), defaults)
+    table, defaults, readings = attains_table(), {}, {}
     found: dict[str, set] = {}
-    for op, graph in ops:
-        for call, role, exposure, tagged in _upper_terms(op, graph, _default_assumptions(graph, defaults), table):
-            if not tagged:
-                found.setdefault(exposure, set()).add((op.kind, call[0], role))
+    with memoized({}), memo.scope():
+        for op, graph in distinct_ops(((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops),
+                                      defaults):
+            if graph not in readings:
+                structure = InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
+                readings[graph] = structure, Unattained(graph, lambda structure=structure: structure)
+            for call, role, exposure, tagged in _upper_terms(op, _default_assumptions(graph, defaults), table,
+                                                             *readings[graph]):
+                if not tagged:
+                    found.setdefault(exposure, set()).add((op.kind, call[0], role))
     return {exposure: frozenset(rows) for exposure, rows in found.items()}
 
 
