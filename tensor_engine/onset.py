@@ -311,6 +311,7 @@ def _signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]], m
 
 def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]], memo: dict) -> frozenset[str]:
     from .defn import term
+    from .defn.bounds import CountRatio, NominalCount
     if isinstance(t, term.Input):
         return inputs[t.index]
     if isinstance(t, term.Param):
@@ -321,6 +322,8 @@ def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str
         mean, second = t.law.moments(_BASE_STEP)
         return _closed({FINITE, POS}) if second == mean ** 2 and mean > 0 else frozenset()    # no variance: its mean
     if isinstance(t, term.Const):
+        if isinstance(t.value, (CountRatio, NominalCount)):     # a ratio of counts: positive at every build
+            return _closed({POS, FINITE})
         try:
             v = t.resolve(_BASE_STEP)
         except _BeyondBase:      # it reads more of a step than the base gives: no sign
@@ -387,6 +390,10 @@ def _arith(t, args: list[frozenset[str]], leaves: dict[str, frozenset[str]]) -> 
     a = ACTIVATIONS.get(fn.partition("@")[0])
     if a is not None and a.strictly_positive and FINITE in args[0]:
         return _closed({POS})                               # its finite outputs are positive
+    if a is not None and a.zero_at_zero and a.monotone and (
+            POS in args[0] and not any(hi > 0 for _, hi in a.flat)
+            or NONZERO in args[0] and a.strictly_monotone and not a.nonnegative):
+        return _closed({NONZERO} | ({NONNEG} if a.nonnegative else set()))    # one-to-one where it reads: phi(0) = 0
     return frozenset()
 
 
