@@ -126,12 +126,16 @@ class Desideratum:
     frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
     witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
     form: Callable | None = field(default=None, compare=False, repr=False)  # a witness term -> its alternatives
-    # the visible terms' alternatives beyond the witness (upper-only among them): read only to refute (`necessary`)
-    possible: tuple[Affine, ...] = field(default=(), compare=False, repr=False)
+    # the visible terms' alternatives beyond the witness (upper-only among them): read only to refute (`necessary`);
+    # None where the row's own offset is upper-only, so that no row is necessary
+    possible: tuple[Affine, ...] | None = field(default=(), compare=False, repr=False)
 
-    def necessary(self) -> Desideratum:
+    def necessary(self) -> Desideratum | None:
         """This row over every visible term: what any point meeting the desideratum must satisfy, witnessed or not."""
-        return self if not self.possible else Desideratum("necessary", self.alternatives + self.possible, self.why)
+        if self.possible is None:
+            return None
+        return self if not self.possible else Desideratum("necessary", self.alternatives + self.possible, self.why,
+                                                          frozen=self.frozen)
 
     def __post_init__(self):
         if self.family not in WITNESSED:
@@ -146,7 +150,7 @@ class Desideratum:
         """This row with every alternative (and its form, so they stay derived from the witness) mapped by ``fn``."""
         form = None if self.form is None else _Mapped(self.form, fn)
         return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form,
-                       possible=tuple(map(fn, self.possible)), **changes)
+                       possible=None if self.possible is None else tuple(map(fn, self.possible)), **changes)
 
 
 class DesiderataReport:

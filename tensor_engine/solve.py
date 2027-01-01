@@ -307,7 +307,7 @@ class Build:
     @cached_property
     def necessary(self) -> tuple[Desideratum, ...]:
         """The desiderata over every visible term (`Desideratum.necessary`), pruned and split again: what refutes."""
-        rows = _pruned([d.necessary() for d in self.pruning.before]).after
+        rows = _pruned([n for d in self.pruning.before if (n := d.necessary()) is not None]).after
         return rows + _term_splits(rows, self.terms, self.frozen_terms, self.pieces, self.held)
 
     @property
@@ -2013,10 +2013,12 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     ctx = _LPContext(a, known)
     desiderata: list[Desideratum] = []
 
-    def compare(family, why, offset, witness, visible):
-        """A witnessed row ``offset - t`` per witness term, over ``visible`` (every term, upper-only ones too) to refute."""
+    def compare(family, why, offset, witness, visible, refutes=True):
+        """A witnessed row ``offset - t`` per witness term, over ``visible`` (every term, upper-only ones too) to
+        refute; none refutes where ``offset`` reads an upper-only term."""
         seen = set(witness.terms)
-        possible = tuple(offset - t for t in dict.fromkeys(map(unmarked, visible)) if t not in seen)
+        possible = (tuple(offset - t for t in dict.fromkeys(map(unmarked, visible)) if t not in seen) if refutes
+                    else None)
         desiderata.append(Desideratum(family, tuple(offset - t for t in witness.terms), why, witness=witness,
                                       form=Below(offset), possible=possible))
 
@@ -2311,8 +2313,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             upper = terms if at_exact is None else at_exact
             visible = upper[Channel.SHARED] + upper[Channel.LOCAL] or (
                 upper[Channel.PROP] + upper[Channel.PROP_GROWN] + start_terms)
-            for f in init if own else ():
-                compare("non_lazy", why, Affine(ONE) + f - budget, own, visible)
+            for f, typed_f in zip(init, forward_typed[out]) if own else ():
+                compare("non_lazy", why, Affine(ONE) + f - budget, own, visible, refutes=not marked(typed_f))
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -6712,7 +6714,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         """A conflict where the desiderata over every visible term (`Build.necessary`) are infeasible too; else why
         the order solution is kept: the witnessed alternatives are lower bounds, whose infeasibility refutes nothing."""
         requested = stability + mandatory(axis) + enforced()
-        if any(item.possible for item in enforced()):
+        if any(item.possible != () for item in enforced()):
             necessary = stability + mandatory(axis) + desiderata_build().necessary
             try:
                 with _probing():
