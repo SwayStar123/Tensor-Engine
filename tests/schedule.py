@@ -15,6 +15,7 @@ import json
 import math
 import os
 import statistics
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,6 +35,7 @@ REFERENCE_CORES = 16
 MARGIN_GIB = 1.5            # `--memory-budget`'s Linux default: MemTotal less this
 SUITE_SECONDS = 3600.0      # the full suite's budget on the reference box
 ITEM = "\t"                         # the replay's item ids: unit, ITEM, index
+ROWS_BASE = "TE_ROWS_BASE"          # a commit, set by a train before it writes the tables (`row_mismatches`)
 # (flag, option destination) of the selections that run part of a file; the cache options exist only with the
 # cacheprovider plugin
 PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("--deselect", "deselect"), ("--nodes-from", "nodes_from"),
@@ -93,6 +95,18 @@ def suite_files():
 
 def read(table):
     return json.loads(table.read_text())
+
+
+def row_mismatches(units, table, key):
+    """The ``units`` without a row in ``table``'s ``key`` and its rows of no unit. A train testing a tree whose tables
+    it has yet to write (`ROWS_BASE`: its base commit) misses no row for a unit the base's table has none for."""
+    rows = read(table)[key].keys()
+    missing = units - rows
+    if base := os.environ.get(ROWS_BASE):
+        shown = subprocess.run(["git", "show", f"{base}:{table.relative_to(ROOT).as_posix()}"], cwd=ROOT,
+                               capture_output=True, text=True, check=True).stdout
+        missing &= json.loads(shown)[key].keys()
+    return sorted(missing), sorted(rows - units)
 
 
 def weights(times, units):

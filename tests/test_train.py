@@ -21,7 +21,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests import child_process
+from tests import child_process, schedule
 
 ROOT = Path(__file__).resolve().parent.parent
 # the real runner, plugin and the modules they import; the toy's build and regen are stubs
@@ -215,6 +215,16 @@ def test_fake():
 
 def test_red():
     assert False
+"""
+# the suite's rows test on the times table (`FILE_TIMES`), a unit per file
+ROWS = """from pathlib import Path
+
+from tests.schedule import FILE_TIMES, row_mismatches
+
+
+def test_rows():
+    units = {path.as_posix() for path in Path("tests").glob("test_*.py")}
+    assert row_mismatches(units, FILE_TIMES, "seconds") == ([], [])
 """
 SKIPPED = "import pytest\n\n\ndef test_fake():\n    pytest.skip()\n"
 HEADER = "# known reds\n"
@@ -413,25 +423,37 @@ def test_a_branch_adding_test_cost_or_raising_the_budget_is_dropped_with_its_num
 
 
 @pytest.mark.parametrize("fault", [False, True])
-def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the_whole_suite(toy, fault):
+def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the_whole_suite(toy, fault, monkeypatch):
     """Reruns take the failing nodes alone: test_b of the order file passes so, and reruns with its unit, so it is not
     flaky; test_needs' test_b fails alone everywhere, so master's failing alone excuses nothing; a collection error is
     its file's node, and a known red of that file on master excuses nothing; the passing test of test_big reruns only
     in b0, which fails others of its unit. Master reruns alone on the 3 workers, then b0 and b1 beside each other on
-    3 // 2 each; their plain tests overlap, their Lean ones never do."""
+    3 // 2 each; their plain tests overlap, their Lean ones never do.
+    Both branches add a unit, which has no row until the land writes it: the rows test fails only the one leaving a row
+    of no unit. A row the base has is still missed."""
     bare, clone, home = toy
+    units = [f"tests/test_{name}.py" for name in ("big", "core", "fake", "import", "needs", "rows")]
+    rows = {unit: [0.1, 1] for unit in units}
     on_master(clone, {"tests/test_big.py": BIG, "tests/test_import.py": IMPORT, "tests/test_needs.py": NEEDS,
+                      "tests/test_rows.py": ROWS, "tests/file_times.json": json.dumps({"seconds": rows, "wall": None}),
                       "tests/known_reds.txt": HEADER + "tests/test_import.py::test_red\n"})
     order = ORDER if fault else ORDER.replace("assert not state", "pass")
-    branch(clone, "red", {"tests/test_order.py": order, **({"x.txt": "x"} if fault else {})})
+    stale = json.dumps({"seconds": rows | {"tests/test_gone.py": [0.1, 1]}, "wall": None})
+    branch(clone, "red", {"tests/test_order.py": order,
+                          **({"x.txt": "x", "tests/file_times.json": stale} if fault else {})})
     branch(clone, "good", {"tests/test_other.py": NOTED.replace("{name}", "other")})
     done = start(clone, home, "red", "good", workers=3)
     assert done.returncode == 0, done.stdout + done.stderr
     assert log(bare)[1:] == ["work"] * (1 if fault else 2) + ["other", "init"]
     assert ("skipped red (fails alone on master: tests/test_big.py::test_lean, tests/test_big.py::test_plain, "
-            "tests/test_import.py, tests/test_needs.py::test_b, tests/test_order.py::test_b (see"
-            in report(home)) == fault
+            "tests/test_import.py, tests/test_needs.py::test_b, tests/test_order.py::test_b, "
+            "tests/test_rows.py::test_rows (see" in report(home)) == fault
     assert ("2 rounds" in report(home)) == fault
+    monkeypatch.setattr(schedule, "ROOT", clone)        # the clone's master is the base: a deleted row is missed
+    monkeypatch.setenv(schedule.ROWS_BASE, "master")
+    table = clone / "tests/file_times.json"
+    table.write_text(json.dumps({"seconds": {unit: row for unit, row in rows.items() if unit != "tests/test_fake.py"}}))
+    assert schedule.row_mismatches({*units, "tests/test_new.py"}, table, "seconds") == (["tests/test_fake.py"], [])
     assert runs(home).count("other") == (3 if fault else 2)       # the cost run, then each verify round
     if not fault:
         return

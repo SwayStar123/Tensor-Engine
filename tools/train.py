@@ -20,6 +20,8 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   in its unit: flaky), then on master, then on each branch alone (failing alone: again with its unit; Lean items one
   at a time across the trees): master failing it excepts it (reported, never blamed); a branch reproducing it is
   dropped; else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new round.
+  Until land writes the tables, the rows test misses no row for a unit without one on the base
+  (`schedule.ROWS_BASE`); a stale or deleted row fails it.
 - land: re-squash onto a moved master (`follow`); write the tables, drop the known reds that passed, check the tests
   reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
 - postmerge: the whole suite on the pushed master, once: a normal run, its tables (the suite budget ratcheted down
@@ -155,7 +157,11 @@ class Train:
 
     def env(self, tree: Path) -> dict:
         path = os.pathsep.join(filter(None, [str(tree), os.environ.get("PYTHONPATH")]))
-        return {**os.environ, "PYTHONPATH": path, "DISK_CACHE_ROOT": str(self.dir / "cache" / tree.name)}
+        env = {**os.environ, "PYTHONPATH": path, "DISK_CACHE_ROOT": str(self.dir / "cache" / tree.name)}
+        env.pop(premerge.schedule.ROWS_BASE, None)
+        if not (self.state.get("baseline") or "final" in self.state):     # the tables are yet to be written
+            env[premerge.schedule.ROWS_BASE] = self.state["base"]
+        return env
 
     def master(self) -> str:
         git(self.repo, "fetch", REMOTE, "master")

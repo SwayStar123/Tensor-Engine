@@ -16,7 +16,7 @@ from _pytest.reports import TestReport
 from tests import schedule, suite_budget, verdicts
 from tests.child_process import cores
 from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, READERS, ROOT, SUITE_SECONDS, WORKERS, projected_run, read,
-                            unit_of, weights)
+                            row_mismatches, unit_of, weights)
 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
 # a synthetic suite on two workers and a 12.25 GiB budget: (seconds, tests, increase, retained in GiB) per unit.
@@ -127,8 +127,8 @@ def suite_items() -> list[tuple[str, bool]]:
 def test_the_rows_are_the_units_the_suite_collects():
     """Each table has a row per unit the suite collects and none for a unit it no longer collects."""
     units = {unit_of(nodeid) for nodeid, _ in suite_items()}
-    for table in (read(FILE_TIMES)["seconds"], read(FILE_MEMORY)["units"]):
-        assert (sorted(units - table.keys()), sorted(table.keys() - units)) == ([], [])
+    for table, key in ((FILE_TIMES, "seconds"), (FILE_MEMORY, "units")):
+        assert row_mismatches(units, table, key) == ([], [])
 
 
 def test_the_readers_are_the_units_requesting_the_corpus():
