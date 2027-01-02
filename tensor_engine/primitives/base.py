@@ -3320,7 +3320,8 @@ def _same_pairs(out, index):
 def _joined_keys(op, parts, axis):
     restricted = [r for r in parts if r is not None]
     hidden = min((r.hidden for r in restricted), key=lambda h: h != MASKED)
-    if axis.sort in (term.POSITION, term.KEY) and all(r.hidden == hidden for r in restricted):
+    # each batch or query row is one part's row, each key column one part's column
+    if axis.sort in (term.BATCH, term.POSITION, term.KEY) and all(r.hidden == hidden for r in restricted):
         plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
         if plain and hidden == ZERO:
             return None

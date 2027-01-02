@@ -703,7 +703,7 @@
   "tests/test_derivation_certificate.py": [715.5, 51],
   "tests/test_derive_cache.py": [8.9, 12],
   "tests/test_desiderata.py": [428.4, 109],
-  "tests/test_desiderata_scan.py": [256.7, 1],
+  "tests/test_desiderata_scan.py": [256.0, 1],
   "tests/test_disk_cache.py": [546.6, 35],
   "tests/test_divisor_zeros.py": [8.4, 15],
   "tests/test_dropout.py": [105.9, 50],
