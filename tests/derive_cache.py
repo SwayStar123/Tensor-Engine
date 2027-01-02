@@ -126,7 +126,7 @@ class Pristine:
 
     def watch(self) -> None:
         """Note patches of engine modules, classes and containers by `MonkeyPatch.setattr` / `delattr` / `setitem` /
-        `delitem` and `mock.patch.dict`, until undone."""
+        `delitem` and `mock.patch` (`object`, `multiple`, `dict`), until undone."""
         from _pytest.monkeypatch import MonkeyPatch, derive_importpath
         from unittest import mock
         pristine = self
@@ -155,11 +155,11 @@ class Pristine:
                 return original(patcher, *args, **kwargs)
             return undone
 
-        def entering(original):
+        def entering(original, of_engine):
             @functools.wraps(original)
             def entered(patcher):
                 found = original(patcher)
-                if pristine.engine_container(patcher.in_dict):
+                if of_engine(patcher):
                     pristine.patching[id(patcher)] = patcher
                 return found
             return entered
@@ -167,8 +167,11 @@ class Pristine:
         MonkeyPatch.setattr, MonkeyPatch.delattr = attribute(MonkeyPatch.setattr), attribute(MonkeyPatch.delattr)
         MonkeyPatch.undo = undo(MonkeyPatch.undo)
         patch_dict = type(mock.patch.dict({}))
-        patch_dict._patch_dict = entering(patch_dict._patch_dict)
+        patch_dict._patch_dict = entering(patch_dict._patch_dict, lambda p: pristine.engine_container(p.in_dict))
         patch_dict._unpatch_dict = undo(patch_dict._unpatch_dict)
+        patcher = mock._patch     # `patch`, `patch.object` and `patch.multiple`
+        patcher.__enter__ = entering(patcher.__enter__, lambda p: pristine.engine_owner(p.target))
+        patcher.__exit__ = undo(patcher.__exit__)
 
     def engine_container(self, value) -> bool:
         return any(binding is value for bindings in self.seen.values() for binding in bindings.values())

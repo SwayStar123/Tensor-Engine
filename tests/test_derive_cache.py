@@ -7,6 +7,7 @@ import importlib.util
 import io
 import sys
 import warnings
+from unittest import mock
 
 import pytest
 
@@ -16,6 +17,7 @@ from tensor_engine.defn import memo
 from tensor_engine.exponents import _counter, search_budget
 from tensor_engine.rulelang.semantics import record_branches
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.primitives.feature_reduce import FeatureReduce
 from tests import derive_cache, disk_cache
 
 
@@ -43,6 +45,9 @@ def test_an_engine_container_patched_in_place_or_a_name_added_leaves_the_engine_
     assert pristine.intact()
     with monkeypatch.context() as patched:
         patched.setattr(solve, "hook_read_by_getattr", object(), raising=False)
+        assert not pristine.intact()
+    assert pristine.intact()
+    with mock.patch.object(FeatureReduce, "init_parity", lambda self, op, xs, sweep: xs[0]):    # adds the name
         assert not pristine.intact()
     assert pristine.intact()
 
