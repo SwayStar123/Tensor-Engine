@@ -542,8 +542,10 @@ class Derivation(DesiderataReport):
     deviation: dict[tuple[str, str], Mono | None] = field(default_factory=dict)
     # each residual stream's accumulated change per propagated channel (PROP, PROP_GROWN), the fixed point `_sweep` ends at
     streams: dict[str, dict] = field(default_factory=dict)
-    # an `attained_compared` tensor's start change (`Build.start_terms` at these scales, `_start_values`)
-    start_change: dict[str, Mono] = field(default_factory=dict, repr=False, compare=False)
+    # an `attained_compared` tensor's start change terms on this derivation's axes (`Build.start_terms`,
+    # `carried_start`), and the exact minimums' pieces they read
+    carried_terms: dict[str, tuple[Affine, ...]] = field(default_factory=dict, repr=False, compare=False)
+    carried_pieces: dict[Var, tuple[Affine, Affine]] = field(default_factory=dict, repr=False, compare=False)
     # by use output, each grown map's update-operator reading of its transform's step (`_grown_maps`; the step's other
     # parts: `_descriptor_operators`): () certified, the stated readings, None refuted
     grown_operators: dict[str, tuple[Stated, ...] | None] = field(default_factory=dict)
@@ -798,7 +800,7 @@ class Derivation(DesiderataReport):
         """``(change,)``: the change ``name``'s non-lazy comparison finds below its natural scale (None: no such
         change), else ``()``. Every tensor's whole change, an upper bound, is read; then an `attained_compared` tensor
         (any tensor, with ``attained``) as its row reads it: its attained own channels' change, else its attained
-        inherited change, beside its start change (`start_change`), times its own budget (`_own_budget`); any other
+        inherited change, beside its start change (`carried_start`), times its own budget (`_own_budget`); any other
         its own channels' part times that budget.
         ``reported``: an `exempt` tensor's whole change alone (exemption waives the part's comparison, never a proved
         laziness). ``proved``: the upper bounds alone, for every tensor. ``weights``: along that ray (axis -> rate),
@@ -809,7 +811,7 @@ class Derivation(DesiderataReport):
         pairs = [(self.delta[name], ONE)]
         if not proved and (attained or name in self.attained_compared):
             own = self.attained_own.get(name)
-            found = [self.attained_delta.get(name) if own is None else own, self.start_change.get(name)]
+            found = [self.attained_delta.get(name) if own is None else own, self.carried_start(name)]
             pairs.append((mono_max(v for v in found if v is not None), budget))
         elif self.own[name] is not None:
             pairs.append((self.own[name], budget))
@@ -829,6 +831,34 @@ class Derivation(DesiderataReport):
     def _own_budget(self, name: str) -> Mono:
         from .roles import stream_maps
         return _own_budget(self.graph.tensors[name].producer, stream_maps(self.graph))
+
+    def carried_start(self, name: str) -> Mono | None:
+        """``name``'s start change (`carried_terms`) at this derivation's scales, a lower bound: its largest term, each
+        variable at its value and an exact minimum at its pieces' smaller; a term reading a variable without one here
+        (a stream's change, which `_evaluate_returned` does not refresh, among them) is left out."""
+        def value(v: Var):
+            if v.kind in ("sigma", "mu"):
+                return getattr(self.params[v.owner], v.kind)
+            if v.kind == "grown":
+                return self.scales[v.owner].grown
+            if v.kind == "F":
+                return self.forward[v.owner]
+            if v.kind == "alpha":
+                return self.evaluated_factors[v.owner]
+            if v.kind == "M":
+                found = [scale(Affine.var(v) - piece) for piece in self.carried_pieces[v]]
+                return None if None in found else mono_min(found)
+            return None
+
+        def scale(term: Affine) -> Mono | None:
+            total = term.const
+            for v, c in term.coeffs:
+                x = value(v) if c else ONE
+                if x is None:
+                    return None
+                total = total + x * c
+            return total
+        return mono_max(x for x in map(scale, self.carried_terms.get(name, ())) if x is not None)
 
     def uncancelled_non_lazy(self) -> list[str]:
         """The tensors of `_unattained_non_lazy` whose attained change meets their non-lazy comparison: non-lazy
@@ -2318,7 +2348,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             exempt.append(out.name)
         elif not attained:
             attained_compared.append(out.name)
-            if start_terms:     # its attained reading, beside the start change (`Derivation.start_change`)
+            if start_terms:     # its attained reading, beside the start change (`Derivation.carried_start`)
                 start_of[out.name] = [t for t in start_terms if not ctx.read_vars(t) & weak_updates]
         if with_desiderata and non_lazy and not _in_stream(op) and (attained or witnessed):
             why = f"{out.name}'s own change is not below its init scale"
@@ -6718,7 +6748,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         desiderata build's) its checks read."""
         build = desiderata_build()
         d.reads, d.exempt, d.attained_compared = reads, build.exempt, build.attained_compared
-        d.start_change = _start_values(build, d, rates)
+        d.carried_terms, d.carried_pieces = _carried_terms(build, rates)
         return d
 
     def violated(d: Derivation, weights: dict[str, Fraction], rates: dict[str, Fraction] | None = None
@@ -10738,36 +10768,19 @@ def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], untracked, ctx,
     return _Carried(tuple(dict.fromkeys(sources)), change, met)
 
 
-def _start_values(build: Build, d: Derivation, rates: dict[str, Fraction] | None) -> dict[str, Mono]:
-    """Each `Build.start_terms` tensor's start change at ``d``'s scales (its constants along ``rates``' ray where
-    given): its largest term, each variable read at ``d``'s value and an exact minimum at its pieces' smaller (both
-    lower bounds); a term reading a variable ``d`` holds no value for is left out."""
-    def value(v: Var):
-        if v.kind in ("sigma", "mu"):
-            return getattr(d.params[v.owner], v.kind)
-        if v.kind == "grown":
-            return d.scales[v.owner].grown
-        if v.kind == "F":
-            return d.forward[v.owner]
-        if v.kind == "alpha":
-            return d.evaluated_factors[v.owner]
-        if v.kind in ("S", "Sprop"):
-            return d.streams.get(v.owner, {}).get(Channel.PROP if v.kind == "Sprop" else Channel.PROP_GROWN)
-        if v.kind == "M":
-            pieces = [scale(Affine.var(v) - piece) for piece in build.pieces[v]]
-            return None if None in pieces else mono_min(pieces)
-        return None
-
-    def scale(term: Affine):
-        total = term.const if rates is None else along_scale(term.const, rates)
-        for v, c in term.coeffs:
-            x = value(v) if c else ONE
-            if x is None:
-                return None
-            total = total + x * c
-        return total
-    found = {name: mono_max(x for x in map(scale, terms) if x is not None) for name, terms in build.start_terms.items()}
-    return {name: x for name, x in found.items() if x is not None}
+def _carried_terms(build: Build, rates: dict[str, Fraction] | None) -> tuple[dict, dict]:
+    """`Build.start_terms` and the exact minimums' pieces they read, their constants along ``rates``' ray where given
+    (`Derivation.carried_terms`, `carried_pieces`)."""
+    def along(term: Affine) -> Affine:
+        return term if rates is None else Affine._make(along_scale(term.const, rates), dict(term.coeffs))
+    pieces = {}
+    todo = [v for terms in build.start_terms.values() for t in terms for v, _ in t.coeffs if v.kind == "M"]
+    while todo:
+        v = todo.pop()
+        if v not in pieces:
+            pieces[v] = tuple(map(along, build.pieces[v]))
+            todo += [u for piece in build.pieces[v] for u, _ in piece.coeffs if u.kind == "M"]
+    return {name: tuple(map(along, terms)) for name, terms in build.start_terms.items()}, pieces
 
 
 def _own_budget(op: Op, maps: dict[int, Mono]) -> Mono:

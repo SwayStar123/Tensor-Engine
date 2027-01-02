@@ -222,13 +222,14 @@ class DesiderataReport:
                 for r, ray in self.regimes().items() if r.diagnostic is diagnostic and ray not in (None, "unknown")]
 
     def _structure(self) -> None:
-        """Fill `reads`, `exempt` and `attained_compared` where the derivation was built by `evaluate` (not solved):
-        read them off the graph's desiderata build, which makes the non-lazy rows."""
+        """Fill `reads`, `exempt`, `attained_compared` and the carried start terms where the derivation was built by
+        `evaluate` (not solved): read them off the graph's desiderata build, which makes the non-lazy rows."""
         if self.reads is None or self.exempt is None or self.attained_compared is None:
             zero = {name for name, p in self.graph.params.items() if p.zero_init}
             from . import solve
             built = solve.build(self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {}, True)
             self.reads, self.exempt, self.attained_compared = built.reads, built.exempt, built.attained_compared
+            self.carried_terms, self.carried_pieces = solve._carried_terms(built, None)
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them

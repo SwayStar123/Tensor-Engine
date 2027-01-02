@@ -755,12 +755,12 @@ def test_block_attnres_with_a_derived_branch_multiplier():
 
 
 def test_the_reads_learn_through_the_stream_starts_carried_change():
-    """Each read is non-lazy by the stream start's change carried to it (`Derivation.start_change`) beside its attained
+    """Each read is non-lazy by the stream start's change carried to it (`Derivation.carried_start`) beside its attained
     readings, not by its upper bound: without that change every read compares lazy."""
     d = attnres_adam()[1]
     reads = {op.output.name for op in d.graph.ops if op.kind == "depth_read"}
-    assert not d.lazy() and set(d.start_change) == reads
-    d.start_change = {}
+    assert not d.lazy() and all(d.carried_start(name) for name in reads)
+    d.carried_terms = {}
     assert set(d.lazy()) == reads
 
 
