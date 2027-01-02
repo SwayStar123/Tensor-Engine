@@ -485,6 +485,19 @@ def chart_graph() -> Graph:
     return g
 
 
+def step_graph() -> Graph:
+    """Step leaves of a changing hidden state (a sign gate, a rounding) and of a fixed input (a floor)."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, width, "W_in")
+    gated = g.mul(h, g.step(h, "positive", "gate"), "gated")
+    fixed = g.linear(g.step(x, "floor", "floored"), width, "W_fixed")
+    joined = g.add(g.add(gated, g.step(h, "round", "rounded"), "joined"), fixed, "all")
+    g.loss(g.linear(joined, g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return g
+
+
 def selections_graph() -> Graph:
     """Selections of every index-map kind `defn.structure.repeats_positions` decides: an integer, a range, distinct
     and repeated indices, and no table (a mask enters as its table, `frontend._mask_positions`); each is a `reshape` op
@@ -550,6 +563,7 @@ GRAPHS = {
     "frontier_zero": zero_graph,
     "frontier_chart": chart_graph,
     "frontier_scan": scan_graph,
+    "frontier_step": step_graph,
     "frontier_layer_norm": layer_norm_graph,
     "frontier_zero_gain_norm": zero_gain_norm_graph,
     "frontier_floor_bound": floor_bound_graph,
@@ -2913,11 +2927,13 @@ def _attribute_accesses(active_reads):
     violations = []     # kept outside the rule, whose refusals `_expected_answer` catches
 
     def checked(fn, holds, broken):
-        # structure read whole whose reads decide no compared answer while ``holds(result, *args)``
+        # structure read whole whose reads decide no compared answer while ``holds(result, *args)``; its branches are
+        # the term's, certified by the core (`rows.certified`), not the rule model's
         read = snapshot(fn)
 
         def call(op, *args, **kwargs):
-            result = read(op, *args, **kwargs)
+            with outside():
+                result = read(op, *args, **kwargs)
             if not holds(result, *args):
                 violations.append(f"{op.kind} {op.output.name}: {broken}")
             return result
@@ -2937,7 +2953,11 @@ def _attribute_accesses(active_reads):
 
     def term(derive):
         quiet = snapshot(derive)
-        return lambda primitive, op: (quiet if consumers[0] else derive)(primitive, op)
+
+        def call(primitive, op):
+            with outside():     # the term's branches, as `checked`'s
+                return (quiet if consumers[0] else derive)(primitive, op)
+        return call
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
