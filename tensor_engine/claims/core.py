@@ -604,8 +604,7 @@ class Claim:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
         if (state := _USED.get()) is not None:
             state.log.append(self)
-        if (computed := _COMPUTED.get()) is not None:
-            computed.add(self.name)
+        _computed(self)
         self._read_regime(inputs)
         self._read_rests()
         read_log = _READS.get()
