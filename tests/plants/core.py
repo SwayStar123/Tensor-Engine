@@ -91,7 +91,7 @@ def _shift(built: bool, x=Mono()):
 
 def _rounded(reply: str):
     """`time_round` on a stand-in core replying ``reply`` to a round that reads nothing."""
-    with mock.patch.object(core, "_LIB", object()), mock.patch.object(core, "request", return_value=reply):
+    with mock.patch.object(core, "_LIB", object()), mock.patch.object(core, "_round_reply", return_value=reply):
         return core.time_round({}, 1, {}, (), core.TimeState())
 
 

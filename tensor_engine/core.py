@@ -824,12 +824,18 @@ def _read_keys(tokens) -> Keys:
     return frozenset((_unname(next(tokens)), int(next(tokens))) for _ in range(int(next(tokens))))
 
 
+@lru_cache(maxsize=256)
+def _round_reply(text: str) -> str:
+    """`request` of a `time.round`, cached: a derivation's recurrences repeat rounds."""
+    return request(text)
+
+
 @verified(lambda params, k, readings, upper, state: UNKNOWN)
 def time_round(params: Mapping[str, TimeParam], k: int, readings: Orders, upper: Collection[str],
                state: TimeState) -> TimeState | Unknown:
     """The state after step ``k`` read ``readings`` at ``state``, ``upper`` the parameters whose readings are upper
     ones (`Core/TimeStep.lean` `round`; its refusal, an update above `mu`, raises `TimeOverstep`)."""
-    status, _, answer = request(
+    status, _, answer = _round_reply(
         f"time.round {k} {_params(params)} {_orders(readings)} {len(upper)} {' '.join(map(_name, upper))} "
         f"{state.text}").partition(" ")
     if status != "ok":
