@@ -130,18 +130,30 @@ def _trailing_features(op) -> bool:
 
 
 def _coordinates_kept(op) -> bool:
-    """Whether each feature dim the regroup keeps keeps its coordinate: the dims are the layouts' last axes and the
-    entries after it are as many (its stride); an unknown extent keeps none."""
+    """Whether each feature dim the regroup keeps keeps its coordinate: row-major, the same extent and stride. Both
+    layouts recorded, its stride is the axes after it (the same multiset, singletons dropped); else the dims after it,
+    in layouts ending in the dims. An unknown extent keeps none."""
+    x, y = op.inputs[0].dims, op.output.dims
+    shared = [d for d in x if d in y and x.count(d) == y.count(d) == 1]
+    layouts = op.inputs[0].physical_layout, op.output.physical_layout
+    if None not in layouts:
+        return all(_stride(layouts[0], d) == _stride(layouts[1], d) is not None for d in shared)
     if not _trailing_features(op):
         return False
-    x, y = op.inputs[0].dims, op.output.dims
 
     def after(dims, d):         # the entries after d: their growth and the product of their base extents
         rest = dims[dims.index(d) + 1:]
         known = all(e.base_size is not None for e in rest)
         return sum((e.size for e in rest), ONE), math.prod(e.base_size for e in rest) if known else None
-    return all(after(x, d) == after(y, d) and after(x, d)[1] is not None
-               for d in x if d in y and x.count(d) == y.count(d) == 1)
+    return all(after(x, d) == after(y, d) and after(x, d)[1] is not None for d in shared)
+
+
+def _stride(layout: tuple, d) -> Counter | None:
+    """The recorded axes after ``d``'s own axis, singletons dropped; None where it has no one axis or an extent is
+    unknown."""
+    if layout.count(d) != 1 or "infer" in layout:
+        return None
+    return Counter(a for a in layout[layout.index(d) + 1:] if not _single(a))
 
 
 def _same_features(op) -> bool:

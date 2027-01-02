@@ -1238,7 +1238,8 @@ def test_derived_reads_match_the_gradient_support_of_compositions(name):
 def test_a_fold_covers_a_grid_unpatchify_but_not_a_hidden_input_coordinate():
     """`Map.covers` of a fold (`index_maps.fold_covers`, the core's `foldCovers`): a 2-D unpatchify whose patch dims
     are hidden keeps every seen input coordinate fixed by the output's; a packed input axis holding a dim named once
-    is seen, so folding it into an unrecorded output axis does not cover."""
+    is seen, so folding it into an unrecorded output axis does not cover. Unrecorded on both sides, each dim named
+    once, the fold's coordinates are the analysis' own: it covers, but not into a dim named twice."""
     from tensor_engine.graph import Dim, Tensor
     f2, c, d, n = Dim("f2", Mono(), 2), Dim("c", Mono(), 3), Dim("d", Mono(), 8), Dim("n", Mono(), 8)
     rows, cols = (("floordiv", ("input", "x", k), 2) for k in (2, 3))
@@ -1247,3 +1248,5 @@ def test_a_fold_covers_a_grid_unpatchify_but_not_a_hidden_input_coordinate():
     assert index_maps.fold_covers(patches, grid)
     packed = Tensor("q", (d, n, n), layout=("batch", ("mul", d, n), n))
     assert not index_maps.fold_covers(packed, Tensor("r", (n,), layout=("batch", 64, n)))
+    assert index_maps.fold_covers(Tensor("a", (d,)), Tensor("b", (n,)))
+    assert not index_maps.fold_covers(Tensor("a", (d,)), Tensor("b", (n, n)))

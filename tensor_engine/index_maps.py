@@ -379,14 +379,20 @@ def recorded_index(t: Tensor) -> int | None:
 def fold_covers(x: Tensor, y: Tensor) -> bool:
     """Whether a regroup of ``x``'s recorded layout into ``y``'s reads every point ``x``'s reads distinguish from a
     point ``y``'s reads distinguish (the core's `foldCovers`, premise `Map.covers`)."""
-    layouts = (x.physical_layout, y.physical_layout)
-    if None in layouts or any("infer" in layout for layout in layouts):     # an unknown extent names no one quantity
-        return False
+    if any("infer" in t.physical_layout for t in (x, y) if t.physical_layout is not None):
+        return False        # an unknown extent names no one quantity
     enc = _Encoder()
-    sides = [" ".join([str(len(t.physical_layout)), *(f"{enc.expr(a)} {int(s)}" for a, s in
-                                                      zip(t.physical_layout, _seen(t, t is x)))])
-             for t in (x, y)]
+    sides = [" ".join([str(len(axes)), *(f"{enc.expr(a)} {int(s)}" for a, s in axes)])
+             for axes in (_axes(x, True), _axes(y, False))]
     return ask(f"reads.covers {sides[0]} {sides[1]}") == "1"
+
+
+def _axes(t: Tensor, source: bool) -> list[tuple]:
+    """(extent, seen) per recorded axis. A tensor recording no layout is one axis of all its entries, seen where each
+    dim is named once: its coordinates are then the read analysis' own (the position and each dim)."""
+    if t.physical_layout is None:
+        return [("entries", all(t.dims.count(d) == 1 for d in t.dims))]
+    return list(zip(t.physical_layout, _seen(t, source)))
 
 
 def _seen(t: Tensor, source: bool) -> list[bool]:
