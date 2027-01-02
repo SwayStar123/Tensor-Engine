@@ -108,6 +108,7 @@ def pytest_configure(config):
     if budget is None and sys.platform != "linux" and config.getoption("dist", None) == "loadfile":
         raise pytest.UsageError("--dist loadfile off Linux needs --memory-budget GiB (no MemTotal default)")
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
+    gc.set_threshold(2000, 10, 100)     # full collections 10x rarer within a module: `module_boundary` collects all
     cached.freezing = config.stash[FREEZING]
     for line in ("corpus: needs tests/requirements-corpus.txt (aborts when missing)",
                  "torch_threads(count): run the test (or module) with this many torch intra-op threads",
