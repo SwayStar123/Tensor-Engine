@@ -58,6 +58,9 @@ or stated, never filled in empirically. Results resting on an approximation say 
   soundness proofs, compiled into the native library the engine calls (`tensor_engine/core.py`, `tools/build_core.py`).
   No Python twin. Without the compiled core the engine takes a conservative path, sound by construction, and states
   that the core was unavailable. The Lean-model-vs-torch boundary stays covered by differential tests.
+  The derivation itself moves into the core (stages S1-S5, `docs/research/core_derive_scope.md`; owner 2027-01-02):
+  a derivation needs the compiled core and is refused without it; the envelope order's Python copy stays as a
+  recorded twin until S5 deletes it; the migration is net-negative on its running balance, not per stage.
 - **Proofs replace tests.** Logic compiled from the verified core is tested only at its boundaries: a few
   Lean-vs-torch differential spot checks per op, release-model conformance and a smoke test. A change that moves
   logic into the core deletes the tests it makes redundant, each with one line on what now guarantees it.
