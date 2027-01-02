@@ -847,8 +847,7 @@ def test_a_typed_replay_equals_a_fresh_run_on_a_key_differing_in_one_component(c
         if changed == "zero_inits":
             assert call(L, ("s",)) == typed(L)
         else:
-            with requiring():
-                assert call(L) == typed(L)
+            assert requiring(call, L) == typed(L)
 
 
 def test_a_changed_binding_is_visible_inside_a_rule_scope():

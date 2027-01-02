@@ -2576,6 +2576,12 @@ def floor_bound(op: Op) -> bool:
     """Whether ``op``'s `Primitive.eps_moment` is proved at or below its epsilon at the base build: its rules then
     read the divisor at the epsilon (floor-bound branch), else at the quantity (eps-free). Read without the graph
     (a rule's op): only upper or exact sides decide it, which a stream never adds (`declared_base`)."""
+    return _floor_bound(op, core.available())
+
+
+@memo.dependent
+def _floor_bound(op: Op, native: bool) -> bool:
+    """`floor_bound`, shared per whether the core is built (``native``): its floor is the core's."""
     from . import of
     found = of(op).eps_moment(op, [ONE] * len(op.inputs), [declared_base(t) for t in op.inputs])
     return found is not None and found[1] >= 1 and found[2] in (EXACT, AT_MOST)

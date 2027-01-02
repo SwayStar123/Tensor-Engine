@@ -55,6 +55,7 @@ def test_an_opaque_context_read_can_use_the_output_factor_again(leaf):
 def test_series_reads_the_cores_coefficients_and_first_nonzero_pullback(tmp_path, monkeypatch):
     log = tmp_path / "series"
     monkeypatch.setenv("TE_CORE_LOG", str(log))
+    core.clear_cache()                  # the series request reaches the library, so the log holds it
     entrywise._reply.cache_clear()
     g = Graph()
     x = g.input("x", g.dim("d"), encoding="dense")

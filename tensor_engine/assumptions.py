@@ -18,7 +18,7 @@ from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 from .checks import Passed
-from .exponents import ONE, Envelope, Mono, Var, is_mono, ray_label
+from .exponents import ONE, Envelope, Mono, Var, cached_hash, is_mono, ray_label
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -243,6 +243,7 @@ WRITES_MEAN_ZERO_OVER_DEPTH = Premise("writes mean zero over depth")
 DEPTH_TIED_BLOCKS = Premise("depth-tied blocks")
 
 
+@cached_hash         # hashed wherever statements are deduplicated; its generated hash reads nine fields
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform

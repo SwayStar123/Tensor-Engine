@@ -5,10 +5,11 @@ is also proved, but not its rule replay. The onset recurrence's state is echoed 
 trip is proved down to the tokens (`round_roundTrip`).
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
-platform. A request is text (`Core/Api.lean` dispatches it; scales as `Core/ScaleApi.lean` encodes them); replies are
-cached per process, by the scales as written (equal scales written differently are separate entries), and read at every
-call. With ``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated
-line; ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
+platform. A request is text (`Core/Api.lean` dispatches it; scales as `Core/ScaleApi.lean` encodes them); the core is
+a function of that text, so replies are cached per process by the request as written (equal scales written differently
+are separate entries), and read at every call. With ``TE_CORE_LOG`` set to a path, every request the library answers
+appends itself and its reply to that file as a tab-separated line; ``python -m tensor_engine.core replay <log>`` re-runs
+a log in the core and in `exponents`.
 
 Without the library, or with one built from other Lean sources than the checkout's (`core_sources`; decided once at
 import), a core call refuses or uses its conservative fallback (`verified`).
@@ -111,6 +112,12 @@ def request(text: str) -> str:
     if _LIB is None:
         raise CoreError(f"{UNAVAILABLE.name}: {LIBRARY} is not built, or not from this checkout's Lean sources "
                         "(tools/build_core.py)")
+    return _answered(text)
+
+
+@lru_cache(maxsize=1 << 11)
+def _answered(text: str) -> str:
+    """The library's reply to ``text``, logged where it is asked."""
     data = text.encode()
     handle = _LIB.te_core_request(data, len(data))
     try:
@@ -302,6 +309,7 @@ def _answer(op: str, fx, fy):
 
 
 def clear_cache() -> None:
+    _answered.cache_clear()
     _action.cache_clear()
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
