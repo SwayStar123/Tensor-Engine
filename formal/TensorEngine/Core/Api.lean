@@ -9,6 +9,7 @@
 import TensorEngine.Core.NestApi
 import TensorEngine.Core.Queries
 import TensorEngine.Core.SolverData
+import TensorEngine.Core.SweepBench
 import TensorEngine.Core.Witness
 
 namespace TensorEngine.Core.Api
@@ -25,6 +26,9 @@ def call (request : String) : String :=
     | "product" :: lines => Cert.productAnswer ("\n".intercalate lines)
     | "witness" :: certificate => Witness.answer ("\n".intercalate certificate)
     | "solver" :: data => SolverData.answer ("\n".intercalate data)
+    | "rulecheck" :: rest => SweepBench.answer ("rulecheck" :: rest)
+    | "sweep-bench" :: rest => SweepBench.answer ("sweep-bench" :: rest)
+    | "algebra-bench" :: rest => SweepBench.answer ("algebra-bench" :: rest)
     | first :: certificate => match first.dropPrefix? "cert-whatif " with
       | some families => Cert.answer ("\n".intercalate certificate) (families.toString.splitOn "|")
       | Option.none => query request
