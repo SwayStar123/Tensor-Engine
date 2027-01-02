@@ -471,15 +471,17 @@ def upstream_tails_graph() -> Graph:
 
 
 def chart_graph() -> Graph:
-    """A two-degree profile and a unit-only profile exercise both arms of the chart rules."""
+    """Two-degree profiles, with a flat and a growing slope near zero, and a unit-only profile exercise both arms of
+    the chart rules."""
     from tensor_engine.defn import term as t
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
     x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
     skip = t.co("add", x, t.co("pow", x, t.Const((), 3)))
+    even = t.co("add", t.co("pow", x, t.Const((), 2)), t.co("pow", x, t.Const((), 4)))
     out = g.dim("out")
-    for i, expr in enumerate((skip, t.co("exp", t.co("neg", x)))):
+    for i, expr in enumerate((skip, t.co("exp", t.co("neg", x)), even)):
         y = g.define(t.Defn(expr), [h], f"region{i}")
         g.loss(g.linear(y, out, f"head{i}"), CROSS_ENTROPY)
     return g
@@ -2326,7 +2328,8 @@ def _partial_coherence_queries() -> dict:
 def _coherent_members_queries() -> dict:
     """A broadcast group's backward where its members' sum is read coherent: G growing members of one input, through
     abs (even in each W_c), averaged into a fixed readout, so `provenance.copy_sums` reads the sum a bound and
-    `refresh_use_attrs` sets ``coherent_members`` (the graph of `test_copy_sum._grouped_members`)."""
+    `refresh_use_attrs` sets ``coherent_members`` (the graph of `test_copy_sum._grouped_members`); unrouted, then
+    routed over its members (a sparse aligned sum over the active ones)."""
     g = Graph()
     members, h, one = g.dim("G", width=1), g.dim("h", base_size=8), g.dim("one", base_size=1)
     e = g.linear(g.input("tok", (g.dim("vocab", base_size=16),), "one_hot"), (g.dim("d", base_size=8),), "E")
@@ -2337,9 +2340,14 @@ def _coherent_members_queries() -> dict:
     refresh_use_attrs(g)
     op = next(op for op in g.ops if op.kind == "grouped")
     assert op.attrs["coherent_members"]
-    return _direct_query(g, "grouped", "backward", [Mono.of(width=Fraction(1, 3))],
-                         p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None),
-                         assumptions=solve.resolve_assumptions(g, Assumptions(gradient_scale="init")))
+    queries = {}
+    for support in (None, Mono.of(width=Fraction(1, 2))):
+        if support is not None:
+            op.attrs.update(support_over=members, support=support)
+        queries.update(_direct_query(g, "grouped", "backward", [Mono.of(width=Fraction(1, 3))],
+                                     p=rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None),
+                                     assumptions=solve.resolve_assumptions(g, Assumptions(gradient_scale="init"))))
+    return queries
 
 
 def _coherent_param_queries() -> dict:
@@ -3576,6 +3584,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
         ("scan", "fn"): ("sum", "prod"),    # a prefix product reads a regime, a sum does not
+        ("step", "fn"): ("positive", "round"),      # an indicator, a rounding
         "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not
         "slice": (False, True),
     }
