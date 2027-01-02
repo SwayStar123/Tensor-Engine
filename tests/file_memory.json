@@ -2217,6 +2217,7 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.offset:Offset.limit]": [0.0, -0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.offset:Offset.offset]": [-0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.offset:_constant]": [-0.0, 0.0],
+  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.pool:Pool.conformance_case.<locals>.predictions]": [0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.pool:Pool.first_step.<locals>.backward]": [0.0, -0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.pool:Pool.first_step.<locals>.carried]": [0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.pool:Pool.first_step]": [0.0, 0.0],
