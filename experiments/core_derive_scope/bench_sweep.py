@@ -63,7 +63,8 @@ def main(name, opt="adam"):
         rd._sweep_query(args, calls=all_calls)
     except rd.rf.Piecewise:
         cases = []
-        for rates in rd._rays(rd._evaluation_axes(all_calls)):
+        rays = rd._rays(rd._evaluation_axes(all_calls))
+        for rates in rays[:int(os.environ.get("BENCH_RAYS", len(rays)))]:     # each ray rebuilds its graph
             along = rd._pinned(rd._along_args(args, rates))
             cases.append((along, rd._propagate_calls(along)))
     rows = []
@@ -88,7 +89,7 @@ def main(name, opt="adam"):
         bk = timed(lambda: core.request(f"sweep-bench\n{k}\n{query}"), 3)
         per_eval = (min(bk) - min(b1)) / (k - 1)
         rows.append((len(g.ops), n_sweeps, len(query), min(cold), min(warm), min(lean_call), min(b1), per_eval))
-    print(f"{name}/{opt}: {len(cases)} sweep queries (core={core.available()})")
+    print(f"{name}/{opt}: {len(cases)} sweep queries (core={core.available()})", flush=True)
     print("ops sweeps query_bytes py_cold_s py_warm_memo_s lean_call_s lean_parse+1eval_s lean_eval_s "
           "speedup_cold_vs_call speedup_cold_vs_eval")
     for r in rows:
