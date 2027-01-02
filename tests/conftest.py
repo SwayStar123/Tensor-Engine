@@ -59,8 +59,9 @@ from tensor_engine import core
 ROOT = Path(__file__).parent.parent
 # whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
 FREEZING = pytest.StashKey[bool]()
-COLLECTED = pytest.StashKey[float]()    # a freezing worker's lowest `tree_gib` at a boundary since its last full pass
-# frozen garbage a worker may carry: all workers together hold at most the margin the budget leaves unscheduled
+COLLECTED = pytest.StashKey[float]()    # a freezing worker's lowest `own_gib` at a boundary since its last full pass
+# the growth that triggers a full pass: carried garbage is live memory to the scheduler (never past the budget), so this
+# bounds only the packing it costs, at a reference worker's share of `schedule.MARGIN_GIB`
 FULL_COLLECT_GIB = schedule.MARGIN_GIB / schedule.WORKERS
 UNIT = pytest.StashKey[str]()      # the unit a worker runs
 PEAK = pytest.StashKey["TreePeak"]()  # the running unit's peak watch (`--verdicts`)
@@ -180,15 +181,14 @@ def tree_gib() -> float:
     running descendant wrote and maps alone (`descendants_gib`). Elsewhere: this process's RSS plus the descendants'
     USS."""
     if sys.platform == "linux":
-        return sum(status_gib("self")[field] for field in OWN) + descendants_gib()[0]
-    tree = psutil.Process()
-    total = tree.memory_info().rss
-    for child in tree.children(recursive=True):
+        return own_gib() + descendants_gib()[0]
+    total = 0
+    for child in psutil.Process().children(recursive=True):
         try:
             total += child.memory_full_info().uss
         except psutil.NoSuchProcess:     # it ended since the listing
             continue
-    return total / 2**30
+    return own_gib() + total / 2**30
 
 
 class TreePeak:
@@ -294,24 +294,31 @@ def pytest_unconfigure(config):
 def module_boundary(config):
     """A module's end, in every run: cached values and a failure's frames dropped, the unfrozen cyclic garbage
     collected, the freed pages returned. In a run that owns its freezes (`FREEZING`) the survivors are then frozen out
-    of later collections, and the frozen heap (earlier survivors, `cached` fills) is collected too only once the
-    worker's `tree_gib` exceeds its lowest since the last such collection by `FULL_COLLECT_GIB`: that pass walks the
-    whole heap (seconds on a derivation-heavy worker) and finds almost nothing the young pass left."""
+    of later collections, and the frozen heap (earlier survivors, `cached` fills) is collected too at the worker's first
+    boundary and then only once its `own_gib` exceeds its lowest since the last such pass by `FULL_COLLECT_GIB`: that
+    pass walks the whole heap (seconds on a derivation-heavy worker) and finds almost nothing the young pass left."""
     sys.last_exc = sys.last_type = sys.last_value = sys.last_traceback = None
     cached.clear()
     gc.collect()
     release_freed_memory()
     if not config.stash[FREEZING]:
         return
-    held = tree_gib()
-    floor = min(config.stash.get(COLLECTED, held), held)
-    if held - floor > FULL_COLLECT_GIB:
+    held = own_gib()
+    if COLLECTED not in config.stash or held - config.stash[COLLECTED] > FULL_COLLECT_GIB:
         gc.unfreeze()
         gc.collect()
         release_freed_memory()
-        floor = tree_gib()
-    config.stash[COLLECTED] = floor
+        config.stash[COLLECTED] = own_gib()
+    else:
+        config.stash[COLLECTED] = min(config.stash[COLLECTED], held)
     gc.freeze()
+
+
+def own_gib() -> float:
+    """This process's own memory, the part a collection can free: its `OWN` pages (Linux), else its RSS."""
+    if sys.platform == "linux":
+        return sum(status_gib("self")[field] for field in OWN)
+    return psutil.Process().memory_info().rss / 2**30
 
 
 @pytest.hookimpl(optionalhook=True)

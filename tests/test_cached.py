@@ -1,6 +1,6 @@
 """`tests/cached.py`: the key binds arguments with defaults applied, `copied` hands out independent copies, a
 signature the key cannot be built from is refused, a fill in a freezing run freezes after collecting, and a module
-boundary collects frozen garbage once it holds `conftest.FULL_COLLECT_GIB`."""
+boundary walks the frozen heap at its first call, then once memory grew `conftest.FULL_COLLECT_GIB` past its floor."""
 import copy
 import gc
 import weakref
@@ -58,26 +58,30 @@ def test_a_freezing_fill_collects_then_freezes(monkeypatch):
     assert frozen == [True]
 
 
-def frozen_cycle(payload):
-    """A weak reference to a dropped, frozen reference cycle holding ``payload``."""
-    cycle = _Node()
-    cycle.me, cycle.payload = cycle, payload
-    gc.freeze()
-    return weakref.ref(cycle)
-
-
-def test_a_boundary_collects_the_frozen_heap_only_once_its_garbage_holds_the_threshold(pytestconfig):
-    if not pytestconfig.stash[conftest.FREEZING]:
-        pytest.skip("the run does not own its freezes: a boundary here would freeze its caller's heap")
+def test_a_boundary_walks_the_frozen_heap_first_then_once_memory_grew_past_the_threshold(monkeypatch):
+    step = conftest.FULL_COLLECT_GIB
+    # own_gib in call order: a boundary reads it once, and again after a full pass
+    readings = iter([1.0, 1.0, 1.0 + 0.6 * step, 1.0 + 1.2 * step, 0.5, 0.4, 0.4 + 1.5 * step, 0.6, 0.6 + 0.5 * step])
+    calls = []
+    monkeypatch.setattr(conftest, "own_gib", lambda: next(readings))
+    monkeypatch.setattr(conftest, "release_freed_memory", lambda: None)
+    monkeypatch.setattr(cached, "clear", lambda: None)      # the running module's entries stay
+    monkeypatch.setattr(gc, "collect", lambda: calls.append("collect"))
+    monkeypatch.setattr(gc, "unfreeze", lambda: calls.append("unfreeze"))
+    monkeypatch.setattr(gc, "freeze", lambda: calls.append("freeze"))
     config = type("Config", (), {"stash": pytest.Stash()})()
     config.stash[conftest.FREEZING] = True
-    conftest.module_boundary(config)
-    small = frozen_cycle(b"x" * 2**10)
-    conftest.module_boundary(config)
-    assert small() is not None, "a boundary walked the frozen heap for garbage below the threshold"
-    large = frozen_cycle(b"x" * int(2 * conftest.FULL_COLLECT_GIB * 2**30))
-    conftest.module_boundary(config)
-    assert (small(), large()) == (None, None)
+    full = ["collect", "unfreeze", "collect", "freeze"]
+    young = ["collect", "freeze"]
+    walked = []
+    # first; growth below the threshold, then past it in total; down below the reset (the floor follows); past the
+    # lowered floor; growth below the threshold over the new reset
+    for _ in range(6):
+        calls.clear()
+        conftest.module_boundary(config)
+        assert calls in (full, young), calls
+        walked.append(calls == full)
+    assert walked == [True, False, True, False, True, False]
 
 
 @pytest.mark.parametrize("variadic", ["*args", "**kwargs"])
