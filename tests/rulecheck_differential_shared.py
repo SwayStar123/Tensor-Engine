@@ -2936,7 +2936,7 @@ def _attribute_accesses(active_reads):
 
     def checked(fn, holds, broken):
         # structure read whole whose reads decide no compared answer while ``holds(result, *args)``; its branches are
-        # the term's, certified by the core (`rows.certified`), not the rule model's
+        # outside the branch gate: Lean models no terms, so no query compares them (`tests/test_rulecheck.py`)
         read = snapshot(fn)
 
         def call(op, *args, **kwargs):

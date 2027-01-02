@@ -204,8 +204,9 @@ def test_model_reads_the_claims_rules_py_reads():
 # ----- the branch gate -----------------------------------------------------------------------------------------------
 # Every branch (an arm of an `if` / `elif` / `else`, of a conditional expression, an `except` handler: see
 # tests/branch_coverage.py for what counts and what does not) of the rules the Lean model covers (rules.py's
-# dispatchers and helpers, the modelled primitives' forward / delta / backward / param_activation and what they call)
-# must run while the differential test's queries are evaluated. These do not, each for a reviewed reason; the gate
+# dispatchers and helpers, the modelled primitives' forward / delta / backward / param_activation and what they call,
+# but an op's term: its derivation, a rule set's binding to it and the backward's pullback, which Lean does not model
+# and no branch gate covers) must run while the differential test's queries are evaluated. These do not, each for a reviewed reason; the gate
 # fails on a branch that is neither exercised nor listed, and on a listed one that now is (a stale entry).
 _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exponents; the model (like the "
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")

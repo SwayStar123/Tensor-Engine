@@ -1,7 +1,8 @@
 """Branch coverage of selected functions, for the rule model's coverage gate (`tests/test_rulecheck.py`).
 
 What the gate needs: which branches of the engine's rules (`tensor_engine/rules.py` and the modelled primitives'
-`forward` / `delta` / `backward` / `param_activation`) ran while the differential test's queries were evaluated.
+`forward` / `delta` / `backward` / `param_activation`, but the op terms they derive) ran while the differential test's
+queries were evaluated.
 `coverage.py` is not a dependency, so this module records it with `sys.monitoring` (Python 3.12+).
 
 A *branch* is an arm of a statement-level or expression-level conditional, found in the source (`ast`), not in the
