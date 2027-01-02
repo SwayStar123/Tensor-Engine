@@ -3741,8 +3741,9 @@ def _named_conflict(rows, variables: list[Var], axis, pinned: dict[Var, Fraction
     order). A witness that cannot be built is a solver or certificate bug: ``failed`` says what was reported."""
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
-    elements = ([[row] for row in _exact_rows([expr for expr, _ in rows], index, weights)]
-                + [_exact_rows(item.alternatives, index, weights) for item in desiderata])
+    alternatives = [item.alternatives for item in desiderata]
+    exact = iter(_exact_rows([expr for expr, _ in rows] + [a for group in alternatives for a in group], index, weights))
+    elements = [[next(exact)] for _ in rows] + [[next(exact) for _ in group] for group in alternatives]
     pins = {index[v]: value for v, value in pinned.items() if v in index}
     try:
         kept, needed = _minimal_conflict(elements, len(variables), pins)

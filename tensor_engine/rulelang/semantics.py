@@ -125,8 +125,7 @@ def _effect(evaluator):
     so the regimes its readings read pass every hold (`claims.core.effect_regimes`)."""
     @functools.wraps(evaluator)
     def run(node, env) -> list:
-        with effect_regimes():
-            return evaluator(node, env)
+        return effect_regimes(evaluator, node, env)
     return run
 
 
@@ -219,10 +218,9 @@ def _eval_Unit(node, env) -> list:
 def _used(evaluate_terms) -> list:
     """``evaluate_terms()``, the regimes and claims its readings read logged only if its terms are present: a part of an
     absent sum or difference reads nothing the result rests on."""
-    with held_readings() as held:
-        out = evaluate_terms()
+    out, readings = held_readings(evaluate_terms)
     if out:
-        log_held(held)
+        log_held(readings)
     return out
 
 
@@ -330,9 +328,8 @@ def _eval_Need(node, env) -> list:
 def _eval_Let(node, env) -> list:
     """The body with the name bound; the regimes and claims the value read are logged where a `Ref` uses it."""
     outer, outer_held = env.bound, env.held
-    with held_readings() as held:
-        value = evaluate(node.value, env)
-    env.bound, env.held = {**outer, node.name: value}, {**outer_held, node.name: held}
+    value, readings = held_readings(evaluate, node.value, env)
+    env.bound, env.held = {**outer, node.name: value}, {**outer_held, node.name: readings}
     try:
         return evaluate(node.body, env)
     finally:
@@ -346,8 +343,7 @@ def _eval_Ref(node, env) -> list:
 
 @_effect
 def _eval_Require(node, env) -> list:
-    with requiring():
-        terms = evaluate(node.e, env)
+    terms = requiring(evaluate, node.e, env)
     if terms:
         why = node.why.format(kind=env.op.kind, name=env.op.output.name)
         bound = _one(evaluate(node.bound, env), "requirement bound")

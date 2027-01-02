@@ -264,10 +264,7 @@ def gain_helper(fn, gain: bool = True):
     """A helper gain (built from claim terms): run through an open `claims.core.attributing` recorder, which tags it
     with the claim terms it came from (`claims.attainment.Symbolic`); ``gain`` False: a claim constant's scaling, not
     a gain of its own (`constant_read`)."""
-    @functools.wraps(fn)
-    def wrapped(*args, **kwargs):
-        return claims.core.helper_call(fn, args, kwargs, gain)
-    return wrapped
+    return claims.core.attributed(fn, gain)
 
 
 def constant_read(fn):

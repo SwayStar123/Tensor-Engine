@@ -7,7 +7,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
-from functools import lru_cache
+from functools import lru_cache, wraps
 from typing import Any, Callable, Mapping
 
 from ..assumptions import DEPTH_COHERENCE, SUM_TERM_MOMENTS, Premise, Stated
@@ -23,12 +23,21 @@ PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsPr
 _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+|t\d+)\}")
 
 
-# (log, sink): ``sink`` is where an effect's readings go past the holds (`held_readings`), as for `_REGIMES`
-_USED: ContextVar[tuple[list, list] | None] = ContextVar("claims_used", default=None)
+class _Log:
+    """An open `claims_used` or `regimes_read`: readings go to ``log``, an effect's to ``sink`` past every hold
+    (`held_readings`, `effect_regimes`). A hold, effect or capture swaps them in place for its extent (no context is
+    copied, so only that extent sees it). ``inputs``: a `regimes_read`'s."""
+    __slots__ = ("log", "sink", "inputs")
+
+    def __init__(self, log: list, inputs: int | None = None):
+        self.log = self.sink = log
+        self.inputs = inputs
+
+
+_USED: ContextVar[_Log | None] = ContextVar("claims_used", default=None)
 _COMPUTED: ContextVar[set | None] = ContextVar("claims_computed", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
-# (log, inputs, sink): ``sink`` is where an effect's readings go past the holds (`held_readings`, `effect_regimes`)
-_REGIMES: ContextVar[tuple[list, int | None, list] | None] = ContextVar("regimes_read", default=None)
+_REGIMES: ContextVar[_Log | None] = ContextVar("regimes_read", default=None)
 _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
 
@@ -67,11 +76,14 @@ def attribution():
     return _ATTRIBUTION.get()
 
 
-def helper_call(fn, args, kwargs, gain: bool):
-    """A rules helper's call (`rules.gain_helper`), through the open `attributing` block's recorder if any: the
-    attribution's dispatch, kept out of the rules' own branches."""
-    recorder = _ATTRIBUTION.get()
-    return fn(*args, **kwargs) if recorder is None else recorder.helper(fn, args, kwargs, gain)
+def attributed(fn, gain: bool):
+    """``fn`` as a rules helper (`rules.gain_helper`), called through the open `attributing` block's recorder if any:
+    the attribution's dispatch, kept out of the rules' own branches."""
+    @wraps(fn)
+    def call(*args, **kwargs):
+        recorder = _ATTRIBUTION.get()
+        return fn(*args, **kwargs) if recorder is None else recorder.helper(fn, args, kwargs, gain)
+    return call
 
 
 @contextmanager
@@ -79,7 +91,7 @@ def claims_used():
     """The claims whose exponent reading (`Claim.exponent`) is evaluated inside the block, in order: what a rule
     used (`solve.build` reads their `unattained`)."""
     log: list = []
-    token = _USED.set((log, log))
+    token = _USED.set(_Log(log))
     try:
         yield log
     finally:
@@ -146,7 +158,7 @@ def log_claim_reads(used, inputs) -> None:
     """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used` and
     `claim_reads` blocks."""
     state = _USED.get()
-    for log, reads in ((state and state[0], used), (_READS.get(), inputs or ())):
+    for log, reads in ((None if state is None else state.log, used), (_READS.get(), inputs or ())):
         if log is not None:
             log.extend(reads)
     for claim in used:
@@ -159,7 +171,7 @@ def regimes_read(inputs: int | None):
     inside rest on: each read claim's `Claim.regime` and each `read_under`, under the `gradient_of` it is read in.
     ``inputs`` None: forward and change readings, logged with index None."""
     log: list = []
-    regimes_token, gradient_token = _REGIMES.set((log, inputs, log)), _GRADIENT_OF.set(None)
+    regimes_token, gradient_token = _REGIMES.set(_Log(log, inputs)), _GRADIENT_OF.set(None)
     try:
         yield log
     finally:
@@ -171,87 +183,82 @@ def regimes_active() -> bool:
     """Whether a backward `regimes_read` is open: its readings must run, not be replayed (a replay holds no gradient
     index)."""
     state = _REGIMES.get()
-    return state is not None and state[1] is not None
+    return state is not None and state.inputs is not None
 
 
 def change_regimes_active() -> bool:
     """Whether a forward and change `regimes_read` (``inputs`` None) is open: a replay must log the regimes it holds."""
     state = _REGIMES.get()
-    return state is not None and state[1] is None
+    return state is not None and state.inputs is None
 
 
-@contextmanager
-def _regimes_into(log: list, sink: list | None = None):
-    state = _REGIMES.get()
-    token = _REGIMES.set((log, state[1], log if sink is None else sink))
-    try:
-        yield log
-    finally:
-        _REGIMES.reset(token)
-
-
-@contextmanager
-def held_readings():
-    """The regimes and claims read inside, held back from the open `regimes_read` and `claims_used` (None where none is
-    open): the caller logs them (`log_held`) only where the reading is used. An effect's readings inside pass it
-    (`effect_regimes`)."""
+def held_readings(compute, *args):
+    """``compute(*args)`` and the (regimes, claims) read inside, held back from the open `regimes_read` and
+    `claims_used` (None where none is open): the caller logs them (`log_held`) only where the reading is used. An
+    effect's readings inside pass it (`effect_regimes`)."""
     regimes, used = _REGIMES.get(), _USED.get()
-    held_used = None if used is None else []
-    token = None if used is None else _USED.set((held_used, used[1]))
+    held_regimes = held_used = None
+    if regimes is not None:
+        outer_regimes, regimes.log = regimes.log, (held_regimes := [])
+    if used is not None:
+        outer_used, used.log = used.log, (held_used := [])
     try:
-        if regimes is None:
-            yield None, held_used
-        else:
-            with _regimes_into([], regimes[2]) as held:
-                yield held, held_used
+        return compute(*args), (held_regimes, held_used)
     finally:
-        if token is not None:
-            _USED.reset(token)
+        if used is not None:
+            used.log = outer_used
+        if regimes is not None:
+            regimes.log = outer_regimes
 
 
 @contextmanager
 def captured_regimes():
     """The regimes read inside, effects' included, captured (None if no `regimes_read` is open): the caller logs them
     on (`log_regimes`), e.g. a recorded call that a replay logs again."""
-    if _REGIMES.get() is None:
+    state = _REGIMES.get()
+    if state is None:
         yield None
         return
-    with _regimes_into([]) as captured:
-        yield captured
-
-
-@contextmanager
-def effect_regimes():
-    """The readings inside are an effect's (an emitted term, a requirement): they run whatever the enclosing terms
-    become, so their regimes and claims pass every hold (`held_readings`)."""
-    state, used = _REGIMES.get(), _USED.get()
-    token = None if used is None else _USED.set((used[1], used[1]))
+    captured: list = []
+    outer = state.log, state.sink
+    state.log = state.sink = captured
     try:
-        if state is None:
-            yield
-        else:
-            with _regimes_into(state[2]):
-                yield
+        yield captured
     finally:
-        if token is not None:
-            _USED.reset(token)
+        state.log, state.sink = outer
 
 
-@contextmanager
-def requiring():
-    """The readings inside are a requirement's: they reach no returned term, so their claims are held out of
+def effect_regimes(compute, *args):
+    """``compute(*args)``, its readings an effect's (an emitted term, a requirement): they run whatever the enclosing
+    terms become, so their regimes and claims pass every hold (`held_readings`)."""
+    regimes, used = _REGIMES.get(), _USED.get()
+    if regimes is not None:
+        outer_regimes, regimes.log = regimes.log, regimes.sink
+    if used is not None:
+        outer_used, used.log = used.log, used.sink
+    try:
+        return compute(*args)
+    finally:
+        if used is not None:
+            used.log = outer_used
+        if regimes is not None:
+            regimes.log = outer_regimes
+
+
+def requiring(compute, *args):
+    """``compute(*args)``, its readings a requirement's: they reach no returned term, so their claims are held out of
     `claims_used` (their regimes are logged) and `requirement_read` holds (`attainment.Unattained` reads none)."""
     token = _REQUIRING.set(True)
     try:
-        with held_readings() as (regimes, _):
-            yield
+        out, (regimes, _) = held_readings(compute, *args)
         log_regimes(regimes)
+        return out
     finally:
         _REQUIRING.reset(token)
 
 
 def requirement_read() -> bool:
-    """Whether a `requiring` block is open."""
+    """Whether a `requiring` computation is running."""
     return _REQUIRING.get()
 
 
@@ -259,7 +266,7 @@ def log_regimes(held) -> None:
     """Log (index, regime) pairs (`captured_regimes`) in the open `regimes_read`, if any."""
     state = _REGIMES.get()
     if state is not None and held:
-        state[0].extend(held)
+        state.log.extend(held)
 
 
 def log_held(held) -> None:
@@ -267,7 +274,7 @@ def log_held(held) -> None:
     regimes, used = held
     log_regimes(regimes)
     if (state := _USED.get()) is not None and used:
-        state[0].extend(used)
+        state.log.extend(used)
 
 
 @contextmanager
@@ -289,7 +296,7 @@ def read_under(*regimes: Stated, over: Mono | None = None) -> None:
     if state is None or not regimes:
         return
     regimes = (regimes if growing(over) else ()) + (() if over is None else (SUM_TERM_MOMENTS,))
-    log, inputs, _ = state
+    log, inputs = state.log, state.inputs
     index = _GRADIENT_OF.get()
     if inputs is None:
         index = None
@@ -596,18 +603,17 @@ class Claim:
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
         if (state := _USED.get()) is not None:
-            state[0].append(self)
-        _computed(self)
+            state.log.append(self)
+        if (computed := _COMPUTED.get()) is not None:
+            computed.add(self.name)
         self._read_regime(inputs)
         self._read_rests()
         read_log = _READS.get()
         if read_log is not None:
             read_log.append((self, tuple(inputs.items())))
         # not shared while axes are swept (`exponents.swept`: hashing a key would be a refused read)
-        if not sweeping() and all(type(m) in (Mono, Envelope) for m in inputs.values()):
-            out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
-        else:
-            out = _evaluate(self, inputs)
+        key = None if sweeping() else _scale_key(inputs)
+        out = _evaluate(self, inputs) if key is None else list(_reading(_ById(self), key))
         if (shift := _SHIFT.get()) is not None:
             out = shift(self, inputs, out)
         if (recorder := _ATTRIBUTION.get()) is not None:
@@ -638,7 +644,7 @@ class Claim:
     def _read_rests(self) -> None:
         """Log the `rests` entries whose premise a read derives (`rests.DERIVED`); every other premise keeps its hand
         sites. Ungated by ``over`` on purpose: a lower-side fixed-count read needs its premises too."""
-        if not premises_table.DERIVED:
+        if not (self.rests and premises_table.DERIVED):
             return
         derived = [r for r in self.rests if r.name in premises_table.DERIVED]
         if (premise := next((r for r in derived if isinstance(r, Premise) or r.kinds), None)) is not None:
@@ -721,6 +727,16 @@ def _evaluate(claim: Claim, inputs: Mapping[str, Mono]) -> list[Mono]:
                 m = m + inputs[name] * coef
         out.append(m)
     return out
+
+
+def _scale_key(inputs: Mapping[str, Any]) -> tuple | None:
+    """A reading's inputs by representation (`exact_key`), None unless each is a scale."""
+    key = []
+    for name, m in inputs.items():
+        if type(m) not in (Mono, Envelope):
+            return None
+        key.append((name, exact_key(m)))
+    return tuple(key)
 
 
 class _ById:
