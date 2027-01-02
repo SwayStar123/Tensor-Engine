@@ -1910,7 +1910,6 @@ def _attained_only(op: Op, terms: dict, readings: dict, xs_read: list[list], inp
     """``terms`` (a delta run's, per channel) without each term no attained reading gives (`_delta_readings`, at each
     operand scale list of ``xs_read``): a term no attained reading gives is dropped, and so is every term of a run the
     symbolic re-run refuses."""
-    prefix = role_prefix(op)
     kept = {c: [] for c in CHANNELS}            # by target channel: (values, attributed term) of an attained term
     for c, (found, attained) in readings.items():
         values = {f"dx{n}": inputs[t][c] for n, t in zip(operand_names(op), rules.operands(op))
@@ -1962,10 +1961,10 @@ def _attained_runs(op: Op, xs: list, carried: dict[Tensor, dict], ctx: _LPContex
     """``op``'s change per channel from the attained changes ``carried`` (operand -> per channel its terms) alone, its
     other operands unchanged and its parameter held at ``param`` (no update): its delta rule run on each operand's i-th
     terms together, at its inputs' exact forward scales where they have one, keeping the terms the verified core finds
-    attained (`_attained_only`; ``unattained`` None: a stream op's, all). Terms reading an upper bound positively are
-    dropped, so each kept term is a lower bound of the part the carried changes build (they do not cancel against the
-    rest: stated where read, `attained_change_uncancelled`). None where a run read the previous solve's scales (a
-    divisor without an exact form, `saturate`): that bound would rest on the fixed point."""
+    attained (`_attained_only`; with ``unattained`` None, all: an attained op's). Terms reading an upper bound
+    positively are dropped, so each kept term is a lower bound of the part the carried changes build (they do not
+    cancel against the rest: stated where read, `attained_change_uncancelled`). None where a run read the previous
+    solve's scales (a divisor without an exact form, `saturate`): that bound would rest on the fixed point."""
     scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs if exact[t] is not None})
     params = {c: param for c in CHANNELS}
     xs_read = [xs, [x if exact.get(t) is None else exact[t] for t, x in zip(rules.operands(op), xs)]]
@@ -2286,16 +2285,20 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         reads_start = non_lazy and not _in_stream(op) and fwd_attained and id(op) not in maps and has_change
         passes = reads_start and attained and carries and op.param is None
         if passes:
-            carried = _carry(op, operand_xs, carried_of, ctx, nonzero, None, readings)
+            carried = _carry(op, operand_xs, carried_of, ctx, nonzero)
             if carried is not None:
                 carried_of[out] = carried
-        # an op with a parameter, or reading an unattained claim term, reads on its own row the start change its rule
-        # builds from the carried operand changes alone (its parameter held, a weak one's grown part, a bound, left
-        # out; its terms the core finds attained): it carries none on, its change having parts besides the start's
-        # (their noncancellation stated, `carried_reads`)
+        # the start's change witnesses a row its own parameter's attained update does not (beside its other terms): an
+        # op with a parameter, or reading an unattained claim term, reads the start change its rule builds from the
+        # carried operand changes alone (its parameter held, a weak one's grown part, a bound, left out; where a claim
+        # term is unattained, the terms the core finds attained), carried no further, its change having parts besides
+        # the start's (their noncancellation stated, `carried_reads`)
+        compared = terms if attained else witnessed or {}
+        updates = {Var("mu", name)} if op.param is not None else set()
+        owned = any(updates & ctx.read_vars(t) for c in (Channel.SHARED, Channel.LOCAL) for t in compared.get(c, ()))
         held = frozen.get(name) if name not in weak_params else ParamScales(frozen[name].sigma, None, None)
-        carried = carried_of.get(out) if passes else _carry(
-            op, operand_xs, carried_of, ctx, nonzero, held, readings) if reads_start and (
+        carried = None if owned else carried_of.get(out) if passes else _carry(
+            op, operand_xs, carried_of, ctx, nonzero, held, None if attained else readings) if reads_start and (
             attained or witnessed is not None) else None
         start_terms = [term for terms in carried.change.values() for term in terms] if carried else []
         # a row reading a start change is compared by `Derivation.lazy` as a whole tensor's (that change lives in the
@@ -2308,8 +2311,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             why = f"{out.name}'s own change is not below its init scale"
             # its own terms, or with none the change inherited through init and grown maps alike (`Derivation.lazy`'s
             # total), but only through witnessed terms: none reading the change of an input with an unattained part (a
-            # partial stream's grown sum is its writes' coherent bound); and beside either the stream start's carried
-            # change (`_carry`, its noncancellation with them stated); with none, the tensor is left open
+            # partial stream's grown sum is its writes' coherent bound); and beside either, unless its own parameter's
+            # attained update witnesses it, the stream start's carried change (`_carry`, its noncancellation with them
+            # stated); with none, the tensor is left open
             unwitnessed = {v for t in rules.operands(op) if t in partial for x in change[t].values() if x is not None
                            for v, _ in x.coeffs}
             compared = at_exact if attained else {c: witnessed.get(c, []) for c in CHANNELS}
@@ -10695,7 +10699,7 @@ def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], ctx, exact: dic
            unattained: Unattained | None = None) -> _Carried | None:
     """``op``'s attained change from its operands' (`carried_of`), by its rule at the scales ``exact`` (none for an
     exactly zero input, so a product with it carries nothing), its parameter held at ``param``, its terms those the
-    core finds attained where ``unattained`` is given (a stream op's: all; `_attained_runs`). Every view of an identity
+    core finds attained where ``unattained`` is given (else all; `_attained_runs`). Every view of an identity
     stream is its start plus the blocks' writes, so the start's change reaches it whole. Where two operands carry one
     source, at any op but one placing its operands in disjoint slots (`Primitive.joins_operands`), or op's own
     parameter is one (a tied use: its update beside its copy through the stream), that source's copies may cancel
