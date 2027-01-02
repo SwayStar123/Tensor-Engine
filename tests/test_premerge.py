@@ -143,9 +143,24 @@ def test_a_data_file_reaches_its_readers_and_an_unread_one_nothing(repo):
     assert picked(repo, data, change(repo, "docs/other.md", "x\n")) == set()
 
 
-def test_a_forked_unit_and_a_core_runner_are_reached_by_a_lean_change(repo):
-    data = mapped(repo, units={**UNITS, "tests/test_a.py": ["tensor_engine/core.py"], "tests/test_b.py": ["*"]})
-    assert picked(repo, data, change(repo, "formal/X.lean", "def x := 2\n")) == {"tests/test_a.py", "tests/test_b.py"}
+CORE_SOURCES = (REPO / "tensor_engine" / "core_sources.py").read_text()
+
+
+@pytest.mark.parametrize("path,core", [("formal/TensorEngine/Core/X.lean", True), ("formal/TensorEngine/P.lean", False),
+                                       ("formal/core/lakefile.toml", True)])
+def test_a_lean_change_reaches_the_core_users_only_through_what_the_core_is_built_from(repo, path, core):
+    for name, text in {"tensor_engine/core_sources.py": CORE_SOURCES, "formal/lean-toolchain": "v\n",
+                       "formal/TensorEngine/Core/Api.lean": "import TensorEngine.Core.X\n",
+                       "formal/TensorEngine/Core/X.lean": "def x := 1\n", "formal/TensorEngine/Core/shim.c": "",
+                       "formal/TensorEngine/P.lean": "theorem p : True := trivial\n", "formal/core/lakefile.toml": "",
+                       "tensor_engine/build.py": "import subprocess\n\n\ndef build():\n    subprocess.run(['lake'])\n",
+                       "tests/test_d.py": "from tensor_engine.build import build\n"}.items():
+        change(repo, name, text)
+    units = {**UNITS, "tests/test_a.py": ["tensor_engine/core.py"], "tests/test_b.py": ["*"],
+             "tests/test_d.py": ["tensor_engine/build.py", "tests/test_d.py"]}
+    data = mapped(repo, units=units)
+    expected = {"tests/test_b.py", "tests/test_d.py"} | ({"tests/test_a.py"} if core else set())
+    assert picked(repo, data, change(repo, path, "-- changed\n")) == expected
 
 
 @pytest.mark.parametrize("name,reason", [
@@ -200,19 +215,26 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     shared += "from memo import slope\n\n\n"
     unit_of, memo = "    assert schedule.unit_of('x::y') == 'x'\n", "    assert slope((1.0, 2.0), (1.0, 2.0)) > 0\n"
     (suite / "test_one.py").write_text(shared + "def test_one(table):\n" + unit_of + memo)
-    (suite / "test_two.py").write_text(shared + "def test_two():\n" + unit_of)
+    serial = "    from tensor_engine import validate\n    assert validate._forks_fitting() == 1\n"     # no fork
+    read = f"    assert open({str(REPO / 'README.md')!r}).read()\n"     # an in-process read
+    (suite / "test_two.py").write_text(shared + "def test_two():\n" + unit_of + serial + read)
     (suite / "test_three.py").write_text(shared + "def test_three():\n" + memo)     # hits test_one's entry
     (suite / "test_zclear.py").write_text(shared + "def test_clear():\n" + memo + "    slope.cache_clear()\n")
     (suite / "tests" / "test_lineage.py").write_text(     # a `schedule.PER_TEST` file: a unit per test
         "from memo import context\n\n\ndef test_fill():\n    assert context() is not None\n\n\n"
-        "def test_hit():\n    assert context() is not None\n\n\ndef test_last():\n    pass\n")
+        "def test_hit():\n    assert context() is not None\n\n\ndef test_last():\n    pass\n\n\n"
+        "def test_crash():\n    import os\n    os._exit(3)\n")     # the worker dies: what it finished stays recorded
     records = tmp_path / "records"
-    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.conftest",
-                           "-p", "tests.map_mode", "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO,
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
+                           "-p", "tests.conftest", "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO,
                           text=True, capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
-    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.returncode == 3, done.stdout + done.stderr
     units = premerge.build(records, "sha")["units"]
+    assert "tests/test_lineage.py::test_crash" not in units
     one, two, three, clear = (units[f"test_{name}.py"] for name in ("one", "two", "three", "zclear"))
+    assert "README.md" in two and "README.md" not in one
+    reads = premerge.build(records, "sha")["import_reads"]     # the conftest's import of the core, before configure
+    assert reads["formal/TensorEngine/Core/Api.lean"] == ["tensor_engine/core_sources.py"]
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three and "tests/slope_null.py" in clear
