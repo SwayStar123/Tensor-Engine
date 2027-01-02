@@ -29,14 +29,13 @@ pip install -e ".[torch]"       # from a clone; Python >= 3.11. Without [torch]:
 ```
 
 The verified core (a library compiled from `formal/TensorEngine/Core`, loaded by `tensor_engine/core.py`) computes the
-scale orders the derivation relies on; its proofs cover its typed replies, not the text protocol or its decoding.
+scales' normal forms and the orders the derivation relies on; its proofs cover its typed replies, not the protocol or
+its decoding.
 `python tools/build_core.py` builds it in a clone (elan with the toolchain in
 `formal/lean-toolchain`; on Linux and macOS also git, network access, cmake, make, a C++ compiler, gmp and libuv
 headers); `pip install` from a clone builds it too when elan's `lake` is on PATH, and then fails if the other
-prerequisites are missing. Without it each derivation warns (`CoreUnavailableWarning`) and states `verified core
-unavailable`. Calls needing product comparisons or nontrivial exposure shifts are refused. Where conservative
-fallbacks apply, coefficients can differ (every update structure is read as aligned, so a flat or sign-like
-update's can).
+prerequisites are missing. Without it (or with one built from other Lean sources) the engine does not load: importing
+it raises `CoreError`, naming the build command.
 
 Licence: Apache-2.0 (`LICENSE`, `NOTICE`).
 

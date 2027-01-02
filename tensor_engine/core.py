@@ -94,6 +94,10 @@ def _load():
 
 
 _LIB = _load()
+if _LIB is None:
+    raise CoreError(f"verified core unavailable: {LIBRARY} is not built, or not from this checkout's Lean sources; the "
+                    "engine's normal forms and searches run there, so nothing is derived without it "
+                    "(tools/build_core.py)")
 FALLBACKS: dict[str, Callable] = {}     # each core function's conservative fallback, by name
 
 
@@ -180,6 +184,15 @@ def _unpack(data: bytes) -> list[int]:
     return out
 
 
+def flat_request(data: bytes) -> bytes:
+    """The core's raw reply to a flat boundary request (`Core/FlatApi.lean`)."""
+    handle = _LIB.te_core_binary(data, len(data))
+    try:
+        return ctypes.string_at(_LIB.te_core_bytes(handle), _LIB.te_core_size(handle))
+    finally:
+        _LIB.te_core_release(handle)
+
+
 def _flat(op: int, scales, budget: int | None) -> tuple[list[int], list[str], list[Mono]] | None:
     """The flat boundary's answer words (after the steps, which lead them) to ``op`` on the scales' representations,
     their axis names and monomials by the ids and indices the answer uses; None past ``budget`` steps."""
@@ -199,12 +212,7 @@ def _flat(op: int, scales, budget: int | None) -> tuple[list[int], list[str], li
                 words.append(len(m._powers))
                 for a, p in m._powers:
                     words += (ids[a], p.numerator, p.denominator)
-    data = _pack(words)
-    handle = _LIB.te_core_binary(data, len(data))
-    try:
-        reply = ctypes.string_at(_LIB.te_core_bytes(handle), _LIB.te_core_size(handle))
-    finally:
-        _LIB.te_core_release(handle)
+    reply = flat_request(_pack(words))
     status = int.from_bytes(reply[:8], "little", signed=True)
     if status == 2:
         raise CoreError(f"flat op {op}: {reply[8:].decode()}")
@@ -390,31 +398,9 @@ def _truth(answer: str) -> bool:
     return answer == "true"
 
 
-def _ray(answer: str) -> tuple | None:
-    return None if answer == "none" else read_mono(iter(answer.split()))._powers
-
-
-_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
-
-
-@lru_cache(maxsize=1 << 16)
-def _reply(op: str, fx, fy) -> str:
-    """Scale op reply before normalisation; a refusal raises and is not cached."""
-    return ask(f"{op} {encode(fx)} {encode(fy)}")
-
-
-_cached = _exact(_reply)        # representations hashed as raw values, also inside swept blocks
-
-
-def _answer(op: str, fx, fy):
-    """The answer read at each call (`_READ`): a scale's normal form checks the caps and sweeps in force now."""
-    answer = _cached(op, fx, fy)         # refused before an unknown op is read
-    return _READ[op](answer)
-
-
 def clear_cache() -> None:
     _action.cache_clear()
-    _reply.cache_clear()
+    _ray.cache_clear()
     _descriptor_reply.cache_clear()
     _sign_reply.cache_clear()
     clock_reading.__wrapped__.cache_clear()
@@ -443,37 +429,29 @@ def _unknown(x: Scale, y: Scale) -> Unknown:
     return UNKNOWN
 
 
+@lru_cache(maxsize=1 << 16)
+def _ray(fx, fy) -> tuple[tuple[str, Fraction], ...] | None:
+    """A ray where ``fx`` exceeds ``fy`` as (axis, rate) pairs, None where none does; a refusal raises, uncached."""
+    (_, found, *rest), names, _ = _flat(3, (fx, fy), None)
+    if not found:
+        return None
+    return tuple((names[rest[i]], Fraction(rest[i + 1], rest[i + 2])) for i in range(1, 1 + 3 * rest[0], 3))
+
+
+_cached_ray = _exact(_ray)      # representations hashed as raw values, also inside swept blocks
+
+
 @verified(_unknown)
 def le(x: Scale, y: Scale) -> bool | Unknown:
-    """``x`` at most ``y`` on every ray (`Proofs/Core/Scale.lean`: `le_true`, `le_false`)."""
-    return _answer("le", representation(x), representation(y))
+    """``x`` at most ``y`` on every ray (`Proofs/Core/FlatSearch.lean`: `witness_none`)."""
+    return _cached_ray(representation(x), representation(y)) is None
 
 
 @verified(_unknown)
 def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None | Unknown:
-    """A ray on which ``x`` exceeds ``y`` (None: none, `violation_none` / `violation_some`)."""
-    ray = _answer("witness", representation(x), representation(y))
+    """A ray on which ``x`` exceeds ``y`` (`witness_some`; None: none, `witness_none`)."""
+    ray = _cached_ray(representation(x), representation(y))
     return None if ray is None else dict(ray)
-
-
-def _exact_max(x: Scale, y: Scale) -> Scale:
-    """`Scale.max`'s construction (both scales' groups), in normal form."""
-    return normal(representation(x) + representation(y))
-
-
-def _exact_sum(x: Scale, y: Scale) -> Scale:
-    """`Scale.add`'s construction (a group per pair of groups, of the pairwise sums), in normal form."""
-    return normal([[m + n for m in f for n in g] for f in representation(x) for g in representation(y)])
-
-
-@verified(_exact_max)
-def scale_max(x: Scale, y: Scale) -> Scale:
-    return _answer("max", representation(x), representation(y))
-
-
-@verified(_exact_sum)
-def scale_add(x: Scale, y: Scale) -> Scale:
-    return _answer("add", representation(x), representation(y))
 
 
 def unit_shift(x: Mono, e: Mono) -> Mono:
@@ -1163,40 +1141,16 @@ def chart(expr, s) -> Chart | None:
     return result
 
 
-def _parse_request(text: str) -> tuple[str, Scale, Scale]:
-    op, *rest = text.split()
-    tokens = iter(rest)
-    x, y = (normal(read_groups(tokens)) for _ in range(2))
-    return op, x, y
-
-
-# each op's answer, compared by meaning (a witness by whether there is one: rays can differ), from a reply and from
-# `exponents`
-_MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "max": decode, "add": decode}
-_EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "max": lambda x, y: x.max(y), "add": lambda x, y: x + y}
-
-
 def replay(log: Path) -> int:
-    """Re-run every request of a log in the core and in `exponents`; print each disagreement with the logged reply or
-    between the two, return their count."""
+    """Re-run every request of a log in the core; print each reply differing from the logged one, return their count."""
     if not available():
         raise CoreError("the core is not built (tools/build_core.py): nothing to replay in")
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
-                            "chart ", "chart.")):
-            if request(text) != logged:
-                differences += 1
-                print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")
-            continue
-        op, x, y = _parse_request(text)
-        now = request(text)
-        status, _, answer = now.partition(" ")
-        expected = _EXPONENTS[op](x, y)
-        if now != logged or status != "ok" or _MEANING[op](answer) != expected:
+        if (now := request(text)) != logged:
             differences += 1
-            print(f"{text}\n  logged: {logged}\n  core:   {now}\n  exponents: {expected}")
+            print(f"{text}\n  logged: {logged}\n  core:   {now}")
     return differences
 
 

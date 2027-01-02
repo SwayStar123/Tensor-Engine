@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
-import warnings
 from fractions import Fraction
 from itertools import product
 from unittest import mock
@@ -15,10 +14,9 @@ import pytest
 import torch
 from scipy.integrate import quad
 
-from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, core_sources, derive_for, gauss_quad, index_maps, lint,
+from tensor_engine import (ADAM, MUON, copies, core, core_sources, derive, derive_for, gauss_quad, index_maps, lint,
                            measurable, mehler_tail, rule_memo, separable, solve, vanish)
-from tensor_engine.assumptions import (CONTRACT_FORWARD_PRODUCT_LAW, READOUT_COHERENCE, READOUT_COHERENCE_GENERIC,
-                                       TERM_READ_FIELDS, ExactRank, Structure)
+from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW, ExactRank, Structure
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Elementwise, Identity, check_betas
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
@@ -67,16 +65,13 @@ def _scales():
 
 @pytest.mark.parametrize("x, y", list(product(_scales(), repeat=2)), ids=lambda s: str(s))
 def test_answers_agree_with_exponents(x, y):
-    """`le` as `exponents` decides it; a witness ray exactly where it fails, on which x exceeds y; max and sum equal to
-    `exponents`' by meaning."""
+    """`le` as `exponents`' recorded twin of the order decides it; a witness ray exactly where it fails, on which x
+    exceeds y."""
     assert core.le(x, y) == x.le(y)
     ray = core.witness(x, y)
     assert (ray is None) == x.le(y)
     if ray is not None:
         assert all(rate >= 0 for rate in ray.values()) and x.at(ray) > y.at(ray)
-    assert core.scale_max(x, y) == x.max(y) or core.scale_max(x, y).le(x.max(y)) and x.max(y).le(core.scale_max(x, y))
-    total = core.scale_add(x, y)
-    assert total.le(x + y) and (x + y).le(total)
 
 
 def test_product_comparisons_at_large_exact_endpoints():
@@ -90,21 +85,14 @@ def test_product_comparisons_at_large_exact_endpoints():
                                  (Fraction(3 ** 2001), Fraction(-1))]) == 0
 
 
-def test_axis_names_round_trip():
-    odd = Mono.of(**{"a b%c\tä": 1})
-    assert core.witness(odd, Mono()) == {"a b%c\tä": 1}
-    with pytest.raises(core.CoreError):
-        core.le(Mono.from_dict({"": 1}), Mono())
-
-
 def test_malformed_requests_are_refused():
     for text in ("sign-log 200000", "unit-shift 200000", "unit-shift 0 200000", "unit-shift 0 1 200000"):
         assert core.request(text) == "error count exceeds 256"
-    assert core.request("le 1 0 1 0").startswith("error ")
-    assert core.request("le 1 1 2 w 1 1 w 1 1 1 1 0").startswith("error ")      # a repeated axis
-    assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
-    with pytest.raises(core.CoreError, match="^nope:"):
-        core._reply("nope", ((Mono(),),), ((Mono(),),))
+    one = [1, 1, 1, 0, 1, 1]       # a scale of one group holding width^1 (axis id 0)
+    for words in ([1, -1, 1, 1, 2, 1, 1, 1, 0, 1, 1],       # axis ids out of order
+                  [1, -1, 1, 1, 1, 0, 0, 1], [1, -1, 1, 1, 1, 0, 1, 0],     # a zero rate, a zero denominator
+                  [1, -1, 1, 0], [1, -1, 1, 1, 1], [3, -1, *one], [9, -1, *one, *one]):  # empty group, truncated, unknown op
+        assert core.flat_request(core._pack(words))[:8] == (2).to_bytes(8, "little"), words
     # a max / min extent is refused (`atLeastAt_sound`, `maskLag_sound`, `pullAt_holds` read `Span.Plain`)
     for request in ("reads.atleast 1 M 2 c 3 c 4 2", "reads.mask E m 2 c 3 c 4 c 4 c 4 c 1 _ 1 1",
                     "reads.mask E c 4 c 4 m 2 c 3 c 4 c 1 _ 1 1"):
@@ -132,11 +120,12 @@ print("intact" if kernel32.HeapValidate(kernel32.GetProcessHeap(), 0, None) else
 
 def test_a_library_of_other_lean_sources_is_not_loaded():
     """`core._load`: the library names the sources it was built from (`core_sources.digest`); of any other, or naming
-    none, it is unavailable, so the engine takes its conservative path instead of a stale checker's verdicts."""
-    assert core.available() and core._LIB.te_core_sources().decode() == core_sources.digest()
+    none, it is unavailable instead of a stale checker's verdicts."""
+    assert core._LIB.te_core_sources().decode() == core_sources.digest()
     with mock.patch.object(core_sources, "digest", lambda: "0" * 64):
         assert core._load() is None
-    unstamped = mock.Mock(spec=["te_core_request", "te_core_text", "te_core_release", "te_core_init"])
+    unstamped = mock.Mock(spec=["te_core_request", "te_core_text", "te_core_release", "te_core_init", "te_core_binary",
+                                "te_core_bytes", "te_core_size"])
     unstamped.te_core_init.return_value = 0
     with mock.patch.object(core.ctypes, "PyDLL", lambda path: unstamped):
         assert core._load() is None
@@ -200,10 +189,6 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     core.clear_cache()                  # every call below reaches the library, so the log holds it
     monkeypatch.setenv("TE_CORE_LOG", str(log))
     scales = _scales()
-    for x, y in product(scales[:4], scales[6:8]):
-        core.le(x, y)
-        core.witness(y, x)
-        core.scale_max(x, y)
     core.unit_shift(Mono.of(batch=1), scales[1])
     # Sparse power, large exact coefficient: the chart round trip must not depend on decimal digit limits.
     power = co("pow", Input((), 0), Const((), 2 ** 24))
@@ -225,20 +210,19 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     monkeypatch.delenv("TE_CORE_LOG")
     assert core.replay(log) == 0
     lines = log.read_text(encoding="utf-8").splitlines()
-    request, reply = lines[0].split("\t")
-    tampered = reply.replace("true", "false") if "true" in reply else reply.replace("false", "true")
-    log.write_text("\n".join([f"{request}\t{tampered}", *lines[1:]]) + "\n", encoding="utf-8")
+    request = lines[0].split("\t")[0]
+    log.write_text("\n".join([f"{request}\terror tampered", *lines[1:]]) + "\n", encoding="utf-8")
     assert core.replay(log) == 1
 
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
+    a box's lower corner its init order, read operations make no new certainty claims, a zero
     set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
     `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine, no step
     leaf has a range and no mixing-read closure is replied."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
+        "le", "witness", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
@@ -246,8 +230,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "context_reads",
     }
     pairs = list(product(_scales()[4:], repeat=2))
-    built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
-    separated, derived = transformer(), transformer()      # attention's key views need the core to build
+    separated = transformer()      # attention's key views need the core to build
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.raises(ValueError, match=core.UNAVAILABLE.name):
@@ -274,10 +257,6 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         assert core.box_corner(True, x, y) is x
         with pytest.raises(TypeError):
             bool(core.le(x, y))
-    for (x, y), answers in zip(pairs, built):
-        fell = core.scale_max(x, y), core.scale_add(x, y)
-        assert fell[0].le(x.max(y)) and x.max(y).le(fell[0]) and fell[1].le(x + y) and (x + y).le(fell[1])
-        assert all(a.le(b) and b.le(a) for a, b in zip(answers, fell))
 
     im = index_maps
     inputs = [im.Input(im.Map(), 1, im._Bound(1), ())]
@@ -307,8 +286,6 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     scores = scores_graph.contract(q, k, over=hd, name="scores", scale=None)
     scores_graph.loss(scores)
     assert CONTRACT_FORWARD_PRODUCT_LAW in measurable.stated(scores.producer, measurable.analyse(scores_graph))
-    with pytest.raises(DerivationError, match=f"{core.UNAVAILABLE.name}: the score-value overlap"):
-        derive_for(derived, ADAM)
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     g = Graph()
@@ -505,47 +482,14 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
                 _assert_read_overstates(got[key], read, start)
 
 
-def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_assumptions(monkeypatch):
-    """The MLP keeps its init, step and gradient scales but loses epsilon sizing: its onset recurrence, which only
-    the core steps, is refused (what it states of the regimes it reads goes with it), and some reads are unproven (no
-    term read, so none stated); it reads every update aligned and lacks the slot sign proof for all-constants readout coherence."""
-    graph = GRAPHS["mlp2_relu"]()
-    with warnings.catch_warnings(), rule_memo.scope(fresh=True):
-        warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
-        verified = derive_for(graph, ADAM)
-    with monkeypatch.context() as m, rule_memo.scope(fresh=True):
-        m.setattr(core, "structure", lambda _: Structure.ALIGNED)
-        aligned = derive_for(graph, ADAM)
-    core.clear_cache()
-    index_maps.ask.cache_clear()
-    monkeypatch.setattr(core, "_LIB", None)
-    with warnings.catch_warnings(record=True) as caught, rule_memo.scope(fresh=True):
-        fallback = derive_for(graph, ADAM)
-        for _ in range(2):      # a repeated call site warns again
-            derive_for(graph, ADAM)
-    assert [type(w.message) for w in caught] == [CoreUnavailableWarning] * 3      # one per call
-    with warnings.catch_warnings(record=True) as linted, rule_memo.scope(fresh=True):
-        lint(graph, ADAM)       # a public function deriving inside the engine warns at its own caller
-    linted = [w for w in linted if w.category is CoreUnavailableWarning]
-    assert len(linted) == 1 and {w.filename for w in caught + linted} == {__file__}
-    assert fallback.stated.count(core.UNAVAILABLE) == 1
-    names = lambda d: {s.name for s in d.stated}
-    # Without the recurrence or a certified parameter-adjoint box, neither regime is read.
-    assert names(aligned) - names(fallback) == {
-        "random backward independence", "dense gradient support", "dense gradient support beyond the sample",
-        READOUT_COHERENCE, TERM_READ_FIELDS.name}
-    assert names(fallback) - names(aligned) == {
-        "eps-damped onset", "attainment unknown: recurrence refused", core.UNAVAILABLE.name, READOUT_COHERENCE_GENERIC}
-    generic, = (s for s in fallback.stated if s.name == READOUT_COHERENCE_GENERIC)
-    assert generic.at == ("W_out",) and "linear has no sign rule" in generic.reasons[0]
-    assert fallback.factors == verified.factors
-    assert fallback.params.keys() == verified.params.keys()
-    lost = {"W_in", "b_in", "W_h1", "b_h1", "W_out"}
-    for name, p in verified.params.items():
-        f = fallback.params[name]
-        assert (f.sigma, f.mu, f.grad) == (p.sigma, p.mu, p.grad), name
-        assert f.proven_grad is None and f.eps_gradient is None and p.eps_gradient is not None, name
-        assert (f.unproven, p.unproven) == (name in lost, False), name
+def test_without_the_core_the_engine_does_not_load():
+    """A derivation needs the core (its normal forms and searches run there): with a library of other Lean sources
+    importing the engine raises, naming the build command."""
+    stale = ("import sys, types; sys.modules['tensor_engine.core_sources'] = types.SimpleNamespace(digest=lambda: '0' * 64)"
+             "; import tensor_engine")
+    done = subprocess.run([sys.executable, "-c", stale], capture_output=True, text=True)
+    assert done.returncode and done.stderr.strip().splitlines()[-1].startswith(
+        "tensor_engine.core.CoreError: verified core unavailable:") and "tools/build_core.py" in done.stderr
 
 
 def test_without_the_core_a_term_that_is_no_norm_has_no_floor_question(monkeypatch):
@@ -589,30 +533,6 @@ def test_without_the_core_a_non_norm_kind_with_a_radial_term_keeps_its_floor(mon
     with rule_memo.scope(fresh=True), monkeypatch.context() as patch:
         patch.setitem(vars(PRIMITIVES["act"]), "defn", lambda op: radial)
         assert of(activated.producer).floored(activated.producer) is True
-
-
-def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
-    """Without the core Muon's flat matrices read aligned, the largest gain (`rules.update_gains`): an lr moves, only
-    down and only on a flat matrix whose smaller fan grows (the gains' ratio); init and gradient scales stay; the
-    derivation states the aligned reading."""
-    graph = GRAPHS["mlp2_relu"]()
-    with rule_memo.scope(fresh=True):
-        verified = derive_for(graph, MUON)
-    core.clear_cache()
-    index_maps.ask.cache_clear()
-    monkeypatch.setattr(core, "_LIB", None)
-    with warnings.catch_warnings(), rule_memo.scope(fresh=True):
-        warnings.simplefilter("ignore", CoreUnavailableWarning)
-        fallback = derive_for(graph, MUON)
-    assert core.UNAVAILABLE in fallback.stated and "every update structure as aligned" in core.UNAVAILABLE.statement
-    flat = {name for name, how in verified.assumptions.structures if how == Structure.FLAT}
-    moved = {name for name, p in verified.params.items() if p.mu != fallback.params[name].mu}
-    assert moved and moved <= flat
-    for name, p in verified.params.items():
-        f = fallback.params[name]
-        assert (f.sigma, f.grad) == (p.sigma, p.grad), name
-    for name in moved:
-        assert fallback.params[name].mu.get("width") < verified.params[name].mu.get("width"), name
 
 
 def _c2(prog, a, b) -> str:

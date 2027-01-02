@@ -62,8 +62,6 @@ import copy
 import itertools
 import math
 import re
-import sys
-import warnings
 from functools import cache, cached_property, reduce, wraps
 from math import gcd
 from typing import TYPE_CHECKING
@@ -108,7 +106,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           name_fields, nested_share, non_lazy_tensor, nondegenerate_read, propagation_start,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .checks import Fired, Passed, Record
-from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
+from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError,
                      DerivationError, EngineBug, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
@@ -3943,32 +3941,6 @@ def _certify_infeasible(exact_rows: list[Row], n: int, pins: dict[int, Fraction]
 
 
 
-_deriving: ContextVar[bool] = ContextVar("_deriving", default=False)
-
-
-def _warning_without_core(entry):
-    """``entry`` warns `CoreUnavailableWarning` before it derives without the core, once per outermost derivation, at
-    the first frame outside the package."""
-    @wraps(entry)
-    def warned(*args, **kwargs):
-        if not _deriving.get() and not core_available():
-            caller = sys._getframe(1)
-            while caller.f_back is not None and caller.f_globals.get("__name__", "").split(".")[0] == __package__:
-                caller = caller.f_back
-            warnings.warn_explicit(     # no registry: every derivation warns, not once per call site
-                f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts are refused; "
-                "fallback coefficients may differ (see Derivation.stated). Build with `python tools/build_core.py`.",
-                CoreUnavailableWarning,
-                caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
-        token = _deriving.set(True)
-        try:
-            return entry(*args, **kwargs)
-        finally:
-            _deriving.reset(token)
-    return warned
-
-
-@_warning_without_core
 @structural.scope()
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
@@ -5308,7 +5280,6 @@ def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
     return any(optimizer.sized_by_peak(p, geometry[name]) for name, p in graph.params.items() if p.trainable)
 
 
-@_warning_without_core
 @structural.scope()
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
@@ -5410,8 +5381,6 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         )
         derivation.issues[:0] = [f"parameter {name} does not reach the loss"
                                  for name in unstepped if name in unreached] + pruned
-    if not core_available() and UNAVAILABLE not in derivation.stated:   # its fallbacks answered in its place
-        derivation.stated += (UNAVAILABLE,)
     return derivation
 
 

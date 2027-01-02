@@ -1,5 +1,5 @@
 /- Protocol: a request is whitespace-separated tokens, the op name first; the reply is `ok <answer>` or
-   `error <message>`. Scales (`le`, `witness`, `max`, `add`, `unit-shift`): `Core/ScaleApi.lean`; read ops (`reads.*`):
+   `error <message>`. The unit shift (`unit-shift`): `Core/ScaleApi.lean`; read ops (`reads.*`):
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
    `Core/GaussApi.lean`; the Mehler tail enclosure (`mehler`): `Core/MehlerApi.lean`; the Gaussian half-line moments
    (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`;
@@ -54,11 +54,12 @@ namespace TensorEngine.Core.Api
     Checked in `Proofs/Core/Axioms.lean`. Not `cert`: rule replay need not be the rule model's term. -/
 def proved : List (String × List String) :=
   let scale := fun (ts : List String) => ts.map ("TensorEngine.Core.Scale." ++ ·)
+  let flat := fun (ts : List String) => ts.map ("TensorEngine.Core.Flat." ++ ·)
   let reads := fun (t : String) => ["TensorEngine.Core.Reads." ++ t]
   let time := fun (ts : List String) => ts.map ("TensorEngine.Core.Time." ++ ·)
   let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
-  [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
-   ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
+  [("flat.normal", flat ["normal_sval", "normal_canonical"]), ("flat.summands", flat ["summands_sound"]),
+   ("flat.witness", flat ["Api.witness_none", "Api.witness_some"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
    ("reads.pull", reads "pullAt_holds"), ("reads.pullev", reads "pullEventually_holds"),
    ("reads.flow", reads "flow_sound"), ("reads.demand", reads "demand_sound"),
@@ -262,7 +263,7 @@ def query (request : String) : Except String String :=
     | some "vanish" => VanishApi.run.run' tokens
     | some "parity" => ParityApi.run.run' tokens
     | some t => if t.startsWith "reads." then ReadsApi.run.run' tokens
-      else if t.startsWith "time." then TimeApi.run.run' tokens else ScaleApi.run.run' tokens
-    | none => ScaleApi.run.run' tokens
+      else if t.startsWith "time." then TimeApi.run.run' tokens else .error s!"unknown op '{t}'"
+    | none => .error "an empty request"
 
 end TensorEngine.Core.Api
