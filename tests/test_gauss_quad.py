@@ -313,7 +313,7 @@ DERIVATIVES = {"tanh": lambda x: 1 - mpmath.tanh(x) ** 2,
                "silu": lambda x: _sigmoid(x) * (1 + x * (1 - _sigmoid(x)))}
 
 
-# tanh's value map is held against an independent nested quadrature by `test_constants`
+# tanh's value map at r = 1 is held against independent nested quadrature (rho = -0.99, 0.5, 0.99) by `test_constants`
 @pytest.mark.parametrize(("fn", "rho", "width", "referenced"), [("tanh", 0.9, 2e-6, False), ("silu", -0.7, 1e-7, True)])
 def test_mehler_enclosure_contains_the_reference(fn, rho, width, referenced):
     """`act_corr_bound` is within its stated width at r = 1 and contains a 30-digit reference, and `constants.act_corr`

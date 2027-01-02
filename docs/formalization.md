@@ -1978,7 +1978,7 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   netsorCov_m(Lψ, Lχ)`, Lψ the conditional mean plus its variance slope times σ_m² φ_m² (`CLT.netsor_clt`). The fresh
   part uses a conditional Lyapunov CLT for independent, non-identically distributed summands jointly with the past
   (`CLT.conditional_lyapunov_clt`). Witness: a linear program with history term 2 on fresh 2
-  (`CLT.linear_netsor_clt_witness`). Validated against the executed two-block tanh residual stack (`cos(t h_2)`:
+  (`CLT.linear_netsor_clt_witness`). Once validated against the executed two-block tanh residual stack (`cos(t h_2)`:
   history term 2/3 of the variance; the fresh-only and zero-covariance controls fail).
 - Proved in Lean: fresh scalar/vector readouts of executed `GenX` programs (`CLT.network_joint_readout_clt_free`,
   `CLT.network_layer_clt_free`), including hidden reuse/transposes, singular kernels, and all moment-free programs;
