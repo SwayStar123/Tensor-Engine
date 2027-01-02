@@ -434,7 +434,7 @@ def _none_attained(kind, direction, fn, meets, fails, terms) -> tuple[bool, ...]
     return (False,) * len(terms)
 
 
-BITS = {"1": True, "0": False}
+_BITS = {"1": True, "0": False}
 
 
 @verified(_none_attained)
@@ -448,7 +448,7 @@ def attained_terms(kind: str, direction: str, fn: str, meets: Iterable[str], fai
     text = " ".join(["attained", _name(kind), _name(direction), _name(fn), _names(meets), _names(fails),
                      str(len(terms)), *(f"{_name(role)} {len(factors)} {' '.join(_names(f) for f in factors)}"
                                         for role, factors in terms)])
-    return tuple(BITS[bit] for _, bit in zip(terms, ask(text).split(), strict=True))
+    return tuple(_BITS[bit] for _, bit in zip(terms, ask(text).split(), strict=True))
 
 
 @lru_cache(maxsize=256)

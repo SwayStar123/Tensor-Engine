@@ -6721,7 +6721,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                     _solve_axis(rows, variables, [], axis, pins(axis, hold), necessary)
             except Infeasible as refuted:
                 error, requested = refuted, necessary
-            except (CaseSplitLimitError, Unbounded) as undecided:
+            except (CaseSplitLimitError, Unbounded, Unsettled, ScaleTooComplex) as undecided:
                 return f"order solution kept: {_reason(undecided)}{NOT_SHOWN}"
             else:
                 return f"order solution kept: only the witnessed terms conflict with stability{NOT_SHOWN}"

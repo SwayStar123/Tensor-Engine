@@ -87,8 +87,6 @@ def register_activation(monkeypatch, name: str, spec, like: str):
                             f"upper_only: test activation {name}")
 
 
-
-
 def read_rows(monkeypatch, status: str, *keys):
     """Read the `positivity.ATTAINS` rows ``keys`` as ``status`` (e.g. "exact"), to isolate their effect: in the Python
     table and in the verified core's per-term decision (`core.attained_terms`), which reads the table compiled into it.
