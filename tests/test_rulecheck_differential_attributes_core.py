@@ -1,5 +1,5 @@
 from tests.rulecheck_differential_shared import (
-    test_attribute_discovery_query_paths_cover_corpus_assumptions,
+    test_corpus_streams_are_fresh_versioned_and_cover_the_assumptions,
     test_slots_attribute_witness_encoding,
     test_record_skips_only_repeated_calls_of_the_recording_rules,
     test_sweep_query_reuses_recorded_propagation,

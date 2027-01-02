@@ -20,6 +20,8 @@ from tensor_engine.errors import (REFUSALS, DerivationError, FrontendError, Limi
 from tensor_engine.model_zoo import models
 from tensor_engine.torch_model import MissingBaseDepth
 from tensor_engine.tp.reference import limit_reference
+from tests import derivation_grid
+from tools.behaviour_dump import graph_lines
 
 REQUIRED = {"dropout_stack": {"alpha": 0}, "prenorm_tanh_stack": {"alpha": 0}, "topk_moe": {"growing_experts": True}}
 ZOO = {name: fn for name, fn in inspect.getmembers(models, inspect.isfunction) if fn.__module__ == models.__name__}
@@ -42,9 +44,19 @@ def zoo_graph(name):
     return built[0] if isinstance(built, tuple) else built    # slow_stream also returns its scales
 
 
-# the derivation golden derives and parameterizes these default builds and pins the whole result (`derivation_grid`)
-GOLDEN = {(name, optimizer) for name in ("attention_block", "deep_transformer", "hdit_graph", "hourglass", "mlp",
-                                         "readout_into_stack", "transformer") for optimizer in ("sgd", "adam", "muon")}
+# zoo model -> its `derivation_grid` graph: the derivation golden derives and parameterizes these default builds and
+# pins the whole result
+GOLDEN_GRAPHS = {"attention_block": "attn_plain", "deep_transformer": "deep", "hdit_graph": "hdit",
+                 "hourglass": "hourglass", "mlp": "mlp2_relu", "readout_into_stack": "readout_stack",
+                 "transformer": "transformer"}
+GOLDEN = {(name, optimizer) for name in GOLDEN_GRAPHS for optimizer in ("sgd", "adam", "muon")}
+
+
+def test_the_zoo_cases_left_to_the_golden_are_its_graphs_and_optimizers():
+    """Each skipped zoo case's default build is its golden grid graph, under the same optimizer."""
+    for name, grid in GOLDEN_GRAPHS.items():
+        assert graph_lines(zoo_graph(name)) == graph_lines(derivation_grid.GRAPHS[grid]()), name
+    assert all(OPTIMIZERS[o] is derivation_grid.OPTIMIZERS[o] for _, o in GOLDEN)
 
 
 @pytest.mark.parametrize("name, optimizer", [(name, o) for name in sorted(ZOO) for o in EVERY_OPTIMIZER

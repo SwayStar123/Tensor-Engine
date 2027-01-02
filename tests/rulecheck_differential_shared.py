@@ -3186,7 +3186,7 @@ def _attribute_calls():
 @cached.cache
 def _attribute_corpus_evidence():
     scales, capped, channels = set(), False, set()
-    states = {}
+    versions = {}
     for args, _ in _attribute_calls():
         op, assumptions = args[2], args[9]
         scales.add(assumptions.gradient_scale)
@@ -3194,17 +3194,24 @@ def _attribute_corpus_evidence():
         if args[1] == "delta":
             channels.add(args[10])
         if op.kind == "linear":
-            states.setdefault(id(op.output.source), set()).add("support_over" in op.attrs)
-    return scales, capped, channels, {False, True} in states.values()
+            versions.setdefault(id(op.output.source), set()).add("support_over" in op.attrs)
+    return scales, capped, channels, {False, True} in versions.values()
 
 
 @READS
-def test_attribute_discovery_query_paths_cover_corpus_assumptions():
+def test_corpus_streams_are_fresh_versioned_and_cover_the_assumptions():
     queries = _attribute_summary()[0]
-    scales, capped, channels, _ = _attribute_corpus_evidence()
+    scales, capped, channels, both_versions = _attribute_corpus_evidence()
     assert all(shard is again for shard, again in zip(corpus(), corpus()))
     again = _attribute_summary()[0]
     assert again == queries and again is not queries
+    stream = _attribute_calls()
+    args, reads = next(stream)
+    reads.setdefault(args[2], set()).add("cache_probe")
+    del stream, args, reads                                 # one chunk alive at a time
+    reopened = itertools.islice(_attribute_calls(), 2 * CALLS_PER_CHUNK)
+    assert all("cache_probe" not in attrs for _, owner_reads in reopened for attrs in owner_reads.values())
+    assert both_versions, "an owner mutated between calls is recorded at each version, not at its last"
     assert scales >= {"init", "training"}
     assert capped
     assert channels == set(rules.Channel)
@@ -3214,16 +3221,14 @@ def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
                  asymmetric_grouped_graph]
-    graphs = [factory() for factory in factories]
-    candidates = [(graph, op) for graph in graphs for op in graph.ops]
-    return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
+    return tuple(args for factory in factories for op in factory().ops for args in _attribute_rule_args(impl, op))
 
 
 def _attribute_reads(active_reads, *, trust_recorded_reads):
     """Every attribute read of every modelled rule call of the corpora, as (args, owner, attribute)."""
     from tests.test_rulecheck import MODELLED_KINDS
 
-    _, supplemental = _attribute_supplemental_calls()
+    supplemental = _attribute_supplemental_calls()
     corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_calls())
     extra = ((args, {}, True) for args in supplemental)
     for args, recorded_reads, replay in itertools.chain(corpus, extra):
@@ -3469,7 +3474,7 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     impl = {"backward": rules.backward}
     args = next(_attribute_rule_args(impl, op))
     monkeypatch.setattr(module, "_attribute_calls", lambda: iter(((args, {}),)))
-    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
+    monkeypatch.setattr(module, "_attribute_supplemental_calls", tuple)
     witnesses = _build_attribute_encoding_witnesses()
     key = ("delta_rule", "slots")
     witness = witnesses[key]
@@ -3500,7 +3505,7 @@ def test_equal_reading_choices_are_exempt_only_when_checked(monkeypatch, mutatio
         _instrument_attribute_call(args, reads)
         calls.append((args, reads))
     monkeypatch.setattr(module, "_attribute_calls", lambda: iter(calls))
-    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
+    monkeypatch.setattr(module, "_attribute_supplemental_calls", tuple)
     if mutation == "different_terms":
         scatter = claims.SELECT_BACKWARD_SCATTER
         monkeypatch.setattr(claims, "SELECT_BACKWARD_SCATTER",
@@ -3547,7 +3552,7 @@ def test_every_attribute_read_is_owed_a_witness(monkeypatch, dependency):
     _instrument_attribute_call(args, reads)
     assert ("fn" in reads.get(gate, ())) == (dependency == "upstream")
     monkeypatch.setattr(module, "_attribute_calls", lambda: iter(((args, reads),)))
-    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
+    monkeypatch.setattr(module, "_attribute_supplemental_calls", tuple)
     if dependency != "current":       # the read changes no answer, so no witness exists for it
         with pytest.raises(AssertionError, match="fn" if dependency == "upstream" else "unencoded_diagnostic"):
             _build_attribute_encoding_witnesses()
@@ -3557,12 +3562,11 @@ def test_every_attribute_read_is_owed_a_witness(monkeypatch, dependency):
     _assert_attribute_encoding(witnesses)
 
 
-def _use_attribute_call(monkeypatch, args, *, reads=None, supplemental=((), ())):
-    """Feed the witness search the test's private calls."""
+def _use_attribute_call(monkeypatch, args):
+    """Feed the witness search the test's private call."""
     module = importlib.import_module(__name__)
-    record = (args, {} if reads is None else reads)
-    monkeypatch.setattr(module, "_attribute_calls", lambda: iter((record,)))
-    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: supplemental)
+    monkeypatch.setattr(module, "_attribute_calls", lambda: iter(((args, {}),)))
+    monkeypatch.setattr(module, "_attribute_supplemental_calls", tuple)
 
 
 def _focused_linear_args(scales, assumptions=Assumptions()):

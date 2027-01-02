@@ -1953,9 +1953,8 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
 - Proved in Lean as the k = 1 case of the Gram theorems below (`GramSingle.lean`): the hidden energy
   `√n(ms(post_l) − P_l) ⇒ N(0, V_l)`, `V_(l+1) = Var φ(Y_l)² + d_(φ²)² V_l` (`CLT.layered_energy_clt`), finite
   pseudo-Lipschitz test families (`CLT.layered_finite_pseudoLipschitz_clt`) and energy jointly with the next statistic
-  (`CLT.layered_joint_energy_statistic_clt`; l = 1: `CLT.two_layer_joint_statistic_clt`). Validated against the
-  executed `GraphModel` (2+tanh and linear, depths 1–3, cross covariance `dV_l`; the zero-covariance and no-`d²V`
-  controls fail).
+  (`CLT.layered_joint_energy_statistic_clt`; l = 1: `CLT.two_layer_joint_statistic_clt`). Once validated against the
+  executed `GraphModel` (2+tanh and linear, depths 1–3; `findings_log.md` 2027-01-01).
 - Proved in Lean: multi-input Gram fluctuations of layered programs (k vectors per layer, one fresh Gaussian matrix
   per layer, continuous polynomial-growth layer maps φ_(l,a) of the k preactivation coordinates). With
   `K_(l+1) = E φ_l(U)φ_l(U)ᵀ`, `U ~ N(0, σ²K_l)`: `√n(Gram_l − K_l) ⇒ N(0, V_l)`, `V_(l+1) = C_l + J_l V_l J_lᵀ`
@@ -1971,9 +1970,8 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   with no kernel or σ hypothesis. Witnesses: the linear MLP on two orthonormal inputs has off-diagonal Gram variance 2
   at depth 2, 1 of it propagated (`CLT.linear_mlp_gram_clt_witness`); on two identical inputs (singular kernels) 4,
   2 of it propagated (`CLT.duplicated_mlp_gram_clt_witness`). The single-input stack above is the k = 1 case
-  (`GramSingle.lean`). Validated against the executed `GraphModel` (2+tanh, l = 1, 2; independent, collinear and
-  repeated inputs, the last two with the Hessian slope): Gram entries, a propagation-dominated test (the fresh-only
-  control fails) and the cross covariance `V Jᵀ` (zero control fails).
+  (`GramSingle.lean`). Once validated against the executed `GraphModel` (2+tanh, l = 1, 2; independent, collinear and
+  repeated inputs; `findings_log.md` 2027-01-01).
 - Proved in Lean: history statistics. For used-once NETSOR programs whose instruction m multiplies a fresh matrix by
   φ_m of all previous G-vars (`Limits.gvars`; residual stacks), pseudo-Lipschitz φ_m and tests and positive limit
   variances, test averages converge jointly with covariance `netsorCov_(m+1)(ψ, χ) = E Cov(ψ, χ | G_<m+1) +

@@ -1995,12 +1995,12 @@ BOUNDARY_AVOIDANCE = Stated(
     "by two vanishing-score members, measured on the engine's own router with gap slopes -0.46 SGD / -0.50 Adam "
     "against the derived -1/2. After one step, fixed member values with sigmoid scores, a shared softmax denominator, "
     "a bias after raw scores with an auxiliary loss on those scores, or raw scores with an auxiliary loss on them keep "
-    "an uncontested cutoff there (`test_routing`'s counterexamples). Checked at init: a ranking zero or identical "
-    "across the members at any query (the first block's included) is refused (`DegenerateInit`; with a selection bias, "
-    "while the bias is equal across members). Of that model's certificates, the Gaussian contrast is checkable only at "
-    "init, the analytic score difference only partly from structure, the margin exponent not at all. Where `two-scale "
-    "selection` is stated it would order that tie; it is not formalised, so this stays stated beside it (without a "
-    "selection bias, its replacement is recorded failed in `Derivation.decided`).")
+    "an uncontested cutoff there (executed counterexamples, `findings_log.md` 2027-01-01). Checked at init: a ranking "
+    "zero or identical across the members at any query (the first block's included) is refused (`DegenerateInit`; with "
+    "a selection bias, while the bias is equal across members). Of that model's certificates, the Gaussian contrast is "
+    "checkable only at init, the analytic score difference only partly from structure, the margin exponent not at all. "
+    "Where `two-scale selection` is stated it would order that tie; it is not formalised, so this stays stated beside "
+    "it (without a selection bias, its replacement is recorded failed in `Derivation.decided`).")
 
 TWO_SCALE_SELECTION = Stated(
     "two-scale selection",

@@ -327,7 +327,7 @@ def layered_gram_statistic_joint_clt_identity : Prop :=
         (CLT.gramTestCov σ ψ K) (CLT.gramSlope σ ψ K)))
 
 /-- The actual multi-input Gaussian MLP is the layered program with phi_l,a(u)=phi(u_a). For linearly independent inputs (positive definite input Gram, so k<=d0), sigma!=0 and a continuous, nonconstant, polynomial-growth phi, every kernel K_l is positive definite, so for continuous polynomial-growth tests layered_gram_statistic_joint_clt holds: the executed Gram of post_l over the k inputs and the tests of the layer-(l+1) preactivations converge jointly with covariance [[V_l, V_l J^T], [J V_l, C + J V_l J^T]].
-    Used by: validation (tests/test_claims_clt.py): the executed GraphModel MLP's two-input Gram and next-layer statistic covariances against this recursion; no engine rule or sampler computes from it. -/
+    Used by: formal validation of the executed Gaussian MLP's two-input Gram and next-layer statistic covariances; no engine rule or sampler computes from it. -/
 def mlp_gram_statistic_joint_clt_identity : Prop :=
   ∀ {k : ℕ} {T : Type*} [Fintype T] [DecidableEq T] (σ : ℝ) (φ : ℝ → ℝ) (ψ : T → (Fin k → ℝ) → ℝ)
     (Cφ Cψ : ℝ) (pφ pψ : ℕ),
@@ -369,7 +369,7 @@ def layered_gram_statistic_joint_clt_smooth_identity : Prop :=
         (CLT.gramTestCov σ ψ K) (CLT.gramHessSlope σ ψ K)))
 
 /-- The executed multi-input Gaussian MLP with a C^2 activation (phi, phi', phi'' polynomially bounded) and C^2 tests: the Gram of post_l over any k inputs (k > d0, collinear or repeated allowed) and the tests of the layer-(l+1) preactivations converge jointly, for every sigma, with the Hessian-slope covariance of layered_gram_statistic_joint_clt_smooth.
-    Used by: validation (tests/test_claims_clt.py): the executed GraphModel MLP on collinear and on repeated inputs (singular kernels; for repeated inputs at every layer, with V != 0) against this recursion; no engine rule or sampler computes from it. -/
+    Used by: formal validation of the executed Gaussian MLP on collinear and on repeated inputs (singular kernels); no engine rule or sampler computes from it. -/
 def mlp_gram_statistic_joint_clt_smooth_identity : Prop :=
   ∀ {k : ℕ} {T : Type*} [Fintype T] [DecidableEq T] (σ : ℝ) (φ : ℝ → ℝ) (ψ : T → (Fin k → ℝ) → ℝ)
     (Cφ Cψ : ℝ) (pφ pψ : ℕ),
@@ -388,7 +388,7 @@ def mlp_gram_statistic_joint_clt_smooth_identity : Prop :=
         (CLT.gramTestCov σ ψ K) (CLT.gramHessSlope σ ψ K)))
 
 /-- History statistics. For a NETSOR program in which every matrix is used once and instruction m multiplies a fresh Gaussian matrix (factor sigma_m/sqrt(n)) by phi_m of all previous G-vars (Limits.gvars; the residual stack h_l = h_(l-1) + W_l phi(h_(l-1)) is of this form in law), with pseudo-Lipschitz phi_m and positive limit variances, finitely many pseudo-Lipschitz test averages of the G-vars, sqrt(n)-centred at their Gaussian limits, converge jointly to a centred Gaussian with covariance netsorCov: netsorCov_(m+1)(psi,chi) = E Cov_z(psi,chi | G_<m+1) + netsorCov_m(L psi, L chi), where L psi is the conditional mean plus the history-averaged derivative of the mean in the new variance times sigma_m^2 phi_m^2. The positivity of the limit variances excludes dead G-vars (sigma_m = 0 or phi_m = 0); it is needed for non-smooth tests (E|N(0,v)| = sqrt(2v/pi) is not differentiable at v = 0).
-    Used by: validation (tests/test_claims_clt.py): the executed GraphModel tanh residual stack, a used-once NETSOR program whose layers read all previous G-vars; no engine rule or sampler computes from it. -/
+    Used by: formal validation of history statistics of used-once NETSOR programs (residual stacks); no engine rule or sampler computes from it. -/
 def netsor_clt_identity : Prop :=
   ∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, ∃ L p, Limits.PseudoLipschitz (φ k) L p) →
     ∀ k : ℕ, (∀ m < k, 0 < CLT.netsorVar σ φ m) →
