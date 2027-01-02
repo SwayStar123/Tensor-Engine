@@ -766,7 +766,7 @@ def _step(fn: str, x: Law, op) -> Law:
     leaf = STEPS[fn]
 
     def f(v):
-        return resolve(leaf.torch)(torch.as_tensor(v, dtype=torch.float64)).numpy()
+        return resolve(leaf.torch)(torch.as_tensor(v, dtype=torch.float64, device="cpu")).numpy()
 
     points = leaf.breakpoints(constants.TAIL * x.rms)
     moments = {k: constants.scalar_moments(op.output.name, f, x.rms, g.rho, points) for k, g in x.gram.items()}
