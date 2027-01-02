@@ -697,9 +697,9 @@ ATTAINS_ENTRIES: dict = {
         _given('delta_rule_backward_beta'),
     ('delta_rule', 'backward', 'delta_rule_backward_beta', 1, 'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v'):
         _given('delta_rule_backward_beta'),
-    ('delta_rule', 'backward', 'delta_rule_backward_decay', 0, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
+    ('delta_rule', 'backward', 'delta_rule_backward_decay', 0, 'in_decay: g+gain+gain+x_beta+x_k+x_q+x_v'):
         _given('delta_rule_backward_decay'),
-    ('delta_rule', 'backward', 'delta_rule_backward_decay', 1, 'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
+    ('delta_rule', 'backward', 'delta_rule_backward_decay', 1, 'in_decay: g+gain+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
         _given('delta_rule_backward_decay'),
     ('delta_rule', 'backward', 'delta_rule_backward_key', 0, 'in_k: g+gain+x_beta+x_q+x_v'):
         _given('delta_rule_backward_key'),
@@ -721,9 +721,9 @@ ATTAINS_ENTRIES: dict = {
         Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_beta: g+gain+gain+x_k+x_q+x_v'):
         Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
         Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+gain+x_beta+x_k+x_q+x_v'):
         Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_q: g+gain+x_beta+x_k+x_v'):
         'exact',
@@ -737,9 +737,9 @@ ATTAINS_ENTRIES: dict = {
         Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_beta: g+gain+gain+x_k+x_q+x_v'):
         Typed(ATTAINED_SCAN_GRADIENT, _WRITE_PATH),
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
         Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+gain+x_beta+x_k+x_q+x_v'):
         Typed(ATTAINED_SCAN_GRADIENT, _WRITE_PATH),
     **{('delta_rule', 'delta', 'delta_rule_state_bound', 0, role): _given('delta_rule_state_bound')
        for role in ('dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v', 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v',
@@ -753,7 +753,8 @@ ATTAINS_ENTRIES: dict = {
            ('backward', ('in_q: g+gain+x_beta+x_k+x_v', 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v',
                          'in_k: g+gain+x_beta+x_q+x_v', 'in_v: g+gain+x_beta+x_k+x_q',
                          'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v', 'in_beta: g+gain+gain+x_k+x_q+x_v',
-                         'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v', 'in_decay: g+gain+x_beta+x_k+x_q+x_v')))
+                         'in_decay: g+gain+gain+gain+2*x_beta+3*x_k+x_q+x_v',
+                         'in_decay: g+gain+gain+x_beta+x_k+x_q+x_v')))
        for term in (0, 1) for role in roles},
     **{('delta_rule', 'forward', 'delta_rule_readout_moment', term, 'gain+x_beta+x_k+x_q+x_v'):
        _given('delta_rule_readout_moment') for term in (0, 1)},
@@ -851,30 +852,10 @@ def _without_beta(role: str) -> str | None:
     return prefix + "+".join(term for term in terms if _name(term) != "x_beta")
 
 
-def _per_head_decay(role: str) -> str:
-    """A delta-rule role with one decay per head: the decay's gradient also sums over the key channels
-    (`defn.scan.SUMMED` channel_sum), one more gain on its first gain slot (absent where only one gain shows)."""
-    prefix, terms = _terms(role)
-    if not prefix.startswith("in_decay"):
-        return role
-    first = next(i for i, term in enumerate(terms) if _name(term) == "gain")
-    if sum(_name(term) == "gain" for term in terms) == 1:
-        return prefix + "+".join(terms[:first] + ["gain"] + terms[first:])
-    count = int(terms[first].rpartition("*")[0] or 1)
-    return prefix + "+".join(terms[:first] + [f"{count + 1}*gain"] + terms[first + 1:])
-
-
-def _variant(role: str, no_beta: bool, per_head: bool) -> str | None:
-    role = _per_head_decay(role) if per_head else role
-    return _without_beta(role) if no_beta else role
-
-
-# without beta (beta = 1), with a per-head decay, or both: the same readings
+# without beta (beta = 1): the same readings
 ATTAINS_ENTRIES.update({(kind, direction, source, term, new): how
                         for (kind, direction, source, term, role), how in list(ATTAINS_ENTRIES.items())
-                        if kind == "delta_rule"
-                        for no_beta, per_head in ((True, False), (False, True), (True, True))
-                        if (new := _variant(role, no_beta, per_head)) not in (None, role)})
+                        if kind == "delta_rule" and (new := _without_beta(role)) not in (None, role)})
 
 # what the conditional rows rest on (`positivity.READINGS`)
 READINGS = {**{key: _READ_BY_CLAIM[key[2]] for key in ATTAINS_ENTRIES if key[2] in _READ_BY_CLAIM},
