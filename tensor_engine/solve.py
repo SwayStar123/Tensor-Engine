@@ -2285,7 +2285,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         reads_start = non_lazy and not _in_stream(op) and fwd_attained and id(op) not in maps and has_change
         passes = reads_start and attained and carries and op.param is None
         if passes:
-            carried = _carry(op, operand_xs, carried_of, ctx, nonzero)
+            carried = _carry(op, operand_xs, carried_of, partial, ctx, nonzero)
             if carried is not None:
                 carried_of[out] = carried
         # the start's change witnesses a row its own parameter's attained update does not (beside its other terms): an
@@ -2298,9 +2298,11 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         owned = any(updates & ctx.read_vars(t) for c in (Channel.SHARED, Channel.LOCAL) for t in compared.get(c, ()))
         held = frozen.get(name) if name not in weak_params else ParamScales(frozen[name].sigma, None, None)
         carried = None if owned else carried_of.get(out) if passes else _carry(
-            op, operand_xs, carried_of, ctx, nonzero, held, None if attained else readings) if reads_start and (
-            attained or witnessed is not None) else None
-        start_terms = [term for terms in carried.change.values() for term in terms] if carried else []
+            op, operand_xs, carried_of, partial, ctx, nonzero, held, None if attained else readings) if (
+            reads_start and (attained or witnessed is not None)) else None
+        # (before the start, a carried change is its parameters' own update, in the op's own terms already)
+        start_terms = [term for terms in carried.change.values() for term in terms] if carried and any(
+            s.startswith("stream ") for s in carried.sources) else []
         # a row reading a start change is compared by `Derivation.lazy` as a whole tensor's (that change lives in the
         # LP alone), as a parameter-free reader's is
         if not attained and not start_terms and not (witnessed and any(witnessed.values())):
@@ -2347,7 +2349,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             ctx.le(prop, ONE, f"stream {stream}'s init-map change is O(1) per step", RowSource("bound", prop_var))
             ctx.le(grown, ONE, f"stream {stream}'s grown-map change is O(1) per step", RowSource("bound", grown_var))
             if out in starts and claims_ok and op.param is None:
-                start = _carry(op, operand_xs, carried_of, ctx, nonzero) or _Carried((), {}, ())
+                start = _carry(op, operand_xs, carried_of, partial, ctx, nonzero) or _Carried((), {}, ())
                 # every view of the stream carries it as the stream's variables take it: init-map change in Sprop
                 carried_of[out] = _Carried((f"stream {out.name}", *start.sources), {
                     **{c: [] for c in CHANNELS}, Channel.PROP: start.change.get(Channel.PROP, []),
@@ -10695,23 +10697,26 @@ def _copy_sources(t: Tensor) -> frozenset[str]:
     return frozenset().union(*map(_copy_sources, op.inputs))
 
 
-def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], ctx, exact: dict, param: ParamScales | None = None,
-           unattained: Unattained | None = None) -> _Carried | None:
+def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], partial, ctx, exact: dict,
+           param: ParamScales | None = None, unattained: Unattained | None = None) -> _Carried | None:
     """``op``'s attained change from its operands' (`carried_of`), by its rule at the scales ``exact`` (none for an
     exactly zero input, so a product with it carries nothing), its parameter held at ``param``, its terms those the
     core finds attained where ``unattained`` is given (else all; `_attained_runs`). Every view of an identity
     stream is its start plus the blocks' writes, so the start's change reaches it whole. Where two operands carry one
-    source, at any op but one placing its operands in disjoint slots (`Primitive.joins_operands`), or op's own
-    parameter is one (a tied use: its update beside its copy through the stream), that source's copies may cancel
-    (``h - h``, ``x * (1 / x)``): withheld and met. (A copy through a partial operand ends at that op: `build` carries
-    nothing there.)"""
+    source, or an operand it does not carry with an unattained part (``partial``) copies one (`_copy_sources`: that
+    copy is untracked), at any op but one placing its operands in disjoint slots (`Primitive.joins_operands`), or op's
+    own parameter is one (a tied use: its update beside its copy through the stream), that source's copies may cancel
+    (``h - h``, ``x * (1 / x)``, ``x - roll(x)``): withheld and met."""
     reads = [carried_of[t] for t in rules.operands(op) if t in carried_of]
     if not reads:
         return None
     sources = [s for carried in reads for s in carried.sources]
-    twice = () if primitives.of(op).joins_operands(op) else (s for s in sources if sources.count(s) > 1)
+    joins = primitives.of(op).joins_operands(op)
+    twice = () if joins else (s for s in sources if sources.count(s) > 1)
     own = () if op.param is None else (s for s in sources if s == f"parameter {op.param.name}")
-    met = tuple(dict.fromkeys((*twice, *own, *(s for carried in reads for s in carried.met))))
+    hidden = () if joins else (s for t in rules.operands(op) if t in partial and t not in carried_of
+                               for s in _copy_sources(t) if s in sources)
+    met = tuple(dict.fromkeys((*twice, *own, *hidden, *(s for carried in reads for s in carried.met))))
     kept = {t: carried_of[t].change for t in rules.operands(op) if t in carried_of
             and not set(carried_of[t].sources) & set(met)}
     change = _attained_runs(op, xs, kept, ctx, exact, param, unattained) if kept else {}
