@@ -2361,6 +2361,7 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.rules:broadcast_mean]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.rules:coherent_entry]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.rules:propagation_gain]": [0.1, 1],
+  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.rules:require_logits]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.rules:update_gains]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.rules_data:_decode_expression]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.rules_data:_decode_mono]": [0.1, 1],
