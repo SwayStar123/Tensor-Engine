@@ -310,6 +310,7 @@ def clear_cache() -> None:
     encode_filter.cache_clear()
     _filter_report.cache_clear()
     _step_bound.cache_clear()
+    _round_reply.cache_clear()
 
 
 @lru_cache(maxsize=1 << 12)
