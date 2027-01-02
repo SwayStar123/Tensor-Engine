@@ -2356,14 +2356,16 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # total), but only through witnessed terms: none reading the change of an input with an unattained part (a
             # partial stream's grown sum is its writes' coherent bound); and beside either, unless its own parameter's
             # attained update witnesses it, the stream start's carried change (`_carry`, its noncancellation with them
-            # stated); with none, the tensor is left open
+            # stated), which alone witnesses an unattained reader (a lower bound of it whole: its other witnessed terms
+            # read its partial operands' attained parts, each a case split on the term attaining it); with none, the
+            # tensor is left open
             unwitnessed = {v for t in rules.operands(op) if t in partial for x in change[t].values() if x is not None
                            for v, _ in x.coeffs}
             compared = at_exact if attained else {c: witnessed.get(c, []) for c in CHANNELS}
             inherited = [t for t in compared[Channel.PROP] + compared[Channel.PROP_GROWN]
                          if not ctx.read_vars(t) & unwitnessed]
-            own = lower(typed((compared[Channel.SHARED] + compared[Channel.LOCAL] or inherited) + start_terms, False,
-                              weak_updates), why)
+            kept = [] if start_terms and not attained else compared[Channel.SHARED] + compared[Channel.LOCAL] or inherited
+            own = lower(typed(kept + start_terms, False, weak_updates), why)
             if own is None and (not attained or at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]):
                 exempt.append(out.name)
             if start_terms:
