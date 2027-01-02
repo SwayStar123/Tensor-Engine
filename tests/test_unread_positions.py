@@ -1250,3 +1250,4 @@ def test_a_fold_covers_a_grid_unpatchify_but_not_a_hidden_input_coordinate():
     assert not index_maps.fold_covers(packed, Tensor("r", (n,), layout=("batch", 64, n)))
     assert index_maps.fold_covers(Tensor("a", (d,)), Tensor("b", (n,)))
     assert not index_maps.fold_covers(Tensor("a", (d,)), Tensor("b", (n, n)))
+    assert not index_maps.fold_covers(Tensor("a", (d, n, n)), Tensor("b", (n, n)))

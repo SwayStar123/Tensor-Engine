@@ -388,10 +388,10 @@ def fold_covers(x: Tensor, y: Tensor) -> bool:
 
 
 def _axes(t: Tensor, source: bool) -> list[tuple]:
-    """(extent, seen) per recorded axis. A tensor recording no layout is one axis of all its entries, seen where each
-    dim is named once: its coordinates are then the read analysis' own (the position and each dim)."""
+    """(extent, seen) per recorded axis. A tensor recording no layout is one axis of all its entries: seen as a source,
+    else where each dim is named once (its coordinates are then the read analysis' own: the position and each dim)."""
     if t.physical_layout is None:
-        return [("entries", all(t.dims.count(d) == 1 for d in t.dims))]
+        return [("entries", source or all(t.dims.count(d) == 1 for d in t.dims))]
     return list(zip(t.physical_layout, _seen(t, source)))
 
 
