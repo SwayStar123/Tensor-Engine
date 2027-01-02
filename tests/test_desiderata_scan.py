@@ -26,7 +26,7 @@ EXPECTED_LABELS = (
     | {f"geometry/{geometry}" for geometry in GEOMETRIES}
 )
 CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: every case of the "
-            "stability and desiderata constraints is infeasible; conflicting rows: {})")
+            "stability and desiderata constraints is infeasible; conflicting {}: {})")
 # CompleteP's literal 1/N score factor caps the scores' change at N^-1 times the O(1) q / k changes (b_q, b_k: the
 # biased projections), while ALiBi keeps scores_alibi Theta(1): non-lazy scores_alibi is infeasible on width
 SCORES = ("b_q is O(1) at init; b_q changes by O(1) per step; b_k is O(1) at init; b_k changes by O(1) per step, "
@@ -72,7 +72,7 @@ CONFLICT_ROWS = {
             "not below its init scale, under the pinned values of sigma[W]"),
     },
 }
-CONFLICTS = {model: {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
+CONFLICTS = {model: {ray: CONFLICT.format("rows", witness) for ray, witness in rays.items()}
              for model, rays in CONFLICT_ROWS.items()}
 
 

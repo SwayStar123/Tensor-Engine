@@ -1,5 +1,6 @@
 """Map mode (`-p tests.map_mode`, with ``TE_COVERAGE_MAP=<dir>``): each scheduling unit's dependencies for the coverage
-map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the session's end.
+map (`tools/premerge.py`), written per worker process to ``<dir>/<worker>-<pid>.json`` after each unit it finishes
+(replaced atomically: a crashed worker keeps the units it finished, a replacement or resumed worker adds its own file).
 
 - Executed files: a fresh sysmon coverage session per unit, per setup of a non-function-scoped fixture (its users get
   its files) and one for everything else (imports, collection). A sysmon session records a line on its first hit
@@ -10,6 +11,7 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
   repository module on the stack, the module doing them.
 - Import lines: the lines run outside any unit, and the module-level lines a unit ran (a lazy import).
 - Forks: a unit or fixture whose process forked is marked ``*`` (coverage loses a forked child's lines and reads).
+  Own rows are read serially (`validate._forks_fitting` is 1: the same rows), so no conformance run forks.
 - Imports: every module of `tensor_engine` is imported first, so its module-level code runs outside every unit.
 - No sharing between units, so each unit runs, and records, what it computes: before each unit every `tensor_engine`
   and test module's namespace (the run's machinery aside) is put back as it was after collection (names bound or
@@ -257,6 +259,21 @@ def _reset() -> None:
                     space[key].update(copy)
 
 
+
+def _audit() -> None:
+    """In-process reads recorded from the plugin's import on (`-p` loads it before the conftests import anything):
+    `read_stamp.install` audits only with a journal to flush to, so it gets one of its own."""
+    handle, journal = tempfile.mkstemp(suffix=".reads")
+    os.close(handle)
+    os.environ[read_stamp.JOURNAL] = journal
+    read_stamp.install()
+    del os.environ[read_stamp.JOURNAL]
+    read_stamp._files = _Tee(read_stamp._files)
+
+
+if DIR is not None:
+    _audit()
+
 def pytest_configure(config):
     if DIR is None:
         raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
@@ -264,8 +281,6 @@ def pytest_configure(config):
         raise pytest.UsageError("tests.map_mode runs its own coverage sessions: drop the --cov options")
     os.environ["COVERAGE_CORE"] = "sysmon"
     sys.addaudithook(_forks)
-    read_stamp.install()        # (the suite's conftest installs it first; a run without it records reads from here)
-    read_stamp._files = _Tee(read_stamp._files)
     derive_cache.disable()
     cached.clear = _clearing(cached.clear)
     site = Path(tempfile.mkdtemp())     # Python children journal their reads (`disk_cache.SITECUSTOMIZE`)
@@ -276,6 +291,7 @@ def pytest_configure(config):
     import tensor_engine
     for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
         importlib.import_module(module.name)
+    sys.modules["tensor_engine.validate"]._forks_fitting = lambda: 1    # own rows read serially (the same rows)
 
 
 @pytest.hookimpl(wrapper=True)
@@ -297,7 +313,9 @@ def pytest_runtest_protocol(item, nextitem):
         _discover()     # (the caches imports made: their counts so far are no unit's)
     if _stack[-1][0] != f"unit:{unit}":
         _push(f"unit:{unit}")
-    journal = Path(tempfile.mkstemp(suffix=".reads")[1])
+    handle, name = tempfile.mkstemp(suffix=".reads")
+    os.close(handle)    # one open descriptor per test exhausted a worker's limit (EMFILE) in a full map run
+    journal = Path(name)
     os.environ[read_stamp.JOURNAL] = str(journal)
     try:
         return (yield)
@@ -310,6 +328,7 @@ def pytest_runtest_protocol(item, nextitem):
         if nextitem is None or schedule.unit_of(nextitem.nodeid) != unit:
             _pop()
             _reset()
+            _write()
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -321,17 +340,32 @@ def pytest_runtest_teardown(item):
             _users.setdefault(f"{fixture.argname}@{fixture.baseid}", set()).add(schedule.unit_of(item.nodeid))
 
 
-def pytest_sessionfinish(session):
-    while _stack:
-        _pop()
+def _write() -> None:
+    """This worker's records so far, the open import session's lines included."""
     _shared()
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "controller")
-    DIR.mkdir(parents=True, exist_ok=True)
+    lines = {name: set(found) for name, found in _import_lines.items()}
+    for bucket, session in _stack:      # between units only the import session is open
+        session.stop()
+        data = session.get_data()
+        for path in data.measured_files():
+            if (name := _relative(path)) is not None:
+                lines.setdefault(name, set()).update(data.lines(path) or ())
+        session.start()
 
     def listed(kind):
         return {key.split(":", 1)[1]: sorted(files) for key, files in _files.items() if key.startswith(kind)}
-    data = {"units": listed("unit:"), "fixtures": listed("fixture:"),
-            "users": {fixture: sorted(units) for fixture, units in _users.items()},
-            "import_lines": {name: sorted(lines) for name, lines in _import_lines.items()},
-            "import_reads": {module: sorted(reads) for module, reads in _import_reads.items()}}
-    (DIR / f"{worker}.json").write_text(json.dumps(data), encoding="utf-8")
+    record = {"units": listed("unit:"), "fixtures": listed("fixture:"),
+              "users": {fixture: sorted(units) for fixture, units in _users.items()},
+              "import_lines": {name: sorted(found) for name, found in lines.items()},
+              "import_reads": {module: sorted(reads) for module, reads in _import_reads.items()}}
+    DIR.mkdir(parents=True, exist_ok=True)
+    path = DIR / f"{os.environ.get('PYTEST_XDIST_WORKER', 'controller')}-{os.getpid()}.json"
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(record), encoding="utf-8")
+    os.replace(temp, path)
+
+
+def pytest_sessionfinish(session):
+    while _stack:
+        _pop()
+    _write()
