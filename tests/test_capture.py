@@ -707,11 +707,9 @@ def test_delta_rule_capture_requires_joint_score_value_independence():
 ])
 def test_activation_capture_metadata(fn, scale, input_law, expected):
     """Exact activation metadata determines zero versus nonzero Gaussian means."""
-    from types import SimpleNamespace
-
     from tensor_engine.primitives import of
-    x = SimpleNamespace(name="x")
-    op = SimpleNamespace(kind="act", inputs=[x], attrs={"fn": fn})
+    graph = Graph()
+    op = graph.act(graph.input("x", graph.dim("d", width=1)), fn).producer
     assert of(op).capture_law(op, [input_law], {"x": scale}) is expected
 
     from tensor_engine.activations import ACTIVATIONS

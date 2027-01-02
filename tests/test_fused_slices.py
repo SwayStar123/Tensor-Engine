@@ -345,12 +345,14 @@ def test_a_packed_in_proj_is_split_as_the_fused_projection(optimizer):
     assert {names.get(n, n): _coefficients(rule) for n, rule in a.items()} == {
         n: _coefficients(rule) for n, rule in b.items()}
     # its q and k are two uses of one tensor, not two slices of one use: `Core/Product.lean` keeps their
-    # product law stated. Premises are per member since 098d3409; the in_proj's three uses are one member, as the fused
-    # projection is, so the writings' members agree once their tensors are renamed
+    # product law stated. Premises are per member since 098d3409 (per tensor for the non-lazy one); the in_proj's three
+    # uses are one member, as the fused projection is, so the writings' members agree once their tensors are renamed:
+    # the in_proj's uses to the projection, every other op's output to the fused writing's op in the same place
     proj = {op.output.name: "qkv.weight" for op in mha.graph.ops
             if op.param is not None and op.param.name == "attn.in_proj_weight"}
-    rename = names | proj | {"attn_attended": "scaled_dot_product_attention",
-                             "attn_scores": "scaled_dot_product_attention_scores"}
+    kept = [op for op in mha.graph.ops if op.output.name not in proj or op.output.name == "attn.in_proj_weight"]
+    assert [op.kind for op in kept] == [op.kind for op in fused.graph.ops]
+    rename = {a.output.name: b.output.name for a, b in zip(kept, fused.graph.ops)} | proj
 
     def members(d, rename):
         return {(s.family or s.name, tuple(rename.get(t, t) for t in s.at) if s.family else ()) for s in d.stated}

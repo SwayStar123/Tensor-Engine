@@ -2,7 +2,7 @@
 import math
 
 from .errors import LimitRefusal
-from .graph import Dim, count_value
+from .graph import Dim, conv_extent, count_value
 
 
 def factors(axis):
@@ -19,6 +19,63 @@ def holds_features(entry) -> bool:
 
 def expanded(layout):
     return tuple(d for axis in layout for d in factors(axis))
+
+
+def canonical_extent(extent):
+    """An extent expression with sums and products flattened, integer literals folded, a sum's equal terms combined
+    (those cancelling dropped: a crop to a literal stop is that literal) and operands in a fixed order."""
+    if not isinstance(extent, tuple) or extent[0] == "input":
+        return extent
+    kind, *operands = extent
+    operands = [canonical_extent(operand) for operand in operands]
+    if kind not in ("add", "mul"):
+        return (kind, *operands)
+    operands = [part for operand in operands
+                for part in (operand[1:] if isinstance(operand, tuple) and operand[0] == kind else [operand])]
+    literals = [operand for operand in operands if isinstance(operand, int)]
+    rest = [operand for operand in operands if not isinstance(operand, int)]
+    if kind == "add":
+        rest = _combined_terms(rest)
+    folded = sum(literals) if kind == "add" else math.prod(literals)
+    if folded != (0 if kind == "add" else 1) or not rest:
+        rest.append(folded)
+    return rest[0] if len(rest) == 1 else (kind, *sorted(rest, key=repr))
+
+
+def _combined_terms(terms: list) -> list:
+    """A sum's canonical non-literal terms with equal ones combined: each a term times its integer coefficient."""
+    coefficients = {}
+    for term in terms:
+        parts = term[1:] if isinstance(term, tuple) and term[0] == "mul" else (term,)
+        base = tuple(factor for factor in parts if not isinstance(factor, int))
+        coefficient = math.prod(factor for factor in parts if isinstance(factor, int))
+        found = coefficients.setdefault(repr(base), [base, 0])
+        found[1] += coefficient
+    return [base[0] if len(base) == 1 and coefficient == 1 else canonical_extent(("mul", *base, coefficient))
+            for base, coefficient in coefficients.values() if coefficient]
+
+
+def _expanded_count(extent):
+    """``extent`` with each convolution written as its add / floordiv expression (`graph.conv_extent`) and a quotient
+    by 1 dropped, canonical (`canonical_extent`): two extents equal as functions of the sizes they read share it."""
+    if not isinstance(extent, tuple) or extent[0] == "input":
+        return extent
+    kind, *operands = extent
+    operands = [_expanded_count(operand) for operand in operands]
+    if kind == "conv":
+        return _expanded_count(conv_extent(*operands))
+    if kind == "floordiv" and operands[1] == 1:
+        return operands[0]
+    return canonical_extent((kind, *operands))
+
+
+def same_layout(a, b) -> bool:
+    """Whether two recorded layouts name the same axes: equal entries, or extents equal as count expressions."""
+    if a is None or b is None or len(a) != len(b):
+        return a == b
+    def extent(x):
+        return isinstance(x, (int, tuple)) and not holds_features(x)
+    return all(x == y or extent(x) and extent(y) and _expanded_count(x) == _expanded_count(y) for x, y in zip(a, b))
 
 
 class _Runtime(Exception):
