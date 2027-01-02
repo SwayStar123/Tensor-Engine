@@ -12,7 +12,8 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
 - cost: paired timings (`tests/suite_budget.py`): added or changed tests on each branch alone on master, less
   changed or deleted tests on master. Land moves changed rows by their paired differences. A branch changing a shared
   helper (any other `tests/` file but the tables) is not timed: the post-merge budget check judges it.
-  Branches with identical master files share a mirror only within one equal-width cohort.
+  Branches with identical master files share a mirror only within one equal-width cohort. Each timed tree first builds
+  its lakefile's Lean executables, so no session is charged a cold build.
   A branch over its band or raising `tests/suite_budget.json` is dropped with its number before verification.
 - verify: the pre-merge selection (`tools/premerge.py`: the units the train's change can reach, else the whole
   suite), checkpointed (`tests/verdicts.py`). Excepted: master's `tests/known_reds.txt`, its baseline
@@ -52,6 +53,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -358,8 +360,20 @@ class Train:
                 control = str(self.logs / f"cost-{label}.jsonl")
             queue.append((width, labels))
             cohorts.append([control, entries])
+        for tree in dict.fromkeys(tree for tree, _ in runs.values()):       # one at a time: Lake uses every core
+            self.executables(tree)
         finished(self.parallel(runs, "cost", queue, private_cache=True), runs, "cost")
         (self.logs / "cost-files.json").write_text(json.dumps(cohorts), encoding="utf-8")
+
+    def executables(self, tree: Path) -> None:
+        """Build ``tree``'s Lean executables (its lakefile's); a failed build is left to the tests that need it."""
+        lakefile = tree / "formal/lakefile.toml"
+        if shutil.which("lake") is None or not lakefile.exists():        # no Lean tests can run
+            return
+        targets = [exe["name"] for exe in tomllib.loads(lakefile.read_text(encoding="utf-8")).get("lean_exe", [])]
+        log = self.logs / f"exes-{tree.name}.log"
+        if targets and run(["lake", "build", *targets], tree / "formal", self.env(tree), log).returncode:
+            say(self.n, f"Lean executables failed to build in {tree.name}: its timings may include builds (see {log})")
 
     def cost_inputs(self):
         """One FILES MASTER pair per cohort still on the train, for both costs and adjust."""

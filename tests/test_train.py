@@ -216,6 +216,10 @@ def test_fake():
 def test_red():
     assert False
 """
+# a `lake` whose build in a tree without `.lake` takes 2 s
+LAKE = """#!/bin/sh
+[ -e .lake/built ] || { sleep 2; mkdir -p .lake && touch .lake/built; }
+"""
 SKIPPED = "import pytest\n\n\ndef test_fake():\n    pytest.skip()\n"
 HEADER = "# known reds\n"
 # `gh api` for commit statuses: GET repos/R/commits/SHA/status, POST repos/R/statuses/SHA -f state= -f context=
@@ -254,7 +258,7 @@ def toy(tmp_path):
     for key, value in (("user.name", "t"), ("user.email", "t@t")):
         git(clone, "config", key, value)
     files = {name: (ROOT / name).read_text() for name in COPIED}
-    files |= {"tools/build_core.py": "", "tools/regen.py": REGEN, ".gitignore": "__pycache__/\n",
+    files |= {"tools/build_core.py": "", "tools/regen.py": REGEN, ".gitignore": "__pycache__/\n.lake/\n",
               "tests/__init__.py": "", "tests/conftest.py": CONFTEST, "tests/test_fake.py": PASSING,
               "tests/test_core.py": PASSING,      # (`premerge.ALWAYS`)
               "tests/file_times.json": json.dumps({"seconds": {}, "wall": None}),
@@ -387,12 +391,18 @@ def test_a_conflicting_branch_is_skipped_and_the_rest_land(toy, fault):
 def test_a_branch_adding_test_cost_or_raising_the_budget_is_dropped_with_its_number(toy, fault):
     """Slowing master's test from 1.5 s to 2.5 s costs 1 worker-s against a band of
     3.1 x 10% x sqrt(2.5^2 + 1.5^2) = 0.9 s, and the dropped branch's timing moves no row; speeding it up to 0.2 s
-    beside a new 1 s test costs -0.3 s and moves its row."""
+    beside a new 1 s test costs -0.3 s and moves its row. The new test runs a Lean executable: its 2 s cold build is
+    made before timing, not charged to the branch."""
     bare, clone, home = toy
     slow = "import time\n\n\ndef test_slow():\n    time.sleep({})\n"
     on_master(clone, {"tests/file_times.json": json.dumps({"seconds": {"tests/test_slow.py": [1.5, 1]}, "wall": None}),
-                      "tests/test_slow.py": slow.format(1.5)})
-    added = {"tests/test_new.py": "import time\n\n\ndef test_new():\n    time.sleep(1)\n"}
+                      "tests/test_slow.py": slow.format(1.5),
+                      "formal/lakefile.toml": '[[lean_exe]]\nname = "primcheck"\n'})
+    (home / "bin/lake").write_text(LAKE)
+    (home / "bin/lake").chmod(0o755)
+    added = {"tests/test_new.py": "import subprocess\nimport time\n\n\ndef test_new():\n"
+                                  "    subprocess.run(['lake', 'build', 'primcheck'], cwd='formal', check=True)\n"
+                                  "    time.sleep(1)\n"}
     branch(clone, "costly", {"tests/test_slow.py": slow.format(2.5)} if fault else
            {**added, "tests/test_slow.py": slow.format(0.2)})
     budget = json.loads((clone / "tests/suite_budget.json").read_text())
