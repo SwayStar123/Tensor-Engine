@@ -104,7 +104,7 @@ There is no single hot loop. The cost is interpretive: the rule interpreter, mon
 
 **Boundary:** a graph handle, one per derivation (`te_core_graph(bytes) → lean_object*`, binary, interned ids). Calls on it are coarse: first one evaluation per call, then one pass, then one `derive`. Two measurements rule out anything finer:
 - a minimal text round trip costs 4–5 µs;
-- text parsing costs about 100 ns per byte, which was 90% of the prototype's Lean call.
+- text parsing costs 100–160 ns per byte, which was 90–96% of the prototype's Lean call.
 
 A cached Python monomial operation costs 0.44 µs, so a call per operation loses. Python keeps tracing, torch, `parameterize` and reporting; it decodes replies to `Mono` / `Envelope` for output only.
 
@@ -146,12 +146,13 @@ S1–S3 cannot each be net-negative: the data model, evaluation and proofs are p
 | transformer | 33 / 1 | 88 ms | 15 ms | 9.4 ms | 1.1 ms |
 | deep | 21 / 2 | 73 ms | 12.6 ms | 6.0 ms | 1.4 ms |
 | HF Llama | 44 / 2 | 91 ms | 19 ms | 17.8 ms | 1.8 ms |
+| kimi replica / adam, per ray | 141 / 2 | 372 ms | 65 ms | 171 ms | 6.8 ms |
 
-kimi: pending (2 of its 36 rays; the run is in progress).
+kimi's sweep is piecewise, so the harness runs one query per ray. The row covers 2 of the 36 rays: each ray rebuilds its `Graph.along` copy and recomputes structural provenance in Python, and the full run passed 30 min without finishing.
 
-- The bare rule arithmetic and sweep run 50–82x faster than cold Python and 8–14x faster than warm.
+- The bare rule arithmetic and sweep run 50–82x faster than cold Python and 8–14x faster than warm (kimi: 55x and 9.5x).
 - In the derive profiles, `claims/` frames sit under 39–52% of `_propagate` samples, and `claims/` or `defn/` under 44–59%. The real S1 speedup is therefore unmeasured and lower than these ratios.
-- The text protocol costs 5–10x the evaluation itself.
+- The text protocol costs 5–25x the evaluation itself. kimi's query is 1 MB, and parsing it is 96% of the call.
 
 **Algebra.** The `_combine` and `_powers_le` calls recorded from a real derive (the first 200k). Every Lean result is checked equal to Python's:
 
