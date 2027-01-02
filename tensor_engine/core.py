@@ -20,7 +20,8 @@ import ctypes
 import operator
 import os
 import sys
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from array import array
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import lru_cache, wraps
@@ -74,6 +75,12 @@ def _load():
     lib.te_core_text.restype = ctypes.c_char_p
     lib.te_core_text.argtypes = [ctypes.c_void_p]
     lib.te_core_release.argtypes = [ctypes.c_void_p]
+    lib.te_core_binary.restype = ctypes.c_void_p
+    lib.te_core_binary.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+    lib.te_core_bytes.restype = ctypes.c_void_p
+    lib.te_core_bytes.argtypes = [ctypes.c_void_p]
+    lib.te_core_size.restype = ctypes.c_size_t
+    lib.te_core_size.argtypes = [ctypes.c_void_p]
     if lib.te_core_init():
         raise CoreError("the core's initialisation failed")
     sources = core_sources.digest()
@@ -126,6 +133,110 @@ def request(text: str) -> str:
 def ask(text: str) -> str:
     """The core's answer to ``text``; its refusal raises, named by the request's op."""
     return decode_reply(text, request(text))
+
+
+_ESCAPE = -(1 << 63)    # the word before a big integer (`Core/FlatApi.lean`)
+
+
+def _pack(words: list[int]) -> bytes:
+    """``words`` as the flat boundary's little-endian 64-bit words, a big integer escaped."""
+    try:
+        packed = array("q", words)
+    except OverflowError:
+        packed = None
+    if packed is not None and _ESCAPE not in packed:
+        if sys.byteorder == "big":
+            packed.byteswap()
+        return packed.tobytes()
+    out = bytearray()
+    for v in words:
+        if _ESCAPE < v < -_ESCAPE:
+            out += v.to_bytes(8, "little", signed=True)
+        else:
+            magnitude = abs(v).to_bytes((abs(v).bit_length() + 7) // 8, "little")
+            count = len(magnitude) if v > 0 else -len(magnitude)
+            out += _ESCAPE.to_bytes(8, "little", signed=True) + count.to_bytes(8, "little", signed=True)
+            out += magnitude + bytes(-len(magnitude) % 8)
+    return bytes(out)
+
+
+def _unpack(data: bytes) -> list[int]:
+    words = array("q", data[:len(data) - len(data) % 8])
+    if sys.byteorder == "big":
+        words.byteswap()
+    if _ESCAPE not in words:
+        return words.tolist()
+    out, i = [], 0
+    while i < len(words):
+        if words[i] != _ESCAPE:
+            out.append(words[i])
+            i += 1
+            continue
+        count = words[i + 1]
+        start = 8 * (i + 2)
+        magnitude = int.from_bytes(data[start:start + abs(count)], "little")
+        out.append(magnitude if count > 0 else -magnitude)
+        i += 2 + (abs(count) + 7) // 8
+    return out
+
+
+def _flat(op: int, scales, budget: int | None) -> tuple[list[int], list[str], list[Mono]] | None:
+    """The flat boundary's answer words (after the steps, which lead them) to ``op`` on the scales' representations,
+    their axis names and monomials by the ids and indices the answer uses; None past ``budget`` steps."""
+    if _LIB is None:
+        raise CoreError(f"{UNAVAILABLE.name}: {LIBRARY} is not built, or not from this checkout's Lean sources "
+                        "(tools/build_core.py)")
+    names = sorted({a for groups in scales for g in groups for m in g for a, _ in m._powers})
+    ids = {a: i for i, a in enumerate(names)}
+    words = [op, -1 if budget is None else budget]
+    monos = []
+    for groups in scales:
+        words.append(len(groups))
+        for g in groups:
+            words.append(len(g))
+            for m in g:
+                monos.append(m)
+                words.append(len(m._powers))
+                for a, p in m._powers:
+                    words += (ids[a], p.numerator, p.denominator)
+    data = _pack(words)
+    handle = _LIB.te_core_binary(data, len(data))
+    try:
+        reply = ctypes.string_at(_LIB.te_core_bytes(handle), _LIB.te_core_size(handle))
+    finally:
+        _LIB.te_core_release(handle)
+    status = int.from_bytes(reply[:8], "little", signed=True)
+    if status == 2:
+        raise CoreError(f"flat op {op}: {reply[8:].decode()}")
+    return None if status == 1 else (_unpack(reply[8:]), names, monos)
+
+
+def _read_mono(words: Iterator[int], names: list[str], monos: list[Mono]) -> Mono:
+    k = next(words)
+    if k >= 0:
+        return monos[k]
+    return Mono(tuple((names[next(words)], Fraction(next(words), next(words))) for _ in range(-1 - k)))
+
+
+def normal_form(groups, budget: int | None) -> tuple[tuple[tuple[Mono, ...], ...], int] | None:
+    """(the irredundant form of the max of ``groups``' mins, the steps its searches took), or None past ``budget``
+    steps: `Core/FlatNormal.lean`'s `normal`."""
+    answer = _flat(1, (groups,), budget)
+    if answer is None:
+        return None
+    (steps, *rest), names, monos = answer
+    words = iter(rest)
+    return tuple(tuple(_read_mono(words, names, monos) for _ in range(next(words))) for _ in range(next(words))), steps
+
+
+def summands(f, g, budget: int | None) -> tuple[list[tuple[int, int]], int] | None:
+    """(the pairs of group indices attaining ``f + g`` on an open set of rays, the steps), or None past ``budget``:
+    `Core/FlatNormal.lean`'s `summands`."""
+    answer = _flat(2, (f, g), budget)
+    if answer is None:
+        return None
+    (steps, count, *rest), _, _ = answer
+    return list(zip(rest[0:2 * count:2], rest[1:2 * count:2])), steps
 
 
 def equivalent(a: str, b: str) -> bool:

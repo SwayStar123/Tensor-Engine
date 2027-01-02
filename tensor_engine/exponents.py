@@ -802,78 +802,35 @@ def _unswept(groups) -> None:
         raise NotUniform(f"an envelope formed along the swept axes {sorted(axes)}")
 
 
+def _charged(reply):
+    """A core search's answer, its steps charged to the budget (`_spend`); None (past the budget given) raises."""
+    if reply is None:
+        _spend(search_steps_remaining() + 1)
+    answer, steps = reply
+    _spend(steps)
+    return answer
+
+
 @_exact
 @metered(1 << 16)
 def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
-    """(the irredundant form, its monomials)."""
-    groups = tuple(tuple(m for m in g if not any(o.le(m) and o != m for o in g)) for g in groups)
-    groups = _sorted(groups)
-    singles = [g[0] for g in groups if len(g) == 1]
-    groups = tuple(g for g in groups if not any(m.le(h) and g != (h,) for m in g for h in singles))
-    result = _normal_form(groups)
-    return result, sum(map(len, _groups(result)))
+    """(the irredundant form, its monomials), computed in the verified core (`Core/FlatNormal.lean`: each monomial or
+    group dropped is one whose removal a search proves leaves the max unchanged on every ray)."""
+    from .core import normal_form
+    kept = _charged(normal_form(groups, search_steps_remaining()))
+    return (kept[0][0] if len(kept) == 1 and len(kept[0]) == 1 else Envelope(kept)), sum(map(len, kept))
 
 
+@_exact
 @metered(1 << 16)
-def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
-    """Return an irredundant sorted form; the representation is not proven unique. Every group or monomial dropped is
-    one whose removal `_violation` proves leaves the max unchanged on every ray, so the value is exact."""
-    reduced = []
-    for g in groups:
-        g = [m for m in g if not any(o.le(m) and o != m for o in g)]
-        for m in list(g):                     # one at a time: two terms can each be redundant given the other
-            rest = [o for o in g if o != m]
-            if rest and _violation((tuple(rest),), ((m,),)) is None:
-                g = rest
-        reduced.append(g)
-    kept = []
-    for g in sorted(_sorted(reduced), key=len):
-        # insertion: kept stays irredundant with the max of the groups seen, so each check is against the kept groups
-        # only, not all of them
-        if kept and _violation((g,), tuple(kept)) is None:
-            continue
-        for h in list(kept):
-            if _violation((h,), tuple(o for o in kept + [g] if o != h)) is None:
-                kept.remove(h)
-        kept.append(g)
-    kept = list(_sorted(kept))
-    changed = True
-    while changed:                            # drop monomials whose removal leaves the max unchanged, then groups
-        changed = False
-        for i, g in enumerate(kept):
-            for m in g:
-                fewer = tuple(o for o in g if o != m)
-                if fewer and _violation((fewer,), tuple(kept)) is None:
-                    kept[i] = g = fewer
-                    changed = True
-        for g in list(kept) if changed else ():
-            rest = tuple(h for h in kept if h != g)
-            if rest and _violation((g,), rest) is None:
-                kept.remove(g)
-        kept = list(_sorted(kept))
-    if len(kept) == 1 and len(kept[0]) == 1:
-        return kept[0][0]
-    envelope = Envelope(tuple(kept))
-    linear = Mono.from_dict({a: envelope.get(a) for a in envelope.axes})
-    if _same(envelope.groups, ((linear,),)):
-        return linear
-    if len(kept) > 1 and any(len(g) > 1 for g in kept):
-        # its pieces are among its monomials: a concave one is the min of those above it, a convex one the max of
-        # those below
-        monos = list(dict.fromkeys(m for g in kept for m in g))
-        above = tuple(m for m in monos if _violation(envelope.groups, ((m,),)) is None)
-        if above and _same(envelope.groups, (above,)):
-            return normal([list(above)])
-        below = [(m,) for m in monos if _violation(((m,),), envelope.groups) is None]
-        if below and _same(envelope.groups, tuple(below)):
-            return normal([list(g) for g in below])
-    return envelope
+def _summands(f, g) -> list[tuple[tuple[Mono, ...], tuple[Mono, ...]]]:
+    """Return group pairs that attain f + g on an open set of rays, found in the verified core."""
+    from .core import summands
+    return [(f[i], g[j]) for i, j in _charged(summands(f, g, search_steps_remaining()))]
 
 
-def _same(f, g) -> bool:
-    return _violation(f, g) is None and _violation(g, f) is None
-
-
+# The envelope order below (`_violation`, `_search`, `_choose`, `_positive_ray`) is the recorded temporary Python twin
+# of `Core/FlatNormal.lean`'s `violation`, approved until S5 (docs/research/core_derive_scope.md).
 @_exact
 @metered(1 << 16)       # results are shared: callers must not mutate a ray
 def _violation(f, g) -> dict[str, Fraction] | None:
@@ -885,17 +842,6 @@ def _violation(f, g) -> dict[str, Fraction] | None:
         if w is not None:
             return w
     return None
-
-
-@_exact
-@metered(1 << 16)
-def _summands(f, g) -> list[tuple[tuple[Mono, ...], tuple[Mono, ...]]]:
-    """Return group pairs that attain f + g on an open set of rays."""
-    def options(groups):
-        return {group: [(group, [h for h in hs if not any(m.le(h) and m != h for m in group)])
-                        for hs in groups if hs != group] for group in groups}
-    first, second = options(f), options(g)
-    return [(a, b) for a in f for b in g if _search(first[a] + second[b]) is not None]
 
 
 def _search(options: list[tuple[tuple[Mono, ...], list[Mono]]]) -> dict[str, Fraction] | None:
