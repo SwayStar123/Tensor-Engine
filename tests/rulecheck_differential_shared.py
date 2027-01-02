@@ -109,7 +109,7 @@ from tests import child_process
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import holders_of, patch_everywhere
 
-READS = pytest.mark.usefixtures("rulecheck_corpus")     # a test reading the corpus or the witnesses
+READS = pytest.mark.usefixtures("rulecheck_corpus")     # a test reading the corpus
 
 
 def depth_stack_graph() -> Graph:
@@ -3623,13 +3623,8 @@ def _build_witness_payload() -> bytes:
 _attribute_witness_payload = disk_cache.entry("witnesses", f"{__name__}:_build_witness_payload")
 
 
-def prebuild() -> None:
-    """Build (or read) the entries the attribute tests read (conftest's `rulecheck_corpus`)."""
-    corpus()
-    _attribute_witness_payload()
-
-
 def _attribute_encoding_witnesses():
+    # built by its one reading unit (helpers_d), not the corpus fixture, so no other corpus reader waits on it
     return _loaded(_attribute_witness_payload())
 
 
