@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -141,20 +142,23 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     target = out / library_name(platform)
     with tempfile.TemporaryDirectory() as objects:
-        built = []
         if platform == "win32":
             clang, spell = _windows_compiler(prefix, windows is not None)
             headers = ["-nostdinc", "-isystem", spell(prefix / "include" / "clang"), f"-I{spell(prefix / 'include')}"]
             compile_ = [*clang, *headers, "-c", "-O3", "-DNDEBUG"]
         else:
             compile_ = ["leanc", "-c", "-O3", "-DNDEBUG", "-fPIC"]
-        for name, src in zip([*names, "shim"], [*sources, SHIM]):
+
+        def compiled(name: str, src: Path) -> Path:
             obj = Path(objects) / f"{name}.o"
             # the shim's entry points only, and the digest of the sources this library is of (`te_core_sources`)
             exported = ["-DLEAN_EXPORTING", f'-DTE_CORE_SOURCES="{stamp}"'] if src == SHIM else []
             paths = [src, obj] if platform != "win32" else [spell(src), spell(obj)]
             _run(*compile_, *exported, paths[0], "-o", paths[1])
-            built.append(obj)
+            return obj
+
+        with ThreadPoolExecutor(os.cpu_count()) as pool:      # each compile is its own process
+            built = list(pool.map(compiled, [*names, "shim"], [*sources, SHIM]))
         if platform == "win32":
             shutil.copy2(prefix / "bin" / WINDOWS_RUNTIME, out)
             _run(*clang, "-shared", "-fuse-ld=lld", "-o", spell(target), *map(spell, built),
