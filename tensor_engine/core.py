@@ -442,9 +442,9 @@ def attained_terms(kind: str, direction: str, fn: str, meets: Iterable[str], fai
                    terms: Sequence[tuple[str, Sequence[Sequence[str]]]]) -> tuple[bool, ...]:
     """Per term (its role, variant left out, and per factor its claims: `attainment.Attributed`) of a rule call of
     ``direction`` at an op of ``kind`` and function ``fn`` (``-``: a kind without variants), whether it has a factor
-    and each has a claim (a direct term's ``passthrough``) the attainment table reaches at the term's role, under the
-    structural conditions the op ``meets`` and the premises that ``fails`` there (`Core/TermAttained.lean`,
-    `Proofs/Core/TermAttained.lean`: `attained_iff`)."""
+    and each has a claim (a direct term's ``passthrough``) the attainment table reaches at the term's role (whatever
+    its term index), under the structural conditions the op ``meets`` and the premises that ``fails`` there
+    (`Core/TermAttained.lean`, `Proofs/Core/TermAttained.lean`: `attained_iff`)."""
     text = " ".join(["attained", _name(kind), _name(direction), _name(fn), _names(meets), _names(fails),
                      str(len(terms)), *(f"{_name(role)} {len(factors)} {' '.join(_names(f) for f in factors)}"
                                         for role, factors in terms)])
