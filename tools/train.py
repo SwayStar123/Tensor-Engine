@@ -13,7 +13,7 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   changed or deleted tests on master. Land moves changed rows by their paired differences. A branch changing a shared
   helper (any other `tests/` file but the tables) is not timed: the post-merge budget check judges it.
   Branches with identical master files share a mirror only within one equal-width cohort. Each timed tree first builds
-  its lakefile's Lean executables, so no session is charged a cold build.
+  its lakefile's Lean executables, so no session is charged a cold executable build (module builds are still timed).
   A branch over its band or raising `tests/suite_budget.json` is dropped with its number before verification.
 - verify: the pre-merge selection (`tools/premerge.py`: the units the train's change can reach, else the whole
   suite), checkpointed (`tests/verdicts.py`). Excepted: master's `tests/known_reds.txt`, its baseline
@@ -360,6 +360,7 @@ class Train:
                 control = str(self.logs / f"cost-{label}.jsonl")
             queue.append((width, labels))
             cohorts.append([control, entries])
+        # preflight's sessions recorded each tree's compiler (the conftest), so a session keeps what this builds
         for tree in dict.fromkeys(tree for tree, _ in runs.values()):       # one at a time: Lake uses every core
             self.executables(tree)
         finished(self.parallel(runs, "cost", queue, private_cache=True), runs, "cost")
