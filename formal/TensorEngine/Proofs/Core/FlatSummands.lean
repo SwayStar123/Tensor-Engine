@@ -1,6 +1,7 @@
 /- Soundness of the flat scales' summands (`Core/FlatNormal.lean`): `summands f g` answers group pairs of which one
    attains `f + g` on each nonnegative ray; no pair exceeds it (`le_sval`: `gval r F + gval r H ≤ sval r f + sval r g`
-   for groups of `f` and `g`), so the max over the answered pairs of their groups' sums is exactly `f + g`. -/
+   for groups of `f` and `g`), so the max over the answered pairs of their groups' sums is exactly `f + g`
+   (`summands_sum`). -/
 import TensorEngine.Proofs.Core.FlatSearch
 
 namespace TensorEngine.Core.Flat
@@ -150,5 +151,51 @@ theorem summands_sound {f g : Scale} {ps : List (Nat × Nat)} (h : Answers (summ
     exact add_le_add (le_sval hF) (le_sval hH)
   have min_le : gval r' f[i] + gval r' g[j] ≤ val r' a + val r' b := add_le_add (gval_le ha) (gval_le hb)
   exact absurd lt (not_lt.2 (max_le.trans min_le))
+
+/-- The group of pairwise sums, as `Envelope.__add__` builds it from a pair of groups. -/
+def sums (G H : Group) : Group := G.flatMap fun a => H.map (Mono.add a)
+
+private theorem mem_sums {G H : Group} {m : Mono} : m ∈ sums G H ↔ ∃ a ∈ G, ∃ b ∈ H, Mono.add a b = m := by
+  simp [sums]
+
+private theorem sums_spec {G H : Group} (cG : G ≠ [] ∧ ∀ m ∈ G, Mono.wf m = true)
+    (cH : H ≠ [] ∧ ∀ m ∈ H, Mono.wf m = true) :
+    (sums G H ≠ [] ∧ ∀ m ∈ sums G H, Mono.wf m = true) ∧ gval r (sums G H) = gval r G + gval r H := by
+  obtain ⟨a0, ha0, ea⟩ := exists_gval_eq (r := r) cG.1
+  obtain ⟨b0, hb0, eb⟩ := exists_gval_eq (r := r) cH.1
+  have mem0 : Mono.add a0 b0 ∈ sums G H := mem_sums.2 ⟨a0, ha0, b0, hb0, rfl⟩
+  have ne : sums G H ≠ [] := List.ne_nil_of_mem mem0
+  refine ⟨⟨ne, fun m hm => ?_⟩, le_antisymm ?_ ?_⟩
+  · obtain ⟨a, ha, b, hb, rfl⟩ := mem_sums.1 hm
+    exact wf_add (cG.2 a ha) (cH.2 b hb)
+  · rw [ea, eb, ← val_add (cG.2 a0 ha0) (cH.2 b0 hb0)]
+    exact gval_le mem0
+  · obtain ⟨m, hm, e⟩ := exists_gval_eq (r := r) ne
+    obtain ⟨a, ha, b, hb, rfl⟩ := mem_sums.1 hm
+    rw [e, val_add (cG.2 a ha) (cH.2 b hb)]
+    exact add_le_add (gval_le ha) (gval_le hb)
+
+/-- The max over the answered pairs of their groups' sums is `f + g`, in canonical form. -/
+theorem summands_sum {f g : Scale} {ps : List (Nat × Nat)} (h : Answers (summands f g) ps) (hf : f ≠ [])
+    (hg : g ≠ []) (cf : Canonical f) (cg : Canonical g) (hr : ∀ i, 0 ≤ r i) :
+    ps ≠ [] ∧ Canonical (ps.map fun p => sums f[p.1]! g[p.2]!) ∧
+      sval r (ps.map fun p => sums f[p.1]! g[p.2]!) = sval r f + sval r g := by
+  obtain ⟨range, q, hq, attains⟩ := summands_sound h hf hg cf cg hr
+  have mem : ∀ p ∈ ps, f[p.1]! ∈ f ∧ g[p.2]! ∈ g := fun p hp => by
+    obtain ⟨hi, hj⟩ := range p hp
+    rw [getElem!_pos f p.1 hi, getElem!_pos g p.2 hj]
+    exact ⟨List.getElem_mem hi, List.getElem_mem hj⟩
+  have spec := fun p hp => sums_spec (r := r) (cf _ (mem p hp).1) (cg _ (mem p hp).2)
+  have ne : (ps.map fun p => sums f[p.1]! g[p.2]!) ≠ [] :=
+    List.ne_nil_of_mem (List.mem_map_of_mem hq)
+  refine ⟨List.ne_nil_of_mem hq, fun G hG => ?_, le_antisymm ?_ ?_⟩
+  · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hG
+    exact (spec p hp).1
+  · obtain ⟨G, hG, e⟩ := exists_sval_eq (r := r) ne
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hG
+    rw [e, (spec p hp).2]
+    exact add_le_add (le_sval (mem p hp).1) (le_sval (mem p hp).2)
+  · rw [← attains, ← (spec q hq).2]
+    exact le_sval (List.mem_map_of_mem (f := fun p => sums f[p.1]! g[p.2]!) hq)
 
 end TensorEngine.Core.Flat

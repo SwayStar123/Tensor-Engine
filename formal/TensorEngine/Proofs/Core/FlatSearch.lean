@@ -73,6 +73,30 @@ private theorem firstSome_isSome {α β : Type} {k : α → M (Option β)} {xs :
 
 variable {r : Int → ℝ}
 
+private theorem axesFrom_toList (m : Mono) (i : Nat) (out : Array Int) :
+    (Mono.axesFrom m i out).toList = out.toList ++ (Mono.pairsFrom m i).map (·.1) := by
+  fun_induction Mono.axesFrom m i out with
+  | case1 i out h ih =>
+    conv_rhs => rw [Mono.pairsFrom, dite_eq_left h]
+    rw [ih]
+    simp
+  | case2 i out h =>
+    rw [Mono.pairsFrom, dite_eq_right h]
+    simp
+
+/-- A canonical monomial's axes are those with a nonzero exponent. -/
+theorem mem_axes {m : Mono} (hm : Mono.wf m = true) (i : Int) :
+    i ∈ (Mono.axes m).toList ↔ Mono.get m i ≠ 0 := by
+  rw [Mono.axes, axesFrom_toList]
+  simp only [List.nil_append, List.mem_map]
+  constructor
+  · rintro ⟨p, hp, rfl⟩
+    rw [get_of_mem hm hp]
+    exact ((pairs_wf hm).2 p hp).2
+  · intro h
+    by_contra hc
+    exact h (get_of_not_mem fun p hp e => hc ⟨p, hp, e⟩)
+
 /-- `choose` answers a ray where `r` is positive on the rows and picks a strict minimiser in every option. -/
 private theorem choose_some (hr : ∀ i, 0 ≤ r i) {options : List (Group × List Mono)}
     (hw : ∀ p ∈ options, (∀ m ∈ p.1, Mono.wf m = true) ∧ ∀ m ∈ p.2, Mono.wf m = true)
@@ -269,8 +293,10 @@ theorem witness_none {f g : Scale} (h : Answers (witness f g) none) (hf : f ≠ 
     · cases hrest.pure
     · exact absurd hrest not_answers_throw
 
-/-- The witness op answering a ray `w`: nonnegative rates on which `f` exceeds `g`. -/
+/-- The witness op answering a ray `w`: a canonical monomial on the scales' axes, nonnegative rates on which `f`
+    exceeds `g`. -/
 theorem witness_some {f g : Scale} {w : Mono} (h : Answers (witness f g) (some w)) :
+    Mono.wf w = true ∧ (∀ i, Mono.get w i ≠ 0 → ∃ G ∈ f ++ g, ∃ m ∈ G, Mono.get m i ≠ 0) ∧
     (∀ i, 0 ≤ Mono.get w i) ∧ sval (fun i => (Mono.get w i : ℝ)) g < sval (fun i => (Mono.get w i : ℝ)) f := by
   unfold witness at h
   obtain ⟨o, _, hrest⟩ := h.bind
@@ -281,10 +307,13 @@ theorem witness_some {f g : Scale} {w : Mono} (h : Answers (witness f g) (some w
     split at hrest
     · rename_i hcheck
       cases hrest.pure
-      rw [Bool.and_eq_true, decide_eq_true_eq] at hcheck
-      refine ⟨fun i => get_nonneg hcheck.1 i, ?_⟩
-      rw [← cast_on, ← cast_on]
-      exact Rat.cast_lt.mpr hcheck.2
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hcheck
+      obtain ⟨⟨⟨hwf, hnonneg⟩, hnamed⟩, hlt⟩ := hcheck
+      refine ⟨hwf, fun i hi => ?_, fun i => get_nonneg hnonneg i, ?_⟩
+      · rw [← Array.all_toList, List.all_eq_true] at hnamed
+        simpa only [List.any_eq_true, bne_iff_ne] using hnamed i ((mem_axes hwf i).2 hi)
+      · rw [← cast_on, ← cast_on]
+        exact Rat.cast_lt.mpr hlt
     · exact absurd hrest not_answers_throw
 
 end Api

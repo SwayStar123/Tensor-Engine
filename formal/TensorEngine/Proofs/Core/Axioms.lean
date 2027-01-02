@@ -898,7 +898,10 @@ namespace TensorEngine.Core.Flat
 #print axioms violation_none
 #print axioms normal_sval
 #print axioms normal_canonical
+#print axioms normal_support
+#print axioms normal_toExp
 #print axioms summands_sound
+#print axioms summands_sum
 #print axioms Api.witness_none
 #print axioms Api.witness_some
 #print axioms toExp_add

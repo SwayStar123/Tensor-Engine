@@ -814,8 +814,8 @@ def _charged(reply):
 @_exact
 @metered(1 << 16)
 def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
-    """(the irredundant form, its monomials), computed in the verified core (`Core/FlatNormal.lean`: each monomial or
-    group dropped is one whose removal a search proves leaves the max unchanged on every ray)."""
+    """(the normal form, its monomials), computed in the verified core: the same value on every nonnegative ray
+    (`Proofs/Core/FlatNormal.lean`: `normal_sval`, `normal_toExp`)."""
     from .core import normal_form
     kept = _charged(normal_form(groups, search_steps_remaining()))
     return (kept[0][0] if len(kept) == 1 and len(kept[0]) == 1 else Envelope(kept)), sum(map(len, kept))
@@ -824,7 +824,7 @@ def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
 @_exact
 @metered(1 << 16)
 def _summands(f, g) -> list[tuple[tuple[Mono, ...], tuple[Mono, ...]]]:
-    """Return group pairs that attain f + g on an open set of rays, found in the verified core."""
+    """Group pairs whose sums' max is f + g on every nonnegative ray, found in the verified core (`summands_sum`)."""
     from .core import summands
     return [(f[i], g[j]) for i, j in _charged(summands(f, g, search_steps_remaining()))]
 

@@ -1,6 +1,7 @@
 /- Soundness of the flat scales' normal form (`Core/FlatNormal.lean`): `normal` keeps a scale's value on every
-   nonnegative ray and answers nonempty groups of canonical monomials. -/
+   nonnegative ray, answers nonempty groups of canonical monomials and names no axis the scale does not. -/
 import TensorEngine.Proofs.Core.FlatSearch
+import TensorEngine.Proofs.Core.FlatExp
 
 namespace TensorEngine.Core.Flat
 
@@ -109,11 +110,26 @@ private def Good (s : Scale) : Prop := s ≠ [] ∧ Canonical s
 private def Dom (s t : Scale) : Prop :=
   ∀ r : Int → ℝ, (∀ i, 0 ≤ r i) → ∀ g ∈ s, ∃ h ∈ t, gval r g ≤ gval r h
 
-/-- `t` is good and has `s`'s value. -/
-private def Step (s t : Scale) : Prop := Good t ∧ ∀ r : Int → ℝ, (∀ i, 0 ≤ r i) → sval r t = sval r s
+/-- Every axis of a monomial of `t` is an axis of one of `s`. -/
+private def Supp (s t : Scale) : Prop :=
+  ∀ G ∈ t, ∀ m ∈ G, ∀ i, Mono.get m i ≠ 0 → ∃ G' ∈ s, ∃ m' ∈ G', Mono.get m' i ≠ 0
+
+/-- `t` is good, has `s`'s value and no axis beyond `s`'s. -/
+private def Step (s t : Scale) : Prop :=
+  Good t ∧ (∀ r : Int → ℝ, (∀ i, 0 ≤ r i) → sval r t = sval r s) ∧ Supp s t
+
+private theorem Supp.of_mem {s t : Scale} (h : ∀ G ∈ t, ∀ m ∈ G, ∃ G' ∈ s, m ∈ G') : Supp s t := by
+  intro G hG m hm i hi
+  obtain ⟨G', hG', hm'⟩ := h G hG m hm
+  exact ⟨G', hG', m, hm', hi⟩
+
+private theorem Supp.trans {s t u : Scale} (a : Supp s t) (b : Supp t u) : Supp s u := by
+  intro G hG m hm i hi
+  obtain ⟨G', hG', m', hm', hi'⟩ := b G hG m hm i hi
+  exact a G' hG' m' hm' i hi'
 
 private theorem Step.trans {s t u : Scale} (a : Step s t) (b : Step t u) : Step s u :=
-  ⟨b.1, fun r hr => (b.2 r hr).trans (a.2 r hr)⟩
+  ⟨b.1, fun r hr => (b.2.1 r hr).trans (a.2.1 r hr), a.2.2.trans b.2.2⟩
 
 private theorem Dom.of_subset {s t : Scale} (h : ∀ g ∈ s, g ∈ t) : Dom s t :=
   fun _ _ g hg => ⟨g, h g hg, le_rfl⟩
@@ -130,8 +146,9 @@ private theorem Dom.sval_le {s t : Scale} (d : Dom s t) (hs : s ≠ []) (hr : �
   obtain ⟨h, hh, le⟩ := d r hr g hg
   exact e ▸ le.trans (le_sval hh)
 
-private theorem step_of_dom {s t : Scale} (hs : s ≠ []) (gt : Good t) (a : Dom s t) (b : Dom t s) : Step s t :=
-  ⟨gt, fun _ hr => le_antisymm (b.sval_le gt.1 hr) (a.sval_le hs hr)⟩
+private theorem step_of_dom {s t : Scale} (hs : s ≠ []) (gt : Good t) (a : Dom s t) (b : Dom t s)
+    (sub : ∀ G ∈ t, ∀ m ∈ G, ∃ G' ∈ s, m ∈ G') : Step s t :=
+  ⟨gt, fun _ hr => le_antisymm (b.sval_le gt.1 hr) (a.sval_le hs hr), Supp.of_mem sub⟩
 
 private theorem le_gval {g : Group} {x : ℝ} (hg : g ≠ []) (h : ∀ m ∈ g, x ≤ val r m) : x ≤ gval r g := by
   obtain ⟨m, hm, e⟩ := exists_gval_eq (r := r) hg
@@ -189,6 +206,9 @@ private theorem step_sorted {s : Scale} (gs : Good s) : Step s (sorted s) := by
   · intro r _ g hg
     obtain ⟨g0, h0, rfl⟩ := (mem g).1 hg
     exact ⟨g0, h0, (gval_congr (ne g0 h0) (members g0)).le⟩
+  · intro g hg m hm
+    obtain ⟨g0, h0, rfl⟩ := (mem g).1 hg
+    exact ⟨g0, h0, (members g0 m).1 hm⟩
 
 /-! ## Dominated monomials and groups -/
 
@@ -263,6 +283,9 @@ private theorem step_undominated {s : Scale} (gs : Good s) : Step s (s.map undom
     have w := (gs.2 g0 h0).2
     obtain ⟨o, ho, le⟩ := exists_undominated w m hm
     exact (gval_le ho).trans (val_le (w o (sub g0 o ho)) (w m hm) le hr)
+  · intro g hg m hm
+    obtain ⟨g0, h0, rfl⟩ := List.mem_map.1 hg
+    exact ⟨g0, h0, sub g0 m hm⟩
 
 private theorem step_singles {s : Scale} (gs : Good s) (singles : List Mono)
     (hsing : ∀ h, h ∈ singles ↔ [h] ∈ s) :
@@ -295,7 +318,7 @@ private theorem step_singles {s : Scale} (gs : Good s) (singles : List Mono)
     obtain ⟨g, hg⟩ := List.exists_mem_of_ne_nil s gs.1
     obtain ⟨h, hh, _⟩ := dom (fun _ => 0) (fun _ => le_rfl) g hg
     exact List.ne_nil_of_mem hh
-  exact step_of_dom gs.1 good dom (Dom.of_subset sub)
+  exact step_of_dom gs.1 good dom (Dom.of_subset sub) fun g hg m hm => ⟨g, sub g hg, hm⟩
 
 /-! ## The trimming phases -/
 
@@ -308,7 +331,7 @@ private theorem trimGroup_spec {g out : Group} (h : Answers (trimGroup g) out) (
   have usub : ∀ m ∈ undominated g, m ∈ g := fun m hm => (List.mem_filter.1 hm).1
   unfold trimGroup at h
   refine answers_foldlM (fun _ b => b ≠ [] ∧ (∀ m ∈ b, m ∈ g) ∧
-    ∀ r : Int → ℝ, (∀ i, 0 ≤ r i) → gval r b = gval r g) _ [] _ _ h ⟨une, usub, fun r hr => u.2 r hr⟩ ?_
+    ∀ r : Int → ℝ, (∀ i, 0 ≤ r i) → gval r b = gval r g) _ [] _ _ h ⟨une, usub, fun r hr => u.2.1 r hr⟩ ?_
   intro _ b m c hm ⟨bne, bsub, bval⟩ hc
   dsimp only at hc
   split at hc
@@ -354,6 +377,9 @@ private theorem step_trimGroups {s out : Scale} (h : Answers (s.mapM trimGroup) 
   · intro r hr g' hg'
     obtain ⟨g, hg, h⟩ := bwd g' hg'
     exact ⟨g, hg, ((spec g hg g' h).2.2 r hr).le⟩
+  · intro g' hg' m hm
+    obtain ⟨g, hg, h⟩ := bwd g' hg'
+    exact ⟨g, hg, (spec g hg g' h).2.1 m hm⟩
 
 /-- Dropping a group that lies below the others keeps every group dominated. -/
 private theorem dom_erase {t u : Scale} {h : Group} (ch : Canonical [h]) (cu : Canonical (u.filter (· != h)))
@@ -448,6 +474,7 @@ private theorem step_insertGroups {s out : Scale} (h : Answers (insertGroups s) 
   obtain ⟨one, sub, dom⟩ := inv
   have good : Good out := ⟨one lne, canon _ sub⟩
   exact step_of_dom gs.1 good ((Dom.of_subset fun g hg => (lmem g).2 hg).trans dom) (Dom.of_subset sub)
+    fun g hg m hm => ⟨g, sub g hg, hm⟩
 
 private theorem step_shrink {s : Scale} (gs : Good s) {i : Nat} (hi : i < s.length) {m : Mono}
     (ne : s[i]!.filter (· != m) ≠ []) (b : Answers (below [s[i]!.filter (· != m)] s) true) :
@@ -476,6 +503,10 @@ private theorem step_shrink {s : Scale} (gs : Good s) {i : Nat} (hi : i < s.leng
     have le : gval r fewer ≤ sval r s := below_true b (by simp) (good_single ne wf).2 gs.2 hr
     obtain ⟨y, hy, ey⟩ := exists_sval_eq (r := r) gs.1
     exact ⟨y, hy, ey ▸ le⟩
+  · intro g hg m hm
+    rcases List.mem_or_eq_of_mem_set hg with hg | rfl
+    · exact ⟨g, hg, hm⟩
+    · exact ⟨_, List.getElem_mem hi, fsub m hm⟩
 
 private theorem step_trimPass {s : Scale} {out : Scale × Bool} (h : Answers (trimPass s) out) (gs : Good s) :
     Step s out.1 := by
@@ -483,7 +514,7 @@ private theorem step_trimPass {s : Scale} {out : Scale × Bool} (h : Answers (tr
   obtain ⟨⟨kept, changed⟩, hfold, h⟩ := h.bind
   have first : Step s kept ∧ kept.length = s.length := by
     refine answers_foldlM (fun _ (p : Scale × Bool) => Step s p.1 ∧ p.1.length = s.length)
-      _ [] _ _ hfold ⟨⟨gs, fun _ _ => rfl⟩, rfl⟩ ?_
+      _ [] _ _ hfold ⟨⟨gs, fun _ _ => rfl, Supp.of_mem fun G hG _ hm => ⟨G, hG, hm⟩⟩, rfl⟩ ?_
     intro _ p i c hi hp hc
     obtain ⟨k, ch⟩ := p
     have hi : i < s.length := List.mem_range.1 hi
@@ -513,7 +544,8 @@ private theorem step_trimPass {s : Scale} {out : Scale × Bool} (h : Answers (tr
   obtain ⟨t, hfold, h⟩ := h.bind
   rw [← h.pure]
   have second : Step kept t := by
-    refine answers_foldlM (fun _ t => Step kept t) _ [] _ _ hfold ⟨gk, fun _ _ => rfl⟩ ?_
+    refine answers_foldlM (fun _ t => Step kept t) _ [] _ _ hfold
+      ⟨gk, fun _ _ => rfl, Supp.of_mem fun G hG _ hm => ⟨G, hG, hm⟩⟩ ?_
     intro _ a g c hg ha hc
     dsimp only at hc
     split at hc
@@ -539,7 +571,8 @@ private theorem step_trimPass {s : Scale} {out : Scale × Bool} (h : Answers (tr
         dom_erase (fun x hx => gk.2 x (by rwa [List.mem_singleton.1 hx]))
           (fun x hx => ha.1.2 x (List.mem_filter.1 hx).1) hb rsub
           (fun x hx ne => (List.mem_erase_of_ne ne).2 hx)
-      exact ha.trans (step_of_dom ha.1.1 good dom (Dom.of_subset fun x hx => List.mem_of_mem_erase hx))
+      exact ha.trans (step_of_dom ha.1.1 good dom (Dom.of_subset fun x hx => List.mem_of_mem_erase hx)
+        fun x hx _ hm => ⟨x, List.mem_of_mem_erase hx, hm⟩)
   exact first.1.trans (second.trans (step_sorted second.1))
 
 private theorem step_trim {fuel : Nat} {s out : Scale} (h : Answers (trim fuel s) out) (gs : Good s) :
@@ -596,8 +629,8 @@ private theorem wfFrom_triples (l : List (Int × Rat)) : ∀ (pre : Array Int) (
     have red : Nat.gcd p.2.num.natAbs p.2.den = 1 := p.2.reduced
     simpa [hp.1, hp.2, red, p.2.den_pos] using step
 
-private theorem wf_ofValues (xs : List (Int × Rat)) (sorted : (xs.map (·.1)).Pairwise (· < ·))
-    (nonneg : ∀ p ∈ xs, 0 ≤ p.1) : Mono.wf (Mono.ofValues xs) = true := by
+private theorem toList_ofValues (xs : List (Int × Rat)) :
+    (Mono.ofValues xs).toList = (xs.filter (·.2 != 0)).flatMap fun p => [p.1, p.2.num, (p.2.den : Int)] := by
   have flat : ∀ (xs : List (Int × Rat)) (out : Array Int),
       (xs.foldl (init := out) fun out (x, q) =>
         if q == 0 then out else ((out.push x).push q.num).push q.den).toList
@@ -611,28 +644,22 @@ private theorem wf_ofValues (xs : List (Int × Rat)) (sorted : (xs.map (·.1)).P
       by_cases h : p.2 = 0
       · simp [h]
       · simp [h]
+  unfold Mono.ofValues
+  rw [flat]
+  simp
+
+private theorem wf_ofValues (xs : List (Int × Rat)) (sorted : (xs.map (·.1)).Pairwise (· < ·))
+    (nonneg : ∀ p ∈ xs, 0 ≤ p.1) : Mono.wf (Mono.ofValues xs) = true := by
   have e : Mono.ofValues xs
       = #[] ++ ((xs.filter (·.2 != 0)).flatMap fun p => [p.1, p.2.num, (p.2.den : Int)]).toArray := by
     apply Array.toList_inj.1
-    unfold Mono.ofValues
-    rw [flat]
+    rw [toList_ofValues]
     simp
   rw [Mono.wf, e]
   refine wfFrom_triples _ #[] (-1) (sorted.sublist (List.filter_sublist.map _)) fun p hp => ?_
   obtain ⟨hp, ne⟩ := List.mem_filter.1 hp
   have := nonneg p hp
   exact ⟨by omega, by simpa using ne⟩
-
-private theorem axesFrom_toList (m : Mono) (i : Nat) (out : Array Int) :
-    (Mono.axesFrom m i out).toList = out.toList ++ (Mono.pairsFrom m i).map (·.1) := by
-  fun_induction Mono.axesFrom m i out with
-  | case1 i out h ih =>
-    conv_rhs => rw [Mono.pairsFrom, dite_eq_left h]
-    rw [ih]
-    simp
-  | case2 i out h =>
-    rw [Mono.pairsFrom, dite_eq_right h]
-    simp
 
 private theorem pairwise_dedup (l : List Int) (h : l.Pairwise (· ≤ ·)) : (dedup l).Pairwise (· < ·) := by
   fun_induction dedup l with
@@ -673,10 +700,69 @@ private theorem wf_linear {s : Scale} (cs : Canonical s) (v : Int → Rat) :
     rw [mem_dedup, List.mem_mergeSort, List.mem_flatMap] at hx
     obtain ⟨g, hg, hx⟩ := hx
     obtain ⟨m, hm, hx⟩ := List.mem_flatMap.1 hx
-    rw [Mono.axes, axesFrom_toList] at hx
-    simp only [List.nil_append, List.mem_map] at hx
-    obtain ⟨q, hq, rfl⟩ := hx
-    exact ((pairs_wf ((cs g hg).2 m hm)).2 q hq).1
+    have wm := (cs g hg).2 m hm
+    have ne := (mem_axes wm x).1 hx
+    by_contra neg
+    exact ne (get_of_not_mem fun p hp e => neg (e ▸ ((pairs_wf wm).2 p hp).1))
+
+private theorem getFrom_triples (x : Int) (l : List (Int × Rat)) : ∀ (pre : Array Int),
+    Mono.getFrom (pre ++ (l.flatMap fun p => [p.1, p.2.num, (p.2.den : Int)]).toArray) x pre.size ≠ 0 →
+      x ∈ l.map (·.1) := by
+  induction l with
+  | nil =>
+    intro pre h
+    rw [Mono.getFrom] at h
+    simp at h
+  | cons p l ih =>
+    intro pre h
+    have e : pre ++ ((p :: l).flatMap fun p => [p.1, p.2.num, (p.2.den : Int)]).toArray
+        = (pre ++ #[p.1, p.2.num, (p.2.den : Int)])
+          ++ (l.flatMap fun p => [p.1, p.2.num, (p.2.den : Int)]).toArray := by
+      apply Array.toList_inj.1
+      simp
+    rw [e, Mono.getFrom] at h
+    have size : pre.size + 2 < ((pre ++ #[p.1, p.2.num, (p.2.den : Int)])
+        ++ (l.flatMap fun p => [p.1, p.2.num, (p.2.den : Int)]).toArray).size := by
+      simp only [Array.size_append, List.size_toArray, List.length_cons, List.length_nil]
+      omega
+    have first : ((pre ++ #[p.1, p.2.num, (p.2.den : Int)])
+        ++ (l.flatMap fun p => [p.1, p.2.num, (p.2.den : Int)]).toArray)[pre.size]'(by omega) = p.1 := by
+      rw [Array.getElem_append_left (by simp), Array.getElem_append_right (by omega)]
+      simp
+    rw [dite_eq_left size, first] at h
+    rw [List.map_cons, List.mem_cons]
+    split at h
+    · rename_i hx
+      exact Or.inl (eq_of_beq hx).symm
+    · have step := ih (pre ++ #[p.1, p.2.num, (p.2.den : Int)])
+      rw [Array.size_append] at step
+      exact Or.inr (step h)
+
+private theorem mem_of_get_ofValues {xs : List (Int × Rat)} {x : Int} (h : Mono.get (Mono.ofValues xs) x ≠ 0) :
+    x ∈ xs.map (·.1) := by
+  have e : Mono.ofValues xs
+      = #[] ++ ((xs.filter (·.2 != 0)).flatMap fun p => [p.1, p.2.num, (p.2.den : Int)]).toArray := by
+    apply Array.toList_inj.1
+    rw [toList_ofValues]
+    simp
+  rw [e] at h
+  exact (List.filter_sublist.map _).subset (getFrom_triples x _ #[] h)
+
+private theorem supp_linear {s : Scale} (cs : Canonical s) (v : Int → Rat) :
+    Supp s [[Mono.ofValues ((dedup ((s.flatMap fun g => g.flatMap fun m => (Mono.axes m).toList).mergeSort
+      (· ≤ ·))).map fun x => (x, v x))]] := by
+  intro G hG m hm i hi
+  rw [List.mem_singleton] at hG
+  subst hG
+  rw [List.mem_singleton] at hm
+  subst hm
+  have := mem_of_get_ofValues hi
+  rw [List.map_map] at this
+  have id : ((fun p : Int × Rat => p.1) ∘ fun x => (x, v x)) = id := rfl
+  rw [id, List.map_id, mem_dedup, List.mem_mergeSort, List.mem_flatMap] at this
+  obtain ⟨g, hg, h⟩ := this
+  obtain ⟨m, hm, h⟩ := List.mem_flatMap.1 h
+  exact ⟨g, hg, m, hm, (mem_axes ((cs g hg).2 m hm) i).1 h⟩
 
 /-! ## The normal form -/
 
@@ -715,14 +801,14 @@ private theorem step_normal {fuel : Nat} {s out : Scale} (h : Answers (normal fu
     extract_lets axes linear done monos underPass at h
     have glin : Good [[linear]] := good_mono (wf_linear gk.2 (value kept))
     -- a scale `same` as the kept one
-    have equal : ∀ t, Good t → Answers (same kept t) true → Step s t := fun t gt e =>
-      sk.trans ⟨gt, fun r hr => (same_true e gk.1 gt.1 gk.2 gt.2 hr).symm⟩
+    have equal : ∀ t, Good t → Supp kept t → Answers (same kept t) true → Step s t := fun t gt sup e =>
+      sk.trans ⟨gt, fun r hr => (same_true e gk.1 gt.1 gk.2 gt.2 hr).symm, sup⟩
     obtain ⟨b, hb, h⟩ := h.bind
     cases b with
     | true =>
       rw [ite_eq_left rfl] at h
       rw [← h.pure]
-      exact equal _ glin hb
+      exact equal _ glin (supp_linear gk.2 (value kept)) hb
     | false =>
       rw [ite_eq_right Bool.false_ne_true] at h
       split at h
@@ -749,10 +835,14 @@ private theorem step_normal {fuel : Nat} {s out : Scale} (h : Answers (normal fu
           refine ⟨by simpa using hne, fun g hg => ?_⟩
           obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hg
           exact (good_mono (wm m (usub m hm))).2 _ List.mem_cons_self
+        have su : Supp kept singletons := Supp.of_mem fun g hg x hx => by
+          obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hg
+          rw [List.mem_singleton] at hx
+          exact List.mem_flatten.1 (List.mem_eraseDups.1 (hx ▸ usub m hm))
         obtain ⟨b, hb, h⟩ := h.bind
         cases b with
         | true =>
-          have e := equal _ gu hb
+          have e := equal _ gu su hb
           exact e.trans (ih h e.1)
         | false =>
           rw [← h.pure]
@@ -762,19 +852,58 @@ private theorem step_normal {fuel : Nat} {s out : Scale} (h : Answers (normal fu
       · exact hrest () h
       rename_i hne
       have ga : Good [above] := good_single (by simpa using hne) fun m hm => wm m (asub m hm)
+      have sa : Supp kept [above] := Supp.of_mem fun g hg x hx => by
+        rw [List.mem_singleton] at hg
+        exact List.mem_flatten.1 (List.mem_eraseDups.1 (asub x (hg ▸ hx)))
       obtain ⟨b, hb, h⟩ := h.bind
       cases b with
       | true =>
-        have e := equal _ ga hb
+        have e := equal _ ga sa hb
         exact e.trans (ih h e.1)
       | false => exact hrest () h
 
 theorem normal_sval {fuel : Nat} {s out : Scale} (h : Answers (normal fuel s) out) (hs : s ≠ [])
     (cs : Canonical s) (hr : ∀ i, 0 ≤ r i) : sval r out = sval r s :=
-  (step_normal h ⟨hs, cs⟩).2 r hr
+  (step_normal h ⟨hs, cs⟩).2.1 r hr
 
 theorem normal_canonical {fuel : Nat} {s out : Scale} (h : Answers (normal fuel s) out) (hs : s ≠ [])
     (cs : Canonical s) : out ≠ [] ∧ Canonical out :=
   (step_normal h ⟨hs, cs⟩).1
+
+/-- The empty scale is its own normal form. -/
+private theorem normal_nil {fuel : Nat} {out : Scale} (h : Answers (normal fuel []) out) : out = [] := by
+  cases fuel with
+  | zero => exact h.throw_false.elim
+  | succ fuel =>
+    have e : normal (fuel + 1) [] = pure [] := by
+      simp [normal, sorted, dedup, insertGroups, trim, trimPass, same, below, violation, firstSome, search]
+    rw [e] at h
+    exact h.pure.symm
+
+/-- The normal form names no axis its scale does not. -/
+theorem normal_support {fuel : Nat} {s out : Scale} (h : Answers (normal fuel s) out) (cs : Canonical s) :
+    ∀ G ∈ out, ∀ m ∈ G, ∀ i, Mono.get m i ≠ 0 → ∃ G' ∈ s, ∃ m' ∈ G', Mono.get m' i ≠ 0 := by
+  by_cases hs : s = []
+  · subst hs
+    rw [normal_nil h]
+    simp
+  exact (step_normal h ⟨hs, cs⟩).2.2
+
+/-- The normal form keeps the value `Core/Scale.lean` gives a scale's image over names. -/
+theorem normal_toExp {fuel : Nat} {s out : Scale} {names : Array String} (h : Answers (normal fuel s) out)
+    (hne : s ≠ []) (cs : Canonical s) (hn : Ordered names) (hs : ∀ G ∈ s, ∀ m ∈ G, Named names m)
+    (A : Finset String) (hA : ∀ x ∈ names.toList, x ∈ A) (r : String → ℝ) (hr : ∀ x, 0 ≤ r x) :
+    Core.Scale.sval A r (out.map (·.map (toExp names))) = Core.Scale.sval A r (s.map (·.map (toExp names))) := by
+  have co := (normal_canonical h hne cs).2
+  have named : ∀ G ∈ out, ∀ m ∈ G, Named names m := by
+    intro G hG m hm p hp
+    have wm := (co G hG).2 m hm
+    have ne : Mono.get m p.1 ≠ 0 := get_of_mem wm hp ▸ ((pairs_wf wm).2 p hp).2
+    obtain ⟨G', hG', m', hm', ne'⟩ := normal_support h cs G hG m hm p.1 ne
+    by_contra neg
+    exact ne' (get_of_not_mem fun q hq e => neg (e ▸ hs G' hG' m' hm' q hq))
+  rw [sval_toExp hn (fun G hG m hm => ⟨(co G hG).2 m hm, named G hG m hm⟩) A hA r,
+    sval_toExp hn (fun G hG m hm => ⟨(cs G hG).2 m hm, hs G hG m hm⟩) A hA r]
+  exact normal_sval h hne cs fun _ => hr _
 
 end TensorEngine.Core.Flat

@@ -96,11 +96,12 @@ def reply : Except Stop (Array Int × Nat) → ByteArray
   | .error .exhausted => encode #[1]
   | .error (.error why) => encode #[2] ++ why.toUTF8
 
-/-- A ray where `f > g`, checked: nonnegative, and `f` above `g` on it. -/
+/-- A ray where `f > g`, checked: canonical, nonnegative, on the inputs' axes only, and `f` above `g` on it. -/
 def witness (f g : Scale) : M (Option Mono) := do
   let some w ← violation f g | return none
   let on := fun (s : Scale) => (s.map fun G => (G.map (Mono.dot w)).min?.getD 0).max?.getD 0
-  if Mono.nonneg w && on g < on f then return some w
+  let named := fun (i : Int) => (f ++ g).any fun G => G.any fun m => Mono.get m i != 0
+  if Mono.wf w && Mono.nonneg w && (Mono.axes w).all named && on g < on f then return some w
   throw (.error "a ray failed its check")
 
 def answer (vs : Array Int) : Except String (Except Stop (Array Int × Nat)) := do

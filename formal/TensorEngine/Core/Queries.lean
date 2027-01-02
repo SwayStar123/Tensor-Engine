@@ -16,7 +16,7 @@
    no labelled constant.
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
-   `proved`. -/
+   `proved`, whose `flat.*` rows are the binary boundary's ops (`Core/FlatApi.lean`). -/
 import TensorEngine.Core.Alternating
 import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
@@ -58,7 +58,8 @@ def proved : List (String × List String) :=
   let reads := fun (t : String) => ["TensorEngine.Core.Reads." ++ t]
   let time := fun (ts : List String) => ts.map ("TensorEngine.Core.Time." ++ ·)
   let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
-  [("flat.normal", flat ["normal_sval", "normal_canonical"]), ("flat.summands", flat ["summands_sound"]),
+  [("flat.normal", flat ["normal_sval", "normal_canonical", "normal_support", "normal_toExp"]),
+   ("flat.summands", flat ["summands_sound", "summands_sum"]),
    ("flat.witness", flat ["Api.witness_none", "Api.witness_some"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
    ("reads.pull", reads "pullAt_holds"), ("reads.pullev", reads "pullEventually_holds"),

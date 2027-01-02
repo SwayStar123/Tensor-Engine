@@ -1,7 +1,7 @@
-/- The normal form of flat scales (`exponents.normal`), the order search it runs on (`exponents._violation`) and the
-   summands of two normal forms (`exponents._summands`): the Python's searches, in its order, so the same
-   representation and the same step count (`exponents.search_budget`: one step per candidate a search tries). A scale is the max over
-   groups of each group's min. Soundness: `Proofs/Core/FlatNormal.lean`. -/
+/- The normal form of flat scales (`exponents.normal`), the order search it runs on (ported from the recorded twin
+   `exponents._violation`, in its order) and the summands of two normal forms (`exponents._summands`). Steps are
+   metered one per candidate a search tries (`exponents.search_budget`). A scale is the max over groups of each group's
+   min. Soundness: `Proofs/Core/FlatNormal.lean`, `FlatSearch.lean`, `FlatSummands.lean`. -/
 import TensorEngine.Core.Flat
 
 namespace TensorEngine.Core.Flat
@@ -169,7 +169,7 @@ def normal : Nat → Scale → M Scale
 def summandOptions (groups : Scale) (group : Group) : List (Group × List Mono) :=
   (groups.filter (· != group)).map fun hs => (group, hs.filter fun h => !group.any fun m => Mono.le m h && m != h)
 
-/-- `exponents._summands`: the pairs of groups (by index) attaining `f + g` on an open set of rays. -/
+/-- `exponents._summands`: pairs of groups (by index) whose groups of pairwise sums have `f + g` as their max. -/
 def summands (f g : Scale) : M (List (Nat × Nat)) :=
   ((List.range f.length).flatMap fun i => (List.range g.length).map fun j => (i, j)).filterM fun (i, j) =>
     return (← search (summandOptions f f[i]! ++ summandOptions g g[j]!)).isSome
