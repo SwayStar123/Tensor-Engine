@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2027-01-02 — Block AttnRes reads are witnessed by the stream start's carried change
+
+Per-term attainment gave each `depth_read` (an unattained reader: its pseudo-query's update is weak) a non-lazy row
+on its partial sum's attained term alone (L^-2 against L^-1). Enforcement then lowered attnres's and Kimi K3's embed
+init to L^-1 and the branch outputs to L^-3/2 n^-1/2, against the pre-norm-twin finding.
+- **Fix.** The start's carried change (the embedding's update, L^-1 at each read) now witnesses a reader that has its
+  own parameter or other terms, unless its own attained update already does. Its noncancellation with the read's other
+  parts is stated (`attained change not cancelled`, `noncancel_sum`'s premise). `Derivation.lazy` compares such a
+  reader on its attained readings plus that change, evaluated at the derivation's scales.
+- **Result.** attnres (every optimizer) and the Kimi K3 muon, dual, moonlight and hyperp replicas are back at master's
+  coefficients; attnres Muon derives in about 8 s.
+- **Limit.** An unattained reader's row keeps only the start's change. Its partial operands' attained terms would add
+  one case split per attained part, and the Kimi K3 Muon coupled-ray enforcement became an exhaustive split of about
+  2^14 cases. A reader that only those terms witness is compared below what they show. No grid graph has one.
+
 ## 2027-01-02 — Open: W_router's init under init_grads, engine n^-1/2 vs an independent n^-3/4
 
 `moe_block` under Adam with gradients read at init (the grid's `init_grads`: `Propagation(default=None)`). Not fixed.
