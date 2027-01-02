@@ -737,8 +737,8 @@ def keeps_stream(op: Op) -> bool:
 
 
 def identity_streams(graph: Graph) -> frozenset[Tensor]:
-    """The stream starts every update of whose stream keeps it (`keeps_stream`): each view of the stream is its start
-    plus the blocks' writes, with no map between."""
+    """The stream starts every update of whose stream keeps it (`keeps_stream`): each view of the stream holds its start
+    unmapped, plus the blocks' writes (summed in, or appended as a depth stack's entries)."""
     updates = [op for op in graph.ops if op.stream_role == "update"]
     starts = [op.output for op in graph.ops if op.stream_role == "start"]
     return frozenset(start for start in starts

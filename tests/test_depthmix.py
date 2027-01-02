@@ -210,7 +210,7 @@ def _tied_attnres():
 def test_zero_query_reads_of_a_tied_stack_read_its_state_over_n():
     """A depth-tied stack's entries are one vector in every block, which the push reads (a coherent sum within the
     start, `depth_push`); a zero-query read is the state over n whether the entries are tied or not."""
-    tied, untied = (derive_for(g, ADAM) for g in (_tied_attnres(), attnres_graph()))
+    tied, untied = derive_for(_tied_attnres(), ADAM), attnres_adam()[1]
     assert (untied.assumptions.depth_tied, tied.assumptions.depth_tied) == ((), ("push",))
     for name in ("read_attn0", "read_mlp1", "read_out"):
         state = tied.forward["stack"] + _weight(tied.graph.tensors["stack"])
@@ -747,11 +747,21 @@ def test_block_attnres_gets_its_prenorm_twins_rules_under_either_depth_coherence
 def test_block_attnres_with_a_derived_branch_multiplier():
     """A free multiplier on every sublayer's output, with inits independent of depth, takes the depth factor the
     branch outputs' init carries without one (L^-1, `test_block_attnres_gets_a_prenorm_transformers_rules_...`)."""
-    fixed = parameterize(derive_for(attnres_graph(), ADAM), ADAM)
+    fixed = parameterize(attnres_adam()[1], ADAM)
     free = derive_for(attnres_graph(branch_scale=None), ADAM, init_independent_of=("depth",))
     assert eps_notes(free) == graph_eps(free.graph)
     branches = {name: factor for name, factor in free.factors.items() if name.startswith("scale_")}
     assert branches and set(branches.values()) == {Mono.of(depth=fixed["W_o0"].init_std.get("depth"))}
+
+
+def test_the_reads_learn_through_the_stream_starts_carried_change():
+    """Each read is non-lazy by the stream start's change carried to it (`Derivation.start_change`) beside its attained
+    readings, not by its upper bound: without that change every read compares lazy."""
+    d = attnres_adam()[1]
+    reads = {op.output.name for op in d.graph.ops if op.kind == "depth_read"}
+    assert not d.lazy() and set(d.start_change) == reads
+    d.start_change = {}
+    assert set(d.lazy()) == reads
 
 
 def test_attnres_reports_its_stated_assumptions():

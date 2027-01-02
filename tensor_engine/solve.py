@@ -296,6 +296,8 @@ class Build:
     known_read: frozenset = field(compare=False)    # the tensors whose previous-solve scale a row read
     # the tensors whose non-lazy row reads their identity stream's start change (`_carry`) -> the streams
     carried_reads: dict = field(compare=False)
+    # the `attained_compared` tensors' start change terms (their rows' lower bounds), which `Derivation.lazy` reads
+    start_terms: dict = field(compare=False)
     met: dict = field(compare=False)    # the tensors whose row meets two copies of one source's change -> the sources
     refusal_only_attainment: frozenset[str] = frozenset()
 
@@ -540,6 +542,8 @@ class Derivation(DesiderataReport):
     deviation: dict[tuple[str, str], Mono | None] = field(default_factory=dict)
     # each residual stream's accumulated change per propagated channel (PROP, PROP_GROWN), the fixed point `_sweep` ends at
     streams: dict[str, dict] = field(default_factory=dict)
+    # an `attained_compared` tensor's start change (`Build.start_terms` at these scales, `_start_values`)
+    start_change: dict[str, Mono] = field(default_factory=dict, repr=False, compare=False)
     # by use output, each grown map's update-operator reading of its transform's step (`_grown_maps`; the step's other
     # parts: `_descriptor_operators`): () certified, the stated readings, None refuted
     grown_operators: dict[str, tuple[Stated, ...] | None] = field(default_factory=dict)
@@ -794,7 +798,8 @@ class Derivation(DesiderataReport):
         """``(change,)``: the change ``name``'s non-lazy comparison finds below its natural scale (None: no such
         change), else ``()``. Every tensor's whole change, an upper bound, is read; then an `attained_compared` tensor
         (any tensor, with ``attained``) as its row reads it: its attained own channels' change, else its attained
-        inherited change, times its own budget (`_own_budget`); any other its own channels' part times that budget.
+        inherited change, beside its start change (`start_change`), times its own budget (`_own_budget`); any other
+        its own channels' part times that budget.
         ``reported``: an `exempt` tensor's whole change alone (exemption waives the part's comparison, never a proved
         laziness). ``proved``: the upper bounds alone, for every tensor. ``weights``: along that ray (axis -> rate),
         not on every axis."""
@@ -804,7 +809,8 @@ class Derivation(DesiderataReport):
         pairs = [(self.delta[name], ONE)]
         if not proved and (attained or name in self.attained_compared):
             own = self.attained_own.get(name)
-            pairs.append((self.attained_delta.get(name) if own is None else own, budget))
+            found = [self.attained_delta.get(name) if own is None else own, self.start_change.get(name)]
+            pairs.append((mono_max(v for v in found if v is not None), budget))
         elif self.own[name] is not None:
             pairs.append((self.own[name], budget))
         if reported and name in self.exempt:
@@ -2070,6 +2076,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     seeds = _feeding(starts)
     carried_of: dict[Tensor, _Carried] = {}
     carried_reads: dict[str, str] = {}
+    start_of: dict[str, list] = {}
     met: dict[str, tuple[str, ...]] = {}
     weak_updates = frozenset(Var("mu", name) for name in weak_params)   # updates whose gradient is only an upper bound
     live, mapped = {}, graph.fixed_inits
@@ -2298,7 +2305,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         # term is unattained, the terms the core finds attained), carried no further, its change having parts besides
         # the start's (their noncancellation stated, `carried_reads`)
         compared = terms if attained else witnessed or {}
-        updates = {Var("mu", name)} if op.param is not None else set()
+        updates = {Var("mu", name)} if op.param is not None and name not in weak_params else set()
         owned = any(updates & ctx.read_vars(t) for c in (Channel.SHARED, Channel.LOCAL) for t in compared.get(c, ()))
         held = frozen.get(name) if name not in weak_params else ParamScales(frozen[name].sigma, None, None)
         carried = None if owned else carried_of.get(out) if passes else _carry(
@@ -2307,12 +2314,12 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         # (before the start, a carried change is its parameters' own update, in the op's own terms already)
         start_terms = [term for terms in carried.change.values() for term in terms] if carried and any(
             s.startswith("stream ") for s in carried.sources) else []
-        # a row reading a start change is compared by `Derivation.lazy` as a whole tensor's (that change lives in the
-        # LP alone), as a parameter-free reader's is
         if not attained and not start_terms and not (witnessed and any(witnessed.values())):
             exempt.append(out.name)
-        elif not attained and not start_terms:
+        elif not attained:
             attained_compared.append(out.name)
+            if start_terms:     # its attained reading, beside the start change (`Derivation.start_change`)
+                start_of[out.name] = [t for t in start_terms if not ctx.read_vars(t) & weak_updates]
         if with_desiderata and non_lazy and not _in_stream(op) and (attained or witnessed):
             why = f"{out.name}'s own change is not below its init scale"
             # its own terms, or with none the change inherited through init and grown maps alike (`Derivation.lazy`'s
@@ -2472,7 +2479,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
                  capped=frozenset(ctx.capped), known_read=frozenset(known.read), carried_reads=carried_reads,
-                 met=met, refusal_only_attainment=frozenset(out.name for out in role_terms_of if out.name not in relevant))
+                 start_terms=start_of, met=met, refusal_only_attainment=frozenset(out.name for out in role_terms_of if out.name not in relevant))
 
 
 def _reads_upper(terms: list[Affine], op: Op, forward_typed: dict[Tensor, list]) -> bool:
@@ -6706,13 +6713,17 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
         return _evaluated(g, solved, a, factors, unsettled)
 
-    def structured(d: Derivation) -> Derivation:
-        """``d`` with the reads and the non-lazy rows' structure (the desiderata build's) its checks read."""
-        d.reads, d.exempt, d.attained_compared = reads, desiderata_build().exempt, desiderata_build().attained_compared
+    def structured(d: Derivation, rates: dict[str, Fraction] | None = None) -> Derivation:
+        """``d`` (evaluated along ``rates``' ray where given) with the reads and the non-lazy rows' structure (the
+        desiderata build's) its checks read."""
+        build = desiderata_build()
+        d.reads, d.exempt, d.attained_compared = reads, build.exempt, build.attained_compared
+        d.start_change = _start_values(build, d, rates)
         return d
 
-    def violated(d: Derivation, weights: dict[str, Fraction]) -> tuple[str, ...]:
-        return _violates(structured(d), assumptions, weights)
+    def violated(d: Derivation, weights: dict[str, Fraction], rates: dict[str, Fraction] | None = None
+                 ) -> tuple[str, ...]:
+        return _violates(structured(d, rates), assumptions, weights)
 
     # The desiderata bind only where the pure order violates one (checked exactly on the evaluated solution, per axis).
     # Such an axis is solved again with them (`desiderata.enforce`), and the new solution kept only if it satisfies them exactly
@@ -7297,14 +7308,14 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                                if isinstance(error, ScaleTooComplex) else
                                f"no stable point along {ray_label(w)} ({_reason(error)})")
             return None
-        if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
+        if desiderata and violated(d, {"t": Fraction(1)}, w):      # along the ray, as along the axes
             fallback = None
             ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
             try:
                 requested = stability + mandatory(w) + desiderata()
                 enforced = _solve_axis(rows, variables, order, w, pins(w, hold), requested)
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
-                failing = violated(e, {"t": Fraction(1)})
+                failing = violated(e, {"t": Fraction(1)}, w)
                 if not failing:
                     if record:
                         found = _bound_by(enforced, desiderata(), lambda kept: solution if not kept else _probe(
@@ -10725,6 +10736,38 @@ def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], untracked, ctx,
             and not set(carried_of[t].sources) & set(met)}
     change = _attained_runs(op, xs, kept, ctx, exact, param, unattained) if kept else {}
     return _Carried(tuple(dict.fromkeys(sources)), change, met)
+
+
+def _start_values(build: Build, d: Derivation, rates: dict[str, Fraction] | None) -> dict[str, Mono]:
+    """Each `Build.start_terms` tensor's start change at ``d``'s scales (its constants along ``rates``' ray where
+    given): its largest term, each variable read at ``d``'s value and an exact minimum at its pieces' smaller (both
+    lower bounds); a term reading a variable ``d`` holds no value for is left out."""
+    def value(v: Var):
+        if v.kind in ("sigma", "mu"):
+            return getattr(d.params[v.owner], v.kind)
+        if v.kind == "grown":
+            return d.scales[v.owner].grown
+        if v.kind == "F":
+            return d.forward[v.owner]
+        if v.kind == "alpha":
+            return d.evaluated_factors[v.owner]
+        if v.kind in ("S", "Sprop"):
+            return d.streams.get(v.owner, {}).get(Channel.PROP if v.kind == "Sprop" else Channel.PROP_GROWN)
+        if v.kind == "M":
+            pieces = [scale(Affine.var(v) - piece) for piece in build.pieces[v]]
+            return None if None in pieces else mono_min(pieces)
+        return None
+
+    def scale(term: Affine):
+        total = term.const if rates is None else along_scale(term.const, rates)
+        for v, c in term.coeffs:
+            x = value(v) if c else ONE
+            if x is None:
+                return None
+            total = total + x * c
+        return total
+    found = {name: mono_max(x for x in map(scale, terms) if x is not None) for name, terms in build.start_terms.items()}
+    return {name: x for name, x in found.items() if x is not None}
 
 
 def _own_budget(op: Op, maps: dict[int, Mono]) -> Mono:
