@@ -2950,7 +2950,9 @@ def _attribute_accesses(active_reads):
     consumers = [0]     # open calls of the term's consumers below: an op's term is read whole only inside one
 
     def consumer(fn):
-        # a query field computed from its op's term (and attributes it reads by name, recorded)
+        # a query field computed from its op's term (and attributes it reads by name, recorded); its branches count,
+        # so the recorder must see through the patch (`branch_coverage._code_objects` follows ``__wrapped__``)
+        @functools.wraps(fn)
         def call(*args, **kwargs):
             consumers[0] += 1
             try:
