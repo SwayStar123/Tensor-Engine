@@ -9,6 +9,9 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.ContextReads
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
+import TensorEngine.Proofs.Core.FlatExp
+import TensorEngine.Proofs.Core.FlatNormal
+import TensorEngine.Proofs.Core.FlatSummands
 import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
@@ -889,3 +892,17 @@ namespace TensorEngine.Core.Step
 #print axioms change_sound
 #print axioms value_sound
 end TensorEngine.Core.Step
+
+namespace TensorEngine.Core.Flat
+#print axioms positive_none
+#print axioms violation_none
+#print axioms normal_sval
+#print axioms normal_canonical
+#print axioms summands_sound
+#print axioms Api.witness_none
+#print axioms Api.witness_some
+#print axioms toExp_add
+#print axioms toExp_sub
+#print axioms toExp_smul
+#print axioms sval_toExp
+end TensorEngine.Core.Flat
