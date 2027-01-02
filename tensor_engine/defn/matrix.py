@@ -1,7 +1,7 @@
 """A parameter contraction and its transpose, including the split by source of a change."""
 from .. import provenance, rules
-from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, PER_BLOCK_ACTION,
-                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
+from ..assumptions import (BACKWARD_ALIGNMENT, BALANCED_EXPOSURE, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS,
+                           PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
                            UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..param_geometry import lookup_ids
 from ..rulelang import semantics
@@ -197,11 +197,13 @@ PARAM_ACTIVATION = Sum(If(Flag("selects"), Sum(X, K, Var("read_share")), Sum(X, 
 
 
 def stated(self, op, assumptions=None):
-    """Conditions behind the random-matrix readings and sign-update gains."""
+    """Conditions behind the random-matrix readings and sign-update gains; a routed member's P_eff (`READS_M`) is
+    claims.ROUTED_EFFECTIVE_POSITIONS' exact reading of the selected count's law under `BALANCED_EXPOSURE`."""
     from ..primitives.linear import lookup_law, selects_rows, read_fans
+    reads_m = semantics.condition(READS_M, op)
     update = () if assumptions is None else rules.tested_use_stated(
-        rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
-        semantics.condition(READS_M, op))
+        rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0], reads_m)
+    update += (BALANCED_EXPOSURE,) if reads_m else ()
     rows = lookup_law(op).stated(lookup_ids(op.inputs[0])) if selects_rows(op) else ()      # `read_share`'s law
     rows += (COMMON_PART_POSITIONS,) if op.attrs.get("common_part") else ()
     rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()

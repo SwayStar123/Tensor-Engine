@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2027-01-02 — Open: W_router's init under init_grads, engine n^-1/2 vs an independent n^-3/4
+
+`moe_block` under Adam with gradients read at init (the grid's `init_grads`: `Propagation(default=None)`). Not fixed.
+- **Engine: n^-1/2.** The assumption set states that no part of the normed stream x's change is built through
+  W_router^T, so W_router acts on dx with the CLT gain. The logits' forward (σ n^1/2) and the router's own change
+  (μ n) are both Θ(1) at σ = n^-1/2, μ = n^-1. With the share derived (the `default` set) the engine gives n^-1.
+- **Independent (blind derivation, graph code only): n^-3/4.** x's change comes from sign-like upstream updates that
+  follow g_x. g_x carries the router's back-signal W_router^T g_logits at a share ρ = σ n^1/2 of the expert path. The
+  router has O(1) rows along width, so the share is not diluted as a hidden weight's n rows dilute theirs. W_router dx
+  then has a coherent part n σ ρ = n^3/2 σ², and logits changing by O(1) give σ ≤ n^-3/4. The same reading gives the
+  unembedding its 1/n. Premises: x's upstream parameters are trained, and their update is aligned with the init
+  gradient through the router.
+- **Where they differ.** The built share. The engine reads a fixed share per use, stated None here. The independent
+  reading makes it a function of the router's own init, a fixed point that a `Propagation` share cannot express. If
+  it holds, `init_grads`' n^-1/2 rests on a premise the router's own gradient violates (a logit change n^1/2 at
+  σ = n^-1/2). Width only: experts and granularity are not derived.
+
 ## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
 
 `context_count` (refereed corrections to F200-V13, `fleet/V13`). One sequence's gradient G = Σ_u g_u x_uᵀ has P_eff = T

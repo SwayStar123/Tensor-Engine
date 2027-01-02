@@ -140,7 +140,11 @@ def digits(labels):
 @fact
 def parts(defn):
     """The operand in each disjoint Cat part, including a broadcast over leading axes."""
-    if defn is None or not isinstance(out := defn.out, term.Move) or not isinstance(out.ix, term.Cat):
+    return () if defn is None else _owners(defn.out)
+
+
+def _owners(out):
+    if not isinstance(out, term.Move) or not isinstance(out.ix, term.Cat):
         return ()
     owners = {}
     for node in term.walk(out):
@@ -155,6 +159,16 @@ def parts(defn):
 @lru_cache(maxsize=128)
 def _separate(n, slots):
     return core.ask(" ".join(map(str, ("separate", n, len(slots), *slots)))) == "true"
+
+
+def appends(op, defn, index):
+    """Whether op's term (a fold's step: one step on a stream) holds input ``index`` unmapped in a Cat part of its own,
+    each operand in its own part (verified: `separate`): its other operands appended beside it, as a depth push."""
+    out = None if defn is None else defn.out
+    step = out.step if isinstance(out, term.Fold) else out
+    slots = _owners(step)
+    return (bool(slots) and core.available() and _separate(len(op.inputs), slots)
+            and any(isinstance(a, term.Input) and a.index == index for a in step.args))
 
 
 def joins(op, defn):

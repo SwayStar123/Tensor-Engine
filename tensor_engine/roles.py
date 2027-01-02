@@ -721,15 +721,19 @@ def stream_maps(graph: Graph) -> dict[int, Mono]:
 
 
 def keeps_stream(op: Op) -> bool:
-    """Whether the stream update ``op`` outputs its stream plus its writes (x + c f(x)): its `Rescaling` has the stream
-    (input 0) a summand, of degree one and tied equal to one write in each tie it is in, and it does not renormalise
-    (`Primitive.renormalises_output`: nGPT's). A mixing (a hyper-connection's bilinear tie) or a map (no stream
-    degree) is no summand."""
+    """Whether the stream update ``op`` outputs its stream plus its writes (x + c f(x)), or its writes appended beside
+    its stream, unmapped in a part of its own (a depth push: the entries the stack's reads sum, `transport.appends`),
+    and does not renormalise (`Primitive.renormalises_output`: nGPT's). A summand: its `Rescaling` has the stream
+    (input 0) of degree one and tied equal to one write in each tie it is in. A mixing (a hyper-connection's bilinear
+    tie) or a map (no stream degree) is none."""
+    from .defn.transport import appends
+    from .primitives.base import term_for
     primitive = of(op)
     rescaling = primitive.rescaling(op)
     ties = [t for t in rescaling.ties if t.get(0)]
-    return rescaling.degrees.get(0) == 1 and bool(ties) and all(len(t) == 2 and sum(t.values()) == 0 for t in ties) \
-        and not primitive.renormalises_output(op)
+    summand = (rescaling.degrees.get(0) == 1 and bool(ties)
+               and all(len(t) == 2 and sum(t.values()) == 0 for t in ties))
+    return (summand or appends(op, term_for(primitive, op), 0)) and not primitive.renormalises_output(op)
 
 
 def identity_streams(graph: Graph) -> frozenset[Tensor]:

@@ -526,8 +526,9 @@ def attained_change_uncancelled(uses) -> Stated:
     return Stated("attained change not cancelled",
                   "Each reading takes the attained part of a change as a lower bound of the whole, whose unattained "
                   "part (a claim, update or input part, or the blocks' writes beside a stream start's change) is not "
-                  "shown strictly below it on every axis, assuming that part does not cancel it; where it does, the "
-                  "change can fall below its attained part.", **_sites(uses))
+                  "shown strictly below it on every axis, assuming that part is not anticorrelated with it "
+                  "(E[a b] >= 0: `noncancel_sum`'s premise, under which the whole is at least the attained part); "
+                  "where it is, the change can fall below its attained part.", **_sites(uses))
 
 
 ONE_SIDED = "one-sided gradient coefficients"

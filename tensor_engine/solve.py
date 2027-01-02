@@ -1957,21 +1957,29 @@ def _keep_minimums(ctx: _LPContext, scratch: _LPContext) -> None:
     ctx.known_reads.update(scratch.known_reads)
 
 
-def _attained_runs(op: Op, xs: list, carried: dict[Tensor, dict], ctx: _LPContext, exact: dict) -> dict[str, list]:
+def _attained_runs(op: Op, xs: list, carried: dict[Tensor, dict], ctx: _LPContext, exact: dict,
+                   param: ParamScales | None, unattained: Unattained | None) -> dict[str, list]:
     """``op``'s change per channel from the attained changes ``carried`` (operand -> per channel its terms) alone, its
-    other operands and parameter unchanged: its delta rule run on each operand's i-th terms together, at its inputs'
-    exact forward scales where they have one. Terms reading an upper bound positively are dropped, so each kept term
-    is a lower bound of the part the carried changes build (they do not cancel against the rest: stated where read,
-    `attained_change_uncancelled`). None where a run read the previous solve's scales (a divisor without an exact
-    form, `saturate`): that bound would rest on the fixed point."""
+    other operands unchanged and its parameter held at ``param`` (no update): its delta rule run on each operand's i-th
+    terms together, at its inputs' exact forward scales where they have one, keeping the terms the verified core finds
+    attained (`_attained_only`; ``unattained`` None: a stream op's, all). Terms reading an upper bound positively are
+    dropped, so each kept term is a lower bound of the part the carried changes build (they do not cancel against the
+    rest: stated where read, `attained_change_uncancelled`). None where a run read the previous solve's scales (a
+    divisor without an exact form, `saturate`): that bound would rest on the fixed point."""
     scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs if exact[t] is not None})
+    params = {c: param for c in CHANNELS}
+    xs_read = [xs, [x if exact.get(t) is None else exact[t] for t, x in zip(rules.operands(op), xs)]]
     found = {c: [] for c in CHANNELS}
     # (each run reads one term per channel, each a lower bound of that channel's change: so is what the rule builds)
     for i in range(max((len(terms) for change in carried.values() for terms in change.values()), default=0)):
         change = {t: dict(NO_CHANGE) for t in rules.operands(op)}
         for t, terms in carried.items():
             change[t] = {c: terms[c][i] if i < len(terms.get(c, ())) else None for c in CHANNELS}
-        for c, terms in _delta_terms(op, xs, change, None, None, scratch).items():
+        run = _delta_terms(op, xs, change, param, param, scratch)
+        if unattained is not None and _some_unattained(
+                readings := _delta_readings(unattained, op, change, params, ctx.assumptions)):
+            run = _attained_only(op, run, readings, xs_read, change, params, scratch)
+        for c, terms in run.items():
             found[c] += [term for term in terms if not isinstance(term, Affine)     # a scale reads no variable
                          or not any(k > 0 and _bound(v) for v, k in term.coeffs)]
     if scratch.known_reads:
@@ -2266,7 +2274,6 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
             at_exact = at_exact if with_desiderata else None
-        learns = non_lazy and not _in_stream(op) and attained
         # an op whose change reads an unattained claim term compares its attained init with its attained change terms
         # alone (`_attained_change`); it is exempt only where none is attained
         witnessed = None
@@ -2275,38 +2282,47 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                          _carries_attained(op, unattained), name not in weak_params, claims_ok, a,
                                          known, ctx, exact if (with_desiderata or out in seeds)
                                          and None not in exact_inputs else None)
-        if not attained and not (witnessed and any(witnessed.values())):
-            exempt.append(out.name)
-        elif not attained:
-            attained_compared.append(out.name)
         has_change = any(terms.values())       # (an op that never changes carries none)
-        if learns and carries and op.param is None and id(op) not in maps and has_change:
-            carried = _carry(op, operand_xs, carried_of, ctx, nonzero)
+        reads_start = non_lazy and not _in_stream(op) and fwd_attained and id(op) not in maps and has_change
+        passes = reads_start and attained and carries and op.param is None
+        if passes:
+            carried = _carry(op, operand_xs, carried_of, ctx, nonzero, None, readings)
             if carried is not None:
                 carried_of[out] = carried
-        carried = carried_of.get(out) if op.param is None else None
+        # an op with a parameter, or reading an unattained claim term, reads on its own row the start change its rule
+        # builds from the carried operand changes alone (its parameter held, a weak one's grown part, a bound, left
+        # out; its terms the core finds attained): it carries none on, its change having parts besides the start's
+        # (their noncancellation stated, `carried_reads`)
+        held = frozen.get(name) if name not in weak_params else ParamScales(frozen[name].sigma, None, None)
+        carried = carried_of.get(out) if passes else _carry(
+            op, operand_xs, carried_of, ctx, nonzero, held, readings) if reads_start and (
+            attained or witnessed is not None) else None
         start_terms = [term for terms in carried.change.values() for term in terms] if carried else []
+        # a row reading a start change is compared by `Derivation.lazy` as a whole tensor's (that change lives in the
+        # LP alone), as a parameter-free reader's is
+        if not attained and not start_terms and not (witnessed and any(witnessed.values())):
+            exempt.append(out.name)
+        elif not attained and not start_terms:
+            attained_compared.append(out.name)
         if with_desiderata and non_lazy and not _in_stream(op) and (attained or witnessed):
             why = f"{out.name}'s own change is not below its init scale"
-            # no own terms: the change is all inherited, through init and grown maps alike (`Derivation.lazy`'s total),
-            # but only through witnessed terms: none reading the change of an input with an unattained part (a partial
-            # stream's grown sum is its writes' coherent bound), and the stream start's carried change (`_carry`, its
-            # noncancellation stated); with none, the tensor is left open
+            # its own terms, or with none the change inherited through init and grown maps alike (`Derivation.lazy`'s
+            # total), but only through witnessed terms: none reading the change of an input with an unattained part (a
+            # partial stream's grown sum is its writes' coherent bound); and beside either the stream start's carried
+            # change (`_carry`, its noncancellation with them stated); with none, the tensor is left open
             unwitnessed = {v for t in rules.operands(op) if t in partial for x in change[t].values() if x is not None
                            for v, _ in x.coeffs}
-            # (an unattained op carries no start change, `carried_of` holding one for a learning op's output alone:
-            # its row is `Derivation._lazy_change`'s attained reading)
             compared = at_exact if attained else {c: witnessed.get(c, []) for c in CHANNELS}
             inherited = [t for t in compared[Channel.PROP] + compared[Channel.PROP_GROWN]
-                         if not ctx.read_vars(t) & unwitnessed] + start_terms
-            own = lower(typed(compared[Channel.SHARED] + compared[Channel.LOCAL] or inherited, False, weak_updates),
-                        why)
+                         if not ctx.read_vars(t) & unwitnessed]
+            own = lower(typed((compared[Channel.SHARED] + compared[Channel.LOCAL] or inherited) + start_terms, False,
+                              weak_updates), why)
             if own is None and (not attained or at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]):
                 exempt.append(out.name)
-            if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
+            if start_terms:
                 carried_reads[out.name] = ", ".join(s.removeprefix("stream ") for s in carried.sources
                                                     if s.startswith("stream "))
-            if carried and carried.met:
+            if passes and carried and carried.met:
                 met[out.name] = carried.met
             init = [exact[out]] if exact[out] is not None else forward_terms
             budget = _own_budget(op, maps)
@@ -10675,11 +10691,14 @@ def _copy_sources(t: Tensor) -> frozenset[str]:
     return frozenset().union(*map(_copy_sources, op.inputs))
 
 
-def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], ctx, exact: dict) -> _Carried | None:
+def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], ctx, exact: dict, param: ParamScales | None = None,
+           unattained: Unattained | None = None) -> _Carried | None:
     """``op``'s attained change from its operands' (`carried_of`), by its rule at the scales ``exact`` (none for an
-    exactly zero input, so a product with it carries nothing; `_attained_runs`). Every view of an identity stream is
-    its start plus the blocks' writes, so the start's change reaches it whole. Where two operands carry one source, at
-    any op but one placing its operands in disjoint slots (`Primitive.joins_operands`), that source's copies may cancel
+    exactly zero input, so a product with it carries nothing), its parameter held at ``param``, its terms those the
+    core finds attained where ``unattained`` is given (a stream op's: all; `_attained_runs`). Every view of an identity
+    stream is its start plus the blocks' writes, so the start's change reaches it whole. Where two operands carry one
+    source, at any op but one placing its operands in disjoint slots (`Primitive.joins_operands`), or op's own
+    parameter is one (a tied use: its update beside its copy through the stream), that source's copies may cancel
     (``h - h``, ``x * (1 / x)``): withheld and met. (A copy through a partial operand ends at that op: `build` carries
     nothing there.)"""
     reads = [carried_of[t] for t in rules.operands(op) if t in carried_of]
@@ -10687,10 +10706,12 @@ def _carry(op: Op, xs: list, carried_of: dict[Tensor, _Carried], ctx, exact: dic
         return None
     sources = [s for carried in reads for s in carried.sources]
     twice = () if primitives.of(op).joins_operands(op) else (s for s in sources if sources.count(s) > 1)
-    met = tuple(dict.fromkeys((*twice, *(s for carried in reads for s in carried.met))))
+    own = () if op.param is None else (s for s in sources if s == f"parameter {op.param.name}")
+    met = tuple(dict.fromkeys((*twice, *own, *(s for carried in reads for s in carried.met))))
     kept = {t: carried_of[t].change for t in rules.operands(op) if t in carried_of
             and not set(carried_of[t].sources) & set(met)}
-    return _Carried(tuple(dict.fromkeys(sources)), _attained_runs(op, xs, kept, ctx, exact) if kept else {}, met)
+    change = _attained_runs(op, xs, kept, ctx, exact, param, unattained) if kept else {}
+    return _Carried(tuple(dict.fromkeys(sources)), change, met)
 
 
 def _own_budget(op: Op, maps: dict[int, Mono]) -> Mono:
